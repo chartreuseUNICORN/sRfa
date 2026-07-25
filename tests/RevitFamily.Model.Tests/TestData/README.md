@@ -59,9 +59,16 @@ that exists anywhere in the ecosystem** — note its empty `Category` and its em
 ### Coverage gap: no v2 or v3 capture exists
 
 `docs/VISION.md` requires readers to accept famref v1–v4. Only **v1** and **v4** captures exist on
-disk, in this repo or any other. v2 and v3 coverage can therefore only come from hand-authored
-down-conversions of the v4 golden, and any such file must be named `*.synthetic.json` and listed
-here, so nobody later mistakes it for evidence of a real capture.
+disk, in this repo or any other. v2 and v3 coverage can therefore only be synthetic.
+
+**No `*.synthetic.json` files were created, and none should be.** The phase plan called for stored
+down-conversions; `FamRefReaderTests.DownConvert` derives them at runtime from the real v4 golden
+instead — dropping `Category` + `Dimensions` for v2, `Dimensions` for v3 — which is what
+FamilyDiff's own `Tests.Unit` serializer tests already did. That is strictly better evidence: the
+input is captured data rather than something hand-authored, the transformation is visible in the
+test that depends on it, and there is no second file to drift out of step with the golden it came
+from. `DownConvert` asserts each key it removes was actually present, so a golden that changed
+shape fails loudly instead of silently turning the down-conversion into a no-op.
 
 ## The cross-format anchor
 
@@ -74,6 +81,25 @@ fixture that proves the two legacy readers converge on one model:
 Same family, same parameter count, **different category encoding** — display name on one side,
 `OST_` identifier on the other. Reconciling that is `ForgeManifestReader`'s job and is the reason
 schema v1 carries `CategoryId` alongside `Category`.
+
+What the two captures actually agree and disagree on, measured through both readers
+(`ForgeManifestReaderTests`, the cross-format section):
+
+| | famref v4 | manifest 0.1.0 | |
+|---|---|---|---|
+| Parameter names | 55 | 55 | **identical sets**, zero difference either way |
+| Shared parameters | 34 (via `IsShared`) | 34 (listed) | agree on the count, encode it differently |
+| Connectors | 4 | 4 | agree on the count; only famref has names and ids |
+| Types | 2 | 1 | **differ** — captured at different moments |
+| Nested families | 13 | 7 | **differ by definition**, see below |
+
+Two independently written extractors reading the same `.rfa` producing identical parameter sets is
+the strongest single piece of evidence that one merged schema can serve both tools.
+
+The nested-family divergence is not a discrepancy to fix: FamilyDiff records the instances
+*placed* in the document (13, with one family repeated 10 times), FamilyForge the families
+*loaded* into it (7, including annotation families never placed). Placed implies loaded; the
+reverse does not. Schema v1 keeps both lists because neither is derivable from the other.
 
 ## Encoding
 

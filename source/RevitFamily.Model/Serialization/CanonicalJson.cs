@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -93,6 +95,50 @@ public static class CanonicalJson
         return JsonSerializer.Deserialize<T>(json, DeserializeOptions)
                ?? throw new JsonException("Deserialization returned null.");
     }
+
+    /// <summary>
+    /// Write canonical JSON to <paramref name="path"/> as UTF-8 <b>without</b> a byte-order mark,
+    /// creating the directory if needed.
+    /// </summary>
+    /// <remarks>
+    /// The encoding is part of the contract, not an implementation detail: a BOM is three bytes
+    /// that make an otherwise identical capture compare unequal, and .NET's default
+    /// <c>UTF8Encoding</c> emits one. Every consumer getting this right independently is exactly
+    /// the kind of duplication this library exists to remove — FamilyDiff already had to spell
+    /// out <c>encoderShouldEmitUTF8Identifier: false</c> in its own serializer.
+    /// </remarks>
+    public static void WriteFile<T>(T value, string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("A destination path is required.", nameof(path));
+
+        var json = Serialize(value);
+
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        File.WriteAllText(path, json, Utf8NoBom);
+    }
+
+    /// <summary>
+    /// Read a file's text, tolerating a byte-order mark the writer would never have produced.
+    /// Permissive on the way in, strict on the way out (docs/VISION.md).
+    /// </summary>
+    public static string ReadText(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("A source path is required.", nameof(path));
+        if (!File.Exists(path))
+            throw new FileNotFoundException("Family JSON not found.", path);
+
+        return File.ReadAllText(path);
+    }
+
+    /// <summary>Read and deserialize a file in one step.</summary>
+    public static T ReadFile<T>(string path) => Deserialize<T>(ReadText(path));
+
+    private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
     /// <summary>
     /// Recursively reorder every object's properties by ordinal key comparison. Ordinal, not

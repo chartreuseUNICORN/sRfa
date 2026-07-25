@@ -76,7 +76,13 @@ public class FamilyReference
     /// in different time zones would produce different bytes — which is the exact failure the
     /// canonical format exists to prevent.
     /// </summary>
-    public DateTime CapturedUtc { get; set; }
+    /// <remarks>
+    /// Nullable because the FamilyForge 0.1.0 manifest never recorded a capture time, and a model
+    /// promoted from one has no honest value to put here. The alternative — leaving
+    /// <c>default(DateTime)</c> — would stamp every such file with 0001-01-01 and let a sentinel
+    /// masquerade as data all the way into a diff.
+    /// </remarks>
+    public DateTime? CapturedUtc { get; set; }
 
     public List<ParameterDef> Parameters { get; set; } = new List<ParameterDef>();
 

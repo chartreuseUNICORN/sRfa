@@ -86,8 +86,9 @@ public class FamilyModelRoundTripTests
         var restored = CanonicalJson.Deserialize<FamilyReference>(
             CanonicalJson.Serialize(SampleFamily.Populated()));
 
-        restored.CapturedUtc.Kind.Should().Be(DateTimeKind.Utc);
-        restored.CapturedUtc.Ticks.Should().Be(SampleFamily.CapturedUtc.Ticks,
+        restored.CapturedUtc.Should().NotBeNull();
+        restored.CapturedUtc!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        restored.CapturedUtc.Value.Ticks.Should().Be(SampleFamily.CapturedUtc.Ticks,
             "sub-second precision must not be truncated");
     }
 
@@ -144,6 +145,8 @@ public class FamilyModelRoundTripTests
         json.Should().NotContain("\"familyName\"");
         json.Should().NotContain("\"category\"");
         json.Should().NotContain("\"categoryId\"");
+        json.Should().NotContain("\"capturedUtc\"",
+            "an unset capture time is absent, not 0001-01-01 — that is why it is nullable");
         json.Should().NotContain("null");
 
         // Empty collections are written, not omitted: WhenWritingNull drops nulls only. That is

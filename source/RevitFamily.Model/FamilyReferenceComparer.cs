@@ -70,8 +70,8 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
         hash = Mix(hash, StrHash(obj.RevitVersion));
         hash = Mix(hash, StrHash(obj.Category));
         hash = Mix(hash, obj.CategoryId.GetHashCode());
-        hash = Mix(hash, obj.CapturedUtc.Ticks.GetHashCode());
-        hash = Mix(hash, (int)obj.CapturedUtc.Kind);
+        hash = Mix(hash, obj.CapturedUtc?.Ticks.GetHashCode() ?? 0);
+        hash = Mix(hash, obj.CapturedUtc is null ? -1 : (int)obj.CapturedUtc.Value.Kind);
 
         // Only the counts, not the contents. Hashing the whole tree would walk every parameter of
         // every type on every lookup, and the equality check below it is the expensive-but-exact
@@ -207,7 +207,11 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
     /// the canonical writer emits "Z" or a numeric UTC offset, so two values with identical ticks
     /// and different kinds serialize to different bytes.
     /// </summary>
-    private static bool SameInstant(DateTime a, DateTime b) => a.Ticks == b.Ticks && a.Kind == b.Kind;
+    private static bool SameInstant(DateTime? a, DateTime? b)
+    {
+        if (a is null || b is null) return a is null && b is null;
+        return a.Value.Ticks == b.Value.Ticks && a.Value.Kind == b.Value.Kind;
+    }
 
     private static bool ListEquals<T>(List<T>? a, List<T>? b, Func<T?, T?, bool> item)
     {

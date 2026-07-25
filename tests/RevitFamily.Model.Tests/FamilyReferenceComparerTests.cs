@@ -120,9 +120,9 @@ public class FamilyReferenceComparerTests
         var a = SampleFamily.Populated();
         var b = SampleFamily.Populated();
 
-        b.CapturedUtc = DateTime.SpecifyKind(a.CapturedUtc, DateTimeKind.Unspecified);
+        b.CapturedUtc = DateTime.SpecifyKind(a.CapturedUtc!.Value, DateTimeKind.Unspecified);
 
-        b.CapturedUtc.Ticks.Should().Be(a.CapturedUtc.Ticks, "only the kind differs");
+        b.CapturedUtc!.Value.Ticks.Should().Be(a.CapturedUtc.Value.Ticks, "only the kind differs");
         Comparer.Equals(a, b).Should().BeFalse();
     }
 

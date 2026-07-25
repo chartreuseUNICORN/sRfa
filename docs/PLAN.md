@@ -39,6 +39,37 @@ The unified schema is the union of both existing models, with FamilyDiff supplyi
 
 **Versioning.** Writers emit v1 only. Readers accept famref v1–v4 and family.json 0.1.0 and promote them. Legacy fields with no v1 equivalent are preserved where cheap and dropped with a documented note where not — decide per field and record the decision in a table in this file as you go.
 
+### Legacy field decisions
+
+Settled in phase 1 while building `Legacy\FamRefReader.cs` and `Legacy\ForgeManifestReader.cs`.
+
+**famref v1–v4 → v1.** No mapping layer, no famref read model. The famref schema was purely additive (v2 elements, v3 category, v4 dimensions) and v1 is a superset of famref v4, so an older sidecar leaves what it never had at its default. The two things that make that work are case-insensitive property matching — famref is PascalCase from Newtonsoft, canonical output is camelCase — and pre-initialized collections. The only transforms are promoting `SchemaVersion` to 1 and replacing explicitly-null collections with empty ones (Newtonsoft's `NullValueHandling.Include` can write `"Elements": null`, which System.Text.Json assigns straight over the field initializer).
+
+**family.json 0.1.0 → v1.** A real mapping; 0.1.0 is a different shape, not an earlier version of the same one.
+
+| 0.1.0 | v1 | Decision |
+|---|---|---|
+| `schemaVersion` `"0.1.0"` | `SchemaVersion` `1` | Promoted. |
+| `familyName`, `category`, `categoryId` | same | Direct. `category` is the enum name (`OST_MechanicalEquipment`) where famref writes the display name (`Mechanical Equipment`) — this is why `CategoryId` exists. |
+| `filePath` | `SourcePath` | Renamed. |
+| — | `RevitVersion`, `CapturedUtc` | **Null.** 0.1.0 recorded neither. `CapturedUtc` was made `DateTime?` for this: leaving `default(DateTime)` would stamp every promoted manifest with 0001-01-01 and let a sentinel reach a diff as data. |
+| `parameters[].dataType` / `.parameterGroup` / `.sharedParameterGuid` | `DataTypeId` / `GroupTypeId` / `SharedGuid` | Renamed. |
+| `parameters[].isReporting` | `IsReporting` | Direct. Nullable in v1, so famref-sourced models can say "not recorded" rather than "false". |
+| — | `ParameterDef.BuiltInId` | **Null.** 0.1.0 never captured built-in parameter identity. |
+| `types[].parameterValues[].storageType` | — | **Dropped.** Duplicates `ParameterDef.StorageType`. Verified, not assumed: across all 8 captured manifests and all 235 values, every key resolves to a parameter definition and every per-value storage type matches it. `ForgeManifestReaderTests.Per_value_storage_type_is_redundant_in_every_golden` re-checks this on each run, so the drop stops being silent the day a manifest breaks it. |
+| `types[].parameterValues[].elementIdValue` (`int?`) | `AsElementId` (`string?`) | Converted with invariant formatting — v1 carries element ids as strings to stay Revit-free, and a digit-grouping locale would otherwise write `1,351,264`. |
+| — | `ParameterValue.Display` | **Null.** 0.1.0 captured no human-readable form. |
+| `connectors[]` | `Elements[]`, `Category` `"Connector"` | Typed fields fold into `Values` under FamilyDiff's key names — `Domain`, `System Classification`, `Shape`. |
+| `connectors[].direction` | `Values["Direction"]` | **Deliberately not `Flow Direction`.** 0.1.0's `direction` is a geometric vector (`"(0.000000000, -1.000000000, 0.000000000)"`); FamilyDiff's `Flow Direction` is an in/out enum. Mapping one onto the other by name would diff a vector against an enum and report every connector as changed. |
+| — | `ElementSnapshot.Name`, `.UniqueId` | **Name synthesized** as `"{domain} {1-based index}"`; **`UniqueId` null.** 0.1.0 recorded no connector identity. Consequence: a promoted manifest cannot be matched connector-for-connector against a famref capture. That is a limit of what 0.1.0 captured, not something a mapping can repair. |
+| — | `Elements[]` (non-connector), `Dimensions[]` | **Empty.** 0.1.0 had no material, image, reference-plane, geometry or dimension coverage. |
+
+### Two things the numbering and the data make awkward
+
+**"Schema v1" is ambiguous** — it names both the oldest famref and the current canonical format. It is harmless in practice, because a famref v1 document *is* a valid canonical v1 document; the formats are genuinely nested and reading either way produces the same model. But `FamRefReader` cannot report which one it was handed, and its promotion of 1 to 1 is a no-op. (Mutation testing confirms this directly: with the promotion line deleted, every famref case fails except the v1 ones.)
+
+**Nested families are two different measurements, not two encodings of one.** FamilyDiff records the instances *placed* in the document; FamilyForge records the families *loaded* into it. On the one family both tools captured, that is 13 instances against 7 loaded definitions — the loaded set includes annotation families never placed, and the placed set repeats one family 10 times. `NestedFamilies` and the `"Nested Family"` element snapshots therefore both stay in v1; neither can be derived from the other.
+
 ## Phase 1 — repo + Model
 
 1. `git init`; solution scaffold; `artifacts/` folder feed; add a `nuget.config` in each consumer repo pointing at it. Confirm a trivial package packs, publishes to the folder, and restores from a consumer before writing real code.
