@@ -1,0 +1,64 @@
+{
+  "category": "OST_GenericAnnotation",
+  "categoryId": -2000150,
+  "connectors": [],
+  "familyName": "GA_RotFam-Stage2_R24",
+  "filePath": "C:\\Users\\mattycakes\\source\\repos\\vibe-coding\\RevitForge\\vault\\families\\GA_RotFam-Stage2_R24\\GA_RotFam-Stage2_R24.rfa",
+  "nestedFamilies": [
+    {
+      "category": "Generic Annotations",
+      "name": ""
+    }
+  ],
+  "parameters": [
+    {
+      "dataType": "autodesk.spec.aec:angle-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": false,
+      "name": "angle",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:angle-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "angleHead",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "lengthHead",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    }
+  ],
+  "schemaVersion": "0.1.0",
+  "sharedParameters": [],
+  "types": [
+    {
+      "name": " ",
+      "parameterValues": {
+        "angle": {
+          "doubleValue": 5.7595865315812818,
+          "storageType": "Double"
+        },
+        "angleHead": {
+          "doubleValue": 0.26179938779914919,
+          "storageType": "Double"
+        },
+        "lengthHead": {
+          "doubleValue": 0.030510680122701229,
+          "storageType": "Double"
+        }
+      }
+    }
+  ],
+  "warnings": []
+}

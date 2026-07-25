@@ -1,0 +1,92 @@
+{
+  "category": "OST_GenericAnnotation",
+  "categoryId": -2000150,
+  "connectors": [],
+  "familyName": "GA_Triangle_R23",
+  "filePath": "C:\\Users\\mattycakes\\source\\repos\\vibe-coding\\RevitForge\\vault\\families\\GA_Triangle_R23\\GA_Triangle_R23.rfa",
+  "nestedFamilies": [
+    {
+      "category": "Generic Annotations",
+      "name": ""
+    }
+  ],
+  "parameters": [
+    {
+      "dataType": "autodesk.spec.aec:angle-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "symb_dim_angle",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:angle-2.0.0",
+      "formula": "symb_dim_angle / 2",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "symb_dim_centroidAngle",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "symb_dim_height / 3",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "symb_dim_centroidHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "symb_dim_height",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "symb_dim_length",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    }
+  ],
+  "schemaVersion": "0.1.0",
+  "sharedParameters": [],
+  "types": [
+    {
+      "name": " ",
+      "parameterValues": {
+        "symb_dim_angle": {
+          "doubleValue": 1.0471975511965994,
+          "storageType": "Double"
+        },
+        "symb_dim_centroidAngle": {
+          "doubleValue": 0.5235987755982997,
+          "storageType": "Double"
+        },
+        "symb_dim_centroidHeight": {
+          "doubleValue": 0.004665798611111111,
+          "storageType": "Double"
+        },
+        "symb_dim_height": {
+          "doubleValue": 0.013997395833333334,
+          "storageType": "Double"
+        },
+        "symb_dim_length": {
+          "doubleValue": 0.013997395833333334,
+          "storageType": "Double"
+        }
+      }
+    }
+  ],
+  "warnings": []
+}

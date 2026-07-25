@@ -1,0 +1,465 @@
+{
+  "category": "OST_MechanicalControlDevices",
+  "categoryId": -2008232,
+  "connectors": [
+    {
+      "direction": "(0.000000000, 0.000000000, 1.000000000)",
+      "domain": "DomainElectrical",
+      "shape": "Invalid",
+      "systemClassification": "Controls"
+    }
+  ],
+  "familyName": "MC_Sensor_R24",
+  "filePath": "C:\\Users\\mattycakes\\source\\repos\\vibe-coding\\RevitForge\\vault\\families\\MC_Sensor_R24\\MC_Sensor_R24.rfa",
+  "nestedFamilies": [
+    {
+      "category": "Mechanical Control Devices",
+      "name": ""
+    },
+    {
+      "category": "Generic Annotations",
+      "name": "AN_LB_GenericLabel_2017"
+    },
+    {
+      "category": "Generic Annotations",
+      "name": "AN_LB_Sensor_2017"
+    },
+    {
+      "category": "Generic Annotations",
+      "name": "GA_SensorCircle_R24"
+    },
+    {
+      "category": "Generic Annotations",
+      "name": "GA_SensorHexagon_R24"
+    },
+    {
+      "category": "Generic Annotations",
+      "name": "GA_SensorRectangle_R24"
+    },
+    {
+      "category": "Level Heads",
+      "name": "Level Head - Upgrade"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Head - Min"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Tail - Upgrade"
+    },
+    {
+      "category": "Curtain Panels",
+      "name": "System Panel"
+    }
+  ],
+  "parameters": [
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Assembly Code",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:multilineText-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Copyright",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "sharedParameterGuid": "c08bc531-2a49-4b02-a05f-85d83e5c4255",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.measurable:currency-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Cost",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Default Elevation",
+      "parameterGroup": "autodesk.parameter.group:constraints-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Description",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Export Type to IFC As",
+      "parameterGroup": "autodesk.parameter.group:ifc-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Keynote",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Label",
+      "parameterGroup": "",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Manufacturer",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Model",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.revit.category.family:genericAnnotation-1.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "REC",
+      "parameterGroup": "",
+      "storageType": "ElementId"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ShowOn_Roof",
+      "parameterGroup": "autodesk.parameter.group:visibility-1.0.0",
+      "sharedParameterGuid": "5a31e0a8-a4b9-4511-9683-3ad4a0f9a6ac",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type Comments",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type IFC Predefined Type",
+      "parameterGroup": "autodesk.parameter.group:ifc-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.reference:image-1.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type Image",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "ElementId"
+    },
+    {
+      "dataType": "autodesk.spec.string:url-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "URL",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "length",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "width",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    }
+  ],
+  "schemaVersion": "0.1.0",
+  "sharedParameters": [
+    {
+      "dataType": "autodesk.spec.aec:multilineText-2.0.0",
+      "guid": "c08bc531-2a49-4b02-a05f-85d83e5c4255",
+      "name": "Copyright",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "guid": "5a31e0a8-a4b9-4511-9683-3ad4a0f9a6ac",
+      "name": "ShowOn_Roof",
+      "parameterGroup": "autodesk.parameter.group:visibility-1.0.0"
+    }
+  ],
+  "types": [
+    {
+      "name": "Carbon Dioxide",
+      "parameterValues": {
+        "Assembly Code": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "Copyright": {
+          "storageType": "String",
+          "stringValue": "MIT No Attribution\r\n\r\nCopyright 2024 Symetri\r\n\r\nPermission is hereby granted, free of charge, to any person obtaining a copy of this\r\nsoftware and associated documentation files (the \"Software\"), to deal in the Software\r\nwithout restriction, including without limitation the rights to use, copy, modify,\r\nmerge, publish, distribute, sublicense, and/or sell copies of the Software, and to\r\npermit persons to whom the Software is furnished to do so.\r\n\r\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,\r\nINCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\r\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT\r\nHOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\r\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\r\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+        },
+        "Default Elevation": {
+          "doubleValue": 1.5,
+          "storageType": "Double"
+        },
+        "Description": {
+          "storageType": "String",
+          "stringValue": "CARBON DIOXIDE SENSOR"
+        },
+        "Label": {
+          "storageType": "String",
+          "stringValue": "CO₂"
+        },
+        "REC": {
+          "elementIdValue": 1173244,
+          "storageType": "ElementId"
+        },
+        "ShowOn_Roof": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "Type Comments": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "length": {
+          "doubleValue": 0.2291666666666663,
+          "storageType": "Double"
+        },
+        "width": {
+          "doubleValue": 0.33333333333333331,
+          "storageType": "Double"
+        }
+      }
+    },
+    {
+      "name": "Freezestat",
+      "parameterValues": {
+        "Assembly Code": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "Copyright": {
+          "storageType": "String",
+          "stringValue": "MIT No Attribution\r\n\r\nCopyright 2024 Symetri\r\n\r\nPermission is hereby granted, free of charge, to any person obtaining a copy of this\r\nsoftware and associated documentation files (the \"Software\"), to deal in the Software\r\nwithout restriction, including without limitation the rights to use, copy, modify,\r\nmerge, publish, distribute, sublicense, and/or sell copies of the Software, and to\r\npermit persons to whom the Software is furnished to do so.\r\n\r\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,\r\nINCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\r\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT\r\nHOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\r\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\r\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+        },
+        "Default Elevation": {
+          "doubleValue": 1.5,
+          "storageType": "Double"
+        },
+        "Description": {
+          "storageType": "String",
+          "stringValue": "FREEZESTAT"
+        },
+        "Label": {
+          "storageType": "String",
+          "stringValue": "F"
+        },
+        "REC": {
+          "elementIdValue": 1173242,
+          "storageType": "ElementId"
+        },
+        "ShowOn_Roof": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "Type Comments": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "length": {
+          "doubleValue": 0.2291666666666663,
+          "storageType": "Double"
+        },
+        "width": {
+          "doubleValue": 0.33333333333333331,
+          "storageType": "Double"
+        }
+      }
+    },
+    {
+      "name": "Humidistat",
+      "parameterValues": {
+        "Assembly Code": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "Copyright": {
+          "storageType": "String",
+          "stringValue": "MIT No Attribution\r\n\r\nCopyright 2024 Symetri\r\n\r\nPermission is hereby granted, free of charge, to any person obtaining a copy of this\r\nsoftware and associated documentation files (the \"Software\"), to deal in the Software\r\nwithout restriction, including without limitation the rights to use, copy, modify,\r\nmerge, publish, distribute, sublicense, and/or sell copies of the Software, and to\r\npermit persons to whom the Software is furnished to do so.\r\n\r\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,\r\nINCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\r\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT\r\nHOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\r\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\r\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+        },
+        "Default Elevation": {
+          "doubleValue": 1.5,
+          "storageType": "Double"
+        },
+        "Description": {
+          "storageType": "String",
+          "stringValue": "HUMIDISTAT"
+        },
+        "Label": {
+          "storageType": "String",
+          "stringValue": "H"
+        },
+        "REC": {
+          "elementIdValue": 1173059,
+          "storageType": "ElementId"
+        },
+        "ShowOn_Roof": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "Type Comments": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "length": {
+          "doubleValue": 0.2291666666666663,
+          "storageType": "Double"
+        },
+        "width": {
+          "doubleValue": 0.33333333333333331,
+          "storageType": "Double"
+        }
+      }
+    },
+    {
+      "name": "Relative Humidity",
+      "parameterValues": {
+        "Assembly Code": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "Copyright": {
+          "storageType": "String",
+          "stringValue": "MIT No Attribution\r\n\r\nCopyright 2024 Symetri\r\n\r\nPermission is hereby granted, free of charge, to any person obtaining a copy of this\r\nsoftware and associated documentation files (the \"Software\"), to deal in the Software\r\nwithout restriction, including without limitation the rights to use, copy, modify,\r\nmerge, publish, distribute, sublicense, and/or sell copies of the Software, and to\r\npermit persons to whom the Software is furnished to do so.\r\n\r\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,\r\nINCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\r\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT\r\nHOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\r\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\r\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+        },
+        "Default Elevation": {
+          "doubleValue": 1.5,
+          "storageType": "Double"
+        },
+        "Description": {
+          "storageType": "String",
+          "stringValue": "RELATIVE HUMIDITY SENSOR"
+        },
+        "Label": {
+          "storageType": "String",
+          "stringValue": "RH"
+        },
+        "REC": {
+          "elementIdValue": 1173242,
+          "storageType": "ElementId"
+        },
+        "ShowOn_Roof": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "Type Comments": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "length": {
+          "doubleValue": 0.5,
+          "storageType": "Double"
+        },
+        "width": {
+          "doubleValue": 0.25,
+          "storageType": "Double"
+        }
+      }
+    },
+    {
+      "name": "Thermostat",
+      "parameterValues": {
+        "Assembly Code": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "Copyright": {
+          "storageType": "String",
+          "stringValue": "MIT No Attribution\r\n\r\nCopyright 2024 Symetri\r\n\r\nPermission is hereby granted, free of charge, to any person obtaining a copy of this\r\nsoftware and associated documentation files (the \"Software\"), to deal in the Software\r\nwithout restriction, including without limitation the rights to use, copy, modify,\r\nmerge, publish, distribute, sublicense, and/or sell copies of the Software, and to\r\npermit persons to whom the Software is furnished to do so.\r\n\r\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,\r\nINCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\r\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT\r\nHOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\r\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\r\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+        },
+        "Default Elevation": {
+          "doubleValue": 1.5,
+          "storageType": "Double"
+        },
+        "Description": {
+          "storageType": "String",
+          "stringValue": "THERMOSTAT OR TEMPERATURE SENSOR (MOUNT AT 48\"AFF)"
+        },
+        "Label": {
+          "storageType": "String",
+          "stringValue": "T"
+        },
+        "REC": {
+          "elementIdValue": 1173059,
+          "storageType": "ElementId"
+        },
+        "ShowOn_Roof": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "Type Comments": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "length": {
+          "doubleValue": 0.2291666666666663,
+          "storageType": "Double"
+        },
+        "width": {
+          "doubleValue": 0.33333333333333331,
+          "storageType": "Double"
+        }
+      }
+    }
+  ],
+  "warnings": []
+}

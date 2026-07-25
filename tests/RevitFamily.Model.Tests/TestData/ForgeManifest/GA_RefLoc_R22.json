@@ -1,0 +1,23 @@
+{
+  "category": "OST_GenericAnnotation",
+  "categoryId": -2000150,
+  "connectors": [],
+  "familyName": "GA_RefLoc_R22",
+  "filePath": "C:\\Users\\mattycakes\\source\\repos\\vibe-coding\\RevitForge\\vault\\families\\GA_RefLoc_R22\\GA_RefLoc_R22.rfa",
+  "nestedFamilies": [
+    {
+      "category": "Generic Annotations",
+      "name": ""
+    }
+  ],
+  "parameters": [],
+  "schemaVersion": "0.1.0",
+  "sharedParameters": [],
+  "types": [
+    {
+      "name": " ",
+      "parameterValues": {}
+    }
+  ],
+  "warnings": []
+}

@@ -1,0 +1,1025 @@
+{
+  "category": "OST_MechanicalEquipment",
+  "categoryId": -2001140,
+  "connectors": [
+    {
+      "direction": "(0.000000000, -1.000000000, 0.000000000)",
+      "domain": "DomainElectrical",
+      "shape": "Invalid",
+      "systemClassification": "PowerUnBalanced"
+    },
+    {
+      "direction": "(0.000000000, 1.000000000, 0.000000000)",
+      "domain": "DomainElectrical",
+      "shape": "Invalid",
+      "systemClassification": "Controls"
+    },
+    {
+      "direction": "(-1.000000000, 0.000000000, 0.000000000)",
+      "domain": "DomainHvac",
+      "shape": "Rectangular",
+      "systemClassification": "Global"
+    },
+    {
+      "direction": "(1.000000000, 0.000000000, 0.000000000)",
+      "domain": "DomainHvac",
+      "shape": "Round",
+      "systemClassification": "Global"
+    }
+  ],
+  "familyName": "ME_SingleDuctTerminalUnit_R24",
+  "filePath": "C:\\Users\\mattycakes\\source\\repos\\vibe-coding\\RevitForge\\vault\\families\\ME_SingleDuctTerminalUnit_R24\\ME_SingleDuctTerminalUnit_R24.rfa",
+  "nestedFamilies": [
+    {
+      "category": "Mechanical Equipment",
+      "name": ""
+    },
+    {
+      "category": "Level Heads",
+      "name": "Level Head - Upgrade"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Head - Min"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Tail - Upgrade"
+    },
+    {
+      "category": "Generic Models",
+      "name": "_MDSK_Clearance"
+    },
+    {
+      "category": "Electrical Equipment",
+      "name": "z_EE_ControlModule"
+    },
+    {
+      "category": "Generic Models",
+      "name": "z_GM_ControlPoint"
+    }
+  ],
+  "parameters": [
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Airflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "3b152f3b-165e-4fb5-9722-7f98f0280eed",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "formula": "Airflow",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "AirflowMaximumPrimaryAir",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "64aacb17-e3e9-4c3e-b835-8233431ed3bf",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "formula": "AirflowMaximumPrimaryAir * 0.3",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "AirflowMinimumPrimaryAir",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "5b98e52d-37be-496f-af5c-02e43ce0b926",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "formula": "Airflow / DischargeArea",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "AirflowVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "fd36801c-fe65-41ee-83de-b6a50a49f149",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:apparentPower-2.0.0",
+      "formula": "ElectricHeatKW * 1.25",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ApparentLoad",
+      "parameterGroup": "autodesk.parameter.group:electricalLoads-1.0.0",
+      "sharedParameterGuid": "622a3a14-fd84-4811-83f8-1e1e1647268c",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Assembly Code",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "36\"",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ControlPanelClearance",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "f9682402-f53a-4946-9690-995540008cf7",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "4.75\"",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ControlPanelDepth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "119a44b6-40d8-4c86-b932-34cdb4713a56",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "9.5\"",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ControlPanelHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "408d98b2-daa9-441c-a150-ed125bc7dc10",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "18.5\"",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ControlPanelLength",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "0906f4c8-756c-4e73-861d-58986ffe9fb2",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "size_lookup(LookupTableName, \"cpOff\", 4\", InletSize)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ControlPanelOffset",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "8beb69b8-ed3a-4f98-b90d-6b42204313a0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:multilineText-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Copyright",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.measurable:currency-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Cost",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Default Elevation",
+      "parameterGroup": "autodesk.parameter.group:constraints-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:density-2.0.0",
+      "formula": "0.074887 lbm/ft³",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "DensityofAir",
+      "parameterGroup": "",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Description",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "formula": "OutletHeight * OutletWidth",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "DischargeArea",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "5794678a-e215-4902-a613-67ae32a86a7d",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:power-2.0.0",
+      "formula": "Airflow * DensityofAir * const_cpWater * (LeavingAirTemperature - EnteringAirTemperature)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ElectricHeatKW",
+      "parameterGroup": "autodesk.parameter.group:electricalLoads-1.0.0",
+      "sharedParameterGuid": "7072980c-43f2-4ea6-9650-ed4ae5d7f377",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.int64-2.0.0",
+      "formula": "if(Voltage = 480 V, 3, 1)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ElectricPhase",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0",
+      "sharedParameterGuid": "9b47f9fa-c805-426b-bb94-3bc786a931e3",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "EnteringAirTemperature",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "de0e07f3-a31b-4940-ac59-2da9bb566fda",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Export Type to IFC As",
+      "parameterGroup": "autodesk.parameter.group:ifc-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "formula": "conversionCFM * (if(dimensionlessAirflow * 0.5 > 75 * dimensionlessHeatingKW, dimensionlessAirflow * 0.5, 75 * dimensionlessHeatingKW))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "HeatingAirflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "30b4d866-4c3c-4858-8d2e-edcb818b1f47",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:heatingLoad-2.0.0",
+      "formula": "ElectricHeatKW",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "HeatingCapacity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalLoads-1.0.0",
+      "sharedParameterGuid": "e332cbd1-d54a-44fd-8f24-6998655ec925",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "formula": "if(UseSCR, \"SCR\", if(not(Airflow > 750 CFM), \"1\", if(not(Airflow > 1750 CFM), \"2\", \"3\")))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "HeatingStages",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "7ff0b56a-06e4-491a-929a-243cac2390eb",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "size_lookup(LookupTableName, \"H\", 18\", InletSize)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Height",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "4602b862-17c3-45e5-ae64-90207db57ee7",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "formula": "AirflowMaximumPrimaryAir / InletVelocity",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "InletFreeArea",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "fc026f65-ea38-4a2e-950c-80e032e402f2",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:ductSize-2.0.0",
+      "formula": "if(not(Airflow > 150 CFM), 4\", if(not(Airflow > 400 CFM), 6\", if(not(Airflow > 750 CFM), 8\", if(not(Airflow > 1200 CFM), 10\", if(not(Airflow > 1750 CFM), 12\", if(not(Airflow > 2500 CFM), 14\", 16\"))))))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "InletSize",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "d7255aa1-31e8-4e2e-9c13-413234821adf",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "formula": "if(InletSize = 4\", \"4''Ø\", if(InletSize = 6\", \"6''Ø\", if(InletSize = 8\", \"8''Ø\", if(InletSize = 10\", \"10''Ø\", if(InletSize = 12\", \"12''Ø\", if(InletSize = 14\", \"14''Ø\", \"16''Ø\"))))))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "InletSize_sch",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "6770b75c-5ba6-4b06-b326-fc823d693230",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "InletVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "6205114c-b868-4eab-aff8-7954eb4ef94a",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Keynote",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "LeavingAirTemperature",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "5fbccab0-bb8b-44ba-a4cf-023a736d5e3f",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "size_lookup(LookupTableName, \"L\", 23\", InletSize)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Length",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "0e5f4b88-a294-4e44-b606-78f0c638e23b",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "LookupTableName",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Manufacturer",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Model",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:numberOfPoles-2.0.0",
+      "formula": "ElectricPhase",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "NumberOfPoles",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0",
+      "sharedParameterGuid": "9b847d29-3372-44db-ae23-369b3376f777",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "Height * 0.8",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "OutletHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "45b9291b-9895-4f55-9f0e-de130a866814",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "Length * 0.1",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "OutletLength",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "085b6c0e-e527-49aa-9878-ea329b88d706",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "Width * 0.8",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "OutletWidth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "f2014391-9365-4b9b-a028-d2f2d01902aa",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "PowerFactor",
+      "parameterGroup": "autodesk.parameter.group:electricalLoads-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.energy:specificHeat-2.0.0",
+      "formula": "0.24 BTU/(lb·°F)",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "SpecificHeatofAir",
+      "parameterGroup": "",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type Comments",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type IFC Predefined Type",
+      "parameterGroup": "autodesk.parameter.group:ifc-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.reference:image-1.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type Image",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "ElementId"
+    },
+    {
+      "dataType": "autodesk.spec.string:url-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "URL",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "UseSCR",
+      "parameterGroup": "autodesk.parameter.group:construction-1.0.0",
+      "sharedParameterGuid": "34e61272-9409-405b-927e-67a03cbe5923",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:potential-2.0.0",
+      "formula": "if(Airflow > 300 CFM, 480 V, 277 V)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Voltage",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0",
+      "sharedParameterGuid": "1f606c96-2dfd-4d9e-8ca7-a7a16e8b546a",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "size_lookup(LookupTableName, \"W\", 24\", InletSize)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Width",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "f00d0d1c-bfb7-41f4-b02a-58c2bce9a14e",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.energy:specificHeat-2.0.0",
+      "formula": "0.24 BTU/(lb·°F)",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "const_cpWater",
+      "parameterGroup": "",
+      "sharedParameterGuid": "0458bcdc-147e-40be-a2ea-9f35bed660ee",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "formula": "1 CFM",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "conversionCFM",
+      "parameterGroup": "",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:power-2.0.0",
+      "formula": "1 kW",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "conversionKW",
+      "parameterGroup": "",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "Airflow / conversionCFM",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": false,
+      "name": "dimensionlessAirflow",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "round((dimensionlessAirflow / 200) / 0.5) * 0.5",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": false,
+      "name": "dimensionlessHeatingKW",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "identity_equipmentType",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "sharedParameterGuid": "fc8926c3-4328-4596-ac46-d9aecd1e71f8",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "identity_identificationMark",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "sharedParameterGuid": "e4e903d9-2964-4d05-b69c-045ef30afe51",
+      "storageType": "String"
+    }
+  ],
+  "schemaVersion": "0.1.0",
+  "sharedParameters": [
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "3b152f3b-165e-4fb5-9722-7f98f0280eed",
+      "name": "Airflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "64aacb17-e3e9-4c3e-b835-8233431ed3bf",
+      "name": "AirflowMaximumPrimaryAir",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "5b98e52d-37be-496f-af5c-02e43ce0b926",
+      "name": "AirflowMinimumPrimaryAir",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "guid": "fd36801c-fe65-41ee-83de-b6a50a49f149",
+      "name": "AirflowVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:apparentPower-2.0.0",
+      "guid": "622a3a14-fd84-4811-83f8-1e1e1647268c",
+      "name": "ApparentLoad",
+      "parameterGroup": "autodesk.parameter.group:electricalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "f9682402-f53a-4946-9690-995540008cf7",
+      "name": "ControlPanelClearance",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "119a44b6-40d8-4c86-b932-34cdb4713a56",
+      "name": "ControlPanelDepth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "408d98b2-daa9-441c-a150-ed125bc7dc10",
+      "name": "ControlPanelHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "0906f4c8-756c-4e73-861d-58986ffe9fb2",
+      "name": "ControlPanelLength",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "8beb69b8-ed3a-4f98-b90d-6b42204313a0",
+      "name": "ControlPanelOffset",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "guid": "5794678a-e215-4902-a613-67ae32a86a7d",
+      "name": "DischargeArea",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:power-2.0.0",
+      "guid": "7072980c-43f2-4ea6-9650-ed4ae5d7f377",
+      "name": "ElectricHeatKW",
+      "parameterGroup": "autodesk.parameter.group:electricalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.int64-2.0.0",
+      "guid": "9b47f9fa-c805-426b-bb94-3bc786a931e3",
+      "name": "ElectricPhase",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "de0e07f3-a31b-4940-ac59-2da9bb566fda",
+      "name": "EnteringAirTemperature",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "30b4d866-4c3c-4858-8d2e-edcb818b1f47",
+      "name": "HeatingAirflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:heatingLoad-2.0.0",
+      "guid": "e332cbd1-d54a-44fd-8f24-6998655ec925",
+      "name": "HeatingCapacity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "7ff0b56a-06e4-491a-929a-243cac2390eb",
+      "name": "HeatingStages",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "4602b862-17c3-45e5-ae64-90207db57ee7",
+      "name": "Height",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "guid": "fc026f65-ea38-4a2e-950c-80e032e402f2",
+      "name": "InletFreeArea",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:ductSize-2.0.0",
+      "guid": "d7255aa1-31e8-4e2e-9c13-413234821adf",
+      "name": "InletSize",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "6770b75c-5ba6-4b06-b326-fc823d693230",
+      "name": "InletSize_sch",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "guid": "6205114c-b868-4eab-aff8-7954eb4ef94a",
+      "name": "InletVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "5fbccab0-bb8b-44ba-a4cf-023a736d5e3f",
+      "name": "LeavingAirTemperature",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "0e5f4b88-a294-4e44-b606-78f0c638e23b",
+      "name": "Length",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:numberOfPoles-2.0.0",
+      "guid": "9b847d29-3372-44db-ae23-369b3376f777",
+      "name": "NumberOfPoles",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "45b9291b-9895-4f55-9f0e-de130a866814",
+      "name": "OutletHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "085b6c0e-e527-49aa-9878-ea329b88d706",
+      "name": "OutletLength",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "f2014391-9365-4b9b-a028-d2f2d01902aa",
+      "name": "OutletWidth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "guid": "34e61272-9409-405b-927e-67a03cbe5923",
+      "name": "UseSCR",
+      "parameterGroup": "autodesk.parameter.group:construction-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:potential-2.0.0",
+      "guid": "1f606c96-2dfd-4d9e-8ca7-a7a16e8b546a",
+      "name": "Voltage",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "f00d0d1c-bfb7-41f4-b02a-58c2bce9a14e",
+      "name": "Width",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.energy:specificHeat-2.0.0",
+      "guid": "0458bcdc-147e-40be-a2ea-9f35bed660ee",
+      "name": "const_cpWater",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "fc8926c3-4328-4596-ac46-d9aecd1e71f8",
+      "name": "identity_equipmentType",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "e4e903d9-2964-4d05-b69c-045ef30afe51",
+      "name": "identity_identificationMark",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0"
+    }
+  ],
+  "types": [
+    {
+      "name": "SingleDuctTerminalUnit",
+      "parameterValues": {
+        "Airflow": {
+          "doubleValue": 6.666666666666667,
+          "storageType": "Double"
+        },
+        "AirflowMaximumPrimaryAir": {
+          "doubleValue": 6.666666666666667,
+          "storageType": "Double"
+        },
+        "AirflowMinimumPrimaryAir": {
+          "doubleValue": 2,
+          "storageType": "Double"
+        },
+        "AirflowVelocity": {
+          "doubleValue": 15.624999999999998,
+          "storageType": "Double"
+        },
+        "ApparentLoad": {
+          "doubleValue": 53819.552083548559,
+          "storageType": "Double"
+        },
+        "ControlPanelClearance": {
+          "doubleValue": 3,
+          "storageType": "Double"
+        },
+        "ControlPanelDepth": {
+          "doubleValue": 0.39583333333333337,
+          "storageType": "Double"
+        },
+        "ControlPanelHeight": {
+          "doubleValue": 0.79166666666666674,
+          "storageType": "Double"
+        },
+        "ControlPanelLength": {
+          "doubleValue": 1.5416666666666667,
+          "storageType": "Double"
+        },
+        "ControlPanelOffset": {
+          "doubleValue": 0.31770833333333337,
+          "storageType": "Double"
+        },
+        "Copyright": {
+          "storageType": "String",
+          "stringValue": "MIT No Attribution\r\n\r\nCopyright 2024 Symetri\r\n\r\nPermission is hereby granted, free of charge, to any person obtaining a copy of this\r\nsoftware and associated documentation files (the \"Software\"), to deal in the Software\r\nwithout restriction, including without limitation the rights to use, copy, modify,\r\nmerge, publish, distribute, sublicense, and/or sell copies of the Software, and to\r\npermit persons to whom the Software is furnished to do so.\r\n\r\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,\r\nINCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\r\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT\r\nHOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\r\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\r\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+        },
+        "Default Elevation": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "DensityofAir": {
+          "doubleValue": 0.033968171812190001,
+          "storageType": "Double"
+        },
+        "DischargeArea": {
+          "doubleValue": 0.42666666666666675,
+          "storageType": "Double"
+        },
+        "ElectricHeatKW": {
+          "doubleValue": 43055.641666838848,
+          "storageType": "Double"
+        },
+        "ElectricPhase": {
+          "integerValue": 3,
+          "storageType": "Integer"
+        },
+        "EnteringAirTemperature": {
+          "doubleValue": 288.70555555555563,
+          "storageType": "Double"
+        },
+        "HeatingAirflow": {
+          "doubleValue": 3.3333333333333335,
+          "storageType": "Double"
+        },
+        "HeatingCapacity": {
+          "doubleValue": 43055.641666838848,
+          "storageType": "Double"
+        },
+        "HeatingStages": {
+          "storageType": "String",
+          "stringValue": "SCR"
+        },
+        "Height": {
+          "doubleValue": 0.66666666666666674,
+          "storageType": "Double"
+        },
+        "InletFreeArea": {
+          "doubleValue": 0.19999999999999998,
+          "storageType": "Double"
+        },
+        "InletSize": {
+          "doubleValue": 0.5,
+          "storageType": "Double"
+        },
+        "InletSize_sch": {
+          "storageType": "String",
+          "stringValue": "6''Ø"
+        },
+        "InletVelocity": {
+          "doubleValue": 33.333333333333336,
+          "storageType": "Double"
+        },
+        "LeavingAirTemperature": {
+          "doubleValue": 306.28420962237402,
+          "storageType": "Double"
+        },
+        "Length": {
+          "doubleValue": 1.6770833333333335,
+          "storageType": "Double"
+        },
+        "LookupTableName": {
+          "storageType": "String",
+          "stringValue": "97_ME_SingleDuctTerminalUnit_2017"
+        },
+        "Manufacturer": {
+          "storageType": "String",
+          "stringValue": "PRICE"
+        },
+        "Model": {
+          "storageType": "String",
+          "stringValue": "SDV"
+        },
+        "NumberOfPoles": {
+          "integerValue": 3,
+          "storageType": "Integer"
+        },
+        "OutletHeight": {
+          "doubleValue": 0.53333333333333344,
+          "storageType": "Double"
+        },
+        "OutletLength": {
+          "doubleValue": 0.16770833333333335,
+          "storageType": "Double"
+        },
+        "OutletWidth": {
+          "doubleValue": 0.80000000000000004,
+          "storageType": "Double"
+        },
+        "PowerFactor": {
+          "doubleValue": 0.84999999999999998,
+          "storageType": "Double"
+        },
+        "SpecificHeatofAir": {
+          "doubleValue": 10815.921631843261,
+          "storageType": "Double"
+        },
+        "UseSCR": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "Voltage": {
+          "doubleValue": 5166.6770000206661,
+          "storageType": "Double"
+        },
+        "Width": {
+          "doubleValue": 1,
+          "storageType": "Double"
+        },
+        "const_cpWater": {
+          "doubleValue": 10815.921631843261,
+          "storageType": "Double"
+        },
+        "conversionCFM": {
+          "doubleValue": 0.016666666666666666,
+          "storageType": "Double"
+        },
+        "conversionKW": {
+          "doubleValue": 10763.910416709721,
+          "storageType": "Double"
+        },
+        "dimensionlessAirflow": {
+          "doubleValue": 400,
+          "storageType": "Double"
+        },
+        "dimensionlessHeatingKW": {
+          "doubleValue": 2,
+          "storageType": "Double"
+        },
+        "identity_equipmentType": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "identity_identificationMark": {
+          "storageType": "String",
+          "stringValue": ""
+        }
+      }
+    }
+  ],
+  "warnings": []
+}

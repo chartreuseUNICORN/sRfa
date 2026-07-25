@@ -1,0 +1,484 @@
+{
+  "category": "OST_DuctTerminal",
+  "categoryId": -2008013,
+  "connectors": [
+    {
+      "direction": "(0.000000000, 0.000000000, 1.000000000)",
+      "domain": "DomainHvac",
+      "shape": "Round",
+      "systemClassification": "SupplyAir"
+    }
+  ],
+  "familyName": "AT_SupplyDiffuser",
+  "filePath": "C:\\Users\\mattycakes\\source\\repos\\vibe-coding\\RevitForge\\vault\\families\\AT_SupplyDiffuser\\AT_SupplyDiffuser.rfa",
+  "nestedFamilies": [
+    {
+      "category": "Air Terminals",
+      "name": ""
+    },
+    {
+      "category": "Generic Annotations",
+      "name": "Duct Terminal Arrow"
+    },
+    {
+      "category": "Generic Annotations",
+      "name": "GA_SymbolicAirTerm_R22"
+    },
+    {
+      "category": "Level Heads",
+      "name": "Level Head - Upgrade"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Head - Min"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Tail - Upgrade"
+    },
+    {
+      "category": "Detail Items",
+      "name": "_MDSK_DI_ThrowSymbol_"
+    }
+  ],
+  "parameters": [
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "AirThrow_100fpm",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "8a717230-d903-4c9b-83e2-9541bb53eb62",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "AirThrow_150fpm",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "9c55f19b-224e-483f-a4ab-058957479fda",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "AirThrow_50fpm",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "9eef56bf-3b7a-458a-93eb-f5917b3c2dab",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Airflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "3b152f3b-165e-4fb5-9722-7f98f0280eed",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "formula": "Airflow / InletFreeArea",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "AirflowVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "fd36801c-fe65-41ee-83de-b6a50a49f149",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Assembly Code",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "ConnectorRadius",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.measurable:currency-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Cost",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Default Elevation",
+      "parameterGroup": "autodesk.parameter.group:constraints-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Description",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "DesignNCvalue",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "03335677-d890-4917-b98f-9e28a798a417",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": false,
+      "name": "DownFlowArrow",
+      "parameterGroup": "autodesk.parameter.group:graphics-1.0.0",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:ductSize-2.0.0",
+      "formula": "if(not(Airflow > 47.19 L/s), 101.6 mm, if(not(Airflow > 94.39 L/s), 152.4 mm, if(not(Airflow > 129.79 L/s), 203.2 mm, if(not(Airflow > 188.78 L/s), 254 mm, if(not(Airflow > 283.17 L/s), 304.8 mm, if(not(Airflow > 566.34 L/s), 355.6 mm, 406.4 mm))))))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "DuctSize",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "e4312ee0-b1c4-48de-8214-1c6823d5f228",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Export Type to IFC As",
+      "parameterGroup": "autodesk.parameter.group:ifc-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "formula": "pi() * (DuctSize / 2) ^ 2",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "InletFreeArea",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "fc026f65-ea38-4a2e-950c-80e032e402f2",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Keynote",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": false,
+      "name": "LeftFlowArrow",
+      "parameterGroup": "autodesk.parameter.group:graphics-1.0.0",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Manufacturer",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Max Flow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Min Flow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Model",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": false,
+      "name": "RightFlowArrow",
+      "parameterGroup": "autodesk.parameter.group:graphics-1.0.0",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "ShowThrow",
+      "parameterGroup": "autodesk.parameter.group:graphics-1.0.0",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "TopWidth1",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "TopWidth2",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type Comments",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type IFC Predefined Type",
+      "parameterGroup": "autodesk.parameter.group:ifc-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.reference:image-1.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type Image",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "ElementId"
+    },
+    {
+      "dataType": "autodesk.spec.string:url-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "URL",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": false,
+      "name": "UpFlowArrow",
+      "parameterGroup": "autodesk.parameter.group:graphics-1.0.0",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Width1",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Width2",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "storageType": "Double"
+    }
+  ],
+  "schemaVersion": "0.1.0",
+  "sharedParameters": [
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "8a717230-d903-4c9b-83e2-9541bb53eb62",
+      "name": "AirThrow_100fpm",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "9c55f19b-224e-483f-a4ab-058957479fda",
+      "name": "AirThrow_150fpm",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "9eef56bf-3b7a-458a-93eb-f5917b3c2dab",
+      "name": "AirThrow_50fpm",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "3b152f3b-165e-4fb5-9722-7f98f0280eed",
+      "name": "Airflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "guid": "fd36801c-fe65-41ee-83de-b6a50a49f149",
+      "name": "AirflowVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "03335677-d890-4917-b98f-9e28a798a417",
+      "name": "DesignNCvalue",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:ductSize-2.0.0",
+      "guid": "e4312ee0-b1c4-48de-8214-1c6823d5f228",
+      "name": "DuctSize",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "guid": "fc026f65-ea38-4a2e-950c-80e032e402f2",
+      "name": "InletFreeArea",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    }
+  ],
+  "types": [
+    {
+      "name": "600x600",
+      "parameterValues": {
+        "AirThrow_100fpm": {
+          "doubleValue": 3.443232775090169,
+          "storageType": "Double"
+        },
+        "AirThrow_150fpm": {
+          "doubleValue": 3.9370078740157481,
+          "storageType": "Double"
+        },
+        "AirThrow_50fpm": {
+          "doubleValue": 2.7559055118110236,
+          "storageType": "Double"
+        },
+        "Airflow": {
+          "doubleValue": 7.0629333442977167,
+          "storageType": "Double"
+        },
+        "AirflowVelocity": {
+          "doubleValue": 8.9928060357884334,
+          "storageType": "Double"
+        },
+        "Assembly Code": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "ConnectorRadius": {
+          "doubleValue": 0.41010498687664043,
+          "storageType": "Double"
+        },
+        "Default Elevation": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "DesignNCvalue": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "DownFlowArrow": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "DuctSize": {
+          "doubleValue": 1,
+          "storageType": "Double"
+        },
+        "InletFreeArea": {
+          "doubleValue": 0.7853981633974475,
+          "storageType": "Double"
+        },
+        "LeftFlowArrow": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "RightFlowArrow": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "ShowThrow": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "TopWidth1": {
+          "doubleValue": 0.98425196850393704,
+          "storageType": "Double"
+        },
+        "TopWidth2": {
+          "doubleValue": 0.98425196850393704,
+          "storageType": "Double"
+        },
+        "UpFlowArrow": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "Width1": {
+          "doubleValue": 1.9685039370078741,
+          "storageType": "Double"
+        },
+        "Width2": {
+          "doubleValue": 1.9685039370078741,
+          "storageType": "Double"
+        }
+      }
+    }
+  ],
+  "warnings": []
+}

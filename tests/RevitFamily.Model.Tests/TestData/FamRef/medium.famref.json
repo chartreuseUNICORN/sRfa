@@ -1,0 +1,1694 @@
+{
+  "SchemaVersion": 4,
+  "FamilyName": "medium",
+  "SourcePath": "C:\\Users\\mattycakes\\source\\repos\\vibe-coding\\FamilyDiff\\TestAssets\\medium.rfa",
+  "RevitVersion": "2024",
+  "Category": "Generic Models",
+  "CapturedUtc": "2026-07-23T12:57:57.7746199Z",
+  "Parameters": [
+    {
+      "Name": "Default Elevation",
+      "DataTypeId": "autodesk.spec.aec:length-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:constraints-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "Double",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "FAMILY_FREEINST_DEFAULT_ELEVATION"
+    },
+    {
+      "Name": "FD_Cost",
+      "DataTypeId": "autodesk.spec.aec:number-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:data-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "Double",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": null
+    },
+    {
+      "Name": "FD_IsLoadBearing",
+      "DataTypeId": "autodesk.spec:spec.bool-1.0.0",
+      "GroupTypeId": "autodesk.parameter.group:data-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "Integer",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": null
+    },
+    {
+      "Name": "FD_Manufacturer",
+      "DataTypeId": "autodesk.spec:spec.string-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:data-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": null
+    },
+    {
+      "Name": "FD_Depth",
+      "DataTypeId": "autodesk.spec.aec:length-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
+      "IsInstance": true,
+      "Formula": null,
+      "StorageType": "Double",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": null
+    },
+    {
+      "Name": "FD_Height",
+      "DataTypeId": "autodesk.spec.aec:length-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "Double",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": null
+    },
+    {
+      "Name": "FD_Width",
+      "DataTypeId": "autodesk.spec.aec:length-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "Double",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": null
+    },
+    {
+      "Name": "Type Image",
+      "DataTypeId": "autodesk.spec.reference:image-1.0.0",
+      "GroupTypeId": "autodesk.parameter.group:identityData-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "ElementId",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "ALL_MODEL_TYPE_IMAGE"
+    },
+    {
+      "Name": "Keynote",
+      "DataTypeId": "autodesk.spec:spec.string-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:identityData-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "KEYNOTE_PARAM"
+    },
+    {
+      "Name": "Model",
+      "DataTypeId": "autodesk.spec:spec.string-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:identityData-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "ALL_MODEL_MODEL"
+    },
+    {
+      "Name": "Manufacturer",
+      "DataTypeId": "autodesk.spec:spec.string-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:identityData-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "ALL_MODEL_MANUFACTURER"
+    },
+    {
+      "Name": "Type Comments",
+      "DataTypeId": "autodesk.spec:spec.string-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:identityData-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "ALL_MODEL_TYPE_COMMENTS"
+    },
+    {
+      "Name": "URL",
+      "DataTypeId": "autodesk.spec.string:url-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:identityData-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "ALL_MODEL_URL"
+    },
+    {
+      "Name": "Description",
+      "DataTypeId": "autodesk.spec:spec.string-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:identityData-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "ALL_MODEL_DESCRIPTION"
+    },
+    {
+      "Name": "Assembly Code",
+      "DataTypeId": "autodesk.spec:spec.string-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:identityData-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "UNIFORMAT_CODE"
+    },
+    {
+      "Name": "Cost",
+      "DataTypeId": "autodesk.spec.measurable:currency-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:identityData-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "Double",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "ALL_MODEL_COST"
+    },
+    {
+      "Name": "Type IFC Predefined Type",
+      "DataTypeId": "autodesk.spec:spec.string-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:ifc-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "IFC_EXPORT_PREDEFINEDTYPE_TYPE"
+    },
+    {
+      "Name": "Export Type to IFC As",
+      "DataTypeId": "autodesk.spec:spec.string-2.0.0",
+      "GroupTypeId": "autodesk.parameter.group:ifc-1.0.0",
+      "IsInstance": false,
+      "Formula": null,
+      "StorageType": "String",
+      "IsShared": false,
+      "SharedGuid": null,
+      "BuiltInId": "IFC_EXPORT_ELEMENT_TYPE_AS"
+    }
+  ],
+  "Types": [
+    {
+      "Name": "Large",
+      "Values": {
+        "Default Elevation": {
+          "AsDouble": 0.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "0' - 0\""
+        },
+        "FD_Cost": {
+          "AsDouble": 30.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "30.000000"
+        },
+        "FD_IsLoadBearing": {
+          "AsDouble": null,
+          "AsInteger": 1,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "1"
+        },
+        "FD_Manufacturer": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Acme",
+          "AsElementId": null,
+          "Display": "Acme"
+        },
+        "FD_Depth": {
+          "AsDouble": 1.5,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "1' - 6\""
+        },
+        "FD_Height": {
+          "AsDouble": 6.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "6' - 0\""
+        },
+        "FD_Width": {
+          "AsDouble": 3.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "3' - 0\""
+        },
+        "Type Image": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Keynote": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Model": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Manufacturer": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Type Comments": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "URL": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Description": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Assembly Code": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Cost": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Type IFC Predefined Type": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Export Type to IFC As": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        }
+      }
+    },
+    {
+      "Name": "Small",
+      "Values": {
+        "Default Elevation": {
+          "AsDouble": 0.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "0' - 0\""
+        },
+        "FD_Cost": {
+          "AsDouble": 10.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "10.000000"
+        },
+        "FD_IsLoadBearing": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "0"
+        },
+        "FD_Manufacturer": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Acme",
+          "AsElementId": null,
+          "Display": "Acme"
+        },
+        "FD_Depth": {
+          "AsDouble": 0.5,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "0' - 6\""
+        },
+        "FD_Height": {
+          "AsDouble": 2.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "2' - 0\""
+        },
+        "FD_Width": {
+          "AsDouble": 1.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "1' - 0\""
+        },
+        "Type Image": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Keynote": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Model": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Manufacturer": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Type Comments": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "URL": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Description": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Assembly Code": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Cost": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Type IFC Predefined Type": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Export Type to IFC As": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        }
+      }
+    },
+    {
+      "Name": "Medium",
+      "Values": {
+        "Default Elevation": {
+          "AsDouble": 0.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "0' - 0\""
+        },
+        "FD_Cost": {
+          "AsDouble": 20.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "20.000000"
+        },
+        "FD_IsLoadBearing": {
+          "AsDouble": null,
+          "AsInteger": 1,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "1"
+        },
+        "FD_Manufacturer": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Acme",
+          "AsElementId": null,
+          "Display": "Acme"
+        },
+        "FD_Depth": {
+          "AsDouble": 1.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "1' - 0\""
+        },
+        "FD_Height": {
+          "AsDouble": 4.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "4' - 0\""
+        },
+        "FD_Width": {
+          "AsDouble": 2.0,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "2' - 0\""
+        },
+        "Type Image": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Keynote": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Model": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Manufacturer": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Type Comments": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "URL": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Description": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Assembly Code": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Cost": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Type IFC Predefined Type": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Export Type to IFC As": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        }
+      }
+    }
+  ],
+  "Elements": [
+    {
+      "Category": "Material",
+      "Name": "Default",
+      "UniqueId": "2d8cd686-679b-486d-ba8a-47493d4dad3c-000000ee",
+      "Values": {
+        "Color": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "127 127 127",
+          "AsElementId": null,
+          "Display": "127 127 127"
+        },
+        "Transparency": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "0"
+        },
+        "Shininess": {
+          "AsDouble": null,
+          "AsInteger": 64,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "64"
+        },
+        "Smoothness": {
+          "AsDouble": null,
+          "AsInteger": 50,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "50"
+        },
+        "Material Class": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Miscellaneous",
+          "AsElementId": null,
+          "Display": "Miscellaneous"
+        },
+        "Material Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Miscellaneous",
+          "AsElementId": null,
+          "Display": "Miscellaneous"
+        },
+        "Use Render Appearance": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Appearance Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "2232",
+          "Display": "AppearanceAssetElement \"Default (1)\" (2232)"
+        },
+        "Structural Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Thermal Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        }
+      },
+      "Associations": {}
+    },
+    {
+      "Category": "Material",
+      "Name": "Default Roof",
+      "UniqueId": "2d8cd686-679b-486d-ba8a-47493d4dad3c-000000ef",
+      "Values": {
+        "Color": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "0 127 0",
+          "AsElementId": null,
+          "Display": "0 127 0"
+        },
+        "Transparency": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "0"
+        },
+        "Shininess": {
+          "AsDouble": null,
+          "AsInteger": 64,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "64"
+        },
+        "Smoothness": {
+          "AsDouble": null,
+          "AsInteger": 50,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "50"
+        },
+        "Material Class": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Miscellaneous",
+          "AsElementId": null,
+          "Display": "Miscellaneous"
+        },
+        "Material Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Miscellaneous",
+          "AsElementId": null,
+          "Display": "Miscellaneous"
+        },
+        "Use Render Appearance": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Appearance Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "2233",
+          "Display": "AppearanceAssetElement \"Default Roof\" (2233)"
+        },
+        "Structural Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Thermal Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        }
+      },
+      "Associations": {}
+    },
+    {
+      "Category": "Material",
+      "Name": "Default Wall",
+      "UniqueId": "2d8cd686-679b-486d-ba8a-47493d4dad3c-000000f0",
+      "Values": {
+        "Color": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "127 127 127",
+          "AsElementId": null,
+          "Display": "127 127 127"
+        },
+        "Transparency": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "0"
+        },
+        "Shininess": {
+          "AsDouble": null,
+          "AsInteger": 64,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "64"
+        },
+        "Smoothness": {
+          "AsDouble": null,
+          "AsInteger": 50,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "50"
+        },
+        "Material Class": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Miscellaneous",
+          "AsElementId": null,
+          "Display": "Miscellaneous"
+        },
+        "Material Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Miscellaneous",
+          "AsElementId": null,
+          "Display": "Miscellaneous"
+        },
+        "Use Render Appearance": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Appearance Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "2234",
+          "Display": "AppearanceAssetElement \"Default Wall\" (2234)"
+        },
+        "Structural Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Thermal Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        }
+      },
+      "Associations": {}
+    },
+    {
+      "Category": "Material",
+      "Name": "Glass",
+      "UniqueId": "2d8cd686-679b-486d-ba8a-47493d4dad3c-000000f1",
+      "Values": {
+        "Color": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "0 0 255",
+          "AsElementId": null,
+          "Display": "0 0 255"
+        },
+        "Transparency": {
+          "AsDouble": null,
+          "AsInteger": 75,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "75"
+        },
+        "Shininess": {
+          "AsDouble": null,
+          "AsInteger": 64,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "64"
+        },
+        "Smoothness": {
+          "AsDouble": null,
+          "AsInteger": 50,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "50"
+        },
+        "Material Class": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Glass",
+          "AsElementId": null,
+          "Display": "Glass"
+        },
+        "Material Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Glass",
+          "AsElementId": null,
+          "Display": "Glass"
+        },
+        "Use Render Appearance": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Appearance Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "2235",
+          "Display": "AppearanceAssetElement \"Glass (1)\" (2235)"
+        },
+        "Structural Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Thermal Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        }
+      },
+      "Associations": {}
+    },
+    {
+      "Category": "Material",
+      "Name": "Poche",
+      "UniqueId": "9916c07c-fd79-443c-94f5-2d2c05deb537-000004c7",
+      "Values": {
+        "Color": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "0 0 255",
+          "AsElementId": null,
+          "Display": "0 0 255"
+        },
+        "Transparency": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "0"
+        },
+        "Shininess": {
+          "AsDouble": null,
+          "AsInteger": 64,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "64"
+        },
+        "Smoothness": {
+          "AsDouble": null,
+          "AsInteger": 50,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "50"
+        },
+        "Material Class": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "System",
+          "AsElementId": null,
+          "Display": "System"
+        },
+        "Material Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "System",
+          "AsElementId": null,
+          "Display": "System"
+        },
+        "Use Render Appearance": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Appearance Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "2236",
+          "Display": "AppearanceAssetElement \"Poche\" (2236)"
+        },
+        "Structural Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Thermal Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        }
+      },
+      "Associations": {}
+    },
+    {
+      "Category": "Material",
+      "Name": "Default Light Source",
+      "UniqueId": "08a58c2a-d2be-414b-9f3e-b19a4ebcacb5-00000759",
+      "Values": {
+        "Color": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "255 255 0",
+          "AsElementId": null,
+          "Display": "255 255 0"
+        },
+        "Transparency": {
+          "AsDouble": null,
+          "AsInteger": 75,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "75"
+        },
+        "Shininess": {
+          "AsDouble": null,
+          "AsInteger": 64,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "64"
+        },
+        "Smoothness": {
+          "AsDouble": null,
+          "AsInteger": 50,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "50"
+        },
+        "Material Class": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "System",
+          "AsElementId": null,
+          "Display": "System"
+        },
+        "Material Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "System",
+          "AsElementId": null,
+          "Display": "System"
+        },
+        "Use Render Appearance": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Appearance Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "2237",
+          "Display": "AppearanceAssetElement \"Default Light Source\" (2237)"
+        },
+        "Structural Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Thermal Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        }
+      },
+      "Associations": {}
+    },
+    {
+      "Category": "Material",
+      "Name": "Analytical Panels",
+      "UniqueId": "e762c8d3-f8cf-4940-ae3c-36f065102cf7-00000b2d",
+      "Values": {
+        "Color": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "251 197 153",
+          "AsElementId": null,
+          "Display": "251 197 153"
+        },
+        "Transparency": {
+          "AsDouble": null,
+          "AsInteger": 50,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "50"
+        },
+        "Shininess": {
+          "AsDouble": null,
+          "AsInteger": 64,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "64"
+        },
+        "Smoothness": {
+          "AsDouble": null,
+          "AsInteger": 50,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "50"
+        },
+        "Material Class": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Unassigned",
+          "AsElementId": null,
+          "Display": "Unassigned"
+        },
+        "Material Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Unassigned",
+          "AsElementId": null,
+          "Display": "Unassigned"
+        },
+        "Use Render Appearance": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Appearance Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "2862",
+          "Display": "AppearanceAssetElement \"Analytical Panels\" (2862)"
+        },
+        "Structural Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Thermal Asset": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Surface Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Foreground Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        },
+        "Cut Background Pattern": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": null
+        }
+      },
+      "Associations": {}
+    },
+    {
+      "Category": "Reference Plane",
+      "Name": "Center (Front/Back)",
+      "UniqueId": "b6735d75-895e-11d3-a7e4-00105aa73639-0000002e",
+      "Values": {
+        "Origin": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(0, -2.765599164608612E-14, 0)",
+          "AsElementId": null,
+          "Display": "(0, -2.765599164608612E-14, 0)"
+        },
+        "Normal": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(0, -1, -1.382799582304306E-14)",
+          "AsElementId": null,
+          "Display": "(0, -1, -1.382799582304306E-14)"
+        },
+        "Extent Start": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(5, 0, -2)",
+          "AsElementId": null,
+          "Display": "(5, 0, -2)"
+        },
+        "Extent End": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(-5, 0, -2)",
+          "AsElementId": null,
+          "Display": "(-5, 0, -2)"
+        },
+        "Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-2000530",
+          "Display": "-2000530"
+        },
+        "Design Option": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": "-1"
+        },
+        "Scope Box": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": "None"
+        },
+        "Name": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Center (Front/Back)",
+          "AsElementId": null,
+          "Display": "Center (Front/Back)"
+        },
+        "Subcategory": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-2000530",
+          "Display": "-2000530"
+        },
+        "Wall Closure": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Is Reference": {
+          "AsDouble": null,
+          "AsInteger": 4,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "Center (Front/Back)"
+        },
+        "Defines Origin": {
+          "AsDouble": null,
+          "AsInteger": 1,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "Yes"
+        },
+        "Family Name": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Type Name": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        }
+      },
+      "Associations": {}
+    },
+    {
+      "Category": "Reference Plane",
+      "Name": "Reference Plane",
+      "UniqueId": "b6735d75-895e-11d3-a7e4-00105aa73639-0000002f",
+      "Values": {
+        "Origin": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(1.4210854715202004E-14, 6.2172489379008766E-15, -6.137491269689685E-15)",
+          "AsElementId": null,
+          "Display": "(1.4210854715202004E-14, 6.2172489379008766E-15, -6.137491269689685E-15)"
+        },
+        "Normal": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(-1.2419827854319071E-16, -6.7875947383744017E-15, 1)",
+          "AsElementId": null,
+          "Display": "(-1.2419827854319071E-16, -6.7875947383744017E-15, 1)"
+        },
+        "Extent Start": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(5.4454507495136353, -6.6423607081427809, -5.0546828253683215E-14)",
+          "AsElementId": null,
+          "Display": "(5.4454507495136353, -6.6423607081427809, -5.0546828253683215E-14)"
+        },
+        "Extent End": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(-5, -6.6423607081427809, -5.1844135255380487E-14)",
+          "AsElementId": null,
+          "Display": "(-5, -6.6423607081427809, -5.1844135255380487E-14)"
+        },
+        "Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-2000530",
+          "Display": "-2000530"
+        },
+        "Design Option": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": "-1"
+        },
+        "Scope Box": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": "None"
+        },
+        "Name": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "",
+          "AsElementId": null,
+          "Display": ""
+        },
+        "Subcategory": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-2000530",
+          "Display": "-2000530"
+        },
+        "Wall Closure": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Is Reference": {
+          "AsDouble": null,
+          "AsInteger": 12,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "Not a Reference"
+        },
+        "Defines Origin": {
+          "AsDouble": null,
+          "AsInteger": 1,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "Yes"
+        },
+        "Family Name": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Type Name": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        }
+      },
+      "Associations": {}
+    },
+    {
+      "Category": "Reference Plane",
+      "Name": "Center (Left/Right)",
+      "UniqueId": "b6735d75-895e-11d3-a7e4-00105aa73639-00000030",
+      "Values": {
+        "Origin": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(2.0550564288485118E-14, 0, 0)",
+          "AsElementId": null,
+          "Display": "(2.0550564288485118E-14, 0, 0)"
+        },
+        "Normal": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(1, 0, -1.0275282144242559E-14)",
+          "AsElementId": null,
+          "Display": "(1, 0, -1.0275282144242559E-14)"
+        },
+        "Extent Start": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(0, 5, -2)",
+          "AsElementId": null,
+          "Display": "(0, 5, -2)"
+        },
+        "Extent End": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "(0, -5, -2)",
+          "AsElementId": null,
+          "Display": "(0, -5, -2)"
+        },
+        "Category": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-2000530",
+          "Display": "-2000530"
+        },
+        "Design Option": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": "-1"
+        },
+        "Scope Box": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-1",
+          "Display": "None"
+        },
+        "Name": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": "Center (Left/Right)",
+          "AsElementId": null,
+          "Display": "Center (Left/Right)"
+        },
+        "Subcategory": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": "-2000530",
+          "Display": "-2000530"
+        },
+        "Wall Closure": {
+          "AsDouble": null,
+          "AsInteger": 0,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "No"
+        },
+        "Is Reference": {
+          "AsDouble": null,
+          "AsInteger": 1,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "Center (Left/Right)"
+        },
+        "Defines Origin": {
+          "AsDouble": null,
+          "AsInteger": 1,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": "Yes"
+        },
+        "Family Name": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        },
+        "Type Name": {
+          "AsDouble": null,
+          "AsInteger": null,
+          "AsString": null,
+          "AsElementId": null,
+          "Display": null
+        }
+      },
+      "Associations": {}
+    }
+  ],
+  "Dimensions": [
+    {
+      "UniqueId": "a2643537-cecb-4aca-993e-1d1d83cdd4d2-000007f1",
+      "Kind": "Alignment",
+      "StyleType": "Linear",
+      "Label": null,
+      "IsLocked": true,
+      "AreSegmentsEqual": false,
+      "SegmentCount": 0,
+      "Value": null,
+      "ValueString": null,
+      "Endpoints": [
+        {
+          "StableReference": "b6735d75-895e-11d3-a7e4-00105aa73639-0000002f:0:SURFACE",
+          "ElementUniqueId": "b6735d75-895e-11d3-a7e4-00105aa73639-0000002f",
+          "ElementName": "Reference Plane",
+          "ElementCategory": "Reference Planes",
+          "ReferenceType": "REFERENCE_TYPE_SURFACE"
+        },
+        {
+          "StableReference": "b6735d75-895e-11d3-a7e4-00105aa73639-00000015:0:SURFACE",
+          "ElementUniqueId": "b6735d75-895e-11d3-a7e4-00105aa73639-00000015",
+          "ElementName": "Ref. Level",
+          "ElementCategory": "Levels",
+          "ReferenceType": "REFERENCE_TYPE_SURFACE"
+        }
+      ]
+    }
+  ]
+}

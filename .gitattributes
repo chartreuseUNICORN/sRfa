@@ -13,6 +13,15 @@
 *.md    text eol=lf
 *.ps1   text eol=lf
 
+# Captured artifacts are evidence, not source. Preserve their bytes exactly: `-text` disables
+# eol conversion in both directions, so nothing here is rewritten on commit or checkout.
+# This matters in both directions:
+#   - forge manifests are LF with a trailing LF, and the determinism tests assert that;
+#   - legacy .famref.json captures are CRLF with NO trailing newline (Newtonsoft
+#     Formatting.Indented on Windows), and normalising them to LF would silently alter
+#     the very files that prove the legacy readers still work.
+tests/**/TestData/** -text
+
 # Binary — never touch.
 *.rfa   binary
 *.rvt   binary

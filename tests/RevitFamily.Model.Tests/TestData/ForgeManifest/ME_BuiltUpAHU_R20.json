@@ -1,0 +1,2473 @@
+{
+  "category": "OST_MechanicalEquipment",
+  "categoryId": -2001140,
+  "connectors": [
+    {
+      "direction": "(0.000000000, -1.000000000, 0.000000000)",
+      "domain": "DomainElectrical",
+      "shape": "Invalid",
+      "systemClassification": "Controls"
+    },
+    {
+      "direction": "(0.000000000, -1.000000000, 0.000000000)",
+      "domain": "DomainElectrical",
+      "shape": "Invalid",
+      "systemClassification": "PowerBalanced"
+    },
+    {
+      "direction": "(0.000000000, 0.000000000, 1.000000000)",
+      "domain": "DomainHvac",
+      "shape": "Rectangular",
+      "systemClassification": "SupplyAir"
+    },
+    {
+      "direction": "(0.000000000, -1.000000000, 0.000000000)",
+      "domain": "DomainPiping",
+      "shape": "Round",
+      "systemClassification": "SupplyHydronic"
+    },
+    {
+      "direction": "(0.000000000, -1.000000000, 0.000000000)",
+      "domain": "DomainPiping",
+      "shape": "Round",
+      "systemClassification": "ReturnHydronic"
+    },
+    {
+      "direction": "(0.000000000, -1.000000000, 0.000000000)",
+      "domain": "DomainPiping",
+      "shape": "Round",
+      "systemClassification": "SupplyHydronic"
+    },
+    {
+      "direction": "(0.000000000, -1.000000000, 0.000000000)",
+      "domain": "DomainPiping",
+      "shape": "Round",
+      "systemClassification": "ReturnHydronic"
+    },
+    {
+      "direction": "(0.000000000, -1.000000000, 0.000000000)",
+      "domain": "DomainPiping",
+      "shape": "Round",
+      "systemClassification": "SupplyHydronic"
+    },
+    {
+      "direction": "(0.000000000, -1.000000000, 0.000000000)",
+      "domain": "DomainPiping",
+      "shape": "Round",
+      "systemClassification": "ReturnHydronic"
+    }
+  ],
+  "familyName": "ME_BuiltUpAHU_R20",
+  "filePath": "C:\\Users\\mattycakes\\source\\repos\\vibe-coding\\RevitForge\\vault\\families\\ME_BuiltUpAHU_R20\\ME_BuiltUpAHU_R20.rfa",
+  "nestedFamilies": [
+    {
+      "category": "Mechanical Equipment",
+      "name": ""
+    },
+    {
+      "category": "Level Heads",
+      "name": "Level Head - Upgrade"
+    },
+    {
+      "category": "Mechanical Equipment",
+      "name": "MDSK_AccessSection"
+    },
+    {
+      "category": "Mechanical Equipment",
+      "name": "MDSK_Economizer"
+    },
+    {
+      "category": "Mechanical Equipment",
+      "name": "MDSK_FanSection"
+    },
+    {
+      "category": "Mechanical Equipment",
+      "name": "MDSK_FilterSection"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Head - Min"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Tail - Upgrade"
+    },
+    {
+      "category": "Generic Models",
+      "name": "_MDKS_ControlModule"
+    },
+    {
+      "category": "Generic Models",
+      "name": "_MDKS_ControlPoint"
+    },
+    {
+      "category": "Generic Models",
+      "name": "_MDSK_Clearance"
+    },
+    {
+      "category": "Mechanical Equipment",
+      "name": "_MDSK_FanSection"
+    },
+    {
+      "category": "Mechanical Equipment",
+      "name": "_MDSK_HydronicCoil"
+    },
+    {
+      "category": "Mechanical Equipment",
+      "name": "_MDSK_RefrigerantCoil_R20"
+    }
+  ],
+  "parameters": [
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Airflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "3b152f3b-165e-4fb5-9722-7f98f0280eed",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "AirflowVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "fd36801c-fe65-41ee-83de-b6a50a49f149",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Airflow_OutsideAir",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "2b6f1097-32f8-4124-9637-0172014104a0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:apparentPower-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ApparentLoad",
+      "parameterGroup": "autodesk.parameter.group:electricalLoads-1.0.0",
+      "sharedParameterGuid": "622a3a14-fd84-4811-83f8-1e1e1647268c",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Assembly Code",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "a4a71d65-98ff-466f-9c70-d8d281aae297",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.Area",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "9f4c93f0-6910-4963-a094-5361117ed743",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.AssetIdentifier",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "929089af-bc2a-48a4-87f1-2c806908b2d6",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.BarCode",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "bbd6ef8a-38ad-447f-87ed-7860a898fc77",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.Description",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "337a60e5-9cd3-4c14-9c88-b75be7be2c49",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.InstallationDate",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "633107f9-20e6-498a-ad57-f0923368e66c",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.Length",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "c78c9c36-d89a-4ee2-8040-0ca48ab3dcd1",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.Name",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "062ea58a-811b-46d0-b349-d78422566f37",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.SerialNumber",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "db949116-a361-4876-be1d-fe82769fc860",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.Space",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "fea46332-2c3d-474b-9016-b1d649d76184",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.TagNumber",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "50740261-fc5c-42cb-b5cf-22bfcdae0d6d",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Component.WarrantyStartDate",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "d047f844-9187-4682-86ae-7deae256b2e8",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.CreatedBy",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "fc95531f-3d82-40c6-b03f-c6a7cf97b828",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.CreatedOn",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "4b888e29-dfb5-4b06-a270-9d59c62e6077",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.ExternalIdentifier",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "bc1ccde3-5d86-42eb-ae1f-8344f730fa26",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "1691beae-d724-4a70-b6f6-7abd114e9dda",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.AccessibilityPerformance",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "801d88c6-ece7-4adc-873b-ff124dc0bdd1",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Area",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "782e69f8-f233-4f32-aaf5-d32f051be5c9",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.AssetType",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "07070fc8-cebf-4526-be91-a23ffc60d11c",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Category",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "a9c784b7-821d-48b2-9762-c0095c21175e",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.CodePerformance",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "af89e628-dddb-48d2-b7e2-0c43a1caf695",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Color",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "5414df3b-cfb4-40f2-813c-a5c129c0c480",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Constituents",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "6c276cf6-7322-4358-8ca4-ec6ba087a054",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.CreatedBy",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "8c2253a5-2cca-464a-8333-931ec0f901a9",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.CreatedOn",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "3303f7c7-2794-497c-9def-9e9dffb04a8d",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Description",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "3ba1c328-0955-4f6c-9ab7-b873fa9edeb9",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.DurationUnit",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "cc970df4-7803-4137-821f-67097616cab2",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.ExpectedLife",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "bd55d52a-207a-4d1e-a5e6-646e00f0e000",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.ExternalIdentifier",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "10379ec8-1116-4691-8ee6-5613c37bc09a",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Features",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "ec4d89ad-ea93-48a9-a316-a4dd30008dbe",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Finish",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "941e36f0-8489-4b4b-83c4-8627d34b3e7e",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Grade",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "46ffbc2b-2ebe-414c-ad61-af8c8234eb8c",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Length",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "3eae11c6-307f-43b0-b531-bb1bb36c9d2b",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Manufacturer",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "c62f2c43-d4cc-4584-97c7-1b93631821c4",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Material",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "bee6f6de-2bf7-461a-9674-13bf26b8d77e",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.ModelNumber",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "2b53b174-9fda-4289-9afd-acce150c61ea",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.ModelReference",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "bb9e03c7-88da-41d3-bf7a-6eecde3fc96e",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Name",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "dcc3dc6b-e03d-40cc-ba11-9fc195ff6b00",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.NominalHeight",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "caa9614f-7d1f-4b17-a17f-afd8e32c4fa8",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.NominalLength",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "a2c6cddc-fb59-41ca-8181-35d4a9891b07",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.NominalWidth",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "e38edaff-5c38-40fa-91f7-f706c026d4d6",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.measurable:currency-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.ReplacementCost",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "48d7460a-ec9f-43a3-b051-6192aacf722a",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Shape",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "a7d6726f-8690-45fb-8f3c-dd780afc494f",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.Size",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "5486dd17-cd5d-4233-ae36-ac8f8965c838",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.SustainabilityPerformance",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "16c06d3d-838a-4049-bafe-5484bc1c6815",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.WarrantyDescription",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "8bea5d8e-7168-416e-af6e-28282a95ace1",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.WarrantyDurationLabor",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "e6b55f84-7e43-4ed3-8670-025ea5470ea9",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.WarrantyDurationParts",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "0b029313-5040-4cc0-9f53-6cd3ea6ae189",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.WarrantyDurationUnit",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "7e853141-e2bc-4ed9-b67a-220429bb19ce",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.WarrantyGuarantorLabor",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "5e233065-a501-4b75-befd-73ae95e29807",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "COBie.Type.WarrantyGuarantorParts",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0",
+      "sharedParameterGuid": "ca1c1731-b3c4-4c35-a9fe-06cf78d28270",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:temperatureDifference-2.0.0",
+      "formula": "LeavingWaterTemp - EnteringWaterTemp",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "CoolingWaterDeltaT",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "03ad18df-dfa4-4803-ab38-93c3ec248875",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.measurable:currency-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Cost",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Default Elevation",
+      "parameterGroup": "autodesk.parameter.group:constraints-1.0.0",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Description",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.int64-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ElectricPhase",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0",
+      "sharedParameterGuid": "9b47f9fa-c805-426b-bb94-3bc786a931e3",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "EnteringAirDryBulb",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "c4d51f7b-d863-425b-be54-7849dc9d65f2",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "EnteringAirDryBulb_EnteringApparatus",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "1c197578-3a47-4bdf-98af-fd6123fe741c",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "EnteringAirWetBulb",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "733c4aa2-5b72-4211-92c3-f4f338d0d0ed",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "EnteringAirWetBulb_EnteringApparatus",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "64b3c5fc-8d40-4f52-a8e6-bd0219096499",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "EnteringWaterTemp",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "3c6aa783-4672-4174-a309-8cdff89e56d4",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Export Type to IFC As",
+      "parameterGroup": "autodesk.parameter.group:ifc-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:pressure-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "ExternalStaticPressure",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "9763880f-dc58-46a7-86c1-c7132b970adb",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:heatingLoad-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "HeatingCapacity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalLoads-1.0.0",
+      "sharedParameterGuid": "e332cbd1-d54a-44fd-8f24-6998655ec925",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Keynote",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "LeavingAirDryBulb",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "f452ac07-6199-44d2-84f0-ea3010751c63",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "LeavingAirDryBulb_EnteringApparatus",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "d63edbe6-db01-4fb3-8bff-2b6ce62c2565",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "LeavingAirWetBulb",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
+      "sharedParameterGuid": "5a5c26c4-103b-4d52-8241-c2d6b7b50431",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "LeavingAirWetBulb_EnteringApparatus",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "fc311842-9e89-4a34-9483-d62c7ad9b22e",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:temperature-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "LeavingWaterTemp",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "a980836f-ea5e-45cf-b41e-7e24d16443f3",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Manufacturer",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Model",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:numberOfPoles-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "NumberOfPoles",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0",
+      "sharedParameterGuid": "9b847d29-3372-44db-ae23-369b3376f777",
+      "storageType": "Integer"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "OutletHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "45b9291b-9895-4f55-9f0e-de130a866814",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "OutletWidth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "f2014391-9365-4b9b-a028-d2f2d01902aa",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:pipeSize-2.0.0",
+      "formula": "if(WaterFlowRate_Cooling < 0.48 CFM, 3/4\", if(WaterFlowRate_Cooling < 0.95 CFM, 1\", if(WaterFlowRate_Cooling < 1.88 CFM, 1 1/4\", if(WaterFlowRate_Cooling < 2.95 CFM, 1 1/2\", if(WaterFlowRate_Cooling < 5.35 CFM, 2\", if(WaterFlowRate_Cooling < 8.69 CFM, 2 1/2\", if(WaterFlowRate_Cooling < 14.7 CFM, 3\", if(WaterFlowRate_Cooling < 33.42 CFM, 4\", if(WaterFlowRate_Cooling < 100.26 CFM, 6\", 8\")))))))))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "PipeDiameter",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "ed295c2e-0897-46d7-b598-e323b369c071",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "PipeSize_PreHeat",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "5e4cb8c2-0742-433f-b9d9-e4f9ac9bb59d",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:coolingLoad-2.0.0",
+      "formula": "abs(conv_Qdot * (1.08 * cool_Q * (cool_LA_Tdb - cool_EA_Tdb)))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "SensibleCoolingCapacity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalLoads-1.0.0",
+      "sharedParameterGuid": "394acb69-98d8-421e-8755-79a0e7a7205a",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:coolingLoad-2.0.0",
+      "formula": "abs((4.5 * cool_Q * (cool_LA_h - cool_EA_h)) * conv_Qdot)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "TotalCoolingCapacity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalLoads-1.0.0",
+      "sharedParameterGuid": "8da83bff-a651-4ed7-b06d-ef4c59dae798",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type Comments",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type IFC Predefined Type",
+      "parameterGroup": "autodesk.parameter.group:ifc-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.reference:image-1.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "Type Image",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "ElementId"
+    },
+    {
+      "dataType": "autodesk.spec.string:url-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": false,
+      "name": "URL",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:potential-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "Voltage",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0",
+      "sharedParameterGuid": "1f606c96-2dfd-4d9e-8ca7-a7a16e8b546a",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:flow-2.0.0",
+      "formula": "TotalCoolingCapacity / (const_densWater * const_cpWater * (CoolingWaterDeltaT))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "WaterFlowRate_Cooling",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "c5154d66-274c-4d94-9607-15ff09d1ac88",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:flow-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "WaterFlowRate_Heating",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0",
+      "sharedParameterGuid": "1a7dee4a-08cf-4d54-9ec7-05cfca1103b4",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:pressure-2.0.0",
+      "formula": "14.696 in-wg",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "const_Patm",
+      "parameterGroup": "",
+      "sharedParameterGuid": "be3f91d6-1d40-4c42-8ba2-f5e86c5f2787",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.energy:specificHeat-2.0.0",
+      "formula": "1 BTU/(lb·°F)",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "const_cpWater",
+      "parameterGroup": "",
+      "sharedParameterGuid": "0458bcdc-147e-40be-a2ea-9f35bed660ee",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:density-2.0.0",
+      "formula": "62.418 lbm/ft³",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "const_densWater",
+      "parameterGroup": "",
+      "sharedParameterGuid": "a562a956-5559-4d28-afd3-3b5945f837a9",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "formula": "1 CFM",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "conv_CFM",
+      "parameterGroup": "",
+      "sharedParameterGuid": "c3624399-3469-4efc-8faa-d82c858e88e1",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:pressure-2.0.0",
+      "formula": "1 in-wg",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "conv_Press",
+      "parameterGroup": "",
+      "sharedParameterGuid": "35b5fa20-07b7-4318-ab66-c272b554ac22",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:coolingLoad-2.0.0",
+      "formula": "1 Btu/h",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "conv_Qdot",
+      "parameterGroup": "",
+      "sharedParameterGuid": "f7b6ecc2-d3dc-4306-86d4-11d280c0a4d6",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "formula": "1 °F - 0 delta°F",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "conv_T",
+      "parameterGroup": "",
+      "sharedParameterGuid": "49efea9b-e48f-47a1-981b-32d316f96724",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "exp(((-1.044 * 10 ^ 4) / (cool_EA_Twb + 459.67)) + (-1.1295 * 10 ^ 1) + (-2.702 * 10 ^ -2) * (cool_EA_Twb + 459.67) + (1.289 * 10 ^ -5) * (cool_EA_Twb + 459.67) ^ 2 + (-2.4781 * 10 ^ -9) * (cool_EA_Twb + 459.67) ^ 3 + (6.546) * ln(cool_EA_Twb + 459.67))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_EA_Psw",
+      "parameterGroup": "",
+      "sharedParameterGuid": "19b2fa08-bc9a-44b8-bb9e-61cae1f77c7a",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "(EnteringAirDryBulb - 0 °F) / (1 delta°F - 0 delta°F)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_EA_Tdb",
+      "parameterGroup": "",
+      "sharedParameterGuid": "4467739f-0cee-429f-8304-7e91dd1b4020",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "(EnteringAirWetBulb - 0 °F) / (1 delta°F - 0 delta°F)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_EA_Twb",
+      "parameterGroup": "",
+      "sharedParameterGuid": "0a8ab26c-3494-4e28-8823-6815b9ac45ef",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "((1093 - 0.556 * cool_EA_Twb) * cool_EA_Wsw - 0.24 * (cool_EA_Tdb - cool_EA_Twb)) / (1093 + 0.444 * cool_EA_Tdb - cool_EA_Twb)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_EA_W",
+      "parameterGroup": "",
+      "sharedParameterGuid": "20c172c6-3e1e-40b3-be81-34124578b4e7",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "0.62198 * (cool_EA_Psw / ((const_Patm / conv_Press) - cool_EA_Psw))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_EA_Wsw",
+      "parameterGroup": "",
+      "sharedParameterGuid": "8800d698-fbc7-4d35-a26b-e55acca3411e",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "0.24 * cool_EA_Tdb + cool_EA_W * (1061 + 0.444 * cool_EA_Tdb)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_EA_h",
+      "parameterGroup": "",
+      "sharedParameterGuid": "d98d20b6-2b1a-4e4e-9ec0-bceaf7501a00",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "exp((-1.044 * 10 ^ 4) / (cool_LA_Twb + 459.67) + (-1.1295 * 10 ^ 1) + (-2.702 * 10 ^ -2) * (cool_LA_Twb + 459.67) + (1.289 * 10 ^ -5) * (cool_LA_Twb + 459.67) ^ 2 + (-2.4781 * 10 ^ -9) * (cool_LA_Twb + 459.67) ^ 3 + (6.546) * (ln(cool_LA_Twb + 459.67)))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_LA_Psw",
+      "parameterGroup": "",
+      "sharedParameterGuid": "adf8e1a8-18b7-40da-afef-79e2537305d4",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "(LeavingAirDryBulb - 0 °F) / (1 delta°F - 0 delta°F)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_LA_Tdb",
+      "parameterGroup": "",
+      "sharedParameterGuid": "1b91163c-9012-421a-bb91-f622c87f2c12",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "(LeavingAirWetBulb - 0 °F) / (1 delta°F - 0 delta°F)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_LA_Twb",
+      "parameterGroup": "",
+      "sharedParameterGuid": "99aa782b-0d8f-4431-aad9-216d912fe0af",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "((1093 - 0.556 * cool_LA_Twb) * cool_LA_Wsw - 0.24 * (cool_LA_Tdb - cool_LA_Twb)) / (1093 + 0.444 * cool_LA_Tdb - cool_LA_Twb)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_LA_W",
+      "parameterGroup": "",
+      "sharedParameterGuid": "85c2c848-dd2a-44c4-85c4-1aace67fac3e",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "0.62198 * (cool_LA_Psw / ((const_Patm / conv_Press) - cool_LA_Psw))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_LA_Wsw",
+      "parameterGroup": "",
+      "sharedParameterGuid": "266835fc-7568-4cce-97ad-8a30f2315f2e",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "0.24 * cool_LA_Tdb + cool_LA_W * (1061 + 0.444 * cool_LA_Tdb)",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_LA_h",
+      "parameterGroup": "",
+      "sharedParameterGuid": "2364ae53-11fe-45b9-b7b3-1ccc14edd770",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "formula": "Airflow / conv_CFM",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "cool_Q",
+      "parameterGroup": "",
+      "sharedParameterGuid": "e63f5608-5fad-48e2-b3ea-f4031bd472a1",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "dimension_componentLength",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "120aa2bb-3f45-46c2-a75d-4e06d89f44fc",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "dimension_componentWidth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "b0fa5480-ee32-45db-ae11-0350d717f3b2",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "dimension_height",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "cac4d165-8191-4bb6-83b9-ed03b5befb89",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "dimension_length",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "f88b4324-32c2-4b1b-b7e4-a967d8c954e1",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "dimension_width",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "245ed29f-f6dd-43bc-b630-043665969481",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "dimnension_componentHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "7479c245-0e1c-45dd-9288-916a800d58ce",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "identity_equipmentNumber",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "sharedParameterGuid": "8c4b8912-2a43-4605-90f2-97ba717ef438",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "formula": "\"AHU\"",
+      "isInstance": false,
+      "isReporting": false,
+      "isShared": true,
+      "name": "identity_equipmentType",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "sharedParameterGuid": "fc8926c3-4328-4596-ac46-d9aecd1e71f8",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "identity_identificationMark",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0",
+      "sharedParameterGuid": "e4e903d9-2964-4d05-b69c-045ef30afe51",
+      "storageType": "String"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "if(WaterFlowRate_Cooling < 0.48 CFM, 0'  0 3/4\", if(WaterFlowRate_Cooling < 0.95 CFM, 0'  1\", if(WaterFlowRate_Cooling < 1.88 CFM, 0'  1 1/4\", if(WaterFlowRate_Cooling < 2.95 CFM, 0'  1 1/2\", if(WaterFlowRate_Cooling < 5.35 CFM, 0'  2\", if(WaterFlowRate_Cooling < 8.69 CFM, 0'  2 1/2\", if(WaterFlowRate_Cooling < 14.7 CFM, 0'  3\", if(WaterFlowRate_Cooling < 33.42 CFM, 0'  4\", if(WaterFlowRate_Cooling < 100.26 CFM, 0'  6\", 0'  8\")))))))))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "mechanical_pipeSize_cooling",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "496a353e-9ef2-4b2b-8e6e-f55d1a379f87",
+      "storageType": "Double"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "formula": "if(WaterFlowRate_Heating < 0.48 CFM, 0'  0 3/4\", if(WaterFlowRate_Heating < 0.95 CFM, 0'  1\", if(WaterFlowRate_Heating < 1.88 CFM, 0'  1 1/4\", if(WaterFlowRate_Heating < 2.95 CFM, 0'  1 1/2\", if(WaterFlowRate_Heating < 5.35 CFM, 0'  2\", if(WaterFlowRate_Heating < 8.69 CFM, 0'  2 1/2\", if(WaterFlowRate_Heating < 14.7 CFM, 0'  3\", if(WaterFlowRate_Heating < 33.42 CFM, 0'  4\", if(WaterFlowRate_Heating < 100.26 CFM, 0'  6\", 0'  8\")))))))))",
+      "isInstance": true,
+      "isReporting": false,
+      "isShared": true,
+      "name": "mechanical_pipeSize_heating",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0",
+      "sharedParameterGuid": "e5e388cd-9386-4093-baf4-541711580d96",
+      "storageType": "Double"
+    }
+  ],
+  "schemaVersion": "0.1.0",
+  "sharedParameters": [
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "3b152f3b-165e-4fb5-9722-7f98f0280eed",
+      "name": "Airflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "guid": "fd36801c-fe65-41ee-83de-b6a50a49f149",
+      "name": "AirflowVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "2b6f1097-32f8-4124-9637-0172014104a0",
+      "name": "Airflow_OutsideAir",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:apparentPower-2.0.0",
+      "guid": "622a3a14-fd84-4811-83f8-1e1e1647268c",
+      "name": "ApparentLoad",
+      "parameterGroup": "autodesk.parameter.group:electricalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "guid": "a4a71d65-98ff-466f-9c70-d8d281aae297",
+      "name": "COBie",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "guid": "9f4c93f0-6910-4963-a094-5361117ed743",
+      "name": "COBie.Component.Area",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "929089af-bc2a-48a4-87f1-2c806908b2d6",
+      "name": "COBie.Component.AssetIdentifier",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "bbd6ef8a-38ad-447f-87ed-7860a898fc77",
+      "name": "COBie.Component.BarCode",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "337a60e5-9cd3-4c14-9c88-b75be7be2c49",
+      "name": "COBie.Component.Description",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "633107f9-20e6-498a-ad57-f0923368e66c",
+      "name": "COBie.Component.InstallationDate",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "c78c9c36-d89a-4ee2-8040-0ca48ab3dcd1",
+      "name": "COBie.Component.Length",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "062ea58a-811b-46d0-b349-d78422566f37",
+      "name": "COBie.Component.Name",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "db949116-a361-4876-be1d-fe82769fc860",
+      "name": "COBie.Component.SerialNumber",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "fea46332-2c3d-474b-9016-b1d649d76184",
+      "name": "COBie.Component.Space",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "50740261-fc5c-42cb-b5cf-22bfcdae0d6d",
+      "name": "COBie.Component.TagNumber",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "d047f844-9187-4682-86ae-7deae256b2e8",
+      "name": "COBie.Component.WarrantyStartDate",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "fc95531f-3d82-40c6-b03f-c6a7cf97b828",
+      "name": "COBie.CreatedBy",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "4b888e29-dfb5-4b06-a270-9d59c62e6077",
+      "name": "COBie.CreatedOn",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "bc1ccde3-5d86-42eb-ae1f-8344f730fa26",
+      "name": "COBie.ExternalIdentifier",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "guid": "1691beae-d724-4a70-b6f6-7abd114e9dda",
+      "name": "COBie.Type",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "801d88c6-ece7-4adc-873b-ff124dc0bdd1",
+      "name": "COBie.Type.AccessibilityPerformance",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "guid": "782e69f8-f233-4f32-aaf5-d32f051be5c9",
+      "name": "COBie.Type.Area",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "07070fc8-cebf-4526-be91-a23ffc60d11c",
+      "name": "COBie.Type.AssetType",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "a9c784b7-821d-48b2-9762-c0095c21175e",
+      "name": "COBie.Type.Category",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "af89e628-dddb-48d2-b7e2-0c43a1caf695",
+      "name": "COBie.Type.CodePerformance",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "5414df3b-cfb4-40f2-813c-a5c129c0c480",
+      "name": "COBie.Type.Color",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "6c276cf6-7322-4358-8ca4-ec6ba087a054",
+      "name": "COBie.Type.Constituents",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "8c2253a5-2cca-464a-8333-931ec0f901a9",
+      "name": "COBie.Type.CreatedBy",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "3303f7c7-2794-497c-9def-9e9dffb04a8d",
+      "name": "COBie.Type.CreatedOn",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "3ba1c328-0955-4f6c-9ab7-b873fa9edeb9",
+      "name": "COBie.Type.Description",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "cc970df4-7803-4137-821f-67097616cab2",
+      "name": "COBie.Type.DurationUnit",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "bd55d52a-207a-4d1e-a5e6-646e00f0e000",
+      "name": "COBie.Type.ExpectedLife",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "10379ec8-1116-4691-8ee6-5613c37bc09a",
+      "name": "COBie.Type.ExternalIdentifier",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "ec4d89ad-ea93-48a9-a316-a4dd30008dbe",
+      "name": "COBie.Type.Features",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "941e36f0-8489-4b4b-83c4-8627d34b3e7e",
+      "name": "COBie.Type.Finish",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "46ffbc2b-2ebe-414c-ad61-af8c8234eb8c",
+      "name": "COBie.Type.Grade",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "3eae11c6-307f-43b0-b531-bb1bb36c9d2b",
+      "name": "COBie.Type.Length",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "c62f2c43-d4cc-4584-97c7-1b93631821c4",
+      "name": "COBie.Type.Manufacturer",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "bee6f6de-2bf7-461a-9674-13bf26b8d77e",
+      "name": "COBie.Type.Material",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "2b53b174-9fda-4289-9afd-acce150c61ea",
+      "name": "COBie.Type.ModelNumber",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "bb9e03c7-88da-41d3-bf7a-6eecde3fc96e",
+      "name": "COBie.Type.ModelReference",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "dcc3dc6b-e03d-40cc-ba11-9fc195ff6b00",
+      "name": "COBie.Type.Name",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "caa9614f-7d1f-4b17-a17f-afd8e32c4fa8",
+      "name": "COBie.Type.NominalHeight",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "a2c6cddc-fb59-41ca-8181-35d4a9891b07",
+      "name": "COBie.Type.NominalLength",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "e38edaff-5c38-40fa-91f7-f706c026d4d6",
+      "name": "COBie.Type.NominalWidth",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.measurable:currency-2.0.0",
+      "guid": "48d7460a-ec9f-43a3-b051-6192aacf722a",
+      "name": "COBie.Type.ReplacementCost",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "a7d6726f-8690-45fb-8f3c-dd780afc494f",
+      "name": "COBie.Type.Shape",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "5486dd17-cd5d-4233-ae36-ac8f8965c838",
+      "name": "COBie.Type.Size",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "16c06d3d-838a-4049-bafe-5484bc1c6815",
+      "name": "COBie.Type.SustainabilityPerformance",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "8bea5d8e-7168-416e-af6e-28282a95ace1",
+      "name": "COBie.Type.WarrantyDescription",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "e6b55f84-7e43-4ed3-8670-025ea5470ea9",
+      "name": "COBie.Type.WarrantyDurationLabor",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "0b029313-5040-4cc0-9f53-6cd3ea6ae189",
+      "name": "COBie.Type.WarrantyDurationParts",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "7e853141-e2bc-4ed9-b67a-220429bb19ce",
+      "name": "COBie.Type.WarrantyDurationUnit",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "5e233065-a501-4b75-befd-73ae95e29807",
+      "name": "COBie.Type.WarrantyGuarantorLabor",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "ca1c1731-b3c4-4c35-a9fe-06cf78d28270",
+      "name": "COBie.Type.WarrantyGuarantorParts",
+      "parameterGroup": "autodesk.parameter.group:data-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:temperatureDifference-2.0.0",
+      "guid": "03ad18df-dfa4-4803-ab38-93c3ec248875",
+      "name": "CoolingWaterDeltaT",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.int64-2.0.0",
+      "guid": "9b47f9fa-c805-426b-bb94-3bc786a931e3",
+      "name": "ElectricPhase",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "c4d51f7b-d863-425b-be54-7849dc9d65f2",
+      "name": "EnteringAirDryBulb",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "1c197578-3a47-4bdf-98af-fd6123fe741c",
+      "name": "EnteringAirDryBulb_EnteringApparatus",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "733c4aa2-5b72-4211-92c3-f4f338d0d0ed",
+      "name": "EnteringAirWetBulb",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "64b3c5fc-8d40-4f52-a8e6-bd0219096499",
+      "name": "EnteringAirWetBulb_EnteringApparatus",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:temperature-2.0.0",
+      "guid": "3c6aa783-4672-4174-a309-8cdff89e56d4",
+      "name": "EnteringWaterTemp",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:pressure-2.0.0",
+      "guid": "9763880f-dc58-46a7-86c1-c7132b970adb",
+      "name": "ExternalStaticPressure",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:heatingLoad-2.0.0",
+      "guid": "e332cbd1-d54a-44fd-8f24-6998655ec925",
+      "name": "HeatingCapacity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "f452ac07-6199-44d2-84f0-ea3010751c63",
+      "name": "LeavingAirDryBulb",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "d63edbe6-db01-4fb3-8bff-2b6ce62c2565",
+      "name": "LeavingAirDryBulb_EnteringApparatus",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "5a5c26c4-103b-4d52-8241-c2d6b7b50431",
+      "name": "LeavingAirWetBulb",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "fc311842-9e89-4a34-9483-d62c7ad9b22e",
+      "name": "LeavingAirWetBulb_EnteringApparatus",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:temperature-2.0.0",
+      "guid": "a980836f-ea5e-45cf-b41e-7e24d16443f3",
+      "name": "LeavingWaterTemp",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:numberOfPoles-2.0.0",
+      "guid": "9b847d29-3372-44db-ae23-369b3376f777",
+      "name": "NumberOfPoles",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "45b9291b-9895-4f55-9f0e-de130a866814",
+      "name": "OutletHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "f2014391-9365-4b9b-a028-d2f2d01902aa",
+      "name": "OutletWidth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:pipeSize-2.0.0",
+      "guid": "ed295c2e-0897-46d7-b598-e323b369c071",
+      "name": "PipeDiameter",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "5e4cb8c2-0742-433f-b9d9-e4f9ac9bb59d",
+      "name": "PipeSize_PreHeat",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:coolingLoad-2.0.0",
+      "guid": "394acb69-98d8-421e-8755-79a0e7a7205a",
+      "name": "SensibleCoolingCapacity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:coolingLoad-2.0.0",
+      "guid": "8da83bff-a651-4ed7-b06d-ef4c59dae798",
+      "name": "TotalCoolingCapacity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:potential-2.0.0",
+      "guid": "1f606c96-2dfd-4d9e-8ca7-a7a16e8b546a",
+      "name": "Voltage",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:flow-2.0.0",
+      "guid": "c5154d66-274c-4d94-9607-15ff09d1ac88",
+      "name": "WaterFlowRate_Cooling",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:flow-2.0.0",
+      "guid": "1a7dee4a-08cf-4d54-9ec7-05cfca1103b4",
+      "name": "WaterFlowRate_Heating",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:pressure-2.0.0",
+      "guid": "be3f91d6-1d40-4c42-8ba2-f5e86c5f2787",
+      "name": "const_Patm",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec.energy:specificHeat-2.0.0",
+      "guid": "0458bcdc-147e-40be-a2ea-9f35bed660ee",
+      "name": "const_cpWater",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec.piping:density-2.0.0",
+      "guid": "a562a956-5559-4d28-afd3-3b5945f837a9",
+      "name": "const_densWater",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "c3624399-3469-4efc-8faa-d82c858e88e1",
+      "name": "conv_CFM",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:pressure-2.0.0",
+      "guid": "35b5fa20-07b7-4318-ab66-c272b554ac22",
+      "name": "conv_Press",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:coolingLoad-2.0.0",
+      "guid": "f7b6ecc2-d3dc-4306-86d4-11d280c0a4d6",
+      "name": "conv_Qdot",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "49efea9b-e48f-47a1-981b-32d316f96724",
+      "name": "conv_T",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "19b2fa08-bc9a-44b8-bb9e-61cae1f77c7a",
+      "name": "cool_EA_Psw",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "4467739f-0cee-429f-8304-7e91dd1b4020",
+      "name": "cool_EA_Tdb",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "0a8ab26c-3494-4e28-8823-6815b9ac45ef",
+      "name": "cool_EA_Twb",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "20c172c6-3e1e-40b3-be81-34124578b4e7",
+      "name": "cool_EA_W",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "8800d698-fbc7-4d35-a26b-e55acca3411e",
+      "name": "cool_EA_Wsw",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "d98d20b6-2b1a-4e4e-9ec0-bceaf7501a00",
+      "name": "cool_EA_h",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "adf8e1a8-18b7-40da-afef-79e2537305d4",
+      "name": "cool_LA_Psw",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "1b91163c-9012-421a-bb91-f622c87f2c12",
+      "name": "cool_LA_Tdb",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "99aa782b-0d8f-4431-aad9-216d912fe0af",
+      "name": "cool_LA_Twb",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "85c2c848-dd2a-44c4-85c4-1aace67fac3e",
+      "name": "cool_LA_W",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "266835fc-7568-4cce-97ad-8a30f2315f2e",
+      "name": "cool_LA_Wsw",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "2364ae53-11fe-45b9-b7b3-1ccc14edd770",
+      "name": "cool_LA_h",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:number-2.0.0",
+      "guid": "e63f5608-5fad-48e2-b3ea-f4031bd472a1",
+      "name": "cool_Q",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "120aa2bb-3f45-46c2-a75d-4e06d89f44fc",
+      "name": "dimension_componentLength",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "b0fa5480-ee32-45db-ae11-0350d717f3b2",
+      "name": "dimension_componentWidth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "cac4d165-8191-4bb6-83b9-ed03b5befb89",
+      "name": "dimension_height",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "f88b4324-32c2-4b1b-b7e4-a967d8c954e1",
+      "name": "dimension_length",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "245ed29f-f6dd-43bc-b630-043665969481",
+      "name": "dimension_width",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "7479c245-0e1c-45dd-9288-916a800d58ce",
+      "name": "dimnension_componentHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "8c4b8912-2a43-4605-90f2-97ba717ef438",
+      "name": "identity_equipmentNumber",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "fc8926c3-4328-4596-ac46-d9aecd1e71f8",
+      "name": "identity_equipmentType",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "e4e903d9-2964-4d05-b69c-045ef30afe51",
+      "name": "identity_identificationMark",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "496a353e-9ef2-4b2b-8e6e-f55d1a379f87",
+      "name": "mechanical_pipeSize_cooling",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "e5e388cd-9386-4093-baf4-541711580d96",
+      "name": "mechanical_pipeSize_heating",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    }
+  ],
+  "types": [
+    {
+      "name": " ",
+      "parameterValues": {
+        "Airflow": {
+          "doubleValue": 83.333333333333329,
+          "storageType": "Double"
+        },
+        "AirflowVelocity": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "Airflow_OutsideAir": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "ApparentLoad": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "COBie": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "COBie.Component.Area": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "COBie.Component.AssetIdentifier": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Component.BarCode": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Component.Description": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Component.InstallationDate": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Component.Length": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "COBie.Component.Name": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Component.SerialNumber": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Component.Space": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Component.TagNumber": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Component.WarrantyStartDate": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.CreatedBy": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.CreatedOn": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.ExternalIdentifier": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "COBie.Type.AccessibilityPerformance": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Area": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "COBie.Type.AssetType": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Category": {
+          "storageType": "String",
+          "stringValue": "n/a"
+        },
+        "COBie.Type.CodePerformance": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Color": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Constituents": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.CreatedBy": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.CreatedOn": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Description": {
+          "storageType": "String",
+          "stringValue": "MDSK_BuiltUpAHU_ "
+        },
+        "COBie.Type.DurationUnit": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.ExpectedLife": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.ExternalIdentifier": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Features": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Finish": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Grade": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Length": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "COBie.Type.Manufacturer": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Material": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.ModelNumber": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.ModelReference": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Name": {
+          "storageType": "String",
+          "stringValue": "MDSK_BuiltUpAHU"
+        },
+        "COBie.Type.NominalHeight": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "COBie.Type.NominalLength": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "COBie.Type.NominalWidth": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "COBie.Type.ReplacementCost": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "COBie.Type.Shape": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.Size": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.SustainabilityPerformance": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.WarrantyDescription": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.WarrantyDurationLabor": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.WarrantyDurationParts": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.WarrantyDurationUnit": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.WarrantyGuarantorLabor": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "COBie.Type.WarrantyGuarantorParts": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "CoolingWaterDeltaT": {
+          "doubleValue": 5,
+          "storageType": "Double"
+        },
+        "Default Elevation": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "ElectricPhase": {
+          "integerValue": 0,
+          "storageType": "Integer"
+        },
+        "EnteringAirDryBulb": {
+          "doubleValue": 299.81666666666672,
+          "storageType": "Double"
+        },
+        "EnteringAirDryBulb_EnteringApparatus": {
+          "doubleValue": 309.81666666666672,
+          "storageType": "Double"
+        },
+        "EnteringAirWetBulb": {
+          "doubleValue": 288.70555555555563,
+          "storageType": "Double"
+        },
+        "EnteringAirWetBulb_EnteringApparatus": {
+          "doubleValue": 299.81666666666672,
+          "storageType": "Double"
+        },
+        "EnteringWaterTemp": {
+          "doubleValue": 280.37222222222226,
+          "storageType": "Double"
+        },
+        "ExternalStaticPressure": {
+          "doubleValue": 56.884824000000009,
+          "storageType": "Double"
+        },
+        "HeatingCapacity": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "LeavingAirDryBulb": {
+          "doubleValue": 285.92777777777781,
+          "storageType": "Double"
+        },
+        "LeavingAirDryBulb_EnteringApparatus": {
+          "doubleValue": 285.92777777777781,
+          "storageType": "Double"
+        },
+        "LeavingAirWetBulb": {
+          "doubleValue": 285.37222222222226,
+          "storageType": "Double"
+        },
+        "LeavingAirWetBulb_EnteringApparatus": {
+          "doubleValue": 285.37222222222226,
+          "storageType": "Double"
+        },
+        "LeavingWaterTemp": {
+          "doubleValue": 285.37222222222226,
+          "storageType": "Double"
+        },
+        "NumberOfPoles": {
+          "integerValue": 1,
+          "storageType": "Integer"
+        },
+        "OutletHeight": {
+          "doubleValue": 2,
+          "storageType": "Double"
+        },
+        "OutletWidth": {
+          "doubleValue": 2,
+          "storageType": "Double"
+        },
+        "PipeDiameter": {
+          "doubleValue": 0.125,
+          "storageType": "Double"
+        },
+        "PipeSize_PreHeat": {
+          "doubleValue": 0.0625,
+          "storageType": "Double"
+        },
+        "SensibleCoolingCapacity": {
+          "doubleValue": 425869.75058351224,
+          "storageType": "Double"
+        },
+        "TotalCoolingCapacity": {
+          "doubleValue": 263789.14110713819,
+          "storageType": "Double"
+        },
+        "Voltage": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "WaterFlowRate_Cooling": {
+          "doubleValue": 0.041348430557581153,
+          "storageType": "Double"
+        },
+        "WaterFlowRate_Heating": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "const_Patm": {
+          "doubleValue": 1114.6391646720001,
+          "storageType": "Double"
+        },
+        "const_cpWater": {
+          "doubleValue": 45066.340132680256,
+          "storageType": "Double"
+        },
+        "const_densWater": {
+          "doubleValue": 28.312328550660002,
+          "storageType": "Double"
+        },
+        "conv_CFM": {
+          "doubleValue": 0.016666666666666666,
+          "storageType": "Double"
+        },
+        "conv_Press": {
+          "doubleValue": 75.846432000000007,
+          "storageType": "Double"
+        },
+        "conv_Qdot": {
+          "doubleValue": 3.1545907450630484,
+          "storageType": "Double"
+        },
+        "conv_T": {
+          "doubleValue": 255.92777777777781,
+          "storageType": "Double"
+        },
+        "cool_EA_Psw": {
+          "doubleValue": 0.25679120017028439,
+          "storageType": "Double"
+        },
+        "cool_EA_Tdb": {
+          "doubleValue": 80.000000000000071,
+          "storageType": "Double"
+        },
+        "cool_EA_Twb": {
+          "doubleValue": 60.000000000000114,
+          "storageType": "Double"
+        },
+        "cool_EA_W": {
+          "doubleValue": 0.0064773561215308965,
+          "storageType": "Double"
+        },
+        "cool_EA_Wsw": {
+          "doubleValue": 0.01106147801421066,
+          "storageType": "Double"
+        },
+        "cool_EA_h": {
+          "doubleValue": 26.302550534381076,
+          "storageType": "Double"
+        },
+        "cool_LA_Psw": {
+          "doubleValue": 0.20678786626889628,
+          "storageType": "Double"
+        },
+        "cool_LA_Tdb": {
+          "doubleValue": 55.000000000000028,
+          "storageType": "Double"
+        },
+        "cool_LA_Twb": {
+          "doubleValue": 54.00000000000005,
+          "storageType": "Double"
+        },
+        "cool_LA_W": {
+          "doubleValue": 0.0086474122522885201,
+          "storageType": "Double"
+        },
+        "cool_LA_Wsw": {
+          "doubleValue": 0.0088768054380613057,
+          "storageType": "Double"
+        },
+        "cool_LA_h": {
+          "doubleValue": 22.586074206879012,
+          "storageType": "Double"
+        },
+        "cool_Q": {
+          "doubleValue": 5000,
+          "storageType": "Double"
+        },
+        "dimension_componentLength": {
+          "doubleValue": 0.94173177083333326,
+          "storageType": "Double"
+        },
+        "dimension_componentWidth": {
+          "doubleValue": 0,
+          "storageType": "Double"
+        },
+        "dimension_height": {
+          "doubleValue": 7,
+          "storageType": "Double"
+        },
+        "dimension_length": {
+          "doubleValue": 8,
+          "storageType": "Double"
+        },
+        "dimension_width": {
+          "doubleValue": 7,
+          "storageType": "Double"
+        },
+        "dimnension_componentHeight": {
+          "doubleValue": 2.5009765625,
+          "storageType": "Double"
+        },
+        "identity_equipmentNumber": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "identity_equipmentType": {
+          "storageType": "String",
+          "stringValue": "AHU"
+        },
+        "identity_identificationMark": {
+          "storageType": "String",
+          "stringValue": ""
+        },
+        "mechanical_pipeSize_cooling": {
+          "doubleValue": 0.125,
+          "storageType": "Double"
+        },
+        "mechanical_pipeSize_heating": {
+          "doubleValue": 0.0625,
+          "storageType": "Double"
+        }
+      }
+    }
+  ],
+  "warnings": []
+}
