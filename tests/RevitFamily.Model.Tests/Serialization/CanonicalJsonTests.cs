@@ -4,6 +4,13 @@ using System.Threading;
 using RevitFamily.Legacy.ForgeManifest;
 using RevitFamily.Serialization;
 
+// `NestedFamilyRef` and `SharedParameterRef` exist in both models: schema v1 adopted those two
+// names from the 0.1.0 manifest. Inside a `RevitFamily.*` namespace the v1 types win name lookup
+// over a using directive, so the legacy ones have to be named explicitly. Aliasing beats
+// renaming the v1 types — those are the primary API and docs/PLAN.md names them.
+using ForgeNestedFamilyRef = RevitFamily.Legacy.ForgeManifest.NestedFamilyRef;
+using ForgeSharedParameterRef = RevitFamily.Legacy.ForgeManifest.SharedParameterRef;
+
 namespace RevitFamily.Model.Tests.Serialization;
 
 /// <summary>
@@ -57,8 +64,8 @@ public class CanonicalJsonTests
             }
         },
         Connectors = new List<ConnectorSpec>(),
-        NestedFamilies = new List<NestedFamilyRef>(),
-        SharedParameters = new List<SharedParameterRef>(),
+        NestedFamilies = new List<ForgeNestedFamilyRef>(),
+        SharedParameters = new List<ForgeSharedParameterRef>(),
         Warnings = new List<string>()
     };
 
