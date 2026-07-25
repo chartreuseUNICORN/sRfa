@@ -1,0 +1,49 @@
+## Build output
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+[Ll]og/
+[Ll]ogs/
+
+## Local NuGet feed (see docs/PLAN.md — repo layout)
+artifacts/
+
+## Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+## NuGet
+*.nupkg
+*.snupkg
+packages/
+!packages/build/
+project.lock.json
+project.fragment.lock.json
+
+## Test / coverage
+[Tt]est[Rr]esult*/
+*.coverage
+*.coverketchup
+coverage*.json
+coverage*.xml
+coverage*.info
+
+## Revit
+*.rvt.[0-9][0-9][0-9][0-9]
+*.rfa.[0-9][0-9][0-9][0-9]
+*.rte.[0-9][0-9][0-9][0-9]
+*.slog
+Backup/
+
+## OS
+[Tt]humbs.db
+.DS_Store
