@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Mirrors RevitForge\platform\tests\FamilyForge.Core.Tests\FamilyForge.Core.Tests.csproj.
+         FluentAssertions is pinned to 7.* deliberately — 8.x moved to a commercial licence. -->
+    <PropertyGroup>
+        <TargetFramework>net8.0</TargetFramework>
+        <IsPackable>false</IsPackable>
+        <RootNamespace>RevitFamily.Model.Tests</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
+        <PackageReference Include="xunit" Version="2.*" />
+        <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
+        <PackageReference Include="FluentAssertions" Version="7.*" />
+        <ProjectReference Include="..\..\source\RevitFamily.Model\RevitFamily.Model.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Content Include="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+</Project>

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Mirrors RevitForge\platform\source\FamilyForge.Core\FamilyForge.Core.csproj, which is
+         the proven shape for a netstandard2.0 library loaded into Revit's net48 AppDomain. -->
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <RootNamespace>RevitFamily</RootNamespace>
+        <AssemblyName>RevitFamily.Model</AssemblyName>
+
+        <IsPackable>true</IsPackable>
+        <PackageId>RevitFamily.Model</PackageId>
+        <Description>Canonical Revit family JSON: the schema v1 model, the deterministic serializer, and readers for legacy formats.</Description>
+    </PropertyGroup>
+
+    <!-- DEPENDENCY BUDGET: System.Text.Json ONLY, and it stays pinned.
+         Revit add-ins share a single net48 AppDomain where assembly binds unify by simple
+         name with whichever copy loaded first, so any package this library pulls in reaches
+         every add-in that loads it. 8.0.5 is the version RfaTest has already proven inside
+         Revit on net48. See docs/VISION.md — "Shared libraries stay dependency-minimal".
+         Do not add a package here without re-reading that section. -->
+    <ItemGroup>
+        <PackageReference Include="System.Text.Json" Version="8.0.5" />
+        <!-- Compile-time only (PrivateAssets=all): backfills init/required/IsExternalInit for
+             netstandard2.0. Ships no runtime assembly, so it does not touch the AppDomain. -->
+        <PackageReference Include="PolySharp" Version="1.14.*" PrivateAssets="all" />
+    </ItemGroup>
+
+</Project>

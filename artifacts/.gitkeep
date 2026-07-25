@@ -1,0 +1,3 @@
+# Keeps artifacts/ present in a fresh clone. nuget.config declares this directory as a local
+# package source and NuGet raises NU1301 if a declared local source does not exist.
+# `dotnet pack -o artifacts` publishes .nupkg files here; they are gitignored.

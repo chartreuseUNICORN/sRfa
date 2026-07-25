@@ -1,0 +1,25 @@
+# Canonical family JSON is byte-identity-checked (docs/VISION.md — "Byte-identical
+# capture"). The determinism tests assert LF-only line endings and a single trailing
+# LF, so the working copy must be LF too — a CRLF checkout fails them on a fresh clone.
+* text=auto eol=lf
+
+# Golden captures and text sources: LF, explicitly.
+*.json  text eol=lf
+*.cs    text eol=lf
+*.csproj text eol=lf
+*.sln   text eol=lf
+*.props text eol=lf
+*.config text eol=lf
+*.md    text eol=lf
+*.ps1   text eol=lf
+
+# Binary — never touch.
+*.rfa   binary
+*.rvt   binary
+*.rte   binary
+*.dll   binary
+*.pdb   binary
+*.png   binary
+*.jpg   binary
+*.ico   binary
+*.nupkg binary

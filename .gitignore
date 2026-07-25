@@ -6,8 +6,13 @@
 [Ll]og/
 [Ll]ogs/
 
-## Local NuGet feed (see docs/PLAN.md — repo layout)
-artifacts/
+## Local NuGet feed (see docs/PLAN.md — repo layout).
+## The folder itself is tracked via .gitkeep: nuget.config declares it a package source, and
+## NuGet fails restore with NU1301 if a declared local source directory does not exist. Ignore
+## the contents, keep the directory. Note `artifacts/*` not `artifacts/` — a trailing slash
+## excludes the directory outright and git never descends far enough to see the negation.
+artifacts/*
+!artifacts/.gitkeep
 
 ## Visual Studio / Rider / VS Code
 .vs/

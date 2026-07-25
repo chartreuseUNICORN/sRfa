@@ -1,0 +1,28 @@
+<Project>
+
+  <PropertyGroup>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+
+    <!-- Package version. Bump on every pack you intend a consumer to pick up: NuGet caches
+         an extracted package by id+version under %USERPROFILE%\.nuget\packages, so
+         repacking the SAME version does not refresh a consumer's restore. -->
+    <Version>0.1.0</Version>
+
+    <Authors>chartreuseUNICORN</Authors>
+    <Company>chartreuseUNICORN</Company>
+    <Product>RevitFamily</Product>
+    <PackageProjectUrl>https://github.com/chartreuseUNICORN/RevitFamily</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/chartreuseUNICORN/RevitFamily</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+
+    <!-- Reproducible output: the canonical JSON contract is byte-identity-checked, and a
+         library that builds differently run-to-run undermines that story. -->
+    <Deterministic>true</Deterministic>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+
+    <!-- Not packable by default; source projects opt in individually. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>
