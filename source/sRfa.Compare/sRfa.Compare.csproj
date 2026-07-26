@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Same shape as sRfa.Model: netstandard2.0 so one binary loads into both the net48
+         (R21-R24) and net8.0-windows (R25-R26) add-in worlds. -->
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <RootNamespace>sRfa.Compare</RootNamespace>
+        <AssemblyName>sRfa.Compare</AssemblyName>
+
+        <IsPackable>true</IsPackable>
+        <PackageId>sRfa.Compare</PackageId>
+        <Description>Structural diff over the canonical Revit family model: parameter rows, per-type cells, element and relation reports.</Description>
+    </PropertyGroup>
+
+    <!-- DEPENDENCY BUDGET: sRfa.Model and NOTHING ELSE.
+         docs/PLAN.md, "Dependency rules": Compare depends on Model and nothing else. The reason is
+         the same one that keeps Model down to a single pinned package - this assembly is loaded
+         into a shared net48 AppDomain where binds unify by simple name with whichever copy loaded
+         first, so anything referenced here reaches every add-in that loads it. Model already
+         carries System.Text.Json 8.0.5; nothing new is introduced. -->
+    <ItemGroup>
+        <ProjectReference Include="..\sRfa.Model\sRfa.Model.csproj" />
+    </ItemGroup>
+
+</Project>

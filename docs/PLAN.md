@@ -1,28 +1,28 @@
-# RevitFamily — shared library build plan
+# sRfa — shared library build plan
 
 _Companion to [VISION.md](VISION.md). Covers the shared repo only; each consumer's changes are in its own `docs\REALIGNMENT.md`._
 
 ## Repo layout
 
 ```
-RevitFamily/
-  RevitFamily.sln
+sRfa/
+  sRfa.sln
   docs/            VISION.md, PLAN.md
   source/
-    RevitFamily.Model      netstandard2.0   POCOs + canonical serializer + legacy readers
-    RevitFamily.Compare    netstandard2.0   diff engine over the model
-    RevitFamily.Cli        net8.0 (Exe)     show / validate / diff / migrate
-    RevitFamily.Addin      net48 + net8.0-windows, R22-R26   the in-Revit bridge
-    RevitFamily.Capture    net48 + net8.0-windows, R22-R26   (not built — see Remaining work)
+    sRfa.Model      netstandard2.0   POCOs + canonical serializer + legacy readers
+    sRfa.Compare    netstandard2.0   diff engine over the model
+    sRfa.Cli        net8.0 (Exe)     show / validate / diff / migrate
+    sRfa.Addin      net48 + net8.0-windows, R22-R26   the in-Revit bridge
+    sRfa.Capture    net48 + net8.0-windows, R22-R26   (not built — see Remaining work)
   tests/
-    RevitFamily.Model.Tests      net8.0  xunit
-    RevitFamily.Compare.Tests    net8.0  xunit
+    sRfa.Model.Tests      net8.0  xunit
+    sRfa.Compare.Tests    net8.0  xunit
   artifacts/       local NuGet feed output (gitignored)
 ```
 
 Everything above except `Capture` exists and is packaged.
 
-Naming is a proposal — if `RevitFamily` is renamed, rename packages and namespaces to match **before** anything else consumes these packages, not after. That window is narrower than it was: RfaTest already references `RevitFamily.Model`.
+Naming is a proposal — if `sRfa` is renamed, rename packages and namespaces to match **before** anything else consumes these packages, not after. That window is narrower than it was: RfaTest already references `sRfa.Model`.
 
 ## Dependency rules
 
@@ -84,29 +84,29 @@ Settled in phase 1 while building `Legacy\FamRefReader.cs` and `Legacy\ForgeMani
 
 ### Phase 1 outcome — done 2026-07-26
 
-All four steps landed, plus a packaging proof into RfaTest that was not in the original list. **267 tests** green in `RevitFamily.Model.Tests`, build clean at 0 warnings.
+All four steps landed, plus a packaging proof into RfaTest that was not in the original list. **267 tests** green in `sRfa.Model.Tests`, build clean at 0 warnings.
 
-**The dependency budget survived contact with a real consumer.** Adding `RevitFamily.Model` to `RfaTest.Engine` changed the resolved dependency graph by exactly **one line** and pulled in **zero** new transitive assemblies — the package's `System.Text.Json 8.0.5` unified with the pin Engine already had. RfaTest's three non-negotiables were unmoved: Roslyn 4.11.0, `System.Collections.Immutable` 8.0.0, no logging package. Its suite went 236 → 237, and `Debug.R24`/`R25`/`R26` build clean with `RevitFamily.Model.dll` deploying into the add-in output beside `System.Text.Json` 8.0.0.5 and `System.Collections.Immutable` 8.0.0.0.
+**The dependency budget survived contact with a real consumer.** Adding `sRfa.Model` to `RfaTest.Engine` changed the resolved dependency graph by exactly **one line** and pulled in **zero** new transitive assemblies — the package's `System.Text.Json 8.0.5` unified with the pin Engine already had. RfaTest's three non-negotiables were unmoved: Roslyn 4.11.0, `System.Collections.Immutable` 8.0.0, no logging package. Its suite went 236 → 237, and `Debug.R24`/`R25`/`R26` build clean with `sRfa.Model.dll` deploying into the add-in output beside `System.Text.Json` 8.0.0.5 and `System.Collections.Immutable` 8.0.0.0.
 
 **Bump `Version` on every pack a consumer is meant to pick up.** NuGet extracts a package by id+version under `%USERPROFILE%\.nuget\packages` and never re-reads the feed for a version it already has. This is not hypothetical — `0.1.0` was still cached as the 14 KB step-1 scaffold when the 54 KB real library was ready, and repacking `0.1.0` would have silently served RfaTest a build with no `FamRefReader` in it. Hence `0.2.0`.
 
 **`.gitattributes` needs `tests/**/TestData/** -text`.** The famref captures are CRLF with no trailing newline; the forge manifests are LF with one. Under a blanket `*.json text eol=lf` git rewrites the famrefs on commit, corrupting the exact artifacts that prove the legacy readers work. Note also that the determinism tests read through `File.ReadAllText`, which is line-ending agnostic and would keep passing against rewritten bytes — so there is a separate raw-byte test guarding the fixtures themselves.
 
-**Deviation from the step list: no `*.synthetic.json` files exist.** v2/v3 famref coverage is derived at runtime from the real v4 golden instead of being stored as hand-authored files. Rationale is in `tests\RevitFamily.Model.Tests\TestData\README.md`.
+**Deviation from the step list: no `*.synthetic.json` files exist.** v2/v3 famref coverage is derived at runtime from the real v4 golden instead of being stored as hand-authored files. Rationale is in `tests\sRfa.Model.Tests\TestData\README.md`.
 
 **Not proven, and not provable in this phase:** anything inside Revit. Every test here is headless. The R2x builds show the shared assembly *deploys*; they say nothing about a manifest-loaded add-in resolving it in a live AppDomain shared with other vendors' assemblies. That needs a **deployed** add-in, so it falls to whichever consumer adopts these packages — the Serilog failure this ecosystem already hit was deployed-only and invisible to hot-reload.
 
 ## Phase 2 — Compare + CLI
 
-1. Move `FamilyDiffEngine.Compare(reference, current) -> FamilyDiffResult` and `FamilyDiffResult` into `RevitFamily.Compare`, retargeted at the v1 model. Preserve its semantics exactly: formula-first cell evaluation, `UniqueId`-then-`Category`+`Name` element matching, endpoint-signature relation matching.
-2. Migrate the corresponding cases out of FamilyDiff's `Tests.Unit` (`FamilyDiffEngineTests`, `ElementDiffTests`, `RelationDiffTests`, `CategoryDiffTests`, `DefinitionDetailTests`) into `RevitFamily.Compare.Tests`.
+1. Move `FamilyDiffEngine.Compare(reference, current) -> FamilyDiffResult` and `FamilyDiffResult` into `sRfa.Compare`, retargeted at the v1 model. Preserve its semantics exactly: formula-first cell evaluation, `UniqueId`-then-`Category`+`Name` element matching, endpoint-signature relation matching.
+2. Migrate the corresponding cases out of FamilyDiff's `Tests.Unit` (`FamilyDiffEngineTests`, `ElementDiffTests`, `RelationDiffTests`, `CategoryDiffTests`, `DefinitionDetailTests`) into `sRfa.Compare.Tests`.
 3. Build the CLI: `show <file>` (human summary), `validate <file>`, `diff <a> <b>`, `migrate <file> [-o out]`. `diff` exits non-zero when the result is non-empty so it composes in a shell.
 
 **Verify:** the migrated diff tests are green in their new home; the CLI diffs two real captured files and reports the same result the add-in does.
 
 ### Phase 2 outcome — done 2026-07-26
 
-`RevitFamily.Compare` and `RevitFamily.Cli` exist; both packages are at **0.3.0**. **346 tests** green (267 Model, 79 Compare), build clean at 0 warnings. The dependency budget holds exactly: Compare depends on Model and nothing else, Model still on `System.Text.Json 8.0.5` alone, and a scratch **net48** consumer restores `RevitFamily.Compare` from the folder feed and runs it.
+`sRfa.Compare` and `sRfa.Cli` exist; both packages are at **0.3.0**. **346 tests** green (267 Model, 79 Compare), build clean at 0 warnings. The dependency budget holds exactly: Compare depends on Model and nothing else, Model still on `System.Text.Json 8.0.5` alone, and a scratch **net48** consumer restores `sRfa.Compare` from the folder feed and runs it.
 
 **"Move" was read as "copy".** Step 1 says move the engine and migrate the tests *out of* FamilyDiff. Deleting them there would break that repo today — `Tests.Unit` link-compiles `FamilyDiffEngine.cs` into its ViewModel and Session tests, and the UI calls `ToDisplayText()`. Consumers switch on their own schedule, so FamilyDiff keeps its copy, exactly as phase 1 left FamilyForge's `CanonicalJsonSerializer` in place.
 
@@ -155,14 +155,14 @@ Nothing here is committed to; this is the honest list of what is unfinished, in 
 
 | | Work | Notes |
 |---|---|---|
-| 0 | **Rebrand to `sRfa` / "Serialized Revit Family" — IN PROGRESS.** `RevitFamily` is too generic and collides with Autodesk's own nomenclature. Prose, identity and descriptions become *Serialized Revit Family*; namespaces, assembly names, package ids, folders and in-code markers become `sRfa`. | Touches everything, so it comes **first** — before the README, CI, and the multi-version verification, all of which would otherwise be done twice. Two constraints: the committed golden in `TestData\Capture\` carries the literal string `Partial capture (RevitFamily.Addin)` inside its warnings and is byte-locked, so changing that text means **re-capturing from Revit, not editing the file**; and consumers reference `RevitFamily.Model` by assembly name, which is their migration to schedule (see *Out of scope*). Upside: renaming dissolves the first-loaded-wins conflict with RfaTest's deployed `RevitFamily.Model.dll` 0.2.0.0 outright, because the names stop colliding — a real fix where freezing the dev session is only a workaround. |
+| 0 | **Rebrand to `sRfa` / "Serialized Revit Family" — IN PROGRESS.** `sRfa` is too generic and collides with Autodesk's own nomenclature. Prose, identity and descriptions become *Serialized Revit Family*; namespaces, assembly names, package ids, folders and in-code markers become `sRfa`. | Touches everything, so it comes **first** — before the README, CI, and the multi-version verification, all of which would otherwise be done twice. Two constraints: the committed golden in `TestData\Capture\` carries the literal string `Partial capture (sRfa.Addin)` inside its warnings and is byte-locked, so changing that text means **re-capturing from Revit, not editing the file**; and consumers reference `sRfa.Model` by assembly name, which is their migration to schedule (see *Out of scope*). Upside: renaming dissolves the first-loaded-wins conflict with RfaTest's deployed `sRfa.Model.dll` 0.2.0.0 outright, because the names stop colliding — a real fix where freezing the dev session is only a workaround. |
 | 1 | **A README.** The repo has `VISION.md` and this file and no entry point. Someone arriving cold has to infer what to build and how to consume it. | Small, and the highest ratio of value to effort left. Worth writing *after* the rebrand so it is not written twice. |
-| 2 | **Move the format-sniffing loader into `Model`.** `RevitFamily.Cli\FamilyFile.cs` picks a reader by inspecting `SchemaVersion`'s JSON type (number → famref, string → forge manifest) rather than trusting the file name. It was kept in the CLI to avoid widening the shared package during phase 2. | Anything that reads a family file needs this. Leaving it in the CLI guarantees the next reader reimplements it — the exact duplication this repo exists to end. |
+| 2 | **Move the format-sniffing loader into `Model`.** `sRfa.Cli\FamilyFile.cs` picks a reader by inspecting `SchemaVersion`'s JSON type (number → famref, string → forge manifest) rather than trusting the file name. It was kept in the CLI to avoid widening the shared package during phase 2. | Anything that reads a family file needs this. Leaving it in the CLI guarantees the next reader reimplements it — the exact duplication this repo exists to end. |
 | 3 | **CI.** Nothing runs the suite except a human. The determinism and byte-identity invariants are precisely the kind that rot silently. | Also the natural place to enforce the zero-warning bar. |
-| 4 | **`RevitFamily.Capture`.** The *complete* extractor — materials, images, nested families, reference planes, geometry, dimensions and alignments. | `RevitFamily.Addin` already carries a partial reader (envelope, parameters, types, connectors) that declares its own gaps in `Warnings`, so this is no longer blocking; it is the merged, complete replacement. Still the one item that **cannot be verified headlessly**. See the note below. |
-| 5 | **Housekeeping.** A stale `artifacts\RevitFamily.Model.0.1.0.nupkg` (the 8 KB step-1 scaffold) still sits in the local feed beside 0.2.0 and 0.3.0. Gitignored and harmless, but it would silently serve a scaffold to anyone who pinned that version. | One `rm`. |
+| 4 | **`sRfa.Capture`.** The *complete* extractor — materials, images, nested families, reference planes, geometry, dimensions and alignments. | `sRfa.Addin` already carries a partial reader (envelope, parameters, types, connectors) that declares its own gaps in `Warnings`, so this is no longer blocking; it is the merged, complete replacement. Still the one item that **cannot be verified headlessly**. See the note below. |
+| 5 | **Housekeeping.** A stale `artifacts\sRfa.Model.0.1.0.nupkg` (the 8 KB step-1 scaffold) still sits in the local feed beside 0.2.0 and 0.3.0. Gitignored and harmless, but it would silently serve a scaffold to anyone who pinned that version. | One `rm`. |
 
-### On `RevitFamily.Capture`
+### On `sRfa.Capture`
 
 Worth stating plainly because it is the one place this plan's scope and reality diverge. The *project* would live here, but its source material is the two existing extractors — `FamilyDiff\DiffEngine\FamilyReferenceExtractor.cs` and `FamilyForge.Extraction\RevitFamilyMetadataExtractor.cs` — and its value only lands when an add-in adopts it. Reading those two files to build one is in bounds; changing either add-in is not.
 
@@ -172,7 +172,7 @@ Known divergences to reconcile if it happens: FamilyDiff captures materials, ima
 
 **Migrating consumers onto these packages is no longer planned work in this repo.** RfaTest, FamilyForge and FamilyDiff each own that decision and its timing; this repo's job is to publish a package worth adopting. What follows is kept as a **record of consequences discovered while building**, so that whoever does adopt it is not surprised — not as a task list.
 
-Phase 1 already proved the shape of that adoption once: RfaTest took `RevitFamily.Model` and its resolved dependency graph changed by exactly one line, with no new transitive assemblies. That remains the evidence that adoption is cheap.
+Phase 1 already proved the shape of that adoption once: RfaTest took `sRfa.Model` and its resolved dependency graph changed by exactly one line, with no new transitive assemblies. That remains the evidence that adoption is cheap.
 
 ### What a consumer inherits
 
@@ -186,15 +186,15 @@ Phase 1 already proved the shape of that adoption once: RfaTest took `RevitFamil
 
 The banner told a user "your baseline is old, refresh". That is real information, and dropping the flag drops it. If it is worth keeping, the honest replacement is for the **capture** side to record what it captured rather than for the diff to infer it from a version number — not something to rebuild in `Compare`.
 
-**`FamilyForge.Core\Diff\` is now redundant.** `RevitForge\docs\REALIGNMENT.md` already records the decision to delete it; `RevitFamily.Compare` now exists, so nothing blocks that whenever FamilyForge chooses to act.
+**`FamilyForge.Core\Diff\` is now redundant.** `RevitForge\docs\REALIGNMENT.md` already records the decision to delete it; `sRfa.Compare` now exists, so nothing blocks that whenever FamilyForge chooses to act.
 
 ### The headless gap, and the add-in that closes it
 
 Every test in phases 1 and 2 is **headless**. They say nothing about a manifest-loaded add-in resolving these assemblies inside Revit's shared AppDomain, where binds unify by simple name with whichever copy loaded first. Only a **deployed** add-in can answer that — the Serilog failure this ecosystem already hit was deployed-only and invisible to hot-reload.
 
-`RevitFamily.Addin` exists to answer it, without waiting on any consumer.
+`sRfa.Addin` exists to answer it, without waiting on any consumer.
 
-**`SerializeFamily`** reads the active family document, writes canonical JSON to a path chosen in a save dialog, then **reads that file back and diffs it against what it captured**. The round trip is the point: writing alone would only show that `RevitFamily.Model` loaded, whereas re-reading and comparing exercises the serializer, the legacy reader and `RevitFamily.Compare` — so a clean run is evidence that *both* shared assemblies resolved and executed in a live session. The result is reported in a `TaskDialog`, and an exception during the round trip is reported distinctly from a diff, because an exception there most likely *is* the assembly-binding failure this add-in was built to detect.
+**`SerializeFamily`** reads the active family document, writes canonical JSON to a path chosen in a save dialog, then **reads that file back and diffs it against what it captured**. The round trip is the point: writing alone would only show that `sRfa.Model` loaded, whereas re-reading and comparing exercises the serializer, the legacy reader and `sRfa.Compare` — so a clean run is evidence that *both* shared assemblies resolved and executed in a live session. The result is reported in a `TaskDialog`, and an exception during the round trip is reported distinctly from a diff, because an exception there most likely *is* the assembly-binding failure this add-in was built to detect.
 
 **`CreateSerializedFamily`** is a deliberate stub. It reads a file and reports what it would have to construct, then says plainly that it does not. It exists because the canonical format is only genuinely a contract if it can be written *and* read back into a document, and naming the missing half keeps it visible. What stands in the way is design rather than typing: parameters have creation order and formula dependencies, types must exist before their values can be set, connectors need host geometry the model does not describe, and no captured `UniqueId` can be reproduced — a rebuilt family would resemble the original rather than be it.
 
@@ -215,14 +215,14 @@ Ten configurations (`Debug`/`Release` × R22–R26) build clean at **0 warnings*
 The binding question is **answered for Revit 2024**. Deployed to `%AppData%\Autodesk\Revit\Addins\2024\`, opened `ME_SingleDuctTerminalUnit_R24.rfa`, ran **Serialize Family**. The dialog reported:
 
 > Round trip verified: the file reads back identical to what was captured.
-> RevitFamily.Model and RevitFamily.Compare both loaded and ran in this Revit session.
+> sRfa.Model and sRfa.Compare both loaded and ran in this Revit session.
 
 **Both shared assemblies resolved and executed inside a live, shared net48 AppDomain.** That is what none of the 346 headless tests could establish, and it is no longer an assumption.
 
 The conditions make it a strong result rather than a lucky one:
 
 - **Roughly nine other add-ins were co-resident** — FamilyDiff, RfaTest, PowerBuilder, RevitLookup, RevitDBExplorer, RevitAddinManager and two MCP plugins. FamilyDiff brings Newtonsoft, Serilog and MSAGL; RfaTest brings the Roslyn closure. This is the hostile environment the dependency budget exists for, not a clean room.
-- **A second, different build of `RevitFamily.Model` was already deployed** — 0.2.0.0 under `RfaTest.Addin\`, against 0.3.0.0 under `RevitFamily.Addin\`. Neither is strong-named, so the CLR binds by simple name and ignores version: whichever loaded first served both. It worked because the two builds are byte-identical source (verified: `git diff 5a175c2..HEAD -- source/RevitFamily.Model` is empty). **This will not stay true** — see the hazard note below.
+- **A second, different build of `sRfa.Model` was already deployed** — 0.2.0.0 under `RfaTest.Addin\`, against 0.3.0.0 under `sRfa.Addin\`. Neither is strong-named, so the CLR binds by simple name and ignores version: whichever loaded first served both. It worked because the two builds are byte-identical source (verified: `git diff 5a175c2..HEAD -- source/sRfa.Model` is empty). **This will not stay true** — see the hazard note below.
 
 #### What the captured file independently confirms
 
@@ -231,7 +231,7 @@ The conditions make it a strong result rather than a lucky one:
 | Check | Result |
 |---|---|
 | Canonical bytes | no BOM, **0 CR bytes**, trailing LF, keys ordinally sorted, camelCase |
-| `revitfamily validate` | ok |
+| `srfa validate` | ok |
 | Capture warnings present | all 3 |
 | **Diff vs FamilyDiff's own capture of the same family** | **0 added, 0 removed, 0 definition-changed, 0 changed value(s)** |
 
@@ -253,14 +253,14 @@ Three follow-ups to the verification above, all of which turned assumptions into
 
 ### The bind is now reported, not inferred
 
-The 26th's dialog said both shared assemblies loaded. It did **not** say *whose copy*, and two builds were deployed. `SerializeRunner` now ends every report with the name, version, strong-name status and folder of `RevitFamily.Model`, `RevitFamily.Compare`, `System.Text.Json` and the add-in itself, plus a verdict.
+The 26th's dialog said both shared assemblies loaded. It did **not** say *whose copy*, and two builds were deployed. `SerializeRunner` now ends every report with the name, version, strong-name status and folder of `sRfa.Model`, `sRfa.Compare`, `System.Text.Json` and the add-in itself, plus a verdict.
 
 **Measured twice, and the two results mean different things:**
 
-| Session | Conditions | `RevitFamily.Model` served from |
+| Session | Conditions | `sRfa.Model` served from |
 |---|---|---|
-| pid 50188 | all nine add-ins active, `RfaTest.Addin`'s 0.2.0.0 deployed and loadable | `…\Addins\2024\RevitFamily.Addin\` at **0.3.0.0** |
-| pid 43180 | **frozen** — seven manifests stashed, including `RfaTest.Addin` | `…\Addins\2024\RevitFamily.Addin\` at **0.3.0.0** |
+| pid 50188 | all nine add-ins active, `RfaTest.Addin`'s 0.2.0.0 deployed and loadable | `…\Addins\2024\sRfa.Addin\` at **0.3.0.0** |
+| pid 43180 | **frozen** — seven manifests stashed, including `RfaTest.Addin` | `…\Addins\2024\sRfa.Addin\` at **0.3.0.0** |
 
 The first is the interesting one: a genuine contest — both DLLs are on disk — that our copy won. The second had no opponent, so it confirms the freeze works rather than that we win. Neither is a **guarantee**: load order decides the unfrozen case and load order is not ours to fix. That is what makes the report worth having rather than a one-time answer.
 
@@ -268,7 +268,7 @@ The first version of the verdict was wrong in an instructive way. It compared ea
 
 ### The dev loop no longer costs a restart
 
-`hotreload.json` + `build\HotReload.targets` (both **gitignored** — see `docs\DEVLOOP.md`) wire this repo into RvtDevHarness. `SerializeRunner` was extracted so `SerializeFamilyCommand` keeps its dialogs while `Dev\SerializeHeadlessCommand` runs with none, writing its report to `%LOCALAPPDATA%\RevitFamily\last-run.report.txt`.
+`hotreload.json` + `build\HotReload.targets` (both **gitignored** — see `docs\DEVLOOP.md`) wire this repo into RvtDevHarness. `SerializeRunner` was extracted so `SerializeFamilyCommand` keeps its dialogs while `Dev\SerializeHeadlessCommand` runs with none, writing its report to `%LOCALAPPDATA%\sRfa\last-run.report.txt`.
 
 Two things worth knowing, both measured:
 
@@ -279,7 +279,7 @@ The dev Revit session is also now **frozen**: seven unrelated manifests moved to
 
 ### The first capture this library produced is now a golden
 
-`tests\RevitFamily.Model.Tests\TestData\Capture\ME_SingleDuctTerminalUnit_R24.family.json` — previously gitignored under `artifacts\`. Provenance and its three partial-capture warnings are recorded in that directory's README; `CanonicalCaptureTests` runs the determinism gate against it, proving the canonical writer conforms on output that came *from Revit* rather than from a constructed model. Verified to go red: injecting one CRLF fails three tests.
+`tests\sRfa.Model.Tests\TestData\Capture\ME_SingleDuctTerminalUnit_R24.family.json` — previously gitignored under `artifacts\`. Provenance and its three partial-capture warnings are recorded in that directory's README; `CanonicalCaptureTests` runs the determinism gate against it, proving the canonical writer conforms on output that came *from Revit* rather than from a constructed model. Verified to go red: injecting one CRLF fails three tests.
 
 `CrossToolCaptureTests` then measures the two extractors against each other properly. The earlier claim was "identical parameter sets"; through the diff engine it is stronger than that. With the known coverage gap set aside, FamilyDiff's capture and this library's are **indistinguishable** — 55 rows, every one `Unchanged`, not one differing cell across either type, from two codebases sharing nothing but the Revit API.
 
@@ -324,7 +324,7 @@ Everything above was measured through hot-loaded code. This closes it on the dep
 | Ribbon capture ordering | `types`, `parameters` and `elements` all sorted — the deterministic reader works in the deployed path |
 | Ribbon capture vs the committed golden | **identical** apart from `capturedUtc` and `sourcePath` |
 | Byte count 38,812 vs 38,796 | fully accounted for: the `.rfa` was opened from a path 15 characters longer with one extra backslash, escaped as `\\` — 15 + 1 = 16 |
-| Provenance, all three shared assemblies | `…\Addins\2024\RevitFamily.Addin\` at 0.3.0.0 |
+| Provenance, all three shared assemblies | `…\Addins\2024\sRfa.Addin\` at 0.3.0.0 |
 | Deployed binaries vs built | byte-identical, and the new string literals confirmed present in the deployed DLL |
 
 The provenance reading was taken with the session **frozen**, so `RfaTest.Addin`'s 0.2.0.0 could not load at all. Together with the earlier unfrozen measurement — where our copy won a genuine race against it — Revit 2024 is settled on both counts: we win when contested, and the freeze works when we would rather not be.

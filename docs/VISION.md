@@ -38,12 +38,12 @@ Each is usable with the other two absent. FamilyDiff needs no server and no vaul
 
 ## The shared layer
 
-A new repo, `RevitFamily`, consumed as versioned local NuGet packages:
+A new repo, `sRfa`, consumed as versioned local NuGet packages:
 
-- **`RevitFamily.Model`** (netstandard2.0) — the canonical POCOs, the canonical serializer, schema versioning, and readers for both legacy formats. This *is* the contract.
-- **`RevitFamily.Compare`** (netstandard2.0) — the diff engine over the model.
-- **`RevitFamily.Capture`** (net48 + net8.0-windows, R22–R26) — the single Revit extractor. Deferred to the last phase; it is the only piece needing a live Revit session.
-- **`RevitFamily.Cli`** (net8.0) — `show` / `validate` / `diff` / `migrate` over captured JSON.
+- **`sRfa.Model`** (netstandard2.0) — the canonical POCOs, the canonical serializer, schema versioning, and readers for both legacy formats. This *is* the contract.
+- **`sRfa.Compare`** (netstandard2.0) — the diff engine over the model.
+- **`sRfa.Capture`** (net48 + net8.0-windows, R22–R26) — the single Revit extractor. Deferred to the last phase; it is the only piece needing a live Revit session.
+- **`sRfa.Cli`** (net8.0) — `show` / `validate` / `diff` / `migrate` over captured JSON.
 
 `netstandard2.0` because consumers span net48 add-ins and net8 hosts.
 
@@ -73,10 +73,10 @@ Named here so they stop competing for attention:
 The realignment is proven when this runs end to end from a terminal:
 
 1. Capture a family in Revit → JSON.
-2. `revitfamily validate <file>` → schema-valid.
+2. `srfa validate <file>` → schema-valid.
 3. Capture again with no edits → **byte-identical** to step 1.
-4. `revitfamily diff <before> <after>` → the expected drift, non-zero exit.
+4. `srfa diff <before> <after>` → the expected drift, non-zero exit.
 5. `rfatest check <file>` → requirement results **with no Revit and no server**, matching an in-Revit run of the same requirements.
-6. `revitfamily migrate` promotes a legacy `.famref.json` and a legacy `family.json` to the current schema.
+6. `srfa migrate` promotes a legacy `.famref.json` and a legacy `family.json` to the current schema.
 
 Step 5 is the payoff. It means a family's conformance can be evaluated in CI, across an entire library, without opening Revit — which is the capability none of the three tools has today and all three were circling.

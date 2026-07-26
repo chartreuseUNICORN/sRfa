@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Mirrors sRfa.Model.Tests. FluentAssertions is pinned to 7.* deliberately -
+         8.x moved to a commercial licence.
+
+         Note the framework change from the tests these are migrated from: FamilyDiff's
+         Tests.Unit is NUnit on net48, because it link-compiles source out of a net48 Revit
+         add-in. Nothing here is coupled to Revit, so this project follows the sRfa
+         convention (xunit + FluentAssertions on net8.0) instead. -->
+    <PropertyGroup>
+        <TargetFramework>net8.0</TargetFramework>
+        <IsPackable>false</IsPackable>
+        <RootNamespace>sRfa.Compare.Tests</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
+        <PackageReference Include="xunit" Version="2.*" />
+        <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
+        <PackageReference Include="FluentAssertions" Version="7.*" />
+        <ProjectReference Include="..\..\source\sRfa.Compare\sRfa.Compare.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- Linked from sRfa.Model.Tests, deliberately NOT copied. These are real captured
+             artifacts whose provenance is recorded once, in that project's TestData\README.md; a
+             second copy here would drift the first time one is recaptured. The same reasoning as
+             RfaTest's linked fixture in its packaging-proof project.
+
+             They are also tracked with `-text` in .gitattributes, so a copy made by a different
+             tool could pick up rewritten line endings. Linking sidesteps that entirely. -->
+        <Content Include="..\sRfa.Model.Tests\TestData\FamRef\*.famref.json"
+                 Link="TestData\FamRef\%(Filename)%(Extension)"
+                 CopyToOutputDirectory="PreserveNewest" />
+
+        <!-- Same reasoning, different origin: this one is canonical v1 written by sRfa.Addin
+             from a live Revit session, and it is the only fixture here that this library produced
+             itself. Linked so its provenance stays recorded in exactly one place. -->
+        <Content Include="..\sRfa.Model.Tests\TestData\Capture\*.family.json"
+                 Link="TestData\Capture\%(Filename)%(Extension)"
+                 CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+</Project>

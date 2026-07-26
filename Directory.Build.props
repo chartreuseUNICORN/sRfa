@@ -11,9 +11,9 @@
 
     <Authors>chartreuseUNICORN</Authors>
     <Company>chartreuseUNICORN</Company>
-    <Product>RevitFamily</Product>
-    <PackageProjectUrl>https://github.com/chartreuseUNICORN/RevitFamily</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/chartreuseUNICORN/RevitFamily</RepositoryUrl>
+    <Product>sRfa</Product>
+    <PackageProjectUrl>https://github.com/chartreuseUNICORN/sRfa</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/chartreuseUNICORN/sRfa</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
 
     <!-- Reproducible output: the canonical JSON contract is byte-identity-checked, and a
