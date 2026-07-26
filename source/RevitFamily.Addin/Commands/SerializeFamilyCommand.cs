@@ -1,14 +1,9 @@
 using System;
-using System.Globalization;
 using System.IO;
-using System.Text;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Nice3point.Revit.Toolkit.External;
-using RevitFamily.Compare;
-using RevitFamily.Legacy;
-using RevitFamily.Serialization;
 using WinForms = System.Windows.Forms;
 // System.Windows.Forms.TaskDialog exists on net8.0-windows (R25/R26) but not on net48
 // (R22-R24), so the bare name is ambiguous on the newer runtime only. Alias it explicitly
@@ -26,8 +21,14 @@ namespace RevitFamily.Addin.Commands;
 /// The round trip is the point. Writing a file only proves <c>RevitFamily.Model</c> loaded; reading
 /// it back and comparing exercises the serializer, both legacy readers and
 /// <c>RevitFamily.Compare</c> — so a successful run is evidence that <b>both</b> shared assemblies
-/// resolved and executed inside Revit's AppDomain, which is the one thing this repository's 346
-/// headless tests cannot establish.
+/// resolved and executed inside Revit's AppDomain, which is the one thing this repository's headless
+/// tests cannot establish. The report also names the folder each assembly loaded from, because
+/// "they loaded" and "ours loaded" are different claims on net48.
+/// </para>
+/// <para>
+/// This class is the human-facing shell only — a save dialog and a TaskDialog around
+/// <see cref="SerializeRunner"/>. The work itself lives there so the unattended path
+/// (<see cref="Dev.SerializeHeadlessCommand"/>) cannot drift from this one.
 /// </para>
 /// <para>
 /// Read-only: <see cref="TransactionMode.Manual"/> is declared because Revit requires a mode, not
@@ -54,87 +55,18 @@ public class SerializeFamilyCommand : ExternalCommand
             return;
         }
 
-        FamilyReference captured;
-        try
+        FamilyReference? captured = SerializeRunner.TryCapture(doc, out string? error);
+        if (captured is null)
         {
-            captured = FamilyDocumentReader.Read(doc);
-        }
-        catch (Exception ex)
-        {
-            Show("Capture failed", "The family document could not be read.\n\n" + ex);
+            Show("Capture failed", error ?? "The family document could not be read.");
             return;
         }
 
         string? path = AskWhereToSave(captured.FamilyName, doc);
         if (path is null) return; // cancelled
 
-        try
-        {
-            CanonicalJson.WriteFile(captured, path);
-        }
-        catch (Exception ex)
-        {
-            Show("Write failed", "Capture succeeded but the file could not be written.\n\n" + ex);
-            return;
-        }
-
-        Show("Serialized", BuildReport(captured, path));
-    }
-
-    /// <summary>
-    /// Re-read the file just written and diff it against the in-memory capture. Any difference is
-    /// a real defect — the same model serialized and deserialized must compare equal.
-    /// </summary>
-    private static string BuildReport(FamilyReference captured, string path)
-    {
-        var report = new StringBuilder();
-        report.Append("Wrote ").AppendLine(path);
-        report.AppendLine();
-        report.Append("  parameters  ").AppendLine(Count(captured.Parameters.Count));
-        report.Append("  types       ").AppendLine(Count(captured.Types.Count));
-        report.Append("  connectors  ").AppendLine(Count(captured.Elements.Count));
-        report.AppendLine();
-
-        try
-        {
-            FamilyReference reread = FamRefReader.ReadFile(path);
-            FamilyDiffResult diff = FamilyDiffEngine.Compare(captured, reread);
-
-            report.AppendLine(diff.HasChanges
-                ? "ROUND TRIP FAILED — the file does not read back as what was captured:"
-                : "Round trip verified: the file reads back identical to what was captured.");
-
-            if (diff.HasChanges)
-            {
-                report.AppendLine();
-                report.AppendLine(Truncate(diff.ToDisplayText(), 1500));
-            }
-            else
-            {
-                report.AppendLine(
-                    "RevitFamily.Model and RevitFamily.Compare both loaded and ran in this Revit "
-                    + "session.");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Distinguished from a diff failure on purpose: an exception here most likely means an
-            // assembly failed to resolve, which is exactly the condition this add-in exists to
-            // surface.
-            report.AppendLine("ROUND TRIP THREW — the file was written but could not be read back:");
-            report.AppendLine();
-            report.AppendLine(Truncate(ex.ToString(), 1500));
-        }
-
-        if (captured.Warnings.Count > 0)
-        {
-            report.AppendLine();
-            report.Append(Count(captured.Warnings.Count)).AppendLine(" capture warning(s):");
-            foreach (string warning in captured.Warnings)
-                report.Append("  - ").AppendLine(warning);
-        }
-
-        return report.ToString();
+        RunOutcome outcome = SerializeRunner.WriteAndReport(captured, path);
+        Show(outcome.Instruction, outcome.Report);
     }
 
     private static string? AskWhereToSave(string? familyName, Document doc)
@@ -167,11 +99,6 @@ public class SerializeFamilyCommand : ExternalCommand
 
         return dialog.ShowDialog() == WinForms.DialogResult.OK ? dialog.FileName : null;
     }
-
-    private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
-
-    private static string Truncate(string text, int max) =>
-        text.Length <= max ? text : text.Substring(0, max) + "\n… (truncated)";
 
     private static void Show(string instruction, string content)
     {
