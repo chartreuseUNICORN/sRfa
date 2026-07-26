@@ -79,6 +79,20 @@ Settled in phase 1 while building `Legacy\FamRefReader.cs` and `Legacy\ForgeMani
 
 **Verify:** double-serialize of an unchanged model is byte-identical; `Deserialize(Serialize(x))` equals `x`; a real legacy `.famref.json` and a real legacy `family.json` both load — use actual captured files from the two repos, not synthetic fixtures.
 
+### Phase 1 outcome — done 2026-07-26
+
+All four steps landed, plus a packaging proof into RfaTest that was not in the original list. **267 tests** green in `RevitFamily.Model.Tests`, build clean at 0 warnings.
+
+**The dependency budget survived contact with a real consumer.** Adding `RevitFamily.Model` to `RfaTest.Engine` changed the resolved dependency graph by exactly **one line** and pulled in **zero** new transitive assemblies — the package's `System.Text.Json 8.0.5` unified with the pin Engine already had. RfaTest's three non-negotiables were unmoved: Roslyn 4.11.0, `System.Collections.Immutable` 8.0.0, no logging package. Its suite went 236 → 237, and `Debug.R24`/`R25`/`R26` build clean with `RevitFamily.Model.dll` deploying into the add-in output beside `System.Text.Json` 8.0.0.5 and `System.Collections.Immutable` 8.0.0.0.
+
+**Bump `Version` on every pack a consumer is meant to pick up.** NuGet extracts a package by id+version under `%USERPROFILE%\.nuget\packages` and never re-reads the feed for a version it already has. This is not hypothetical — `0.1.0` was still cached as the 14 KB step-1 scaffold when the 54 KB real library was ready, and repacking `0.1.0` would have silently served RfaTest a build with no `FamRefReader` in it. Hence `0.2.0`.
+
+**`.gitattributes` needs `tests/**/TestData/** -text`.** The famref captures are CRLF with no trailing newline; the forge manifests are LF with one. Under a blanket `*.json text eol=lf` git rewrites the famrefs on commit, corrupting the exact artifacts that prove the legacy readers work. Note also that the determinism tests read through `File.ReadAllText`, which is line-ending agnostic and would keep passing against rewritten bytes — so there is a separate raw-byte test guarding the fixtures themselves.
+
+**Deviation from the step list: no `*.synthetic.json` files exist.** v2/v3 famref coverage is derived at runtime from the real v4 golden instead of being stored as hand-authored files. Rationale is in `tests\RevitFamily.Model.Tests\TestData\README.md`.
+
+**Not proven, and not provable in this phase:** anything inside Revit. Every test here is headless. The R2x builds show the shared assembly *deploys*; they say nothing about a manifest-loaded add-in resolving it in a live AppDomain shared with other vendors' assemblies. That is phase 3, against a **deployed** add-in — the Serilog failure this ecosystem already hit was deployed-only and invisible to hot-reload.
+
 ## Phase 2 — Compare + CLI
 
 1. Move `FamilyDiffEngine.Compare(reference, current) -> FamilyDiffResult` and `FamilyDiffResult` into `RevitFamily.Compare`, retargeted at the v1 model. Preserve its semantics exactly: formula-first cell evaluation, `UniqueId`-then-`Category`+`Name` element matching, endpoint-signature relation matching.
