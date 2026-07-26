@@ -155,7 +155,8 @@ Nothing here is committed to; this is the honest list of what is unfinished, in 
 
 | | Work | Notes |
 |---|---|---|
-| 1 | **A README.** The repo has `VISION.md` and this file and no entry point. Someone arriving cold has to infer what to build and how to consume it. | Small, and the highest ratio of value to effort left. |
+| 0 | **Rebrand to `sRfa` / "Serialized Revit Family".** `RevitFamily` is too generic and collides with Autodesk's own nomenclature. Prose, identity and descriptions become *Serialized Revit Family*; namespaces, assembly names, package ids, folders and in-code markers become `sRfa`. | Touches everything, so it wants doing **before** the README and CI rather than after. Two constraints: the committed golden in `TestData\Capture\` carries the literal string `Partial capture (RevitFamily.Addin)` inside its warnings and is byte-locked, so changing that text means **re-capturing from Revit, not editing the file**; and consumers reference `RevitFamily.Model` by assembly name, which is their migration to schedule (see *Out of scope*). Upside: renaming dissolves the first-loaded-wins conflict with RfaTest's deployed `RevitFamily.Model.dll` 0.2.0.0 outright, because the names stop colliding. |
+| 1 | **A README.** The repo has `VISION.md` and this file and no entry point. Someone arriving cold has to infer what to build and how to consume it. | Small, and the highest ratio of value to effort left. Worth writing *after* the rebrand so it is not written twice. |
 | 2 | **Move the format-sniffing loader into `Model`.** `RevitFamily.Cli\FamilyFile.cs` picks a reader by inspecting `SchemaVersion`'s JSON type (number → famref, string → forge manifest) rather than trusting the file name. It was kept in the CLI to avoid widening the shared package during phase 2. | Anything that reads a family file needs this. Leaving it in the CLI guarantees the next reader reimplements it — the exact duplication this repo exists to end. |
 | 3 | **CI.** Nothing runs the suite except a human. The determinism and byte-identity invariants are precisely the kind that rot silently. | Also the natural place to enforce the zero-warning bar. |
 | 4 | **`RevitFamily.Capture`.** The *complete* extractor — materials, images, nested families, reference planes, geometry, dimensions and alignments. | `RevitFamily.Addin` already carries a partial reader (envelope, parameters, types, connectors) that declares its own gaps in `Warnings`, so this is no longer blocking; it is the merged, complete replacement. Still the one item that **cannot be verified headlessly**. See the note below. |
@@ -243,3 +244,71 @@ Incidentally confirming the schema design: this capture records `"Mechanical Equ
 Only **2024** has been verified, and per this ecosystem's convention that is the base: develop and verify on 2024, then iterate outward. R22/R23/R25/R26 compile clean but have never been run. Each is a separate AppDomain with a different set of co-resident add-ins, and R25/R26 additionally take `System.Text.Json` from the .NET 8 shared framework rather than the pinned 8.0.5 — the one place the dependency budget is enforced by the runtime instead of by us.
 
 To verify a release: `dotnet build source\RevitFamily.Addin -c Debug.R2x` (Debug deploys automatically; add `-p:SkipAddinDeploy=true` to build without deploying, which is required while that Revit version is open), restart Revit, open a family, run **Serialize Family**, read the dialog. A `ROUND TRIP THREW` report carrying a `FileNotFoundException` or `MissingMethodException` is the binding failure, caught where it should be.
+
+## Hardening the deployment and the dev loop — 2026-07-26
+
+Three follow-ups to the verification above, all of which turned assumptions into observations.
+
+### The bind is now reported, not inferred
+
+The 26th's dialog said both shared assemblies loaded. It did **not** say *whose copy*, and two builds were deployed. `SerializeRunner` now ends every report with the name, version, strong-name status and folder of `RevitFamily.Model`, `RevitFamily.Compare`, `System.Text.Json` and the add-in itself, plus a verdict.
+
+**Measured twice, and the two results mean different things:**
+
+| Session | Conditions | `RevitFamily.Model` served from |
+|---|---|---|
+| pid 50188 | all nine add-ins active, `RfaTest.Addin`'s 0.2.0.0 deployed and loadable | `…\Addins\2024\RevitFamily.Addin\` at **0.3.0.0** |
+| pid 43180 | **frozen** — seven manifests stashed, including `RfaTest.Addin` | `…\Addins\2024\RevitFamily.Addin\` at **0.3.0.0** |
+
+The first is the interesting one: a genuine contest — both DLLs are on disk — that our copy won. The second had no opponent, so it confirms the freeze works rather than that we win. Neither is a **guarantee**: load order decides the unfrozen case and load order is not ours to fix. That is what makes the report worth having rather than a one-time answer.
+
+The first version of the verdict was wrong in an instructive way. It compared each shared assembly against *the running assembly's* folder, which under hot-reload is a temp directory — so it cried wolf on every harness run. A warning that fires when nothing is wrong stops being read. It now detects the harness explicitly via `HOTRELOAD_IMPL_DIR` and asks the question that actually matters: do the shared assemblies agree with **each other**?
+
+### The dev loop no longer costs a restart
+
+`hotreload.json` + `build\HotReload.targets` (both **gitignored** — see `docs\DEVLOOP.md`) wire this repo into RvtDevHarness. `SerializeRunner` was extracted so `SerializeFamilyCommand` keeps its dialogs while `Dev\SerializeHeadlessCommand` runs with none, writing its report to `%LOCALAPPDATA%\RevitFamily\last-run.report.txt`.
+
+Two things worth knowing, both measured:
+
+- **Revit redirects its process TEMP** to a per-session GUID folder (`…\Temp\7a0b8d38-…\`). Anything written via `Path.GetTempPath()` lands somewhere unpredictable from outside the process, which is why the report goes to `LocalApplicationData`.
+- **A harness run is only *sometimes* evidence about the deployment**, and the two cases look almost identical. The harness's resolve handler answers only for assemblies the AppDomain has not already loaded. In a fresh session it therefore supplies its own temp copies and the run says nothing about what Revit would bind; once the **ribbon** command has run, the shared assemblies are resident and every later `reload-run` reports the deployed ones. Both measured on 2024 within an hour. So the protocol for verifying R22/R23/R25/R26 is: start Revit, **press Serialize Family once**, then iterate with the harness. The report states which case it is in rather than leaving it to be inferred.
+
+The dev Revit session is also now **frozen**: seven unrelated manifests moved to `Addins\2024\_inactive\` (logged in `_stash-log.txt`), leaving only this add-in, the harness shim and the test listener. Freezing makes the session deterministic; it does not fix the underlying condition, which is why the report exists.
+
+### The first capture this library produced is now a golden
+
+`tests\RevitFamily.Model.Tests\TestData\Capture\ME_SingleDuctTerminalUnit_R24.family.json` — previously gitignored under `artifacts\`. Provenance and its three partial-capture warnings are recorded in that directory's README; `CanonicalCaptureTests` runs the determinism gate against it, proving the canonical writer conforms on output that came *from Revit* rather than from a constructed model. Verified to go red: injecting one CRLF fails three tests.
+
+`CrossToolCaptureTests` then measures the two extractors against each other properly. The earlier claim was "identical parameter sets"; through the diff engine it is stronger than that. With the known coverage gap set aside, FamilyDiff's capture and this library's are **indistinguishable** — 55 rows, every one `Unchanged`, not one differing cell across either type, from two codebases sharing nothing but the Revit API.
+
+### It immediately caught a determinism defect
+
+The point of a golden is to fail. This one did so within the hour, and the failure was nearly
+invisible.
+
+The same unchanged family, captured **three times** on Revit 2024 across three separate sessions,
+produced three files of **identical length — 38,796 bytes — containing identical data that were not
+identical**. The `types` array order flipped arbitrarily (`NoHeat` first, then second, then first
+again); every apparent value difference was that swap. `FamilyManager.Types` guarantees no ordering,
+and it does not vary once — it varies unpredictably.
+
+That is a direct breach of the format's central promise. The canonical serializer sorts object *keys*
+recursively but preserves *array* order deliberately, since array order can carry meaning — so a
+capture feeding it a non-deterministic sequence defeats byte-identity however careful the writer is.
+Determinism has to begin at the reader.
+
+`FamilyDocumentReader` now sorts types and parameters by name, and connectors by `UniqueId` — the
+last because this family has two connectors both named "Global", so name is not a unique key, and
+because the fallback `"Connector <n>"` numbering would otherwise shift with enumeration order too.
+
+| Evidence | Result |
+|---|---|
+| Two captures 18 s apart, post-fix | identical apart from `capturedUtc` |
+| All three **pre-fix** captures from separate sessions, with the new sort applied retrospectively | **identical** — type order was the entire cross-session variance |
+| `Capture_arrays_are_in_deterministic_order` against a reversed `types` array | fails, as it must |
+
+The golden was recaptured after the fix. The reader needs Revit and cannot be exercised headlessly,
+so that test against the fixture is the only available guard — which is precisely the argument for
+having promoted the capture in the first place.
+
+Suite: **359 tests**, 0 warnings, ten add-in configurations clean.
