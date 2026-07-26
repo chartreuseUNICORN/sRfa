@@ -12,6 +12,7 @@ RevitFamily/
     RevitFamily.Model      netstandard2.0   POCOs + canonical serializer + legacy readers
     RevitFamily.Compare    netstandard2.0   diff engine over the model
     RevitFamily.Cli        net8.0 (Exe)     show / validate / diff / migrate
+    RevitFamily.Addin      net48 + net8.0-windows, R22-R26   the in-Revit bridge
     RevitFamily.Capture    net48 + net8.0-windows, R22-R26   (not built — see Remaining work)
   tests/
     RevitFamily.Model.Tests      net8.0  xunit
@@ -157,7 +158,7 @@ Nothing here is committed to; this is the honest list of what is unfinished, in 
 | 1 | **A README.** The repo has `VISION.md` and this file and no entry point. Someone arriving cold has to infer what to build and how to consume it. | Small, and the highest ratio of value to effort left. |
 | 2 | **Move the format-sniffing loader into `Model`.** `RevitFamily.Cli\FamilyFile.cs` picks a reader by inspecting `SchemaVersion`'s JSON type (number → famref, string → forge manifest) rather than trusting the file name. It was kept in the CLI to avoid widening the shared package during phase 2. | Anything that reads a family file needs this. Leaving it in the CLI guarantees the next reader reimplements it — the exact duplication this repo exists to end. |
 | 3 | **CI.** Nothing runs the suite except a human. The determinism and byte-identity invariants are precisely the kind that rot silently. | Also the natural place to enforce the zero-warning bar. |
-| 4 | **`RevitFamily.Capture`.** One multi-targeted extractor (net48 + net8.0-windows, R22–R26) writing the shared model directly. | The only item here that **cannot be verified headlessly** — it needs a live Revit session. See the note below before starting it. |
+| 4 | **`RevitFamily.Capture`.** The *complete* extractor — materials, images, nested families, reference planes, geometry, dimensions and alignments. | `RevitFamily.Addin` already carries a partial reader (envelope, parameters, types, connectors) that declares its own gaps in `Warnings`, so this is no longer blocking; it is the merged, complete replacement. Still the one item that **cannot be verified headlessly**. See the note below. |
 | 5 | **Housekeeping.** A stale `artifacts\RevitFamily.Model.0.1.0.nupkg` (the 8 KB step-1 scaffold) still sits in the local feed beside 0.2.0 and 0.3.0. Gitignored and harmless, but it would silently serve a scaffold to anyone who pinned that version. | One `rm`. |
 
 ### On `RevitFamily.Capture`
@@ -186,8 +187,35 @@ The banner told a user "your baseline is old, refresh". That is real information
 
 **`FamilyForge.Core\Diff\` is now redundant.** `RevitForge\docs\REALIGNMENT.md` already records the decision to delete it; `RevitFamily.Compare` now exists, so nothing blocks that whenever FamilyForge chooses to act.
 
-### The one thing this repo cannot verify
+### The headless gap, and the add-in that closes it
 
-Every test in phases 1 and 2 is **headless**. The net48 restore proofs show these assemblies deploy and run; they say nothing about a manifest-loaded add-in resolving them inside Revit's shared AppDomain, where binds unify by simple name with whichever copy loaded first. That can only be proven by a **deployed** add-in — the Serilog failure this ecosystem already hit was deployed-only and invisible to hot-reload.
+Every test in phases 1 and 2 is **headless**. They say nothing about a manifest-loaded add-in resolving these assemblies inside Revit's shared AppDomain, where binds unify by simple name with whichever copy loaded first. Only a **deployed** add-in can answer that — the Serilog failure this ecosystem already hit was deployed-only and invisible to hot-reload.
 
-Since adopting the packages is now a consumer decision, so is that verification. It is the single largest open risk in the design, and nothing in this repository can close it.
+`RevitFamily.Addin` exists to answer it, without waiting on any consumer.
+
+**`SerializeFamily`** reads the active family document, writes canonical JSON to a path chosen in a save dialog, then **reads that file back and diffs it against what it captured**. The round trip is the point: writing alone would only show that `RevitFamily.Model` loaded, whereas re-reading and comparing exercises the serializer, the legacy reader and `RevitFamily.Compare` — so a clean run is evidence that *both* shared assemblies resolved and executed in a live session. The result is reported in a `TaskDialog`, and an exception during the round trip is reported distinctly from a diff, because an exception there most likely *is* the assembly-binding failure this add-in was built to detect.
+
+**`CreateSerializedFamily`** is a deliberate stub. It reads a file and reports what it would have to construct, then says plainly that it does not. It exists because the canonical format is only genuinely a contract if it can be written *and* read back into a document, and naming the missing half keeps it visible. What stands in the way is design rather than typing: parameters have creation order and formula dependencies, types must exist before their values can be set, connectors need host geometry the model does not describe, and no captured `UniqueId` can be reproduced — a rebuilt family would resemble the original rather than be it.
+
+**Capture coverage is partial and says so.** `FamilyDocumentReader` reads the envelope, parameters, types with values, and connectors with associations. It does not read materials, images, nested families, reference planes, geometry or dimensions — and it writes that fact into `Warnings` on every capture. Without it, a file from this reader would be indistinguishable from a family that genuinely has no dimensions, and a diff against a fuller capture would report deletions that never happened. That is the same mistake as the relation-baseline gate: inferring what a file means from something other than what it says.
+
+#### What building it established
+
+Ten configurations (`Debug`/`Release` × R22–R26) build clean at **0 warnings**, across both runtime worlds — net48 for R22–R24 and net8.0-windows for R25/R26. Three things fell out of that which single-version targeting would have hidden:
+
+| Finding | Detail |
+|---|---|
+| `TaskDialog` is ambiguous on net8 only | `System.Windows.Forms.TaskDialog` exists on net8.0-windows but not on net48, so the bare name compiles on R22–R24 and fails on R25/R26. Aliased explicitly. |
+| FamilyDiff's `GetSpecTypeId` guard is wrong for 2022 | Its extractor branches to the older `Definition.GetSpecTypeId()` on R21/R22 with the comment "GetDataType() not yet present", marked *"unverified (no local 2021/2022 refs)"*. With the 2022 reference assemblies restored: `GetDataType()` exists and compiles clean, while `GetSpecTypeId()` is already `[Obsolete]` there and raises CS0618. The guard did not just add nothing — it selected the deprecated call. No guard is used here. (2021 is untested and out of range; the claim may hold there.) |
+| The 8.0.5 pin is a floor on net8, not an exact version | The R25/R26 deploy contains **no** `System.Text.Json.dll`, correctly: it is part of the .NET 8 shared framework (8.0.28/8.0.29 installed here), so the runtime supplies it. RfaTest's own R25 deploy, which has run in Revit 2025, likewise omits it while carrying its non-framework Roslyn closure. The "pinned to 8.0.5" AppDomain invariant therefore holds **literally only on net48**; on net8 it is a minimum and the framework wins. |
+
+#### What is still unproven, and what closes it
+
+**I have not run Revit.** Everything above is compile-time and deploy-shape evidence. The binding question is still open until a human does this:
+
+1. Build and deploy: `dotnet build source\RevitFamily.Addin -c Debug.R24` (Debug builds deploy to `%AppData%\Autodesk\Revit\Addins\<version>`; add `-p:SkipAddinDeploy=true` to build without deploying).
+2. Start Revit, open any family (`.rfa`).
+3. **RevitFamily** tab → **Serialize Family**, choose a path.
+4. Read the dialog. *"Round trip verified"* means both shared assemblies loaded and ran in Revit's AppDomain — the gap is closed for that release. A `ROUND TRIP THREW` report with a `FileNotFoundException` or `MissingMethodException` is the binding failure, caught exactly where it should be.
+
+Repeat per Revit release that matters; each one is a separate AppDomain with a different set of co-resident add-ins, and only R24 has ever been measured in this ecosystem.

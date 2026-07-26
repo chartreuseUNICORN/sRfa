@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>RevitFamily</Name>
+    <Assembly>RevitFamily.Addin\RevitFamily.Addin.dll</Assembly>
+    <FullClassName>RevitFamily.Addin.RevitFamilyApplication</FullClassName>
+    <ClientId>fc2afca1-624f-4902-b405-2ba3ad09347e</ClientId>
+    <VendorId>revitfamily</VendorId>
+    <VendorDescription>RevitFamily — canonical family JSON</VendorDescription>
+  </AddIn>
+</RevitAddIns>
