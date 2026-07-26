@@ -101,11 +101,74 @@ All four steps landed, plus a packaging proof into RfaTest that was not in the o
 
 **Verify:** the migrated diff tests are green in their new home; the CLI diffs two real captured files and reports the same result the add-in does.
 
+### Phase 2 outcome — done 2026-07-26
+
+`RevitFamily.Compare` and `RevitFamily.Cli` exist; both packages are at **0.3.0**. **346 tests** green (267 Model, 79 Compare), build clean at 0 warnings. The dependency budget holds exactly: Compare depends on Model and nothing else, Model still on `System.Text.Json 8.0.5` alone, and a scratch **net48** consumer restores `RevitFamily.Compare` from the folder feed and runs it.
+
+**"Move" was read as "copy".** Step 1 says move the engine and migrate the tests *out of* FamilyDiff. Deleting them there would break that repo today — `Tests.Unit` link-compiles `FamilyDiffEngine.cs` into its ViewModel and Session tests, and the UI calls `ToDisplayText()`. Phase 3 is where consumers switch, so FamilyDiff keeps its copy, exactly as phase 1 left FamilyForge's `CanonicalJsonSerializer` in place.
+
+#### The relation-baseline gate is gone, deliberately
+
+FamilyDiff set `RelationBaselineMissing = reference.SchemaVersion < 4` and, on that basis, suppressed the whole relation diff and filtered the v4-new element categories (Reference Plane, Geometry) out of the element diff. The intent was sound: a pre-v4 sidecar has no dimension data, so reporting every current dimension as "added" would be a false flood.
+
+**That inference cannot survive phase 1.** `FamRefReader` promotes every famref version to canonical v1, so `SchemaVersion < 4` is true for every model this library produces — the dimension diff would report nothing, silently, and the migrated tests would not have caught it because they all build their models in memory with an explicit `SchemaVersion`.
+
+Decision: **the engine analyses the data it is given.** A difference in the data is reported as a difference. The cost is accepted — diffing against a capture that predates a coverage area reads as an add/remove flood rather than being suppressed — on the grounds that the formats are still in development and a silently empty diff is far worse than a noisy one. `RelationBaselineMissing` is deleted rather than left always-false, so nothing can read it and infer meaning.
+
+#### Evidence the port is faithful
+
+A differential harness ran FamilyDiff's **original** engine and the port over the same real captures and compared `ToDisplayText()` character for character:
+
+| | Result |
+|---|---|
+| 11 pairs of v4 captures, up to ~100 KB of report text each | **character-identical** |
+| v1 → v4 of the same family — element diffs | original 59 (17 suppressed) vs port **76** |
+| v1 → v4 of the same family — relations reported changed | original **0 of 23** vs port **23 of 23** |
+
+The v1 pair is a deliberate negative control: it must diverge, or the deviation above would not actually be in effect. The harness lives in the session scratchpad, not the repo — it depends on FamilyDiff's copy of the engine, which phase 3 deletes.
+
+#### Two defects found while porting, both now pinned by tests
+
+**Control characters in the source.** `RelationSignature` joins its parts with NUL and SOH — control characters chosen because they cannot occur in a Revit stable reference, element UniqueId or reference-type name. FamilyDiff embeds them **raw** in its source, where they are invisible in an editor and make the file read as *binary* to `grep` and `diff`. The first port silently replaced them with a space and an empty string; joining endpoint identities with `""` makes `["ab","c"]` and `["a","bc"]` produce the same signature, so `CompareRelations` would pair unrelated relations. They are now `((char)0)`/`((char)1)` constants — unambiguous at every layer — and `DelimiterTests` fails if either collapses.
+
+**No test covered the reader-to-engine seam.** Every one of FamilyDiff's 71 diff tests constructs its models in memory. `RealCaptureDiffTests` reads real files through `FamRefReader`; its self-diff of a 341 KB capture with 76 elements and 23 relations asserting "No differences." is the strongest single invariant in the suite.
+
+#### Test migration
+
+69 of FamilyDiff's 71 diff-test sites migrated, NUnit → xunit + FluentAssertions. Two did not:
+
+| Case | Why |
+|---|---|
+| `CategoryDiffTests.CategoryRow_ViewModel_HasNoDefinition_SoNoChevron` | asserts on `DiffRowViewModel`/`ParameterNameCue` — FamilyDiff UI types. It covers the UI's reaction to the row, not the row, so it stays with the UI. |
+| `RelationDiffTests.PreV4Reference_GatesRelations_AndExcludesV4NewElementCategories` | asserts the gate that no longer exists. Replaced by two tests pinning the opposite behaviour. |
+
+#### `validate` is defined here, not in the step list
+
+The plan names the verb without saying what it checks. It is: the document parsed, it declares a known schema, and its **internal cross-references hold** — no duplicate parameter/type names or element UniqueIds, every per-type value names a declared parameter, every dimension has endpoints and every endpoint carries an identity, and `capturedUtc` is UTC-kind. Emptiness is never an error: `GA_RefLoc_R22` and `GA_Target_R22` are real families with zero parameters. All 15 goldens validate clean, and a deliberately broken file reports all 7 injected problems.
+
 ## Phase 3 — consumers switch
 
 Each consumer replaces its local copies with package references; details live in each repo's `REALIGNMENT.md`. Do them one at a time, in this order, so a failure is attributable: **RfaTest** (lowest risk — it only adds a reference), then **FamilyForge** (stale, aggressive), then **FamilyDiff** (largest suite, highest care).
 
 **Verify:** all three solutions build; FamilyDiff's 277 unit and 30 in-Revit tests and RfaTest's 236 headless tests do not regress.
+
+### Known costs phase 3 has to pay
+
+Found in phase 2 and recorded here so they are not discovered mid-migration.
+
+**FamilyDiff loses its relation-baseline notice.** `RelationBaselineMissing` does not exist on the shared `FamilyDiffResult` (see the phase 2 outcome above). Switching FamilyDiff to the package therefore also removes:
+
+| Site | What it does |
+|---|---|
+| `FamilyDiff\UI\ViewModels\GraphViewModel.cs:296` | sets `NoticeText` from the flag — the "refresh to re-baseline" banner |
+| `Tests.Unit\ViewModels\GraphProjectionTests.cs` | two cases: `RelationBaselineMissing_NoticeTextSet_AllRelationEdgesUnchanged`, `NoRelationBaselineMissing_NoticeTextEmpty` |
+| `Tests\RelationDiffInRevitTests.cs`, `Tests\RelationExtractionTests.cs` | five in-Revit assertions of `RelationBaselineMissing == false` — these become dead references, not failures |
+
+The banner told a user "your baseline is old, refresh". That is real information, and dropping the flag drops it. If it is worth keeping, the honest replacement is for the **capture** side to record what it captured rather than for the diff to infer it from a version number — a phase 5 concern, not something to rebuild in `Compare`.
+
+**`FamilyForge.Core\Diff\` deletion.** Already decided in `RevitForge\docs\REALIGNMENT.md`; `RevitFamily.Compare` now exists, so nothing blocks it.
+
+**A format-sniffing loader lives in the CLI.** `RevitFamily.Cli\FamilyFile.cs` picks the reader by inspecting `SchemaVersion`'s JSON type (number → famref, string → forge manifest) rather than trusting the file name. It was kept out of `RevitFamily.Model` to avoid widening the shared package's surface during phase 2. Consumers that need the same dispatch in phase 3 should move it into `Model` rather than copy it — that is precisely the duplication this repo exists to end.
 
 ## Phase 5 — Capture (deferred)
 
