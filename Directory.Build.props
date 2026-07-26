@@ -7,7 +7,7 @@
     <!-- Package version. Bump on every pack you intend a consumer to pick up: NuGet caches
          an extracted package by id+version under %USERPROFILE%\.nuget\packages, so
          repacking the SAME version does not refresh a consumer's restore. -->
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
 
     <Authors>chartreuseUNICORN</Authors>
     <Company>chartreuseUNICORN</Company>
