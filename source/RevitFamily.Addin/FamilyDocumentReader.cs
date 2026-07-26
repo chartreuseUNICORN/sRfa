@@ -117,13 +117,36 @@ public static class FamilyDocumentReader
             }
         }
 
+        // Sorted, for the reason given on ReadTypes. Done here rather than in the enumeration so a
+        // parameter whose Definition throws is still caught per-item above; by this point every Name
+        // is already materialised and cannot fail.
+        mapped.Sort((a, b) => string.CompareOrdinal(a.Definition.Name, b.Definition.Name));
+
         return mapped;
     }
 
+    /// <remarks>
+    /// <para>
+    /// Types are emitted in <b>name order</b>, not in Revit's enumeration order. This is load-bearing.
+    /// <c>FamilyManager.Types</c> gives no ordering guarantee, and it demonstrably varies: the same
+    /// unchanged family captured twice on Revit 2024, ninety minutes apart across a session restart,
+    /// produced <c>[SingleDuctTerminalUnit_NoHeat, SingleDuctTerminalUnit]</c> and then
+    /// <c>[SingleDuctTerminalUnit, SingleDuctTerminalUnit_NoHeat]</c> — identical data, different
+    /// bytes.
+    /// </para>
+    /// <para>
+    /// That is precisely the failure the canonical format exists to prevent. The serializer sorts
+    /// object <i>keys</i> recursively but deliberately preserves array order, because array order can
+    /// carry meaning — so a capture that feeds it a non-deterministic sequence defeats byte-identity
+    /// no matter how careful the writer is. Determinism has to start here, at the source.
+    /// </para>
+    /// </remarks>
     private static void ReadTypes(
         FamilyManager manager, List<MappedParameter> parameters, FamilyReference reference)
     {
-        foreach (FamilyType type in manager.Types.Cast<FamilyType>())
+        foreach (FamilyType type in manager.Types
+                     .Cast<FamilyType>()
+                     .OrderBy(t => t.Name, StringComparer.Ordinal))
         {
             try
             {
@@ -198,9 +221,17 @@ public static class FamilyDocumentReader
     /// </summary>
     private static void ReadConnectors(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        var connectors = new FilteredElementCollector(doc)
+        // Ordered by UniqueId for the determinism reason given on ReadTypes. A FilteredElementCollector
+        // guarantees no order either, and UniqueId is the only key here that is both stable within
+        // the document and actually unique — this family has two connectors both named "Global", so
+        // name alone would leave their relative order to chance. It also makes the fallback numbering
+        // below deterministic: with an unordered source, an unnamed connector could be "Connector 1"
+        // in one capture and "Connector 3" in the next.
+        List<Element> connectors = new FilteredElementCollector(doc)
             .OfClass(typeof(ConnectorElement))
-            .ToElements();
+            .ToElements()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
 
         int index = 0;
         foreach (Element connector in connectors)
