@@ -209,13 +209,37 @@ Ten configurations (`Debug`/`Release` × R22–R26) build clean at **0 warnings*
 | FamilyDiff's `GetSpecTypeId` guard is wrong for 2022 | Its extractor branches to the older `Definition.GetSpecTypeId()` on R21/R22 with the comment "GetDataType() not yet present", marked *"unverified (no local 2021/2022 refs)"*. With the 2022 reference assemblies restored: `GetDataType()` exists and compiles clean, while `GetSpecTypeId()` is already `[Obsolete]` there and raises CS0618. The guard did not just add nothing — it selected the deprecated call. No guard is used here. (2021 is untested and out of range; the claim may hold there.) |
 | The 8.0.5 pin is a floor on net8, not an exact version | The R25/R26 deploy contains **no** `System.Text.Json.dll`, correctly: it is part of the .NET 8 shared framework (8.0.28/8.0.29 installed here), so the runtime supplies it. RfaTest's own R25 deploy, which has run in Revit 2025, likewise omits it while carrying its non-framework Roslyn closure. The "pinned to 8.0.5" AppDomain invariant therefore holds **literally only on net48**; on net8 it is a minimum and the framework wins. |
 
-#### What is still unproven, and what closes it
+### VERIFIED IN REVIT 2024 — 2026-07-26
 
-**I have not run Revit.** Everything above is compile-time and deploy-shape evidence. The binding question is still open until a human does this:
+The binding question is **answered for Revit 2024**. Deployed to `%AppData%\Autodesk\Revit\Addins\2024\`, opened `ME_SingleDuctTerminalUnit_R24.rfa`, ran **Serialize Family**. The dialog reported:
 
-1. Build and deploy: `dotnet build source\RevitFamily.Addin -c Debug.R24` (Debug builds deploy to `%AppData%\Autodesk\Revit\Addins\<version>`; add `-p:SkipAddinDeploy=true` to build without deploying).
-2. Start Revit, open any family (`.rfa`).
-3. **RevitFamily** tab → **Serialize Family**, choose a path.
-4. Read the dialog. *"Round trip verified"* means both shared assemblies loaded and ran in Revit's AppDomain — the gap is closed for that release. A `ROUND TRIP THREW` report with a `FileNotFoundException` or `MissingMethodException` is the binding failure, caught exactly where it should be.
+> Round trip verified: the file reads back identical to what was captured.
+> RevitFamily.Model and RevitFamily.Compare both loaded and ran in this Revit session.
 
-Repeat per Revit release that matters; each one is a separate AppDomain with a different set of co-resident add-ins, and only R24 has ever been measured in this ecosystem.
+**Both shared assemblies resolved and executed inside a live, shared net48 AppDomain.** That is what none of the 346 headless tests could establish, and it is no longer an assumption.
+
+The conditions make it a strong result rather than a lucky one:
+
+- **Roughly nine other add-ins were co-resident** — FamilyDiff, RfaTest, PowerBuilder, RevitLookup, RevitDBExplorer, RevitAddinManager and two MCP plugins. FamilyDiff brings Newtonsoft, Serilog and MSAGL; RfaTest brings the Roslyn closure. This is the hostile environment the dependency budget exists for, not a clean room.
+- **A second, different build of `RevitFamily.Model` was already deployed** — 0.2.0.0 under `RfaTest.Addin\`, against 0.3.0.0 under `RevitFamily.Addin\`. Neither is strong-named, so the CLR binds by simple name and ignores version: whichever loaded first served both. It worked because the two builds are byte-identical source (verified: `git diff 5a175c2..HEAD -- source/RevitFamily.Model` is empty). **This will not stay true** — see the hazard note below.
+
+#### What the captured file independently confirms
+
+`artifacts\outputs\ME_SingleDuctTerminalUnit_R24.family.json`, 38,796 bytes, written by Revit:
+
+| Check | Result |
+|---|---|
+| Canonical bytes | no BOM, **0 CR bytes**, trailing LF, keys ordinally sorted, camelCase |
+| `revitfamily validate` | ok |
+| Capture warnings present | all 3 |
+| **Diff vs FamilyDiff's own capture of the same family** | **0 added, 0 removed, 0 definition-changed, 0 changed value(s)** |
+
+That last row is the important one. Two independently written extractors — FamilyDiff's and this one — produce *identical* data for all 55 parameters across both types: every definition field, every per-type value, every display string. The only differences are the 76 elements and 23 relations this reader does not capture, which its own warnings declare.
+
+Incidentally confirming the schema design: this capture records `"Mechanical Equipment"` with `categoryId -2001140`, while the FamilyForge manifest for the same family records `"OST_MechanicalEquipment"` with the same id — exactly the divergence the legacy-field table predicts, and the reason `CategoryId` exists.
+
+#### Still to do: the other releases
+
+Only **2024** has been verified, and per this ecosystem's convention that is the base: develop and verify on 2024, then iterate outward. R22/R23/R25/R26 compile clean but have never been run. Each is a separate AppDomain with a different set of co-resident add-ins, and R25/R26 additionally take `System.Text.Json` from the .NET 8 shared framework rather than the pinned 8.0.5 — the one place the dependency budget is enforced by the runtime instead of by us.
+
+To verify a release: `dotnet build source\RevitFamily.Addin -c Debug.R2x` (Debug deploys automatically; add `-p:SkipAddinDeploy=true` to build without deploying, which is required while that Revit version is open), restart Revit, open a family, run **Serialize Family**, read the dialog. A `ROUND TRIP THREW` report carrying a `FileNotFoundException` or `MissingMethodException` is the binding failure, caught where it should be.
