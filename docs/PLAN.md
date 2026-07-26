@@ -12,14 +12,16 @@ RevitFamily/
     RevitFamily.Model      netstandard2.0   POCOs + canonical serializer + legacy readers
     RevitFamily.Compare    netstandard2.0   diff engine over the model
     RevitFamily.Cli        net8.0 (Exe)     show / validate / diff / migrate
-    RevitFamily.Capture    net48 + net8.0-windows, R22-R26   (phase 5, deferred)
+    RevitFamily.Capture    net48 + net8.0-windows, R22-R26   (not built — see Remaining work)
   tests/
     RevitFamily.Model.Tests      net8.0  xunit
     RevitFamily.Compare.Tests    net8.0  xunit
   artifacts/       local NuGet feed output (gitignored)
 ```
 
-Naming is a proposal — if `RevitFamily` is renamed, rename packages and namespaces to match before phase 3, not after.
+Everything above except `Capture` exists and is packaged.
+
+Naming is a proposal — if `RevitFamily` is renamed, rename packages and namespaces to match **before** anything else consumes these packages, not after. That window is narrower than it was: RfaTest already references `RevitFamily.Model`.
 
 ## Dependency rules
 
@@ -91,7 +93,7 @@ All four steps landed, plus a packaging proof into RfaTest that was not in the o
 
 **Deviation from the step list: no `*.synthetic.json` files exist.** v2/v3 famref coverage is derived at runtime from the real v4 golden instead of being stored as hand-authored files. Rationale is in `tests\RevitFamily.Model.Tests\TestData\README.md`.
 
-**Not proven, and not provable in this phase:** anything inside Revit. Every test here is headless. The R2x builds show the shared assembly *deploys*; they say nothing about a manifest-loaded add-in resolving it in a live AppDomain shared with other vendors' assemblies. That is phase 3, against a **deployed** add-in — the Serilog failure this ecosystem already hit was deployed-only and invisible to hot-reload.
+**Not proven, and not provable in this phase:** anything inside Revit. Every test here is headless. The R2x builds show the shared assembly *deploys*; they say nothing about a manifest-loaded add-in resolving it in a live AppDomain shared with other vendors' assemblies. That needs a **deployed** add-in, so it falls to whichever consumer adopts these packages — the Serilog failure this ecosystem already hit was deployed-only and invisible to hot-reload.
 
 ## Phase 2 — Compare + CLI
 
@@ -105,7 +107,7 @@ All four steps landed, plus a packaging proof into RfaTest that was not in the o
 
 `RevitFamily.Compare` and `RevitFamily.Cli` exist; both packages are at **0.3.0**. **346 tests** green (267 Model, 79 Compare), build clean at 0 warnings. The dependency budget holds exactly: Compare depends on Model and nothing else, Model still on `System.Text.Json 8.0.5` alone, and a scratch **net48** consumer restores `RevitFamily.Compare` from the folder feed and runs it.
 
-**"Move" was read as "copy".** Step 1 says move the engine and migrate the tests *out of* FamilyDiff. Deleting them there would break that repo today — `Tests.Unit` link-compiles `FamilyDiffEngine.cs` into its ViewModel and Session tests, and the UI calls `ToDisplayText()`. Phase 3 is where consumers switch, so FamilyDiff keeps its copy, exactly as phase 1 left FamilyForge's `CanonicalJsonSerializer` in place.
+**"Move" was read as "copy".** Step 1 says move the engine and migrate the tests *out of* FamilyDiff. Deleting them there would break that repo today — `Tests.Unit` link-compiles `FamilyDiffEngine.cs` into its ViewModel and Session tests, and the UI calls `ToDisplayText()`. Consumers switch on their own schedule, so FamilyDiff keeps its copy, exactly as phase 1 left FamilyForge's `CanonicalJsonSerializer` in place.
 
 #### The relation-baseline gate is gone, deliberately
 
@@ -125,7 +127,7 @@ A differential harness ran FamilyDiff's **original** engine and the port over th
 | v1 → v4 of the same family — element diffs | original 59 (17 suppressed) vs port **76** |
 | v1 → v4 of the same family — relations reported changed | original **0 of 23** vs port **23 of 23** |
 
-The v1 pair is a deliberate negative control: it must diverge, or the deviation above would not actually be in effect. The harness lives in the session scratchpad, not the repo — it depends on FamilyDiff's copy of the engine, which phase 3 deletes.
+The v1 pair is a deliberate negative control: it must diverge, or the deviation above would not actually be in effect. The harness lives in the session scratchpad, not the repo — it depends on FamilyDiff's copy of the engine, which disappears whenever that repo adopts the package.
 
 #### Two defects found while porting, both now pinned by tests
 
@@ -146,17 +148,33 @@ The v1 pair is a deliberate negative control: it must diverge, or the deviation 
 
 The plan names the verb without saying what it checks. It is: the document parsed, it declares a known schema, and its **internal cross-references hold** — no duplicate parameter/type names or element UniqueIds, every per-type value names a declared parameter, every dimension has endpoints and every endpoint carries an identity, and `capturedUtc` is UTC-kind. Emptiness is never an error: `GA_RefLoc_R22` and `GA_Target_R22` are real families with zero parameters. All 15 goldens validate clean, and a deliberately broken file reports all 7 injected problems.
 
-## Phase 3 — consumers switch
+## Remaining work in this repository
 
-Each consumer replaces its local copies with package references; details live in each repo's `REALIGNMENT.md`. Do them one at a time, in this order, so a failure is attributable: **RfaTest** (lowest risk — it only adds a reference), then **FamilyForge** (stale, aggressive), then **FamilyDiff** (largest suite, highest care).
+Nothing here is committed to; this is the honest list of what is unfinished, in rough order of value.
 
-**Verify:** all three solutions build; FamilyDiff's 277 unit and 30 in-Revit tests and RfaTest's 236 headless tests do not regress.
+| | Work | Notes |
+|---|---|---|
+| 1 | **A README.** The repo has `VISION.md` and this file and no entry point. Someone arriving cold has to infer what to build and how to consume it. | Small, and the highest ratio of value to effort left. |
+| 2 | **Move the format-sniffing loader into `Model`.** `RevitFamily.Cli\FamilyFile.cs` picks a reader by inspecting `SchemaVersion`'s JSON type (number → famref, string → forge manifest) rather than trusting the file name. It was kept in the CLI to avoid widening the shared package during phase 2. | Anything that reads a family file needs this. Leaving it in the CLI guarantees the next reader reimplements it — the exact duplication this repo exists to end. |
+| 3 | **CI.** Nothing runs the suite except a human. The determinism and byte-identity invariants are precisely the kind that rot silently. | Also the natural place to enforce the zero-warning bar. |
+| 4 | **`RevitFamily.Capture`.** One multi-targeted extractor (net48 + net8.0-windows, R22–R26) writing the shared model directly. | The only item here that **cannot be verified headlessly** — it needs a live Revit session. See the note below before starting it. |
+| 5 | **Housekeeping.** A stale `artifacts\RevitFamily.Model.0.1.0.nupkg` (the 8 KB step-1 scaffold) still sits in the local feed beside 0.2.0 and 0.3.0. Gitignored and harmless, but it would silently serve a scaffold to anyone who pinned that version. | One `rm`. |
 
-### Known costs phase 3 has to pay
+### On `RevitFamily.Capture`
 
-Found in phase 2 and recorded here so they are not discovered mid-migration.
+Worth stating plainly because it is the one place this plan's scope and reality diverge. The *project* would live here, but its source material is the two existing extractors — `FamilyDiff\DiffEngine\FamilyReferenceExtractor.cs` and `FamilyForge.Extraction\RevitFamilyMetadataExtractor.cs` — and its value only lands when an add-in adopts it. Reading those two files to build one is in bounds; changing either add-in is not.
 
-**FamilyDiff loses its relation-baseline notice.** `RelationBaselineMissing` does not exist on the shared `FamilyDiffResult` (see the phase 2 outcome above). Switching FamilyDiff to the package therefore also removes:
+Known divergences to reconcile if it happens: FamilyDiff captures materials, images, reference planes, geometry forms, dimensions and alignments; FamilyForge captures nested-family and shared-parameter detail and collects warnings rather than throwing. The union is the target. FamilyForge's notes also flag `ElementId.IntegerValue` deprecation (use `.Value` on 2024+) and that `ConnectorElement` exposes no `ConnectorType` — carry both forward.
+
+## Out of scope — changes to other repositories
+
+**Migrating consumers onto these packages is no longer planned work in this repo.** RfaTest, FamilyForge and FamilyDiff each own that decision and its timing; this repo's job is to publish a package worth adopting. What follows is kept as a **record of consequences discovered while building**, so that whoever does adopt it is not surprised — not as a task list.
+
+Phase 1 already proved the shape of that adoption once: RfaTest took `RevitFamily.Model` and its resolved dependency graph changed by exactly one line, with no new transitive assemblies. That remains the evidence that adoption is cheap.
+
+### What a consumer inherits
+
+**FamilyDiff would lose its relation-baseline notice.** `RelationBaselineMissing` does not exist on the shared `FamilyDiffResult` (see the phase 2 outcome above). Switching FamilyDiff to the package therefore also removes:
 
 | Site | What it does |
 |---|---|
@@ -164,14 +182,12 @@ Found in phase 2 and recorded here so they are not discovered mid-migration.
 | `Tests.Unit\ViewModels\GraphProjectionTests.cs` | two cases: `RelationBaselineMissing_NoticeTextSet_AllRelationEdgesUnchanged`, `NoRelationBaselineMissing_NoticeTextEmpty` |
 | `Tests\RelationDiffInRevitTests.cs`, `Tests\RelationExtractionTests.cs` | five in-Revit assertions of `RelationBaselineMissing == false` — these become dead references, not failures |
 
-The banner told a user "your baseline is old, refresh". That is real information, and dropping the flag drops it. If it is worth keeping, the honest replacement is for the **capture** side to record what it captured rather than for the diff to infer it from a version number — a phase 5 concern, not something to rebuild in `Compare`.
+The banner told a user "your baseline is old, refresh". That is real information, and dropping the flag drops it. If it is worth keeping, the honest replacement is for the **capture** side to record what it captured rather than for the diff to infer it from a version number — not something to rebuild in `Compare`.
 
-**`FamilyForge.Core\Diff\` deletion.** Already decided in `RevitForge\docs\REALIGNMENT.md`; `RevitFamily.Compare` now exists, so nothing blocks it.
+**`FamilyForge.Core\Diff\` is now redundant.** `RevitForge\docs\REALIGNMENT.md` already records the decision to delete it; `RevitFamily.Compare` now exists, so nothing blocks that whenever FamilyForge chooses to act.
 
-**A format-sniffing loader lives in the CLI.** `RevitFamily.Cli\FamilyFile.cs` picks the reader by inspecting `SchemaVersion`'s JSON type (number → famref, string → forge manifest) rather than trusting the file name. It was kept out of `RevitFamily.Model` to avoid widening the shared package's surface during phase 2. Consumers that need the same dispatch in phase 3 should move it into `Model` rather than copy it — that is precisely the duplication this repo exists to end.
+### The one thing this repo cannot verify
 
-## Phase 5 — Capture (deferred)
+Every test in phases 1 and 2 is **headless**. The net48 restore proofs show these assemblies deploy and run; they say nothing about a manifest-loaded add-in resolving them inside Revit's shared AppDomain, where binds unify by simple name with whichever copy loaded first. That can only be proven by a **deployed** add-in — the Serilog failure this ecosystem already hit was deployed-only and invisible to hot-reload.
 
-Merge `FamilyDiff\DiffEngine\FamilyReferenceExtractor.cs` and `FamilyForge.Extraction\RevitFamilyMetadataExtractor.cs` into one multi-targeted extractor, then switch both add-ins to it. This needs a live Revit session and redeployment of two add-ins, so it waits until FamilyDiff's M18 work has landed and FamilyForge's Bridge has settled. Until then both add-ins keep their own extractor and simply write the shared model.
-
-Known divergences to reconcile when it happens: FamilyDiff captures materials, images, reference planes, geometry forms, dimensions and alignments; FamilyForge captures nested-family and shared-parameter detail and collects warnings rather than throwing. The union is the target. FamilyForge's notes also flag `ElementId.IntegerValue` deprecation (use `.Value` on 2024+) and that `ConnectorElement` exposes no `ConnectorType` — carry both forward.
+Since adopting the packages is now a consumer decision, so is that verification. It is the single largest open risk in the design, and nothing in this repository can close it.
