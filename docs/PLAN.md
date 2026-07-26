@@ -155,7 +155,7 @@ Nothing here is committed to; this is the honest list of what is unfinished, in 
 
 | | Work | Notes |
 |---|---|---|
-| 0 | **Rebrand to `sRfa` / "Serialized Revit Family".** `RevitFamily` is too generic and collides with Autodesk's own nomenclature. Prose, identity and descriptions become *Serialized Revit Family*; namespaces, assembly names, package ids, folders and in-code markers become `sRfa`. | Touches everything, so it wants doing **before** the README and CI rather than after. Two constraints: the committed golden in `TestData\Capture\` carries the literal string `Partial capture (RevitFamily.Addin)` inside its warnings and is byte-locked, so changing that text means **re-capturing from Revit, not editing the file**; and consumers reference `RevitFamily.Model` by assembly name, which is their migration to schedule (see *Out of scope*). Upside: renaming dissolves the first-loaded-wins conflict with RfaTest's deployed `RevitFamily.Model.dll` 0.2.0.0 outright, because the names stop colliding. |
+| 0 | **Rebrand to `sRfa` / "Serialized Revit Family" — IN PROGRESS.** `RevitFamily` is too generic and collides with Autodesk's own nomenclature. Prose, identity and descriptions become *Serialized Revit Family*; namespaces, assembly names, package ids, folders and in-code markers become `sRfa`. | Touches everything, so it comes **first** — before the README, CI, and the multi-version verification, all of which would otherwise be done twice. Two constraints: the committed golden in `TestData\Capture\` carries the literal string `Partial capture (RevitFamily.Addin)` inside its warnings and is byte-locked, so changing that text means **re-capturing from Revit, not editing the file**; and consumers reference `RevitFamily.Model` by assembly name, which is their migration to schedule (see *Out of scope*). Upside: renaming dissolves the first-loaded-wins conflict with RfaTest's deployed `RevitFamily.Model.dll` 0.2.0.0 outright, because the names stop colliding — a real fix where freezing the dev session is only a workaround. |
 | 1 | **A README.** The repo has `VISION.md` and this file and no entry point. Someone arriving cold has to infer what to build and how to consume it. | Small, and the highest ratio of value to effort left. Worth writing *after* the rebrand so it is not written twice. |
 | 2 | **Move the format-sniffing loader into `Model`.** `RevitFamily.Cli\FamilyFile.cs` picks a reader by inspecting `SchemaVersion`'s JSON type (number → famref, string → forge manifest) rather than trusting the file name. It was kept in the CLI to avoid widening the shared package during phase 2. | Anything that reads a family file needs this. Leaving it in the CLI guarantees the next reader reimplements it — the exact duplication this repo exists to end. |
 | 3 | **CI.** Nothing runs the suite except a human. The determinism and byte-identity invariants are precisely the kind that rot silently. | Also the natural place to enforce the zero-warning bar. |
@@ -239,11 +239,13 @@ That last row is the important one. Two independently written extractors — Fam
 
 Incidentally confirming the schema design: this capture records `"Mechanical Equipment"` with `categoryId -2001140`, while the FamilyForge manifest for the same family records `"OST_MechanicalEquipment"` with the same id — exactly the divergence the legacy-field table predicts, and the reason `CategoryId` exists.
 
-#### Still to do: the other releases
+#### The other releases — DEFERRED until after the rebrand
 
 Only **2024** has been verified, and per this ecosystem's convention that is the base: develop and verify on 2024, then iterate outward. R22/R23/R25/R26 compile clean but have never been run. Each is a separate AppDomain with a different set of co-resident add-ins, and R25/R26 additionally take `System.Text.Json` from the .NET 8 shared framework rather than the pinned 8.0.5 — the one place the dependency budget is enforced by the runtime instead of by us.
 
-To verify a release: `dotnet build source\RevitFamily.Addin -c Debug.R2x` (Debug deploys automatically; add `-p:SkipAddinDeploy=true` to build without deploying, which is required while that Revit version is open), restart Revit, open a family, run **Serialize Family**, read the dialog. A `ROUND TRIP THREW` report carrying a `FileNotFoundException` or `MissingMethodException` is the binding failure, caught where it should be.
+**Deliberately postponed until the `sRfa` rename lands.** Verifying a release is not a build — it is a deploy, a Revit restart, a human click and a reading, times four. Every one of those would have to be redone under the new assembly names, and re-verification after a rename is not optional: the rename changes the exact thing these checks measure, which is what resolves at load time. Doing it first would mean doing it twice, and the second pass would be the only one that counted.
+
+To verify a release, once the names are settled: `dotnet build source\<Addin> -c Debug.R2x` (Debug deploys automatically; add `-p:SkipAddinDeploy=true` to build without deploying, which is required while that Revit version is open), restart Revit, **run Serialize Family from the ribbon before touching the harness**, then read the report. A `ROUND TRIP THREW` carrying a `FileNotFoundException` or `MissingMethodException` is the binding failure, caught where it should be.
 
 ## Hardening the deployment and the dev loop — 2026-07-26
 
@@ -312,3 +314,19 @@ so that test against the fixture is the only available guard — which is precis
 having promoted the capture in the first place.
 
 Suite: **359 tests**, 0 warnings, ten add-in configurations clean.
+
+### DEPLOYED AND VERIFIED IN REVIT 2024 — 2026-07-26, 14:15
+
+Everything above was measured through hot-loaded code. This closes it on the deployed path: the add-in was rebuilt from clean and deployed to `%AppData%\Autodesk\Revit\Addins\2024\`, Revit restarted, and **Serialize Family run from the ribbon** as a manifest-loaded add-in.
+
+| Check | Result |
+|---|---|
+| Ribbon capture ordering | `types`, `parameters` and `elements` all sorted — the deterministic reader works in the deployed path |
+| Ribbon capture vs the committed golden | **identical** apart from `capturedUtc` and `sourcePath` |
+| Byte count 38,812 vs 38,796 | fully accounted for: the `.rfa` was opened from a path 15 characters longer with one extra backslash, escaped as `\\` — 15 + 1 = 16 |
+| Provenance, all three shared assemblies | `…\Addins\2024\RevitFamily.Addin\` at 0.3.0.0 |
+| Deployed binaries vs built | byte-identical, and the new string literals confirmed present in the deployed DLL |
+
+The provenance reading was taken with the session **frozen**, so `RfaTest.Addin`'s 0.2.0.0 could not load at all. Together with the earlier unfrozen measurement — where our copy won a genuine race against it — Revit 2024 is settled on both counts: we win when contested, and the freeze works when we would rather not be.
+
+Note what made the ordering defect findable at all. Two captures of the same family differing by 16 bytes is a signal only if something is comparing them; the golden is what turned an invisible variance into a diff. Accounting for a byte-count difference *exactly*, rather than accepting "close enough", is the same discipline that surfaced the bug in the first place.
