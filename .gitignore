@@ -49,6 +49,18 @@ coverage*.info
 *.slog
 Backup/
 
+## RvtDevHarness hot-reload config. Deliberately untracked: it describes one developer's local
+## Revit install and harness setup, not anything this repository requires. Nothing in the build,
+## the tests or CI reads it. docs/DEVLOOP.md carries a working copy so it can be recreated from a
+## fresh clone by whoever wants the loop, without imposing it on whoever doesn't.
+hotreload.json
+
+## The harness freshness canary, same reasoning. RevitFamily.Addin.csproj imports this only if it
+## exists, so its absence is the normal case and costs nothing. Present, it forces a full recompile
+## on every build - fine for a hot-reload loop, not something to inflict on CI. docs/DEVLOOP.md
+## says where to get it.
+build/HotReload.targets
+
 ## OS
 [Tt]humbs.db
 .DS_Store

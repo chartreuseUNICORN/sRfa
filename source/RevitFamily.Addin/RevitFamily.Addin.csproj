@@ -70,4 +70,14 @@
          another add-in's 7.0 and throwing MissingMethodException inside OnStartup, which killed
          the ribbon on Revit 2024. Diagnostics here go to TaskDialog and nowhere else. -->
 
+    <!-- Optional hot-reload freshness canary, and INERT unless you opt in: build\HotReload.targets
+         is gitignored and absent from a fresh clone, so this import no-ops for everyone who is not
+         running the RvtDevHarness loop. That is deliberate. The targets stamp a build id into the
+         assembly so the harness can prove a hot-load actually took the fresh build - and they do it
+         by invalidating the compiler's up-to-date check, which means EVERY build recompiles. That
+         cost is worth paying to avoid phantom-green results in a live Revit session, and not worth
+         imposing on a plain `dotnet build` or on CI. See docs\DEVLOOP.md. -->
+    <Import Project="$(MSBuildThisFileDirectory)..\..\build\HotReload.targets"
+            Condition="Exists('$(MSBuildThisFileDirectory)..\..\build\HotReload.targets')" />
+
 </Project>
