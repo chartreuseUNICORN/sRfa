@@ -32,6 +32,13 @@
         <Content Include="..\RevitFamily.Model.Tests\TestData\FamRef\*.famref.json"
                  Link="TestData\FamRef\%(Filename)%(Extension)"
                  CopyToOutputDirectory="PreserveNewest" />
+
+        <!-- Same reasoning, different origin: this one is canonical v1 written by RevitFamily.Addin
+             from a live Revit session, and it is the only fixture here that this library produced
+             itself. Linked so its provenance stays recorded in exactly one place. -->
+        <Content Include="..\RevitFamily.Model.Tests\TestData\Capture\*.family.json"
+                 Link="TestData\Capture\%(Filename)%(Extension)"
+                 CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>
