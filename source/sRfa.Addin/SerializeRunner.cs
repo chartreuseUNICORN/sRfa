@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using Autodesk.Revit.DB;
+using sRfa.Capture;
 using sRfa.Compare;
 using sRfa.Legacy;
 using sRfa.Serialization;
@@ -32,21 +33,12 @@ internal static class SerializeRunner
     /// <remarks>
     /// Kept separate from <see cref="WriteAndReport"/> because the ribbon path must know the captured
     /// family name before it can suggest a filename in the save dialog. Folding the two together
-    /// would force that dialog to guess the name from the document path instead.
+    /// would force that dialog to guess the name from the document path instead. The behaviour now
+    /// lives in <see cref="FamilyDocumentReader.TryRead"/> — it moved out with the capture engine —
+    /// and this stays as the name the add-in's two entry points already call.
     /// </remarks>
-    public static FamilyReference? TryCapture(Document doc, out string? error)
-    {
-        try
-        {
-            error = null;
-            return FamilyDocumentReader.Read(doc);
-        }
-        catch (Exception ex)
-        {
-            error = "The family document could not be read.\n\n" + ex;
-            return null;
-        }
-    }
+    public static FamilyReference? TryCapture(Document doc, out string? error) =>
+        FamilyDocumentReader.TryRead(doc, out error);
 
     /// <summary>
     /// Captures <paramref name="doc"/> to <paramref name="outputPath"/> and returns a human-readable
@@ -169,6 +161,7 @@ internal static class SerializeRunner
         {
             Describe(typeof(FamilyReference).Assembly),          // sRfa.Model
             Describe(typeof(FamilyDiffEngine).Assembly),         // sRfa.Compare
+            Describe(typeof(FamilyDocumentReader).Assembly),     // sRfa.Capture
             Describe(typeof(System.Text.Json.JsonSerializer).Assembly),
         };
 

@@ -13,7 +13,7 @@ namespace sRfa.Addin.Dev;
 /// <summary>
 /// Census of everything in the open family document, written to
 /// <c>%LOCALAPPDATA%\sRfa\census.txt</c>. Measures the gap between what the document contains and
-/// what <see cref="FamilyDocumentReader"/> currently captures.
+/// what <see cref="sRfa.Capture.FamilyDocumentReader"/> currently captures.
 /// </summary>
 /// <remarks>
 /// <para>

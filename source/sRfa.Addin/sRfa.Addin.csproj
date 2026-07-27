@@ -63,6 +63,11 @@
              precisely the trap phase 1 hit with the cached 0.1.0 scaffold. -->
         <ProjectReference Include="..\sRfa.Model\sRfa.Model.csproj" />
         <ProjectReference Include="..\sRfa.Compare\sRfa.Compare.csproj" />
+
+        <!-- The capture engine, which used to be a source file in this project. Same reasoning as
+             above applies to it now that it is a third shared assembly: project reference, and the
+             provenance table in SerializeRunner reports it alongside the other two. -->
+        <ProjectReference Include="..\sRfa.Capture\sRfa.Capture.csproj" />
     </ItemGroup>
 
     <!-- NO logging package. On net48 every add-in shares one AppDomain and binds unify by simple
