@@ -174,6 +174,7 @@ internal static class SampleFamily
             ["FamilyReference.Dimensions"] = r => r.Dimensions.Add(new DimensionSnapshot()),
             ["FamilyReference.NestedFamilies"] = r => r.NestedFamilies.Add(new NestedFamilyRef()),
             ["FamilyReference.SharedParameters"] = r => r.SharedParameters.Add(new SharedParameterRef()),
+            ["FamilyReference.SizeTables"] = r => r.SizeTables.Add(new SizeTableSnapshot()),
             ["FamilyReference.Warnings"] = r => r.Warnings.Add("another warning"),
 
             // ParameterDef
@@ -187,6 +188,7 @@ internal static class SampleFamily
             ["ParameterDef.SharedGuid"] = r => r.Parameters[0].SharedGuid = null,
             ["ParameterDef.BuiltInId"] = r => r.Parameters[0].BuiltInId = null,
             ["ParameterDef.IsReporting"] = r => r.Parameters[0].IsReporting = false,
+            ["ParameterDef.Order"] = r => r.Parameters[0].Order = 3,
 
             // FamilyTypeSnapshot
             ["FamilyTypeSnapshot.Name"] = r => r.Types[0].Name = "Alternate",
@@ -224,6 +226,7 @@ internal static class SampleFamily
             ["RelationEndpoint.ElementName"] = r => r.Dimensions[0].Endpoints[0].ElementName = "Reference Plane : Center (Front/Back)",
             ["RelationEndpoint.ElementCategory"] = r => r.Dimensions[0].Endpoints[0].ElementCategory = "Lines",
             ["RelationEndpoint.ReferenceType"] = r => r.Dimensions[0].Endpoints[0].ReferenceType = "Linear",
+            ["RelationEndpoint.Anchor"] = r => r.Dimensions[0].Endpoints[0].Anchor = "SolidGeometry",
 
             // NestedFamilyRef
             ["NestedFamilyRef.Name"] = r => r.NestedFamilies[0].Name = "z_GM_ControlPoint",

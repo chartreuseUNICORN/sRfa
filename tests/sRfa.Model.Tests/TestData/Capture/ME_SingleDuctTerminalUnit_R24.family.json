@@ -1,8 +1,1076 @@
 {
-  "capturedUtc": "2026-07-26T18:36:48.0587859Z",
+  "capturedUtc": "2026-07-27T16:24:14.303465Z",
   "category": "Mechanical Equipment",
   "categoryId": -2001140,
-  "dimensions": [],
+  "dimensions": [
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2e",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2e:1:LINEAR"
+        },
+        {
+          "anchor": "NamedElement",
+          "elementCategory": "Levels",
+          "elementName": "Ref. Level",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c1b",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c1b:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "5cf5305e-cafa-48b7-833e-b89769f26a2b-0014b137",
+      "value": 0,
+      "valueString": "0.00\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2e",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2e:1:LINEAR"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Center (Front/Back)",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c34",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c34:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "5cf5305e-cafa-48b7-833e-b89769f26a2b-0014b138",
+      "value": 8.9807376782366842E-15,
+      "valueString": "0.00\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "NamedElement",
+          "elementCategory": "Levels",
+          "elementName": "Ref. Level",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c1b",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c1b:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Reference Plane",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c35",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c35:0:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149de6"
+    },
+    {
+      "areSegmentsEqual": true,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Left",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Center (Left/Right)",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c36",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c36:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Right",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0d",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0d:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 2,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e12"
+    },
+    {
+      "areSegmentsEqual": true,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Front",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0e",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0e:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Center (Front/Back)",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c34",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c34:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Back",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 2,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e13"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "InletFace",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e11",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e11:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Right",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0d",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0d:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "OutletLength",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e14",
+      "value": 0.16770833333333512,
+      "valueString": "2.01\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Left",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Right",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0d",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0d:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "Length",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e15",
+      "value": 1.6770833333333324,
+      "valueString": "20.13\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Front",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0e",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0e:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Back",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "Width",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e16",
+      "value": 0.99999999999999767,
+      "valueString": "12.00\""
+    },
+    {
+      "areSegmentsEqual": true,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Top",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e18",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e18:0:SURFACE"
+        },
+        {
+          "anchor": "NamedElement",
+          "elementCategory": "Levels",
+          "elementName": "Ref. Level",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c1b",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c1b:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Bottom",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e17",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e17:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 2,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e19"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Top",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e18",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e18:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Bottom",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e17",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e17:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "Height",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1a",
+      "value": 0.66666666666667163,
+      "valueString": "8.00\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1f",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1f:0:LINEAR/1"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Back",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e23",
+      "value": 8.8817841970012523E-16,
+      "valueString": "0.00\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e21",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e21:0:LINEAR/1"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Front",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0e",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0e:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e24",
+      "value": 5.5511151231257827E-16,
+      "valueString": "0.00\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1f",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1f:0:LINEAR/1"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Bottom",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e17",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e17:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e25",
+      "value": 3.1641356201816961E-15,
+      "valueString": "0.00\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Top",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e18",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e18:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e21",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e21:0:LINEAR/1"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e26",
+      "value": 4.6396195865151751E-14,
+      "valueString": "0.00\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "InletFace",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e11",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e11:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1e",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1e:1:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e27"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1e",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1e:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "DischargeFace",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e10",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e10:0:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e28"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Back",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1e",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1e:13:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e29"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Front",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0e",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0e:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1e",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1e:5:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2a"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2e",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2e:0:LINEAR"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "InletSize",
+      "segmentCount": 0,
+      "styleType": "Diameter",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2f",
+      "value": 0.5,
+      "valueString": "6.00\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2d",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2d:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "InletFace",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e11",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e11:0:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e30"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2d",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2d:1:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Right",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0d",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0d:0:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e31"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Left",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "DischargeFace",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e10",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e10:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "OutletLength",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e32",
+      "value": 0.16770833333333335,
+      "valueString": "2.01\""
+    },
+    {
+      "areSegmentsEqual": true,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e37",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e37:0:LINEAR"
+        },
+        {
+          "anchor": "NamedElement",
+          "elementCategory": "Levels",
+          "elementName": "Ref. Level",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c1b",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c1b:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e39",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e39:0:LINEAR"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 2,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e3b"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e37",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e37:0:LINEAR"
+        },
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e39",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e39:0:LINEAR"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "OutletHeight",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e3c",
+      "value": 0.53333333333333344,
+      "valueString": "6.40\""
+    },
+    {
+      "areSegmentsEqual": true,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e38",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e38:0:LINEAR"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Center (Front/Back)",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c34",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c34:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e3a",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e3a:0:LINEAR"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 2,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e3d"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e38",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e38:0:LINEAR"
+        },
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e3a",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e3a:0:LINEAR"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "OutletWidth",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e3e",
+      "value": 0.80000000000000004,
+      "valueString": "9.60\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "ControlFace",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e40",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e40:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Back",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "ControlPanelDepth",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e42",
+      "value": 0.39583333333333587,
+      "valueString": "4.75\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Reference Plane",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e41",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e41:0:SURFACE"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "ControlFace",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e40",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e40:0:SURFACE"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "ControlPanelClearance",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e43",
+      "value": 3.00000000000002,
+      "valueString": "36.00\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Left",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e34",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e34:0:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e4b"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Left",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e58",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e58:0:LINEAR"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "ControlPanelOffset",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e59",
+      "value": 0.3177083333333397,
+      "valueString": "3.81\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e56",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e56:0:LINEAR"
+        },
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e58",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e58:0:LINEAR"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "ControlPanelLength",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e5a",
+      "value": 1.5416666666666698,
+      "valueString": "18.50\""
+    },
+    {
+      "areSegmentsEqual": true,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e57",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e57:0:LINEAR"
+        },
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "Reference Plane",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c35",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c35:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e55",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e55:0:LINEAR"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "segmentCount": 2,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e5b"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e57",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e57:0:LINEAR"
+        },
+        {
+          "anchor": "Geometry",
+          "elementCategory": "<Sketch>",
+          "elementName": "Line",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e55",
+          "referenceType": "REFERENCE_TYPE_LINEAR",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e55:0:LINEAR"
+        }
+      ],
+      "isLocked": false,
+      "kind": "Dimension",
+      "label": "ControlPanelHeight",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e5c",
+      "value": 0.79166666666666674,
+      "valueString": "9.50\""
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "ReferencePlane",
+          "elementCategory": "Reference Planes",
+          "elementName": "ControlFace",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e40",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e40:0:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54:0:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e5d"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "NamedElement",
+          "elementCategory": "Generic Models",
+          "elementName": "_MDSK_Clearance",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e61",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e61:0:INSTANCE:89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e77:26:SURFACE"
+        },
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54:0:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e62"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54:5:SURFACE"
+        },
+        {
+          "anchor": "NamedElement",
+          "elementCategory": "Generic Models",
+          "elementName": "_MDSK_Clearance",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e61",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e61:0:INSTANCE:89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e77:19:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e63"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54:9:SURFACE"
+        },
+        {
+          "anchor": "NamedElement",
+          "elementCategory": "Generic Models",
+          "elementName": "_MDSK_Clearance",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e61",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e61:0:INSTANCE:89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e77:14:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e64"
+    },
+    {
+      "areSegmentsEqual": false,
+      "endpoints": [
+        {
+          "anchor": "Geometry",
+          "elementName": "Extrusion",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54:2:SURFACE"
+        },
+        {
+          "anchor": "NamedElement",
+          "elementCategory": "Electrical Equipment",
+          "elementName": "On-Board Control Module",
+          "elementUniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e8f",
+          "referenceType": "REFERENCE_TYPE_SURFACE",
+          "stableReference": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e8f:0:INSTANCE:89364e7e-7a45-491b-b3a6-2f5785550d8a-0014a041:9:SURFACE"
+        }
+      ],
+      "isLocked": true,
+      "kind": "Alignment",
+      "segmentCount": 0,
+      "styleType": "Linear",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e9b"
+    }
+  ],
   "elements": [
     {
       "associations": {
@@ -218,17 +1286,3126 @@
           "display": "No"
         }
       }
+    },
+    {
+      "associations": {},
+      "category": "Family Settings",
+      "name": "ME_SingleDuctTerminalUnit_R24",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c18",
+      "values": {
+        "Always vertical": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Classification": {},
+        "Cut with Voids When Loaded": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Family Placement Type": {
+          "asString": "OneLevelBased",
+          "display": "OneLevelBased"
+        },
+        "Host": {
+          "asInteger": 0,
+          "display": "0"
+        },
+        "Is Conceptual Mass Family": {
+          "asString": "False",
+          "display": "False"
+        },
+        "Is Curtain Panel Family": {
+          "asString": "False",
+          "display": "False"
+        },
+        "Is In Place": {
+          "asString": "False",
+          "display": "False"
+        },
+        "Is Parametric": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Maintain Annotation Orientation": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "OmniClass Number": {
+          "asString": "23.75.70.21.24.14",
+          "display": "23.75.70.21.24.14"
+        },
+        "OmniClass Title": {
+          "asString": "Variable Volume Air Terminal Units",
+          "display": "Variable Volume Air Terminal Units"
+        },
+        "Part Type": {
+          "asInteger": 0,
+          "display": "Normal"
+        },
+        "Room Calculation Point": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Round Connector Dimension": {
+          "asInteger": 1,
+          "display": "Use Diameter"
+        },
+        "Shared": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Work Plane-Based": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Form",
+      "name": "Extrusion",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1e",
+      "values": {
+        "Extrusion End": {
+          "asDouble": 1.5093750000000004,
+          "display": "18.11\""
+        },
+        "Extrusion Start": {
+          "asDouble": 0.16770833333333324,
+          "display": "2.01\""
+        },
+        "Form Type": {
+          "asString": "Extrusion",
+          "display": "Extrusion"
+        },
+        "Form Visible": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Is Solid": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Material": {
+          "asElementId": "-1",
+          "display": "<By Category>"
+        },
+        "Shown In Coarse": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Fine": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Front Back": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Left Right": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Medium": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Plan RCP Cut": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Top Bottom": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Solid/Void": {
+          "asInteger": 0,
+          "display": "Solid"
+        },
+        "Subcategory": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Work Plane": {
+          "asString": "Reference Plane : Right",
+          "display": "Reference Plane : Right"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Form",
+      "name": "Extrusion",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2d",
+      "values": {
+        "Extrusion End": {
+          "asDouble": 1.1340171277756967,
+          "display": "13.61\""
+        },
+        "Extrusion Start": {
+          "asDouble": 0.96630879444236339,
+          "display": "11.60\""
+        },
+        "Form Type": {
+          "asString": "Extrusion",
+          "display": "Extrusion"
+        },
+        "Form Visible": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Is Solid": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Material": {
+          "asElementId": "-1",
+          "display": "<By Category>"
+        },
+        "Shown In Coarse": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Fine": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Front Back": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Left Right": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Medium": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Plan RCP Cut": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Top Bottom": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Solid/Void": {
+          "asInteger": 0,
+          "display": "Solid"
+        },
+        "Subcategory": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Work Plane": {
+          "asString": "<not associated>",
+          "display": "<not associated>"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Form",
+      "name": "Extrusion",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e34",
+      "values": {
+        "Extrusion End": {
+          "asDouble": -0.16770833333333335,
+          "display": "-2.01\""
+        },
+        "Extrusion Start": {
+          "asDouble": 0,
+          "display": "0.00\""
+        },
+        "Form Type": {
+          "asString": "Extrusion",
+          "display": "Extrusion"
+        },
+        "Form Visible": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Is Solid": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Material": {
+          "asElementId": "-1",
+          "display": "<By Category>"
+        },
+        "Shown In Coarse": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Fine": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Front Back": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Left Right": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Medium": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Plan RCP Cut": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Top Bottom": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Solid/Void": {
+          "asInteger": 0,
+          "display": "Solid"
+        },
+        "Subcategory": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Work Plane": {
+          "asString": "Reference Plane : DischargeFace",
+          "display": "Reference Plane : DischargeFace"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Form",
+      "name": "Extrusion",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e54",
+      "values": {
+        "Extrusion End": {
+          "asDouble": 0.39583333333333282,
+          "display": "4.75\""
+        },
+        "Extrusion Start": {
+          "asDouble": 0,
+          "display": "0.00\""
+        },
+        "Form Type": {
+          "asString": "Extrusion",
+          "display": "Extrusion"
+        },
+        "Form Visible": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Is Solid": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Material": {
+          "asElementId": "-1",
+          "display": "<By Category>"
+        },
+        "Shown In Coarse": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Fine": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Front Back": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Left Right": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Medium": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Plan RCP Cut": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Shown In Top Bottom": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Solid/Void": {
+          "asInteger": 0,
+          "display": "Solid"
+        },
+        "Subcategory": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Work Plane": {
+          "asString": "Reference Plane : Back",
+          "display": "Reference Plane : Back"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e1f",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": 0.83854166666668895,
+          "display": "0.838541666666689"
+        },
+        "End Y": {
+          "asDouble": 0.4999999999999688,
+          "display": "0.4999999999999688"
+        },
+        "End Z": {
+          "asDouble": -0.33333333333333648,
+          "display": "-0.33333333333333648"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.99999999999999911,
+          "display": "12.00\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Plane Normal Y": {
+          "asDouble": 3.1645324678239214E-15,
+          "display": "3.1645324678239214E-15"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": 0.83854166666668739,
+          "display": "0.83854166666668739"
+        },
+        "Plane Origin Y": {
+          "asDouble": -2.6535923297899163E-15,
+          "display": "-2.6535923297899163E-15"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": 0.83854166666668584,
+          "display": "0.83854166666668584"
+        },
+        "Start Y": {
+          "asDouble": -0.50000000000003031,
+          "display": "-0.50000000000003031"
+        },
+        "Start Z": {
+          "asDouble": -0.33333333333333648,
+          "display": "-0.33333333333333648"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e20",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": 0.83854166666668584,
+          "display": "0.83854166666668584"
+        },
+        "End Y": {
+          "asDouble": -0.50000000000003031,
+          "display": "-0.50000000000003031"
+        },
+        "End Z": {
+          "asDouble": -0.33333333333333648,
+          "display": "-0.33333333333333648"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.666666666666625,
+          "display": "8.00\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Plane Normal Y": {
+          "asDouble": 3.1645324678239214E-15,
+          "display": "3.1645324678239214E-15"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": 0.83854166666668739,
+          "display": "0.83854166666668739"
+        },
+        "Plane Origin Y": {
+          "asDouble": -2.6535923297899163E-15,
+          "display": "-2.6535923297899163E-15"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": 0.83854166666668584,
+          "display": "0.83854166666668584"
+        },
+        "Start Y": {
+          "asDouble": -0.50000000000003031,
+          "display": "-0.50000000000003031"
+        },
+        "Start Z": {
+          "asDouble": 0.33333333333328852,
+          "display": "0.33333333333328852"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e21",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": 0.83854166666668584,
+          "display": "0.83854166666668584"
+        },
+        "End Y": {
+          "asDouble": -0.5000000000000302,
+          "display": "-0.5000000000000302"
+        },
+        "End Z": {
+          "asDouble": 0.33333333333328852,
+          "display": "0.33333333333328852"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.99999999999999911,
+          "display": "12.00\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Plane Normal Y": {
+          "asDouble": 3.1645324678239214E-15,
+          "display": "3.1645324678239214E-15"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": 0.83854166666668739,
+          "display": "0.83854166666668739"
+        },
+        "Plane Origin Y": {
+          "asDouble": -2.6535923297899163E-15,
+          "display": "-2.6535923297899163E-15"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": 0.83854166666668895,
+          "display": "0.838541666666689"
+        },
+        "Start Y": {
+          "asDouble": 0.49999999999996886,
+          "display": "0.49999999999996886"
+        },
+        "Start Z": {
+          "asDouble": 0.33333333333328852,
+          "display": "0.33333333333328852"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e22",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": 0.83854166666668895,
+          "display": "0.838541666666689"
+        },
+        "End Y": {
+          "asDouble": 0.49999999999996886,
+          "display": "0.49999999999996886"
+        },
+        "End Z": {
+          "asDouble": 0.33333333333328852,
+          "display": "0.33333333333328852"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.666666666666625,
+          "display": "8.00\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Plane Normal Y": {
+          "asDouble": 3.1645324678239214E-15,
+          "display": "3.1645324678239214E-15"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": 0.83854166666668739,
+          "display": "0.83854166666668739"
+        },
+        "Plane Origin Y": {
+          "asDouble": -2.6535923297899163E-15,
+          "display": "-2.6535923297899163E-15"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": 0.83854166666668895,
+          "display": "0.838541666666689"
+        },
+        "Start Y": {
+          "asDouble": 0.49999999999996886,
+          "display": "0.49999999999996886"
+        },
+        "Start Z": {
+          "asDouble": -0.33333333333333648,
+          "display": "-0.33333333333333648"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelArc",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e2e",
+      "values": {
+        "Center Mark Visible": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Centre X": {
+          "asDouble": 1.8048504611090508,
+          "display": "1.8048504611090508"
+        },
+        "Centre Y": {
+          "asDouble": -5.7115078837465671E-15,
+          "display": "-5.7115078837465671E-15"
+        },
+        "Centre Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Curve Type": {
+          "asString": "Arc",
+          "display": "Arc"
+        },
+        "Is Bound": {
+          "asString": "False",
+          "display": "False"
+        },
+        "Length": {
+          "asDouble": 1.570796326794895,
+          "display": "18.85\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Plane Normal Y": {
+          "asDouble": 3.1645324678239214E-15,
+          "display": "3.1645324678239214E-15"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": 1.8048504611090508,
+          "display": "1.8048504611090508"
+        },
+        "Plane Origin Y": {
+          "asDouble": -5.7115078837465671E-15,
+          "display": "-5.7115078837465671E-15"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Radius": {
+          "asDouble": 0.25,
+          "display": "0.25"
+        },
+        "X Axis X": {
+          "asDouble": -3.1645324678239214E-15,
+          "display": "-3.1645324678239214E-15"
+        },
+        "X Axis Y": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "X Axis Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Y Axis X": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Y Axis Y": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Y Axis Z": {
+          "asDouble": 1,
+          "display": "1"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e37",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": -0.67083333333331363,
+          "display": "-0.67083333333331363"
+        },
+        "End Y": {
+          "asDouble": -0.40000000000002656,
+          "display": "-0.40000000000002656"
+        },
+        "End Z": {
+          "asDouble": 0.26666666666666672,
+          "display": "0.26666666666666672"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.80000000000000004,
+          "display": "9.60\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Plane Normal Y": {
+          "asDouble": -1.6368271385296145E-15,
+          "display": "-1.6368271385296145E-15"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": -0.67083333333331296,
+          "display": "-0.670833333333313"
+        },
+        "Plane Origin Y": {
+          "asDouble": 1.0980382054302498E-15,
+          "display": "1.0980382054302498E-15"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": -0.6708333333333123,
+          "display": "-0.6708333333333123"
+        },
+        "Start Y": {
+          "asDouble": 0.39999999999997349,
+          "display": "0.39999999999997349"
+        },
+        "Start Z": {
+          "asDouble": 0.26666666666666672,
+          "display": "0.26666666666666672"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e38",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": -0.6708333333333123,
+          "display": "-0.6708333333333123"
+        },
+        "End Y": {
+          "asDouble": 0.39999999999997349,
+          "display": "0.39999999999997349"
+        },
+        "End Z": {
+          "asDouble": 0.26666666666666672,
+          "display": "0.26666666666666672"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.53333333333333344,
+          "display": "6.40\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Plane Normal Y": {
+          "asDouble": -1.6368271385296145E-15,
+          "display": "-1.6368271385296145E-15"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": -0.67083333333331296,
+          "display": "-0.670833333333313"
+        },
+        "Plane Origin Y": {
+          "asDouble": 1.0980382054302498E-15,
+          "display": "1.0980382054302498E-15"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": -0.6708333333333123,
+          "display": "-0.6708333333333123"
+        },
+        "Start Y": {
+          "asDouble": 0.39999999999997349,
+          "display": "0.39999999999997349"
+        },
+        "Start Z": {
+          "asDouble": -0.26666666666666672,
+          "display": "-0.26666666666666672"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e39",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": -0.6708333333333123,
+          "display": "-0.6708333333333123"
+        },
+        "End Y": {
+          "asDouble": 0.39999999999997349,
+          "display": "0.39999999999997349"
+        },
+        "End Z": {
+          "asDouble": -0.26666666666666672,
+          "display": "-0.26666666666666672"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.80000000000000004,
+          "display": "9.60\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Plane Normal Y": {
+          "asDouble": -1.6368271385296145E-15,
+          "display": "-1.6368271385296145E-15"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": -0.67083333333331296,
+          "display": "-0.670833333333313"
+        },
+        "Plane Origin Y": {
+          "asDouble": 1.0980382054302498E-15,
+          "display": "1.0980382054302498E-15"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": -0.67083333333331363,
+          "display": "-0.67083333333331363"
+        },
+        "Start Y": {
+          "asDouble": -0.40000000000002656,
+          "display": "-0.40000000000002656"
+        },
+        "Start Z": {
+          "asDouble": -0.26666666666666672,
+          "display": "-0.26666666666666672"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e3a",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": -0.67083333333331363,
+          "display": "-0.67083333333331363"
+        },
+        "End Y": {
+          "asDouble": -0.40000000000002656,
+          "display": "-0.40000000000002656"
+        },
+        "End Z": {
+          "asDouble": -0.26666666666666672,
+          "display": "-0.26666666666666672"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.53333333333333344,
+          "display": "6.40\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Plane Normal Y": {
+          "asDouble": -1.6368271385296145E-15,
+          "display": "-1.6368271385296145E-15"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": -0.67083333333331296,
+          "display": "-0.670833333333313"
+        },
+        "Plane Origin Y": {
+          "asDouble": 1.0980382054302498E-15,
+          "display": "1.0980382054302498E-15"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": -0.67083333333331363,
+          "display": "-0.67083333333331363"
+        },
+        "Start Y": {
+          "asDouble": -0.40000000000002656,
+          "display": "-0.40000000000002656"
+        },
+        "Start Z": {
+          "asDouble": 0.26666666666666672,
+          "display": "0.26666666666666672"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e55",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": -0.52083333333330684,
+          "display": "-0.52083333333330684"
+        },
+        "End Y": {
+          "asDouble": 0.4999999999999723,
+          "display": "0.4999999999999723"
+        },
+        "End Z": {
+          "asDouble": 0.39583333333333337,
+          "display": "0.39583333333333337"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 1.5416666666666701,
+          "display": "18.50\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": 3.2369958925619827E-15,
+          "display": "3.2369958925619827E-15"
+        },
+        "Plane Normal Y": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": 1.6184979462808963E-15,
+          "display": "1.6184979462808963E-15"
+        },
+        "Plane Origin Y": {
+          "asDouble": 0.49999999999997063,
+          "display": "0.49999999999997063"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": 1.0208333333333632,
+          "display": "1.0208333333333632"
+        },
+        "Start Y": {
+          "asDouble": 0.4999999999999673,
+          "display": "0.4999999999999673"
+        },
+        "Start Z": {
+          "asDouble": 0.39583333333333337,
+          "display": "0.39583333333333337"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e56",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": 1.0208333333333632,
+          "display": "1.0208333333333632"
+        },
+        "End Y": {
+          "asDouble": 0.4999999999999673,
+          "display": "0.4999999999999673"
+        },
+        "End Z": {
+          "asDouble": 0.39583333333333337,
+          "display": "0.39583333333333337"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.79166666666666674,
+          "display": "9.50\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": 3.2369958925619827E-15,
+          "display": "3.2369958925619827E-15"
+        },
+        "Plane Normal Y": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": 1.6184979462808963E-15,
+          "display": "1.6184979462808963E-15"
+        },
+        "Plane Origin Y": {
+          "asDouble": 0.49999999999997063,
+          "display": "0.49999999999997063"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": 1.0208333333333632,
+          "display": "1.0208333333333632"
+        },
+        "Start Y": {
+          "asDouble": 0.4999999999999673,
+          "display": "0.4999999999999673"
+        },
+        "Start Z": {
+          "asDouble": -0.39583333333333337,
+          "display": "-0.39583333333333337"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e57",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": 1.0208333333333632,
+          "display": "1.0208333333333632"
+        },
+        "End Y": {
+          "asDouble": 0.4999999999999673,
+          "display": "0.4999999999999673"
+        },
+        "End Z": {
+          "asDouble": -0.39583333333333337,
+          "display": "-0.39583333333333337"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 1.5416666666666701,
+          "display": "18.50\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": 3.2369958925619827E-15,
+          "display": "3.2369958925619827E-15"
+        },
+        "Plane Normal Y": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": 1.6184979462808963E-15,
+          "display": "1.6184979462808963E-15"
+        },
+        "Plane Origin Y": {
+          "asDouble": 0.49999999999997063,
+          "display": "0.49999999999997063"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": -0.52083333333330672,
+          "display": "-0.52083333333330672"
+        },
+        "Start Y": {
+          "asDouble": 0.4999999999999723,
+          "display": "0.4999999999999723"
+        },
+        "Start Z": {
+          "asDouble": -0.39583333333333337,
+          "display": "-0.39583333333333337"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Model Curve",
+      "name": "ModelLine",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e58",
+      "values": {
+        "Curve Type": {
+          "asString": "Line",
+          "display": "Line"
+        },
+        "End X": {
+          "asDouble": -0.52083333333330672,
+          "display": "-0.52083333333330672"
+        },
+        "End Y": {
+          "asDouble": 0.4999999999999723,
+          "display": "0.4999999999999723"
+        },
+        "End Z": {
+          "asDouble": -0.39583333333333337,
+          "display": "-0.39583333333333337"
+        },
+        "Is Bound": {
+          "asString": "True",
+          "display": "True"
+        },
+        "Length": {
+          "asDouble": 0.79166666666666674,
+          "display": "9.50\""
+        },
+        "Line Style": {
+          "asString": "<Sketch>",
+          "display": "<Sketch>"
+        },
+        "Plane Normal X": {
+          "asDouble": 3.2369958925619827E-15,
+          "display": "3.2369958925619827E-15"
+        },
+        "Plane Normal Y": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Plane Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Plane Origin X": {
+          "asDouble": 1.6184979462808963E-15,
+          "display": "1.6184979462808963E-15"
+        },
+        "Plane Origin Y": {
+          "asDouble": 0.49999999999997063,
+          "display": "0.49999999999997063"
+        },
+        "Plane Origin Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Start X": {
+          "asDouble": -0.52083333333330672,
+          "display": "-0.52083333333330672"
+        },
+        "Start Y": {
+          "asDouble": 0.4999999999999723,
+          "display": "0.4999999999999723"
+        },
+        "Start Z": {
+          "asDouble": 0.39583333333333337,
+          "display": "0.39583333333333337"
+        }
+      }
+    },
+    {
+      "associations": {
+        "Height": "ControlPanelHeight",
+        "Length": "ControlPanelLength",
+        "Width": "ControlPanelClearance"
+      },
+      "category": "Nested Family",
+      "name": "_MDSK_Clearance : _MDSK_Clearance",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e61",
+      "values": {
+        "Comments": {},
+        "Elevation from Level": {
+          "asDouble": -0.39583333333332726,
+          "display": "-4.75\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Height": {
+          "asDouble": 0.79166666666666674,
+          "display": "9.50\""
+        },
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPFh",
+          "display": "29Dav_UaL96xEcBrU5GPFh"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Length": {
+          "asDouble": 1.5416666666666667,
+          "display": "18.50\""
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -0.39583333333332726,
+          "display": "-4.75\""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {
+          "asDouble": 3.661458333333333,
+          "display": "3.66"
+        },
+        "Width": {
+          "asDouble": 3,
+          "display": "36.00\""
+        }
+      }
+    },
+    {
+      "associations": {
+        "SubcomponentOf": "identity_identificationMark"
+      },
+      "category": "Nested Family",
+      "name": "z_EE_ControlModule : On-Board Control Module",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e8f",
+      "values": {
+        "Circuit Naming": {
+          "asElementId": "-7000012",
+          "display": "Panel Name"
+        },
+        "Circuit Number": {},
+        "Circuit Prefix": {},
+        "Circuit Prefix Separator": {},
+        "Comments": {},
+        "Electrical Data": {},
+        "Elevation from Level": {
+          "asDouble": 0.062500000000006051,
+          "display": "0.75\""
+        },
+        "Enclosure": {},
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Height": {
+          "asDouble": 0.33333333333333337,
+          "display": "4.00\""
+        },
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPC5",
+          "display": "29Dav_UaL96xEcBrU5GPC5"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Length": {
+          "asDouble": 0.5,
+          "display": "6.00\""
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Location": {
+          "asString": "",
+          "display": ""
+        },
+        "Mark": {
+          "asString": "1",
+          "display": "1"
+        },
+        "Modifications": {},
+        "Mounting": {},
+        "Offset from Host": {
+          "asDouble": 0.062500000000006051,
+          "display": "0.75\""
+        },
+        "Panel Name": {
+          "asString": "",
+          "display": ""
+        },
+        "SubFeed Lugs": {},
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Supply From": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Width": {
+          "asDouble": 1,
+          "display": "12.00\""
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : DigitalOut",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e90",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Enable/Disable",
+          "display": "Enable/Disable"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCQ",
+          "display": "29Dav_UaL96xEcBrU5GPCQ"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : AnalogOut",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e91",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Supply Fan VFD Speed Command",
+          "display": "Supply Fan VFD Speed Command"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCR",
+          "display": "29Dav_UaL96xEcBrU5GPCR"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : AnalogIn",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e92",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Supply Fan VFD Speed Status",
+          "display": "Supply Fan VFD Speed Status"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCO",
+          "display": "29Dav_UaL96xEcBrU5GPCO"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : AnalogOut",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e93",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Exhaust Fan VFD Speed Status",
+          "display": "Exhaust Fan VFD Speed Status"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCP",
+          "display": "29Dav_UaL96xEcBrU5GPCP"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : AnalogOut",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e94",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Exhaust Fan VFD Speed Status",
+          "display": "Exhaust Fan VFD Speed Status"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCU",
+          "display": "29Dav_UaL96xEcBrU5GPCU"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : AnalogIn",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e95",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Outdoor Air Dry Bulb Temperature",
+          "display": "Outdoor Air Dry Bulb Temperature"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCV",
+          "display": "29Dav_UaL96xEcBrU5GPCV"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : AnalogIn",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e96",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Outdoor Air Wet Bulb Temperature",
+          "display": "Outdoor Air Wet Bulb Temperature"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCS",
+          "display": "29Dav_UaL96xEcBrU5GPCS"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : AnalogIn",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e97",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Return Air Dry Bulb Temperature",
+          "display": "Return Air Dry Bulb Temperature"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCT",
+          "display": "29Dav_UaL96xEcBrU5GPCT"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : AnalogIn",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e98",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "ReturnAir Wet Bulb Temperature",
+          "display": "ReturnAir Wet Bulb Temperature"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCI",
+          "display": "29Dav_UaL96xEcBrU5GPCI"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : DigitalIn",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e99",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Relief Air Damper Position",
+          "display": "Relief Air Damper Position"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCJ",
+          "display": "29Dav_UaL96xEcBrU5GPCJ"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Nested Family",
+      "name": "z_GM_ControlPoint : DigitalOut",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e9a",
+      "values": {
+        "Comments": {},
+        "ControlPointName": {
+          "asString": "Relief Air Damper Command",
+          "display": "Relief Air Damper Command"
+        },
+        "Elevation from Level": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "Export to IFC": {
+          "asInteger": 0,
+          "display": "By Type"
+        },
+        "Export to IFC As": {},
+        "Host": {
+          "asString": "Level : Ref. Level",
+          "display": "Level : Ref. Level"
+        },
+        "IFC Predefined Type": {},
+        "IfcGUID": {
+          "asString": "29Dav_UaL96xEcBrU5GPCG",
+          "display": "29Dav_UaL96xEcBrU5GPCG"
+        },
+        "Image": {},
+        "Label": {
+          "asElementId": "-1",
+          "display": "<None>"
+        },
+        "Level": {
+          "asElementId": "1350683",
+          "display": "Ref. Level"
+        },
+        "Mark": {},
+        "Moves With Nearby Elements": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Offset from Host": {
+          "asDouble": -6.1280290194364745E-15,
+          "display": "0.00\""
+        },
+        "SubcomponentOf": {
+          "asString": "",
+          "display": ""
+        },
+        "Visibility/Graphics Overrides": {
+          "asInteger": 57406,
+          "display": "57406"
+        },
+        "Visible": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Volume": {}
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Center (Front/Back)",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c34",
+      "values": {
+        "Bubble End X": {
+          "asDouble": 5,
+          "display": "5"
+        },
+        "Bubble End Y": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Bubble End Z": {
+          "asDouble": -2,
+          "display": "-2"
+        },
+        "Defines Origin": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Free End X": {
+          "asDouble": -5,
+          "display": "-5"
+        },
+        "Free End Y": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Free End Z": {
+          "asDouble": -2,
+          "display": "-2"
+        },
+        "Is Reference": {
+          "asInteger": 4,
+          "display": "Center (Front/Back)"
+        },
+        "Name": {
+          "asString": "Center (Front/Back)",
+          "display": "Center (Front/Back)"
+        },
+        "Normal X": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Normal Y": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Normal Z": {
+          "asDouble": -1.3827995823043058E-14,
+          "display": "-1.3827995823043058E-14"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Reference Plane",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c35",
+      "values": {
+        "Bubble End X": {
+          "asDouble": 8.6013907047193818,
+          "display": "8.6013907047193818"
+        },
+        "Bubble End Y": {
+          "asDouble": -10.159953363428277,
+          "display": "-10.159953363428277"
+        },
+        "Bubble End Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Defines Origin": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Free End X": {
+          "asDouble": -5,
+          "display": "-5"
+        },
+        "Free End Y": {
+          "asDouble": -10.159953363428277,
+          "display": "-10.159953363428277"
+        },
+        "Free End Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Is Reference": {
+          "asInteger": 12,
+          "display": "Not a Reference"
+        },
+        "Name": {
+          "asString": "",
+          "display": ""
+        },
+        "Normal X": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Normal Y": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Normal Z": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Center (Left/Right)",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149c36",
+      "values": {
+        "Bubble End X": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Bubble End Y": {
+          "asDouble": 5,
+          "display": "5"
+        },
+        "Bubble End Z": {
+          "asDouble": -2.0000000000000004,
+          "display": "-2.0000000000000004"
+        },
+        "Defines Origin": {
+          "asInteger": 1,
+          "display": "Yes"
+        },
+        "Free End X": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Free End Y": {
+          "asDouble": -5,
+          "display": "-5"
+        },
+        "Free End Z": {
+          "asDouble": -2.0000000000000004,
+          "display": "-2.0000000000000004"
+        },
+        "Is Reference": {
+          "asInteger": 1,
+          "display": "Center (Left/Right)"
+        },
+        "Name": {
+          "asString": "Center (Left/Right)",
+          "display": "Center (Left/Right)"
+        },
+        "Normal X": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Normal Y": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Normal Z": {
+          "asDouble": -1.0275282144242559E-14,
+          "display": "-1.0275282144242559E-14"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Back",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0c",
+      "values": {
+        "Bubble End X": {
+          "asDouble": -2.2000206952025527,
+          "display": "-2.2000206952025527"
+        },
+        "Bubble End Y": {
+          "asDouble": 0.4999999999999778,
+          "display": "0.4999999999999778"
+        },
+        "Bubble End Z": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": 2.053554833613922,
+          "display": "2.053554833613922"
+        },
+        "Free End Y": {
+          "asDouble": 0.49999999999996397,
+          "display": "0.499999999999964"
+        },
+        "Free End Z": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "Back",
+          "display": "Back"
+        },
+        "Normal X": {
+          "asDouble": 3.2369958925619827E-15,
+          "display": "3.2369958925619827E-15"
+        },
+        "Normal Y": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Right",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0d",
+      "values": {
+        "Bubble End X": {
+          "asDouble": 0.83854166666668473,
+          "display": "0.83854166666668473"
+        },
+        "Bubble End Y": {
+          "asDouble": -0.83333333333341608,
+          "display": "-0.83333333333341608"
+        },
+        "Bubble End Z": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": 0.83854166666669117,
+          "display": "0.83854166666669117"
+        },
+        "Free End Y": {
+          "asDouble": 1.2014991761443152,
+          "display": "1.2014991761443152"
+        },
+        "Free End Z": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "Right",
+          "display": "Right"
+        },
+        "Normal X": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Normal Y": {
+          "asDouble": 3.1645324678239214E-15,
+          "display": "3.1645324678239214E-15"
+        },
+        "Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Front",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0e",
+      "values": {
+        "Bubble End X": {
+          "asDouble": 2.2314641130647481,
+          "display": "2.2314641130647481"
+        },
+        "Bubble End Y": {
+          "asDouble": -0.50000000000003419,
+          "display": "-0.50000000000003419"
+        },
+        "Bubble End Z": {
+          "asDouble": -1.0000000000000031,
+          "display": "-1.0000000000000031"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": -1.6856248730738841,
+          "display": "-1.6856248730738841"
+        },
+        "Free End Y": {
+          "asDouble": -0.50000000000002154,
+          "display": "-0.50000000000002154"
+        },
+        "Free End Z": {
+          "asDouble": -1.0000000000000031,
+          "display": "-1.0000000000000031"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "Front",
+          "display": "Front"
+        },
+        "Normal X": {
+          "asDouble": -3.2311092562651443E-15,
+          "display": "-3.2311092562651443E-15"
+        },
+        "Normal Y": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Left",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e0f",
+      "values": {
+        "Bubble End X": {
+          "asDouble": -0.83854166666664764,
+          "display": "-0.83854166666664764"
+        },
+        "Bubble End Y": {
+          "asDouble": -0.8333333333334102,
+          "display": "-0.8333333333334102"
+        },
+        "Bubble End Z": {
+          "asDouble": -0.99999999999999734,
+          "display": "-0.99999999999999734"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": -0.83854166666664431,
+          "display": "-0.83854166666664431"
+        },
+        "Free End Y": {
+          "asDouble": 1.2014991761443206,
+          "display": "1.2014991761443206"
+        },
+        "Free End Z": {
+          "asDouble": -0.99999999999999734,
+          "display": "-0.99999999999999734"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "Left",
+          "display": "Left"
+        },
+        "Normal X": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Normal Y": {
+          "asDouble": 1.6368271385296149E-15,
+          "display": "1.6368271385296149E-15"
+        },
+        "Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "DischargeFace",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e10",
+      "values": {
+        "Bubble End X": {
+          "asDouble": -0.67083333333331097,
+          "display": "-0.670833333333311"
+        },
+        "Bubble End Y": {
+          "asDouble": 1.2014991761443206,
+          "display": "1.2014991761443206"
+        },
+        "Bubble End Z": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": -0.6708333333333143,
+          "display": "-0.6708333333333143"
+        },
+        "Free End Y": {
+          "asDouble": -0.83333333333341075,
+          "display": "-0.83333333333341075"
+        },
+        "Free End Z": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "DischargeFace",
+          "display": "DischargeFace"
+        },
+        "Normal X": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Normal Y": {
+          "asDouble": -1.6368271385296145E-15,
+          "display": "-1.6368271385296145E-15"
+        },
+        "Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "InletFace",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e11",
+      "values": {
+        "Bubble End X": {
+          "asDouble": 0.67083333333335604,
+          "display": "0.670833333333356"
+        },
+        "Bubble End Y": {
+          "asDouble": 1.2014991761443146,
+          "display": "1.2014991761443146"
+        },
+        "Bubble End Z": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": 0.67083333333335271,
+          "display": "0.67083333333335271"
+        },
+        "Free End Y": {
+          "asDouble": -0.92863227708587348,
+          "display": "-0.92863227708587348"
+        },
+        "Free End Z": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "InletFace",
+          "display": "InletFace"
+        },
+        "Normal X": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Normal Y": {
+          "asDouble": -1.5635979032302229E-15,
+          "display": "-1.5635979032302229E-15"
+        },
+        "Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Bottom",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e17",
+      "values": {
+        "Bubble End X": {
+          "asDouble": -5.0348902178796031,
+          "display": "-5.0348902178796031"
+        },
+        "Bubble End Y": {
+          "asDouble": -1.5579013686614824,
+          "display": "-1.5579013686614824"
+        },
+        "Bubble End Z": {
+          "asDouble": -0.33333333333333331,
+          "display": "-0.33333333333333331"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": -5.0348902178796031,
+          "display": "-5.0348902178796031"
+        },
+        "Free End Y": {
+          "asDouble": 1.5535509584489247,
+          "display": "1.5535509584489247"
+        },
+        "Free End Z": {
+          "asDouble": -0.33333333333333331,
+          "display": "-0.33333333333333331"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "Bottom",
+          "display": "Bottom"
+        },
+        "Normal X": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Normal Y": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Normal Z": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Top",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e18",
+      "values": {
+        "Bubble End X": {
+          "asDouble": -5.0348902178796031,
+          "display": "-5.0348902178796031"
+        },
+        "Bubble End Y": {
+          "asDouble": 1.5535509584489227,
+          "display": "1.5535509584489227"
+        },
+        "Bubble End Z": {
+          "asDouble": 0.33333333333332832,
+          "display": "0.33333333333332832"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": -5.0348902178796031,
+          "display": "-5.0348902178796031"
+        },
+        "Free End Y": {
+          "asDouble": -1.5579013686614844,
+          "display": "-1.5579013686614844"
+        },
+        "Free End Z": {
+          "asDouble": 0.33333333333333831,
+          "display": "0.33333333333333831"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "Top",
+          "display": "Top"
+        },
+        "Normal X": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Normal Y": {
+          "asDouble": -3.2113643955155646E-15,
+          "display": "-3.2113643955155646E-15"
+        },
+        "Normal Z": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "ControlFace",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e40",
+      "values": {
+        "Bubble End X": {
+          "asDouble": -2.2000206952025523,
+          "display": "-2.2000206952025523"
+        },
+        "Bubble End Y": {
+          "asDouble": 0.8958333333333135,
+          "display": "0.8958333333333135"
+        },
+        "Bubble End Z": {
+          "asDouble": -1.0000000000000036,
+          "display": "-1.0000000000000036"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": 2.6254301381509859,
+          "display": "2.6254301381509859"
+        },
+        "Free End Y": {
+          "asDouble": 0.89583333333329795,
+          "display": "0.895833333333298"
+        },
+        "Free End Z": {
+          "asDouble": -1.0000000000000036,
+          "display": "-1.0000000000000036"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "ControlFace",
+          "display": "ControlFace"
+        },
+        "Normal X": {
+          "asDouble": 3.2210715395374165E-15,
+          "display": "3.2210715395374165E-15"
+        },
+        "Normal Y": {
+          "asDouble": 1,
+          "display": "1"
+        },
+        "Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
+    },
+    {
+      "associations": {},
+      "category": "Reference Plane",
+      "name": "Reference Plane",
+      "uniqueId": "89364e7e-7a45-491b-b3a6-2f5785550d8a-00149e41",
+      "values": {
+        "Bubble End X": {
+          "asDouble": 2.6254301381509957,
+          "display": "2.6254301381509957"
+        },
+        "Bubble End Y": {
+          "asDouble": 3.8958333333333179,
+          "display": "3.8958333333333179"
+        },
+        "Bubble End Z": {
+          "asDouble": -1.0000000000000036,
+          "display": "-1.0000000000000036"
+        },
+        "Defines Origin": {
+          "asInteger": 0,
+          "display": "No"
+        },
+        "Free End X": {
+          "asDouble": -2.2000206952025425,
+          "display": "-2.2000206952025425"
+        },
+        "Free End Y": {
+          "asDouble": 3.8958333333333339,
+          "display": "3.8958333333333339"
+        },
+        "Free End Z": {
+          "asDouble": -1.0000000000000036,
+          "display": "-1.0000000000000036"
+        },
+        "Is Reference": {
+          "asInteger": 14,
+          "display": "Weak Reference"
+        },
+        "Name": {
+          "asString": "",
+          "display": ""
+        },
+        "Normal X": {
+          "asDouble": -3.3131021549527714E-15,
+          "display": "-3.3131021549527714E-15"
+        },
+        "Normal Y": {
+          "asDouble": -1,
+          "display": "-1"
+        },
+        "Normal Z": {
+          "asDouble": 0,
+          "display": "0"
+        },
+        "Scope Box": {
+          "asElementId": "-1",
+          "display": "None"
+        },
+        "Subcategory": {
+          "asElementId": "-2000530",
+          "display": "<None>"
+        },
+        "Wall Closure": {
+          "asInteger": 0,
+          "display": "No"
+        }
+      }
     }
   ],
   "familyName": "ME_SingleDuctTerminalUnit_R24",
-  "nestedFamilies": [],
+  "nestedFamilies": [
+    {
+      "category": "Level Heads",
+      "name": "Level Head - Upgrade"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Head - Min"
+    },
+    {
+      "category": "Section Marks",
+      "name": "Section Tail - Upgrade"
+    },
+    {
+      "category": "Generic Models",
+      "name": "_MDSK_Clearance"
+    },
+    {
+      "category": "Electrical Equipment",
+      "name": "z_EE_ControlModule"
+    },
+    {
+      "category": "Generic Models",
+      "name": "z_GM_ControlPoint"
+    }
+  ],
   "parameters": [
     {
       "dataTypeId": "autodesk.spec.aec.hvac:airFlow-2.0.0",
       "groupTypeId": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "Airflow",
+      "order": 48,
       "sharedGuid": "3b152f3b-165e-4fb5-9722-7f98f0280eed",
       "storageType": "Double"
     },
@@ -237,8 +4414,10 @@
       "formula": "Airflow",
       "groupTypeId": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "AirflowMaximumPrimaryAir",
+      "order": 49,
       "sharedGuid": "64aacb17-e3e9-4c3e-b835-8233431ed3bf",
       "storageType": "Double"
     },
@@ -247,8 +4426,10 @@
       "formula": "AirflowMaximumPrimaryAir * 0.3",
       "groupTypeId": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "AirflowMinimumPrimaryAir",
+      "order": 50,
       "sharedGuid": "5b98e52d-37be-496f-af5c-02e43ce0b926",
       "storageType": "Double"
     },
@@ -257,8 +4438,10 @@
       "formula": "Airflow / DischargeArea",
       "groupTypeId": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "AirflowVelocity",
+      "order": 51,
       "sharedGuid": "fd36801c-fe65-41ee-83de-b6a50a49f149",
       "storageType": "Double"
     },
@@ -267,8 +4450,10 @@
       "formula": "ElectricHeatKW * 1.25",
       "groupTypeId": "autodesk.parameter.group:electricalLoads-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "ApparentLoad",
+      "order": 28,
       "sharedGuid": "622a3a14-fd84-4811-83f8-1e1e1647268c",
       "storageType": "Double"
     },
@@ -277,8 +4462,10 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Assembly Code",
+      "order": 38,
       "storageType": "String"
     },
     {
@@ -286,8 +4473,10 @@
       "formula": "36\"",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": true,
       "name": "ControlPanelClearance",
+      "order": 10,
       "sharedGuid": "f9682402-f53a-4946-9690-995540008cf7",
       "storageType": "Double"
     },
@@ -296,8 +4485,10 @@
       "formula": "4.75\"",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "ControlPanelDepth",
+      "order": 11,
       "sharedGuid": "119a44b6-40d8-4c86-b932-34cdb4713a56",
       "storageType": "Double"
     },
@@ -306,8 +4497,10 @@
       "formula": "9.5\"",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "ControlPanelHeight",
+      "order": 12,
       "sharedGuid": "408d98b2-daa9-441c-a150-ed125bc7dc10",
       "storageType": "Double"
     },
@@ -316,8 +4509,10 @@
       "formula": "18.5\"",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "ControlPanelLength",
+      "order": 13,
       "sharedGuid": "0906f4c8-756c-4e73-861d-58986ffe9fb2",
       "storageType": "Double"
     },
@@ -326,8 +4521,10 @@
       "formula": "size_lookup(LookupTableName, \"cpOff\", 4\", InletSize)",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "ControlPanelOffset",
+      "order": 14,
       "sharedGuid": "8beb69b8-ed3a-4f98-b90d-6b42204313a0",
       "storageType": "Double"
     },
@@ -335,8 +4532,10 @@
       "dataTypeId": "autodesk.spec.aec:multilineText-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Copyright",
+      "order": 42,
       "storageType": "String"
     },
     {
@@ -344,8 +4543,10 @@
       "dataTypeId": "autodesk.spec.measurable:currency-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Cost",
+      "order": 39,
       "storageType": "Double"
     },
     {
@@ -353,8 +4554,10 @@
       "dataTypeId": "autodesk.spec.aec:length-2.0.0",
       "groupTypeId": "autodesk.parameter.group:constraints-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Default Elevation",
+      "order": 5,
       "storageType": "Double"
     },
     {
@@ -362,8 +4565,10 @@
       "formula": "0.074887 lbm/ft³",
       "groupTypeId": "",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "DensityofAir",
+      "order": 0,
       "storageType": "Double"
     },
     {
@@ -371,8 +4576,10 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Description",
+      "order": 37,
       "storageType": "String"
     },
     {
@@ -380,8 +4587,10 @@
       "formula": "OutletHeight * OutletWidth",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "DischargeArea",
+      "order": 15,
       "sharedGuid": "5794678a-e215-4902-a613-67ae32a86a7d",
       "storageType": "Double"
     },
@@ -390,8 +4599,10 @@
       "formula": "Airflow * DensityofAir * const_cpWater * (LeavingAirTemperature - EnteringAirTemperature)",
       "groupTypeId": "autodesk.parameter.group:electricalLoads-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "ElectricHeatKW",
+      "order": 29,
       "sharedGuid": "7072980c-43f2-4ea6-9650-ed4ae5d7f377",
       "storageType": "Double"
     },
@@ -400,8 +4611,10 @@
       "formula": "if(Voltage = 480 V, 3, 1)",
       "groupTypeId": "autodesk.parameter.group:electricalEngineering-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "ElectricPhase",
+      "order": 26,
       "sharedGuid": "9b47f9fa-c805-426b-bb94-3bc786a931e3",
       "storageType": "Integer"
     },
@@ -409,8 +4622,10 @@
       "dataTypeId": "autodesk.spec.aec.hvac:temperature-2.0.0",
       "groupTypeId": "autodesk.parameter.group:mechanical-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "EnteringAirTemperature",
+      "order": 45,
       "sharedGuid": "de0e07f3-a31b-4940-ac59-2da9bb566fda",
       "storageType": "Double"
     },
@@ -419,8 +4634,10 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:ifc-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Export Type to IFC As",
+      "order": 44,
       "storageType": "String"
     },
     {
@@ -428,8 +4645,10 @@
       "formula": "conversionCFM * (if(dimensionlessAirflow * 0.5 > 75 * dimensionlessHeatingKW, dimensionlessAirflow * 0.5, 75 * dimensionlessHeatingKW))",
       "groupTypeId": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "HeatingAirflow",
+      "order": 52,
       "sharedGuid": "30b4d866-4c3c-4858-8d2e-edcb818b1f47",
       "storageType": "Double"
     },
@@ -438,8 +4657,10 @@
       "formula": "ElectricHeatKW",
       "groupTypeId": "autodesk.parameter.group:mechanicalLoads-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "HeatingCapacity",
+      "order": 54,
       "sharedGuid": "e332cbd1-d54a-44fd-8f24-6998655ec925",
       "storageType": "Double"
     },
@@ -448,8 +4669,10 @@
       "formula": "if(UseSCR, \"SCR\", if(not(Airflow > 750 CFM), \"1\", if(not(Airflow > 1750 CFM), \"2\", \"3\")))",
       "groupTypeId": "autodesk.parameter.group:mechanical-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "HeatingStages",
+      "order": 46,
       "sharedGuid": "7ff0b56a-06e4-491a-929a-243cac2390eb",
       "storageType": "String"
     },
@@ -458,8 +4681,10 @@
       "formula": "size_lookup(LookupTableName, \"H\", 18\", InletSize)",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "Height",
+      "order": 16,
       "sharedGuid": "4602b862-17c3-45e5-ae64-90207db57ee7",
       "storageType": "Double"
     },
@@ -468,8 +4693,10 @@
       "formula": "AirflowMaximumPrimaryAir / InletVelocity",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "InletFreeArea",
+      "order": 17,
       "sharedGuid": "fc026f65-ea38-4a2e-950c-80e032e402f2",
       "storageType": "Double"
     },
@@ -478,8 +4705,10 @@
       "formula": "if(not(Airflow > 150 CFM), 4\", if(not(Airflow > 400 CFM), 6\", if(not(Airflow > 750 CFM), 8\", if(not(Airflow > 1200 CFM), 10\", if(not(Airflow > 1750 CFM), 12\", if(not(Airflow > 2500 CFM), 14\", 16\"))))))",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "InletSize",
+      "order": 18,
       "sharedGuid": "d7255aa1-31e8-4e2e-9c13-413234821adf",
       "storageType": "Double"
     },
@@ -488,8 +4717,10 @@
       "formula": "if(InletSize = 4\", \"4''Ø\", if(InletSize = 6\", \"6''Ø\", if(InletSize = 8\", \"8''Ø\", if(InletSize = 10\", \"10''Ø\", if(InletSize = 12\", \"12''Ø\", if(InletSize = 14\", \"14''Ø\", \"16''Ø\"))))))",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "InletSize_sch",
+      "order": 19,
       "sharedGuid": "6770b75c-5ba6-4b06-b326-fc823d693230",
       "storageType": "String"
     },
@@ -497,8 +4728,10 @@
       "dataTypeId": "autodesk.spec.aec.hvac:velocity-2.0.0",
       "groupTypeId": "autodesk.parameter.group:mechanicalAirflow-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": true,
       "name": "InletVelocity",
+      "order": 53,
       "sharedGuid": "6205114c-b868-4eab-aff8-7954eb4ef94a",
       "storageType": "Double"
     },
@@ -507,16 +4740,20 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Keynote",
+      "order": 32,
       "storageType": "String"
     },
     {
       "dataTypeId": "autodesk.spec.aec.hvac:temperature-2.0.0",
       "groupTypeId": "autodesk.parameter.group:mechanical-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "LeavingAirTemperature",
+      "order": 47,
       "sharedGuid": "5fbccab0-bb8b-44ba-a4cf-023a736d5e3f",
       "storageType": "Double"
     },
@@ -525,8 +4762,10 @@
       "formula": "size_lookup(LookupTableName, \"L\", 23\", InletSize)",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "Length",
+      "order": 20,
       "sharedGuid": "0e5f4b88-a294-4e44-b606-78f0c638e23b",
       "storageType": "Double"
     },
@@ -534,8 +4773,10 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:data-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "LookupTableName",
+      "order": 7,
       "storageType": "String"
     },
     {
@@ -543,8 +4784,10 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Manufacturer",
+      "order": 34,
       "storageType": "String"
     },
     {
@@ -552,8 +4795,10 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Model",
+      "order": 33,
       "storageType": "String"
     },
     {
@@ -561,8 +4806,10 @@
       "formula": "ElectricPhase",
       "groupTypeId": "autodesk.parameter.group:electricalEngineering-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "NumberOfPoles",
+      "order": 27,
       "sharedGuid": "9b847d29-3372-44db-ae23-369b3376f777",
       "storageType": "Integer"
     },
@@ -571,8 +4818,10 @@
       "formula": "Height * 0.8",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "OutletHeight",
+      "order": 21,
       "sharedGuid": "45b9291b-9895-4f55-9f0e-de130a866814",
       "storageType": "Double"
     },
@@ -581,8 +4830,10 @@
       "formula": "Length * 0.1",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "OutletLength",
+      "order": 22,
       "sharedGuid": "085b6c0e-e527-49aa-9878-ea329b88d706",
       "storageType": "Double"
     },
@@ -591,8 +4842,10 @@
       "formula": "Width * 0.8",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "OutletWidth",
+      "order": 23,
       "sharedGuid": "f2014391-9365-4b9b-a028-d2f2d01902aa",
       "storageType": "Double"
     },
@@ -600,8 +4853,10 @@
       "dataTypeId": "autodesk.spec.aec:number-2.0.0",
       "groupTypeId": "autodesk.parameter.group:electricalLoads-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": false,
       "name": "PowerFactor",
+      "order": 30,
       "storageType": "Double"
     },
     {
@@ -609,8 +4864,10 @@
       "formula": "0.24 BTU/(lb·°F)",
       "groupTypeId": "",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "SpecificHeatofAir",
+      "order": 1,
       "storageType": "Double"
     },
     {
@@ -618,8 +4875,10 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Type Comments",
+      "order": 35,
       "storageType": "String"
     },
     {
@@ -627,8 +4886,10 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:ifc-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Type IFC Predefined Type",
+      "order": 43,
       "storageType": "String"
     },
     {
@@ -636,8 +4897,10 @@
       "dataTypeId": "autodesk.spec.reference:image-1.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "Type Image",
+      "order": 31,
       "storageType": "ElementId"
     },
     {
@@ -645,16 +4908,20 @@
       "dataTypeId": "autodesk.spec.string:url-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "URL",
+      "order": 36,
       "storageType": "String"
     },
     {
       "dataTypeId": "autodesk.spec:spec.bool-1.0.0",
       "groupTypeId": "autodesk.parameter.group:construction-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "UseSCR",
+      "order": 6,
       "sharedGuid": "34e61272-9409-405b-927e-67a03cbe5923",
       "storageType": "Integer"
     },
@@ -663,8 +4930,10 @@
       "formula": "if(Airflow > 300 CFM, 480 V, 277 V)",
       "groupTypeId": "autodesk.parameter.group:electricalEngineering-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "Voltage",
+      "order": 25,
       "sharedGuid": "1f606c96-2dfd-4d9e-8ca7-a7a16e8b546a",
       "storageType": "Double"
     },
@@ -673,8 +4942,10 @@
       "formula": "size_lookup(LookupTableName, \"W\", 24\", InletSize)",
       "groupTypeId": "autodesk.parameter.group:dimensions-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "Width",
+      "order": 24,
       "sharedGuid": "f00d0d1c-bfb7-41f4-b02a-58c2bce9a14e",
       "storageType": "Double"
     },
@@ -683,8 +4954,10 @@
       "formula": "0.24 BTU/(lb·°F)",
       "groupTypeId": "",
       "isInstance": false,
+      "isReporting": false,
       "isShared": true,
       "name": "const_cpWater",
+      "order": 2,
       "sharedGuid": "0458bcdc-147e-40be-a2ea-9f35bed660ee",
       "storageType": "Double"
     },
@@ -693,8 +4966,10 @@
       "formula": "1 CFM",
       "groupTypeId": "",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "conversionCFM",
+      "order": 4,
       "storageType": "Double"
     },
     {
@@ -702,8 +4977,10 @@
       "formula": "1 kW",
       "groupTypeId": "",
       "isInstance": false,
+      "isReporting": false,
       "isShared": false,
       "name": "conversionKW",
+      "order": 3,
       "storageType": "Double"
     },
     {
@@ -711,8 +4988,10 @@
       "formula": "Airflow / conversionCFM",
       "groupTypeId": "autodesk.parameter.group:data-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": false,
       "name": "dimensionlessAirflow",
+      "order": 8,
       "storageType": "Double"
     },
     {
@@ -720,16 +4999,20 @@
       "formula": "round((dimensionlessAirflow / 200) / 0.5) * 0.5",
       "groupTypeId": "autodesk.parameter.group:data-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": false,
       "name": "dimensionlessHeatingKW",
+      "order": 9,
       "storageType": "Double"
     },
     {
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": false,
+      "isReporting": false,
       "isShared": true,
       "name": "identity_equipmentType",
+      "order": 40,
       "sharedGuid": "fc8926c3-4328-4596-ac46-d9aecd1e71f8",
       "storageType": "String"
     },
@@ -737,15 +5020,341 @@
       "dataTypeId": "autodesk.spec:spec.string-2.0.0",
       "groupTypeId": "autodesk.parameter.group:identityData-1.0.0",
       "isInstance": true,
+      "isReporting": false,
       "isShared": true,
       "name": "identity_identificationMark",
+      "order": 41,
       "sharedGuid": "e4e903d9-2964-4d05-b69c-045ef30afe51",
       "storageType": "String"
     }
   ],
   "revitVersion": "2024",
-  "schemaVersion": 1,
-  "sharedParameters": [],
+  "schemaVersion": 2,
+  "sharedParameters": [
+    {
+      "dataType": "autodesk.spec.aec.energy:specificHeat-2.0.0",
+      "guid": "0458bcdc-147e-40be-a2ea-9f35bed660ee",
+      "name": "const_cpWater",
+      "parameterGroup": ""
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "085b6c0e-e527-49aa-9878-ea329b88d706",
+      "name": "OutletLength",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "0906f4c8-756c-4e73-861d-58986ffe9fb2",
+      "name": "ControlPanelLength",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "0e5f4b88-a294-4e44-b606-78f0c638e23b",
+      "name": "Length",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "119a44b6-40d8-4c86-b932-34cdb4713a56",
+      "name": "ControlPanelDepth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:potential-2.0.0",
+      "guid": "1f606c96-2dfd-4d9e-8ca7-a7a16e8b546a",
+      "name": "Voltage",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "30b4d866-4c3c-4858-8d2e-edcb818b1f47",
+      "name": "HeatingAirflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.bool-1.0.0",
+      "guid": "34e61272-9409-405b-927e-67a03cbe5923",
+      "name": "UseSCR",
+      "parameterGroup": "autodesk.parameter.group:construction-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "3b152f3b-165e-4fb5-9722-7f98f0280eed",
+      "name": "Airflow",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "408d98b2-daa9-441c-a150-ed125bc7dc10",
+      "name": "ControlPanelHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "45b9291b-9895-4f55-9f0e-de130a866814",
+      "name": "OutletHeight",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "4602b862-17c3-45e5-ae64-90207db57ee7",
+      "name": "Height",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "guid": "5794678a-e215-4902-a613-67ae32a86a7d",
+      "name": "DischargeArea",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "5b98e52d-37be-496f-af5c-02e43ce0b926",
+      "name": "AirflowMinimumPrimaryAir",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "5fbccab0-bb8b-44ba-a4cf-023a736d5e3f",
+      "name": "LeavingAirTemperature",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "guid": "6205114c-b868-4eab-aff8-7954eb4ef94a",
+      "name": "InletVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:apparentPower-2.0.0",
+      "guid": "622a3a14-fd84-4811-83f8-1e1e1647268c",
+      "name": "ApparentLoad",
+      "parameterGroup": "autodesk.parameter.group:electricalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:airFlow-2.0.0",
+      "guid": "64aacb17-e3e9-4c3e-b835-8233431ed3bf",
+      "name": "AirflowMaximumPrimaryAir",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "6770b75c-5ba6-4b06-b326-fc823d693230",
+      "name": "InletSize_sch",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.electrical:power-2.0.0",
+      "guid": "7072980c-43f2-4ea6-9650-ed4ae5d7f377",
+      "name": "ElectricHeatKW",
+      "parameterGroup": "autodesk.parameter.group:electricalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "7ff0b56a-06e4-491a-929a-243cac2390eb",
+      "name": "HeatingStages",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "8beb69b8-ed3a-4f98-b90d-6b42204313a0",
+      "name": "ControlPanelOffset",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.int64-2.0.0",
+      "guid": "9b47f9fa-c805-426b-bb94-3bc786a931e3",
+      "name": "ElectricPhase",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:numberOfPoles-2.0.0",
+      "guid": "9b847d29-3372-44db-ae23-369b3376f777",
+      "name": "NumberOfPoles",
+      "parameterGroup": "autodesk.parameter.group:electricalEngineering-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:ductSize-2.0.0",
+      "guid": "d7255aa1-31e8-4e2e-9c13-413234821adf",
+      "name": "InletSize",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:temperature-2.0.0",
+      "guid": "de0e07f3-a31b-4940-ac59-2da9bb566fda",
+      "name": "EnteringAirTemperature",
+      "parameterGroup": "autodesk.parameter.group:mechanical-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:heatingLoad-2.0.0",
+      "guid": "e332cbd1-d54a-44fd-8f24-6998655ec925",
+      "name": "HeatingCapacity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalLoads-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "e4e903d9-2964-4d05-b69c-045ef30afe51",
+      "name": "identity_identificationMark",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "f00d0d1c-bfb7-41f4-b02a-58c2bce9a14e",
+      "name": "Width",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "f2014391-9365-4b9b-a028-d2f2d01902aa",
+      "name": "OutletWidth",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:length-2.0.0",
+      "guid": "f9682402-f53a-4946-9690-995540008cf7",
+      "name": "ControlPanelClearance",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec:area-2.0.0",
+      "guid": "fc026f65-ea38-4a2e-950c-80e032e402f2",
+      "name": "InletFreeArea",
+      "parameterGroup": "autodesk.parameter.group:dimensions-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec:spec.string-2.0.0",
+      "guid": "fc8926c3-4328-4596-ac46-d9aecd1e71f8",
+      "name": "identity_equipmentType",
+      "parameterGroup": "autodesk.parameter.group:identityData-1.0.0"
+    },
+    {
+      "dataType": "autodesk.spec.aec.hvac:velocity-2.0.0",
+      "guid": "fd36801c-fe65-41ee-83de-b6a50a49f149",
+      "name": "AirflowVelocity",
+      "parameterGroup": "autodesk.parameter.group:mechanicalAirflow-1.0.0"
+    }
+  ],
+  "sizeTables": [
+    {
+      "columns": [
+        {
+          "name": "",
+          "specTypeId": "",
+          "unitTypeId": ""
+        },
+        {
+          "name": "inDia",
+          "specTypeId": "autodesk.spec.aec:length-1.0.0",
+          "unitTypeId": "autodesk.unit.unit:inches-1.0.1"
+        },
+        {
+          "name": "L",
+          "specTypeId": "autodesk.spec.aec:length-1.0.0",
+          "unitTypeId": "autodesk.unit.unit:inches-1.0.1"
+        },
+        {
+          "name": "W",
+          "specTypeId": "autodesk.spec.aec:length-1.0.0",
+          "unitTypeId": "autodesk.unit.unit:inches-1.0.1"
+        },
+        {
+          "name": "H",
+          "specTypeId": "autodesk.spec.aec:length-1.0.0",
+          "unitTypeId": "autodesk.unit.unit:inches-1.0.1"
+        },
+        {
+          "name": "outW",
+          "specTypeId": "autodesk.spec.aec:length-1.0.0",
+          "unitTypeId": "autodesk.unit.unit:inches-1.0.1"
+        },
+        {
+          "name": "outH",
+          "specTypeId": "autodesk.spec.aec:length-1.0.0",
+          "unitTypeId": "autodesk.unit.unit:inches-1.0.1"
+        },
+        {
+          "name": "cpOff",
+          "specTypeId": "autodesk.spec.aec:length-1.0.0",
+          "unitTypeId": "autodesk.unit.unit:inches-1.0.1"
+        }
+      ],
+      "name": "97_ME_SingleDuctTerminalUnit_2017",
+      "rows": [
+        [
+          "4",
+          "4.000000",
+          "22.125000",
+          "12.000000",
+          "8.000000",
+          "12.000000",
+          "8.000000",
+          "3.812500"
+        ],
+        [
+          "6",
+          "6.000000",
+          "20.125000",
+          "12.000000",
+          "8.000000",
+          "12.000000",
+          "8.000000",
+          "3.812500"
+        ],
+        [
+          "8",
+          "8.000000",
+          "20.125000",
+          "12.000000",
+          "10.000000",
+          "12.000000",
+          "10.000000",
+          "3.812500"
+        ],
+        [
+          "10",
+          "10.000000",
+          "20.000000",
+          "14.000000",
+          "12.000000",
+          "14.000000",
+          "12.000000",
+          "3.812500"
+        ],
+        [
+          "12",
+          "12.000000",
+          "20.000000",
+          "16.000000",
+          "15.000000",
+          "16.000000",
+          "15.000000",
+          "3.812500"
+        ],
+        [
+          "14",
+          "14.000000",
+          "23.000000",
+          "20.000000",
+          "18.000000",
+          "20.000000",
+          "18.000000",
+          "3.812500"
+        ],
+        [
+          "16",
+          "16.000000",
+          "23.000000",
+          "24.000000",
+          "18.000000",
+          "24.000000",
+          "18.000000",
+          "5.312500"
+        ]
+      ]
+    }
+  ],
   "sourcePath": "C:\\Users\\mattycakes\\source\\repos\\vibe-coding\\FamilyDiff\\res\\ME_SingleDuctTerminalUnit_R24.rfa",
   "types": [
     {
@@ -1146,8 +5755,9 @@
     }
   ],
   "warnings": [
-    "Partial capture (RevitFamily.Addin): materials, images, nested families, reference planes and geometry forms were not read, so Elements contains connectors only.",
-    "Partial capture (RevitFamily.Addin): dimensions and alignments were not read, so Dimensions is empty regardless of what the family contains.",
-    "Partial capture (RevitFamily.Addin): NestedFamilies and SharedParameters were not read and are empty. Do not diff this capture against a fuller one and read the absences as deletions."
+    "Capture coverage (sRfa.Addin): parameters, types, connectors, reference planes, nested family definitions and instances, shared parameters, model/detail/symbolic curves, author-created subcategories, dimensions and alignments, family settings, size lookup tables, geometry forms, filled regions and text notes ARE read. An empty list for any of those means the family contains none.",
+    "Partial capture (sRfa.Addin): materials and images were not read, so Elements omits them regardless of what the family contains.",
+    "Partial capture (sRfa.Addin): geometry forms are recorded by identity, subcategory and visibility only. Their solid geometry is not captured, so a form listed here cannot be rebuilt from this record.",
+    "Partial capture (sRfa.Addin): filled regions are recorded by identity, type and boundary counts only. Their boundary curves are not captured, so a region listed here cannot be rebuilt from this record."
   ]
 }

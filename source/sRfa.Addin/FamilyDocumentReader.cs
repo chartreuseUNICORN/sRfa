@@ -13,20 +13,29 @@ namespace sRfa.Addin;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Coverage is deliberately partial.</b> This captures the envelope, parameter definitions,
-/// family types with their values, and connectors with their parameter associations. It does not
-/// capture materials, images, nested families, reference planes, geometry forms, dimensions or
-/// alignments. Those belong to the full extractor, and merging FamilyDiff's and FamilyForge's
-/// extractors into one is a much larger job than this add-in is meant to be.
+/// <b>Coverage is partial, and stated in both directions.</b> This captures the envelope, parameter
+/// definitions, family types with their values, connectors, reference planes, nested family
+/// definitions and instances, shared parameters, model/detail/symbolic curves, author-created
+/// subcategories, dimensions and alignments, family settings, size lookup tables, geometry forms,
+/// filled regions and text notes — each with its parameter associations where one applies. It does
+/// not capture materials or images.
 /// </para>
 /// <para>
-/// <b>Every gap is recorded in <see cref="FamilyReference.Warnings"/>, and that is the important
-/// part.</b> Absence in this model is meaningful — an empty <c>Dimensions</c> list is documented to
-/// mean "the source did not record any". Without the warnings, a capture from this reader would be
-/// indistinguishable from a family that genuinely has no dimensions, and a diff against a fuller
-/// capture would report deletions that never happened. That is the same class of mistake as the
-/// relation-baseline gate removed in phase 2: inferring what a file means from something other than
-/// what it says.
+/// The phase 1 additions were chosen by measurement rather than by guess: a census of all 3,232
+/// families in the Revit 2024 library found reference planes in 99.0% of them and nested family
+/// definitions in 99.0% of model families, which makes them the two largest gaps by a wide margin.
+/// See docs/CAPTURE-PLAN.md.
+/// </para>
+/// <para>
+/// <b>Both the gaps and the coverage are recorded in <see cref="FamilyReference.Warnings"/>, and
+/// that is the important part.</b> Absence in this model is meaningful, and it now means two
+/// opposite things in the same file: an empty <c>Elements</c> category such as materials or images
+/// means "not read", while an empty <c>SharedParameters</c> or <c>Dimensions</c> means "the family
+/// has none". Identical bytes, opposite claims — so the
+/// reader states which is which rather than leaving a consumer to infer it. Without that, a diff
+/// against a fuller capture would report deletions that never happened. It is the same class of
+/// mistake as the relation-baseline gate removed in phase 2: inferring what a file means from
+/// something other than what it says.
 /// </para>
 /// <para>
 /// Per-item failures are collected as warnings rather than thrown. A family that cannot be read
@@ -66,10 +75,37 @@ public static class FamilyDocumentReader
         var parameters = ReadParameters(manager, reference);
         reference.Parameters.AddRange(parameters.Select(p => p.Definition));
         ReadTypes(manager, parameters, reference);
-        ReadConnectors(doc, manager, reference);
+        ReadSharedParameters(parameters, reference);
 
-        RecordCoverageGaps(reference);
+        ReadConnectors(doc, manager, reference);
+        ReadReferencePlanes(doc, manager, reference);
+        ReadNestedFamilies(doc, manager, reference);
+        ReadCurves(doc, manager, reference);
+        ReadSubcategories(doc, reference);
+
+        ReadFamilySettings(doc, manager, reference);
+        ReadForms(doc, manager, reference);
+        ReadFilledRegions(doc, manager, reference);
+        ReadTextNotes(doc, manager, reference);
+        ReadDimensions(doc, reference);
+        ReadSizeTables(doc, reference);
+
+        // Sorted here rather than relying on the order the readers happen to run in, so adding a
+        // future element kind cannot silently reorder the array and break byte-identity. Category
+        // first keeps each kind contiguous; UniqueId is the tiebreak for the same reason
+        // ReadConnectors uses it - names are not unique and may be empty.
+        reference.Elements.Sort(CompareElements);
+
+        RecordCoverage(reference);
         return reference;
+    }
+
+    private static int CompareElements(ElementSnapshot a, ElementSnapshot b)
+    {
+        int byCategory = string.CompareOrdinal(a.Category ?? string.Empty, b.Category ?? string.Empty);
+        return byCategory != 0
+            ? byCategory
+            : string.CompareOrdinal(a.UniqueId ?? string.Empty, b.UniqueId ?? string.Empty);
     }
 
     /// <summary>A family parameter paired with the schema v1 definition built from it.</summary>
@@ -89,8 +125,13 @@ public static class FamilyDocumentReader
     {
         var mapped = new List<MappedParameter>();
 
+        // Captured before the name sort below, from the enumeration's own position: determinism
+        // comes from the sort, parity with the family's authored order comes from this field.
+        // Reading the ordinal after sorting would record the sort's own output, not Revit's.
+        int ordinal = 0;
         foreach (FamilyParameter parameter in manager.GetParameters().Cast<FamilyParameter>())
         {
+            int order = ordinal++;
             try
             {
                 Definition definition = parameter.Definition;
@@ -105,10 +146,8 @@ public static class FamilyDocumentReader
                     IsShared = parameter.IsShared,
                     SharedGuid = parameter.IsShared ? parameter.GUID.ToString() : null,
                     BuiltInId = GetBuiltInId(definition),
-                    // Not read: FamilyParameter exposes IsReporting only on some releases, and a
-                    // wrong `false` is worse than an honest null - the model defines null as
-                    // "not recorded".
-                    IsReporting = null,
+                    IsReporting = GetIsReporting(parameter),
+                    Order = order,
                 }));
             }
             catch (Exception ex)
@@ -248,27 +287,7 @@ public static class FamilyDocumentReader
                     UniqueId = connector.UniqueId,
                 };
 
-                foreach (Parameter parameter in connector.GetOrderedParameters())
-                {
-                    try
-                    {
-                        string? name = parameter.Definition?.Name;
-                        if (string.IsNullOrEmpty(name)) continue;
-
-                        snapshot.Values[name!] = ReadElementValue(parameter);
-
-                        FamilyParameter? associated = manager.GetAssociatedFamilyParameter(parameter);
-                        string? associatedName = associated?.Definition?.Name;
-                        if (!string.IsNullOrEmpty(associatedName))
-                            snapshot.Associations[name!] = associatedName!;
-                    }
-                    catch (Exception ex)
-                    {
-                        reference.Warnings.Add(
-                            $"Failed to read a parameter on connector '{snapshot.Name}': {ex.Message}");
-                    }
-                }
-
+                ReadElementParameters(connector, manager, snapshot, reference);
                 reference.Elements.Add(snapshot);
             }
             catch (Exception ex)
@@ -276,6 +295,912 @@ public static class FamilyDocumentReader
                 reference.Warnings.Add("Failed to read a connector element: " + ex.Message);
             }
         }
+    }
+
+    /// <summary>
+    /// Every literal Revit parameter on one element, plus the family parameter each is associated
+    /// with. Shared by connectors, reference planes and nested instances — an association is the
+    /// same relationship in all three cases, and duplicating the read per element kind is how the
+    /// three drift apart.
+    /// </summary>
+    /// <remarks>
+    /// <b>Always called last, after any pseudo-values a caller writes into the same
+    /// <see cref="ElementSnapshot.Values"/> dictionary.</b> A pseudo-value whose key happens to
+    /// match a real Revit parameter name is silently overwritten here — this is exactly how
+    /// <see cref="ReadForms"/>'s "Visible" and "Subcategory" pseudo-values lost data to Revit's own
+    /// same-named parameters, caught only by a live capture. So: any future pseudo-value whose
+    /// meaning differs from a same-named Revit parameter must carry a distinguishing prefix (as
+    /// "Form Visible" and "Form Subcategory" now do); do not reorder the calls to "fix" this
+    /// instead, since that would silently change every other element kind's behaviour.
+    /// </remarks>
+    private static void ReadElementParameters(
+        Element element, FamilyManager manager, ElementSnapshot snapshot, FamilyReference reference)
+    {
+        foreach (Parameter parameter in element.GetOrderedParameters())
+        {
+            try
+            {
+                string? name = parameter.Definition?.Name;
+                if (string.IsNullOrEmpty(name)) continue;
+
+                snapshot.Values[name!] = ReadElementValue(parameter);
+
+                FamilyParameter? associated = manager.GetAssociatedFamilyParameter(parameter);
+                string? associatedName = associated?.Definition?.Name;
+                if (!string.IsNullOrEmpty(associatedName))
+                    snapshot.Associations[name!] = associatedName!;
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add(
+                    $"Failed to read a parameter on '{snapshot.Name}': {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reference planes — in 99.0% of the 3,232 families censused, and the highest-value gap the
+    /// library sweep measured.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// They matter out of proportion to their own content: a reference plane is the only endpoint
+    /// class that is re-derivable <i>by name</i>, so it is the anchor a reconstructed dimension can
+    /// actually be attached to. A dimension landing on solid geometry can be captured but not
+    /// rebuilt; one landing on a named reference plane can. Capturing planes first is what makes
+    /// the later dimension work reconstructible rather than merely diffable.
+    /// </para>
+    /// <para>
+    /// The three points recorded are exactly the arguments
+    /// <c>NewReferencePlane(bubbleEnd, freeEnd, cutVec, view)</c> demands, per PARITY.md's rule that
+    /// capture fields are derived backwards from creation-API arguments rather than forwards from
+    /// whatever the read API happens to expose.
+    /// </para>
+    /// </remarks>
+    private static void ReadReferencePlanes(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        List<Element> planes = new FilteredElementCollector(doc)
+            .OfClass(typeof(ReferencePlane))
+            .ToElements()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
+
+        int index = 0;
+        foreach (Element element in planes)
+        {
+            index++;
+            try
+            {
+                var plane = (ReferencePlane)element;
+
+                // Unnamed reference planes are ordinary - Revit only names the ones an author names.
+                // The index fallback is deterministic because the source list is sorted above.
+                string name = SafeRead(() => plane.Name) is { Length: > 0 } named
+                    ? named
+                    : "Reference Plane " + index.ToString(CultureInfo.InvariantCulture);
+
+                var snapshot = new ElementSnapshot
+                {
+                    Category = "Reference Plane",
+                    Name = name,
+                    UniqueId = element.UniqueId,
+                };
+
+                AddPoint(snapshot, "Bubble End", SafeRead(() => plane.BubbleEnd));
+                AddPoint(snapshot, "Free End", SafeRead(() => plane.FreeEnd));
+                AddPoint(snapshot, "Normal", SafeRead(() => plane.Normal));
+
+                ReadElementParameters(element, manager, snapshot, reference);
+                reference.Elements.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add("Failed to read a reference plane: " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Nested families, from both ends: the loaded definitions into
+    /// <see cref="FamilyReference.NestedFamilies"/> and the placed instances into
+    /// <see cref="FamilyReference.Elements"/>.
+    /// </summary>
+    /// <remarks>
+    /// Both, not either — the model's own remarks note that FamilyDiff and FamilyForge recorded this
+    /// same subject at different depths and schema v1 deliberately keeps both forms. The library
+    /// sweep says why it is worth the duplication: nested family <i>types</i> are in 99.0% of model
+    /// families while placed <i>instances</i> are in only 17.7%, so a family can load a definition
+    /// and place none of it. Recording only instances would silently lose the definition.
+    /// </remarks>
+    private static void ReadNestedFamilies(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        ElementId? ownerId = SafeRead(() => doc.OwnerFamily?.Id);
+
+        var definitions = new List<NestedFamilyRef>();
+        foreach (Element element in new FilteredElementCollector(doc).OfClass(typeof(Family)).ToElements())
+        {
+            try
+            {
+                // The document's own family is a Family element in the document too; it is the
+                // subject of the capture, not something nested inside it.
+                if (ownerId is not null && element.Id == ownerId) continue;
+
+                var family = (Family)element;
+                definitions.Add(new NestedFamilyRef
+                {
+                    Name = SafeRead(() => family.Name),
+                    Category = SafeRead(() => family.FamilyCategory?.Name),
+                });
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add("Failed to read a nested family definition: " + ex.Message);
+            }
+        }
+
+        definitions.Sort((a, b) =>
+        {
+            int byName = string.CompareOrdinal(a.Name ?? string.Empty, b.Name ?? string.Empty);
+            return byName != 0
+                ? byName
+                : string.CompareOrdinal(a.Category ?? string.Empty, b.Category ?? string.Empty);
+        });
+        reference.NestedFamilies.AddRange(definitions);
+
+        List<Element> instances = new FilteredElementCollector(doc)
+            .OfClass(typeof(FamilyInstance))
+            .ToElements()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (Element element in instances)
+        {
+            try
+            {
+                var instance = (FamilyInstance)element;
+                string? familyName = SafeRead(() => instance.Symbol?.Family?.Name);
+                string? typeName = SafeRead(() => instance.Symbol?.Name);
+
+                var snapshot = new ElementSnapshot
+                {
+                    Category = "Nested Family",
+                    // "Family : Type", the form the model's remarks specify for this category.
+                    Name = string.IsNullOrEmpty(familyName) && string.IsNullOrEmpty(typeName)
+                        ? SafeRead(() => instance.Name)
+                        : (familyName ?? "?") + " : " + (typeName ?? "?"),
+                    UniqueId = element.UniqueId,
+                };
+
+                ReadElementParameters(element, manager, snapshot, reference);
+                reference.Elements.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add("Failed to read a nested family instance: " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Linework: model curves, detail curves and symbolic curves. The largest measured gap after
+    /// phase 1 — model lines are in 95.6% of model families and detail lines in 82.4% of annotation
+    /// families, so plain 2D linework appears in more families than extrusions do.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// One collector serves all three kinds: <c>ModelCurve</c>, <c>DetailCurve</c> and
+    /// <c>SymbolicCurve</c> all derive from <c>CurveElement</c>, confirmed by compiling
+    /// <c>ApiSurfaceProbe.CurveReadSurface</c> — an inheritance fact the XML reference cannot state.
+    /// Symbolic curves were planned for phase 4, but sharing a base class means <i>excluding</i>
+    /// them would have been the extra work, so they arrive here.
+    /// </para>
+    /// <para>
+    /// <b>No new schema types.</b> Geometry travels as pseudo-values, the shape
+    /// <see cref="ElementSnapshot"/> documents for exactly this case and the one phase 1 used for
+    /// reference-plane endpoints. The fields are those the rebuild calls demand —
+    /// <c>Line.CreateBound(start, end)</c> and
+    /// <c>Arc.Create(centre, radius, startAngle, endAngle, xAxis, yAxis)</c> — plus the sketch
+    /// plane's origin and normal, because <c>NewModelCurve</c> takes a <c>SketchPlane</c> and a
+    /// curve without its plane cannot be placed. Solid geometry in phase 4 will need real POCOs;
+    /// lines and arcs do not.
+    /// </para>
+    /// <para>
+    /// <b>The tail is recorded, not dropped.</b> Ellipses and splines appear in 25 families of
+    /// 3,232. Their control points are not captured, but their presence, type, endpoints and plane
+    /// are — and each one adds a warning naming the element, so a rebuild cannot quietly omit a
+    /// curve and still look complete.
+    /// </para>
+    /// </remarks>
+    private static void ReadCurves(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        List<Element> curves = new FilteredElementCollector(doc)
+            .OfClass(typeof(CurveElement))
+            .ToElements()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (Element element in curves)
+        {
+            try
+            {
+                var curveElement = (CurveElement)element;
+
+                string category = curveElement switch
+                {
+                    ModelCurve => "Model Curve",
+                    DetailCurve => "Detail Curve",
+                    SymbolicCurve => "Symbolic Curve",
+                    _ => "Curve",
+                };
+
+                var snapshot = new ElementSnapshot
+                {
+                    Category = category,
+                    // The runtime class is the only name these carry - Element.Name on a curve is
+                    // its line style, which is recorded separately below as a value.
+                    Name = element.GetType().Name,
+                    UniqueId = element.UniqueId,
+                };
+
+                AddString(snapshot, "Line Style", SafeRead(() => curveElement.LineStyle?.Name));
+                ReadCurveGeometry(curveElement, snapshot, reference);
+
+                ReadElementParameters(element, manager, snapshot, reference);
+                reference.Elements.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add("Failed to read a curve element: " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// One curve's geometry and the plane it sits on, in the terms the creation API accepts.
+    /// </summary>
+    private static void ReadCurveGeometry(
+        CurveElement curveElement, ElementSnapshot snapshot, FamilyReference reference)
+    {
+        Curve? curve = SafeRead(() => curveElement.GeometryCurve);
+        if (curve is null)
+        {
+            reference.Warnings.Add(
+                $"Curve '{snapshot.UniqueId}' exposed no geometry, so only its identity was captured.");
+            return;
+        }
+
+        AddString(snapshot, "Curve Type", curve.GetType().Name);
+        AddDouble(snapshot, "Length", SafeDouble(() => curve.Length));
+
+        bool? bound = SafeBool(() => curve.IsBound);
+        if (bound is not null)
+            AddString(snapshot, "Is Bound", bound.Value ? "True" : "False");
+
+        // Endpoints only exist on a bound curve; asking an unbound one throws.
+        if (bound == true)
+        {
+            AddPoint(snapshot, "Start", SafeRead(() => curve.GetEndPoint(0)));
+            AddPoint(snapshot, "End", SafeRead(() => curve.GetEndPoint(1)));
+        }
+
+        if (curve is Arc arc)
+        {
+            AddPoint(snapshot, "Centre", SafeRead(() => arc.Center));
+            AddDouble(snapshot, "Radius", SafeDouble(() => arc.Radius));
+            AddPoint(snapshot, "X Axis", SafeRead(() => arc.XDirection));
+            AddPoint(snapshot, "Y Axis", SafeRead(() => arc.YDirection));
+        }
+        else if (curve is not Line)
+        {
+            // Ellipses and splines: 25 families of 3,232. Captured as far as the common surface
+            // allows, and named so the shortfall is visible rather than inferred from a silence.
+            reference.Warnings.Add(
+                $"Curve '{snapshot.UniqueId}' is a {curve.GetType().Name}; its control points were "
+                + "not captured, so it cannot be rebuilt from this record.");
+        }
+
+        Plane? plane = SafeRead(() => curveElement.SketchPlane?.GetPlane());
+        if (plane is null) return;
+
+        // NewModelCurve and NewSymbolicCurve both take a SketchPlane, so a curve without its plane
+        // is not placeable no matter how exactly its geometry was recorded.
+        AddPoint(snapshot, "Plane Origin", SafeRead(() => plane.Origin));
+        AddPoint(snapshot, "Plane Normal", SafeRead(() => plane.Normal));
+    }
+
+    /// <summary>
+    /// Subcategories of the family's own category — in 59.4% of the library, up to 14 in one family,
+    /// and the same proportion in model and annotation families alike.
+    /// </summary>
+    /// <remarks>
+    /// Only author-created ones are recorded. Revit's built-in subcategories are angle-bracketed
+    /// (<c>&lt;Hidden Lines&gt;</c>, <c>&lt;Overhead&gt;</c>) and arrive with the template, so
+    /// capturing them would bury the handful an author actually made in boilerplate — the same
+    /// author-intent rule that keeps 4.6 million library-wide <c>GraphicsStyle</c> elements out of
+    /// the capture.
+    /// </remarks>
+    private static void ReadSubcategories(Document doc, FamilyReference reference)
+    {
+        Category? parent = SafeRead(() => doc.OwnerFamily?.FamilyCategory);
+        if (parent is null) return;
+
+        var children = new List<Category>();
+        try
+        {
+            foreach (Category child in parent.SubCategories)
+                children.Add(child);
+        }
+        catch (Exception ex)
+        {
+            reference.Warnings.Add("Failed to enumerate subcategories: " + ex.Message);
+            return;
+        }
+
+        foreach (Category child in children
+                     .Where(c => SafeRead(() => c.Name) is { Length: > 0 } n
+                                 && !n.StartsWith("<", StringComparison.Ordinal))
+                     .OrderBy(c => SafeRead(() => c.Name), StringComparer.Ordinal))
+        {
+            try
+            {
+                var snapshot = new ElementSnapshot
+                {
+                    Category = "Subcategory",
+                    Name = SafeRead(() => child.Name),
+                    // Category has an Id but no UniqueId; the built-in id is its stable identity.
+                    UniqueId = SafeRead(() => ElementIdToLong(child.Id).ToString(CultureInfo.InvariantCulture)),
+                };
+
+                AddDouble(snapshot, "Line Weight Projection",
+                    SafeLineWeight(child, GraphicsStyleType.Projection));
+                AddDouble(snapshot, "Line Weight Cut",
+                    SafeLineWeight(child, GraphicsStyleType.Cut));
+                AddString(snapshot, "Material", SafeRead(() => child.Material?.Name));
+                AddString(snapshot, "Line Pattern Projection", SafeRead(() =>
+                    ElementIdToLong(child.GetLinePatternId(GraphicsStyleType.Projection))
+                        .ToString(CultureInfo.InvariantCulture)));
+
+                reference.Elements.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add("Failed to read a subcategory: " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Family-level settings that live on <see cref="Document.OwnerFamily"/> rather than on any
+    /// element in it: placement type, in-place, parametric, curtain panel, conceptual mass, plus
+    /// the twelve behavioural parameters (Always vertical, Shared, Work Plane-Based, Part Type,
+    /// Room Calculation Point, OmniClass, …) that ride along as ordinary parameters on the Family
+    /// element and arrive via <see cref="ReadElementParameters"/>.
+    /// </summary>
+    /// <remarks>
+    /// A family rebuilt without these loads successfully and then misbehaves in a way no parameter
+    /// diff would explain: it floats free of its host's work plane, drops its room calculation
+    /// point, or refuses to nest where its placement type says it should. The failure is
+    /// behavioural, not a value mismatch, which is exactly why it is easy to miss.
+    /// </remarks>
+    private static void ReadFamilySettings(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        try
+        {
+            Family family = doc.OwnerFamily;
+
+            var snapshot = new ElementSnapshot
+            {
+                Category = "Family Settings",
+                // In a family document doc.OwnerFamily.Name is empty because the owner family is
+                // not named until it is loaded into a project, so the document's own name is the
+                // only honest display name available.
+                Name = SafeRead(() => family.Name) is { Length: > 0 } named ? named : reference.FamilyName,
+                UniqueId = SafeRead(() => family.UniqueId),
+            };
+
+            AddString(snapshot, "Family Placement Type", SafeRead(() => family.FamilyPlacementType.ToString()));
+            AddString(snapshot, "Is In Place", BoolString(SafeBool(() => family.IsInPlace)));
+            AddString(snapshot, "Is Parametric", BoolString(SafeBool(() => family.IsParametric)));
+            AddString(snapshot, "Is Curtain Panel Family", BoolString(SafeBool(() => family.IsCurtainPanelFamily)));
+            AddString(snapshot, "Is Conceptual Mass Family", BoolString(SafeBool(() => family.IsConceptualMassFamily)));
+
+            ReadElementParameters(family, manager, snapshot, reference);
+            reference.Elements.Add(snapshot);
+        }
+        catch (Exception ex)
+        {
+            reference.Warnings.Add("Failed to read family settings: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Geometry forms — identity, subcategory and visibility only.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>This is not a geometry capture.</b> A form's solid is deliberately not read here; that is
+    /// phase 4's job. A form listed here therefore cannot be rebuilt from this record — only
+    /// recognised, restyled and re-hidden if the solid itself is rebuilt some other way.
+    /// </para>
+    /// <para>
+    /// <b>"Form Visible" and "Form Subcategory" are prefixed, not written as "Visible" and
+    /// "Subcategory".</b> Every pseudo-value below shares one dictionary with the element's real
+    /// Revit parameters, and <see cref="ReadElementParameters"/> runs after these lines and
+    /// overwrites any key it also uses. Revit itself has parameters literally named "Visible" and
+    /// "Subcategory", so both were being silently destroyed: the pseudo-value's boolean was
+    /// replaced by Revit's own "Visible" parameter, and — the damaging case — the pseudo-value's
+    /// subcategory NAME was replaced by an ElementId-valued "Subcategory" parameter that cannot
+    /// re-derive a subcategory by name, which is what a rebuild needs. A live capture of
+    /// ME_SingleDuctTerminalUnit_R24 proved this, not inspection; that family has no form
+    /// subcategory so nothing was lost there, but a library census found form subcategories in
+    /// 14.5% of model families, and in every one the name was being destroyed.
+    /// </para>
+    /// </remarks>
+    private static void ReadForms(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        List<Element> forms = new FilteredElementCollector(doc)
+            .OfClass(typeof(GenericForm))
+            .ToElements()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (Element element in forms)
+        {
+            try
+            {
+                var form = (GenericForm)element;
+
+                string name = SafeRead(() => form.Name) is { Length: > 0 } named
+                    ? named
+                    : element.GetType().Name;
+
+                var snapshot = new ElementSnapshot
+                {
+                    Category = "Form",
+                    Name = name,
+                    UniqueId = element.UniqueId,
+                };
+
+                AddString(snapshot, "Form Type", element.GetType().Name);
+                AddString(snapshot, "Is Solid", BoolString(SafeBool(() => form.IsSolid)));
+                AddString(snapshot, "Form Visible", BoolString(SafeBool(() => form.Visible)));
+                AddString(snapshot, "Form Subcategory", SafeRead(() => form.Subcategory?.Name));
+
+                try
+                {
+                    FamilyElementVisibility visibility = form.GetVisibility();
+                    AddString(snapshot, "Shown In Coarse", BoolString(visibility.IsShownInCoarse));
+                    AddString(snapshot, "Shown In Medium", BoolString(visibility.IsShownInMedium));
+                    AddString(snapshot, "Shown In Fine", BoolString(visibility.IsShownInFine));
+                    AddString(snapshot, "Shown In Plan RCP Cut", BoolString(visibility.IsShownInPlanRCPCut));
+                    AddString(snapshot, "Shown In Top Bottom", BoolString(visibility.IsShownInTopBottom));
+                    AddString(snapshot, "Shown In Front Back", BoolString(visibility.IsShownInFrontBack));
+                    AddString(snapshot, "Shown In Left Right", BoolString(visibility.IsShownInLeftRight));
+                }
+                catch (Exception ex)
+                {
+                    reference.Warnings.Add(
+                        $"Failed to read visibility for form '{snapshot.Name}': {ex.Message}");
+                }
+
+                ReadElementParameters(element, manager, snapshot, reference);
+                reference.Elements.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add("Failed to read a geometry form: " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Filled regions, recorded by identity, type and boundary counts.
+    /// </summary>
+    /// <remarks>
+    /// Their boundary curves are not captured, so a region listed here cannot be rebuilt from this
+    /// record — the same shortfall <see cref="ReadCurveGeometry"/> records for ellipses and
+    /// splines, and recorded the same way: a warning naming the element, so the gap is visible
+    /// rather than inferred from a silence.
+    /// </remarks>
+    private static void ReadFilledRegions(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        List<Element> regions = new FilteredElementCollector(doc)
+            .OfClass(typeof(FilledRegion))
+            .ToElements()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (Element element in regions)
+        {
+            try
+            {
+                var region = (FilledRegion)element;
+
+                var snapshot = new ElementSnapshot
+                {
+                    Category = "Filled Region",
+                    Name = SafeRead(() => element.Name),
+                    UniqueId = element.UniqueId,
+                };
+
+                AddString(snapshot, "Is Masking", BoolString(SafeBool(() => region.IsMasking)));
+
+                IList<CurveLoop>? boundaries = SafeRead(() => region.GetBoundaries());
+                AddDouble(snapshot, "Loop Count", boundaries?.Count);
+                AddDouble(snapshot, "Curve Count", boundaries?.Sum(loop => loop.NumberOfCurves()));
+
+                ReadElementParameters(element, manager, snapshot, reference);
+                reference.Elements.Add(snapshot);
+
+                reference.Warnings.Add(
+                    $"Filled region '{snapshot.UniqueId}' boundary curves were not captured, so it "
+                    + "cannot be rebuilt from this record.");
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add("Failed to read a filled region: " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Text notes: full text, placement, alignment and type. Name is a truncated display form;
+    /// the untruncated text is recorded separately as the "Text" value.
+    /// </summary>
+    private static void ReadTextNotes(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        List<Element> notes = new FilteredElementCollector(doc)
+            .OfClass(typeof(TextNote))
+            .ToElements()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (Element element in notes)
+        {
+            try
+            {
+                var note = (TextNote)element;
+
+                string? text = SafeRead(() => note.Text);
+                string displayName = "Text Note";
+                if (text is { Length: > 0 } nonEmpty)
+                {
+                    string cleaned = nonEmpty.Replace('\r', ' ').Replace('\n', ' ').Trim();
+                    if (cleaned.Length > 0)
+                        displayName = cleaned.Length > 80 ? cleaned.Substring(0, 80) : cleaned;
+                }
+
+                var snapshot = new ElementSnapshot
+                {
+                    Category = "Text Note",
+                    Name = displayName,
+                    UniqueId = element.UniqueId,
+                };
+
+                AddString(snapshot, "Text", text);
+                AddPoint(snapshot, "Coord", SafeRead(() => note.Coord));
+                AddPoint(snapshot, "Base Direction", SafeRead(() => note.BaseDirection));
+                AddPoint(snapshot, "Up Direction", SafeRead(() => note.UpDirection));
+                AddDouble(snapshot, "Width", SafeDouble(() => note.Width));
+                AddDouble(snapshot, "Height", SafeDouble(() => note.Height));
+                AddDouble(snapshot, "Leader Count", SafeInt(() => note.LeaderCount));
+                AddString(snapshot, "Horizontal Alignment", SafeRead(() => note.HorizontalAlignment.ToString()));
+                AddString(snapshot, "Vertical Alignment", SafeRead(() => note.VerticalAlignment.ToString()));
+                AddString(snapshot, "Keep Rotated Text Readable",
+                    SafeRead(() => note.KeepRotatedTextReadable.ToString()));
+                AddString(snapshot, "Text Note Type", SafeRead(() => note.TextNoteType?.Name));
+
+                ReadElementParameters(element, manager, snapshot, reference);
+                reference.Elements.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add("Failed to read a text note: " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Dimensions and alignments, into <see cref="FamilyReference.Dimensions"/> rather than
+    /// <see cref="FamilyReference.Elements"/> — these are relations between references, not
+    /// elements in their own right.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Over-capture, not filtering.</b> This reads every <c>Dimension</c> element the document
+    /// holds, including the ones Revit generates itself under "Automatic Sketch Dimensions".
+    /// Filtering them would need a <c>BuiltInCategory</c> identity that could not be verified
+    /// against the local 2024 reference, and keying on the localized display name would silently
+    /// capture nothing on a non-English Revit. Over-capturing is visible in a diff; silently
+    /// dropping is not.
+    /// </para>
+    /// </remarks>
+    private static void ReadDimensions(Document doc, FamilyReference reference)
+    {
+        List<Element> dimensions = new FilteredElementCollector(doc)
+            .OfClass(typeof(Dimension))
+            .ToElements()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (Element element in dimensions)
+        {
+            try
+            {
+                var dimension = (Dimension)element;
+
+                int? segmentCount = SafeInt(() => dimension.NumberOfSegments);
+                double? value = SafeNullableDouble(() => dimension.Value);
+
+                var snapshot = new DimensionSnapshot
+                {
+                    UniqueId = element.UniqueId,
+                    SegmentCount = segmentCount ?? 0,
+                    Value = value,
+                    // Revit reports NumberOfSegments == 0 for a single-segment dimension as well as
+                    // for an alignment, so segment count alone cannot separate them - but a
+                    // single-segment dimension carries a Value and an alignment does not. Validated
+                    // against FamilyDiff's independently written extractor: applied to its 23
+                    // recorded dimensions for this family, this rule reproduces its own 13-Alignment
+                    // / 10-Dimension split exactly (13 with no segments and no value, 7
+                    // single-segment carrying a value, 3 multi-segment). A confirmed rule, not a
+                    // guess.
+                    Kind = (segmentCount ?? 0) == 0 && value is null ? "Alignment" : "Dimension",
+                    StyleType = SafeRead(() => dimension.DimensionType?.StyleType.ToString()),
+                    Label = SafeRead(() => dimension.FamilyLabel?.Definition?.Name),
+                    IsLocked = SafeBool(() => dimension.IsLocked) ?? false,
+                    // The model slot is bool?; the Revit property is plain bool, so null here means
+                    // the read itself failed, not that the dimension has no equality state.
+                    AreSegmentsEqual = SafeBool(() => dimension.AreSegmentsEqual),
+                    ValueString = SafeRead(() => dimension.ValueString),
+                };
+
+                ReadDimensionEndpoints(doc, dimension, snapshot);
+
+                reference.Dimensions.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add("Failed to read a dimension: " + ex.Message);
+            }
+        }
+
+        reference.Dimensions.Sort((a, b) =>
+            string.CompareOrdinal(a.UniqueId ?? string.Empty, b.UniqueId ?? string.Empty));
+    }
+
+    /// <summary>
+    /// One endpoint per <see cref="Reference"/> in <c>dimension.References</c>, order preserved.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="RelationEndpoint.Anchor"/> is classified by the RESOLVED ELEMENT'S TYPE, never by
+    /// the reference type. In FamilyDiff's capture of this family, all 49 endpoints report
+    /// <c>REFERENCE_TYPE_SURFACE</c> — including every one of the 31 landing on a reference plane —
+    /// so the reference type carries no information about re-derivability; only the resolved
+    /// element does.
+    /// </para>
+    /// <para>
+    /// The element NAME cannot be used either: an <c>Extrusion</c> reports
+    /// <c>Name == "Extrusion"</c>, so a non-empty name would wrongly read as author-given. The
+    /// default is <c>"Geometry"</c> deliberately — claiming re-derivability wrongly is the dangerous
+    /// error, so anything not known to be re-derivable falls to the conservative side.
+    /// </para>
+    /// </remarks>
+    private static void ReadDimensionEndpoints(Document doc, Dimension dimension, DimensionSnapshot snapshot)
+    {
+        foreach (Reference dimensionReference in dimension.References)
+        {
+            Element? target = SafeRead(() => doc.GetElement(dimensionReference.ElementId));
+
+            snapshot.Endpoints.Add(new RelationEndpoint
+            {
+                StableReference = SafeRead(() => dimensionReference.ConvertToStableRepresentation(doc)),
+                ReferenceType = SafeRead(() => dimensionReference.ElementReferenceType.ToString()),
+                ElementUniqueId = SafeRead(() => target?.UniqueId),
+                ElementName = SafeRead(() => target?.Name),
+                ElementCategory = SafeRead(() => target?.Category?.Name),
+                Anchor = target switch
+                {
+                    null => "Unresolved",
+                    ReferencePlane => "ReferencePlane",
+                    Level => "NamedElement",
+                    FamilyInstance => "NamedElement",
+                    _ => "Geometry",
+                },
+            });
+        }
+    }
+
+    /// <summary>
+    /// Family size lookup tables, into <see cref="FamilyReference.SizeTables"/>.
+    /// </summary>
+    /// <remarks>
+    /// The cells travel as values, not as a file reference, because a rebuild that restores the
+    /// <c>size_lookup(...)</c> formula text without the table it reads produces a family that
+    /// loads, flexes, passes every parameter comparison and is silently the wrong size.
+    /// </remarks>
+    private static void ReadSizeTables(Document doc, FamilyReference reference)
+    {
+        ElementId? familyId = SafeRead(() => doc.OwnerFamily?.Id);
+        if (familyId is null) return;
+
+        FamilySizeTableManager? manager;
+        try
+        {
+            manager = FamilySizeTableManager.GetFamilySizeTableManager(doc, familyId);
+        }
+        catch (Exception ex)
+        {
+            reference.Warnings.Add("Failed to read the family's size table manager: " + ex.Message);
+            return;
+        }
+
+        // Null is the normal answer for a family with no size tables, not an error.
+        if (manager is null) return;
+
+        IList<string> names;
+        try
+        {
+            names = manager.GetAllSizeTableNames();
+        }
+        catch (Exception ex)
+        {
+            reference.Warnings.Add("Failed to enumerate size tables: " + ex.Message);
+            return;
+        }
+
+        var tables = new List<SizeTableSnapshot>();
+        foreach (string name in names.OrderBy(n => n, StringComparer.Ordinal))
+        {
+            try
+            {
+                FamilySizeTable table = manager.GetSizeTable(name);
+                var snapshot = new SizeTableSnapshot { Name = name };
+
+                int columnCount = table.NumberOfColumns;
+                for (int c = 0; c < columnCount; c++)
+                {
+                    FamilySizeTableColumn header = table.GetColumnHeader(c);
+                    snapshot.Columns.Add(new SizeTableColumnDef
+                    {
+                        Name = SafeRead(() => header.Name),
+                        SpecTypeId = SafeRead(() => header.GetSpecTypeId()?.TypeId),
+                        UnitTypeId = SafeRead(() => header.GetUnitTypeId()?.TypeId),
+                    });
+                }
+
+                int rowCount = table.NumberOfRows;
+                for (int r = 0; r < rowCount; r++)
+                {
+                    var row = new List<string?>();
+                    for (int c = 0; c < columnCount; c++)
+                    {
+                        // Copied into locals before the lambda closes over them - a for loop's
+                        // control variables are shared across iterations, unlike a foreach's, so a
+                        // lambda capturing r/c directly would silently read the wrong cell. Same
+                        // pattern InspectDocumentCommand.WriteSizeTables already uses.
+                        int rowIndex = r;
+                        int columnIndex = c;
+                        row.Add(SafeRead(() => table.AsValueString(rowIndex, columnIndex)));
+                    }
+
+                    snapshot.Rows.Add(row);
+                }
+
+                tables.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add($"Failed to read the size table '{name}': {ex.Message}");
+            }
+        }
+
+        tables.Sort((a, b) => string.CompareOrdinal(a.Name ?? string.Empty, b.Name ?? string.Empty));
+        reference.SizeTables.AddRange(tables);
+    }
+
+    private static void AddString(ElementSnapshot snapshot, string name, string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return;
+
+        snapshot.Values[name] = new ParameterValue { AsString = value, Display = value };
+    }
+
+    /// <summary>Renders a nullable bool as "True"/"False", or null when the read itself failed.</summary>
+    private static string? BoolString(bool? value) => value is null ? null : (value.Value ? "True" : "False");
+
+    private static bool? SafeBool(Func<bool> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Line weight, which Revit returns as a nullable int — its own "not set" is meaningful, and
+    /// distinct from the read having failed. Both collapse to null here because
+    /// <see cref="AddDouble"/> omits the key either way, and the coverage warning already says the
+    /// reader looked.
+    /// </summary>
+    private static double? SafeLineWeight(Category category, GraphicsStyleType styleType)
+    {
+        try
+        {
+            return category.GetLineWeight(styleType);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The typed shared-parameter summary. Sourced from the family parameters that report
+    /// <c>IsShared</c> rather than from <c>SharedParameterElement</c>, because it is the binding
+    /// this family actually uses that matters, not every definition the document happens to know.
+    /// </summary>
+    /// <remarks>
+    /// Ordered by GUID, which is the shared parameter's identity — two shared parameters may carry
+    /// the same name, and it is precisely the GUID that distinguishes them.
+    /// </remarks>
+    private static void ReadSharedParameters(List<MappedParameter> parameters, FamilyReference reference)
+    {
+        var shared = new List<SharedParameterRef>();
+
+        foreach (MappedParameter mapped in parameters)
+        {
+            if (!mapped.Definition.IsShared) continue;
+
+            try
+            {
+                Definition definition = mapped.Source.Definition;
+                shared.Add(new SharedParameterRef
+                {
+                    Name = mapped.Definition.Name,
+                    Guid = mapped.Definition.SharedGuid,
+                    DataType = GetDataTypeId(definition),
+                    ParameterGroup = GetGroupTypeId(definition),
+                });
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add(
+                    $"Failed to read the shared parameter '{mapped.Definition.Name}': {ex.Message}");
+            }
+        }
+
+        shared.Sort((a, b) => string.CompareOrdinal(a.Guid ?? string.Empty, b.Guid ?? string.Empty));
+        reference.SharedParameters.AddRange(shared);
+    }
+
+    /// <summary>
+    /// Records an <c>XYZ</c> as three separate numeric values rather than one formatted string.
+    /// A diff can then report that one ordinate moved, and no double ever round-trips through text.
+    /// </summary>
+    private static void AddPoint(ElementSnapshot snapshot, string prefix, XYZ? point)
+    {
+        if (point is null) return;
+
+        AddDouble(snapshot, prefix + " X", SafeDouble(() => point.X));
+        AddDouble(snapshot, prefix + " Y", SafeDouble(() => point.Y));
+        AddDouble(snapshot, prefix + " Z", SafeDouble(() => point.Z));
+    }
+
+    private static void AddDouble(ElementSnapshot snapshot, string name, double? value)
+    {
+        if (value is null) return;
+
+        snapshot.Values[name] = new ParameterValue
+        {
+            AsDouble = value,
+            Display = value.Value.ToString("R", CultureInfo.InvariantCulture),
+        };
     }
 
     private static ParameterValue ReadElementValue(Parameter parameter)
@@ -311,21 +1236,125 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// State what this reader did not look at, so an empty collection is never mistaken for a
-    /// family that genuinely has none. See the class remarks.
+    /// State the reader's coverage — both halves of it — so no empty collection has to be guessed at.
     /// </summary>
-    private static void RecordCoverageGaps(FamilyReference reference)
+    /// <remarks>
+    /// <para>
+    /// The gap half is unchanged in purpose: an empty materials/images slot in <c>Elements</c> must
+    /// not be mistaken for a family that genuinely has none — that read never happened.
+    /// </para>
+    /// <para>
+    /// The <b>covered</b> half is what lets each phase land without a schema bump. Until phase 1,
+    /// every collection this reader left empty was declared unread, so "empty" always meant
+    /// "unknown". Now that reference planes, nested families, shared parameters, dimensions,
+    /// family settings, size tables, forms, filled regions and text notes are read, empty means the
+    /// family has none — the opposite claim, from identical bytes. Saying so positively keeps that
+    /// a <i>statement</i> rather than an inference, which is the same principle behind the
+    /// relation-baseline gate removed in phase 2. A schema version would carry this more cheaply
+    /// for machines and remains the right next step; this does not depend on it.
+    /// </para>
+    /// </remarks>
+    private static void RecordCoverage(FamilyReference reference)
     {
         reference.Warnings.Add(
-            "Partial capture (sRfa.Addin): materials, images, nested families, reference "
-            + "planes and geometry forms were not read, so Elements contains connectors only.");
+            "Capture coverage (sRfa.Addin): parameters, types, connectors, reference planes, "
+            + "nested family definitions and instances, shared parameters, model/detail/symbolic "
+            + "curves, author-created subcategories, dimensions and alignments, family settings, "
+            + "size lookup tables, geometry forms, filled regions and text notes ARE read. An "
+            + "empty list for any of those means the family contains none.");
         reference.Warnings.Add(
-            "Partial capture (sRfa.Addin): dimensions and alignments were not read, so "
-            + "Dimensions is empty regardless of what the family contains.");
+            "Partial capture (sRfa.Addin): materials and images were not read, so Elements omits "
+            + "them regardless of what the family contains.");
         reference.Warnings.Add(
-            "Partial capture (sRfa.Addin): NestedFamilies and SharedParameters were not "
-            + "read and are empty. Do not diff this capture against a fuller one and read the "
-            + "absences as deletions.");
+            "Partial capture (sRfa.Addin): geometry forms are recorded by identity, subcategory "
+            + "and visibility only. Their solid geometry is not captured, so a form listed here "
+            + "cannot be rebuilt from this record.");
+        reference.Warnings.Add(
+            "Partial capture (sRfa.Addin): filled regions are recorded by identity, type and "
+            + "boundary counts only. Their boundary curves are not captured, so a region listed "
+            + "here cannot be rebuilt from this record.");
+    }
+
+    /// <summary>
+    /// <c>FamilyParameter.IsReporting</c>, which this reader previously wrote as an unconditional
+    /// <c>null</c> on the grounds that it exists only on some releases.
+    /// </summary>
+    /// <remarks>
+    /// The library census read it on every parameter of all 3,232 families in the Revit 2024
+    /// library without a single failure, and found 51 families using it. Whether it compiles on
+    /// 2022 and 2023 is a separate question that the ten-configuration build answers directly —
+    /// each configuration compiles against its own release's reference assemblies, so a missing
+    /// member is a build error naming it rather than a runtime surprise. No guard is written here
+    /// speculatively; if a release needs one the compiler will say which.
+    /// </remarks>
+    private static bool? GetIsReporting(FamilyParameter parameter)
+    {
+        try
+        {
+            return parameter.IsReporting;
+        }
+        catch (Exception)
+        {
+            // null is "not recorded", which is honest; false would be a claim.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Evaluates a probe expression, yielding null for whatever it throws. One property that throws
+    /// on one element is a data point, not a reason to lose the element.
+    /// </summary>
+    private static T? SafeRead<T>(Func<T?> read) where T : class
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static double? SafeDouble(Func<double> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Same shape as <see cref="SafeDouble"/>, for probes whose result is already nullable —
+    /// <c>Dimension.Value</c> being the case that forced this, since <c>double? read()</c> cannot
+    /// be passed where <see cref="SafeDouble"/> expects a plain <c>double</c>.
+    /// </summary>
+    private static double? SafeNullableDouble(Func<double?> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static int? SafeInt(Func<int> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private static string SafeFamilyName(Document doc)

@@ -19,6 +19,26 @@ public class ForgeManifestReaderTests
 
     private static string PathTo(string fileName) => Path.Combine("TestData", "ForgeManifest", fileName);
 
+    /// <summary>
+    /// Schema v2 makes an empty collection a positive claim, so promotion must disclaim the ones
+    /// 0.1.0 could never fill. The manifest recorded connectors but no reference planes, materials
+    /// or geometry, and no dimensions at all.
+    /// </summary>
+    [Fact]
+    public void Promotion_records_what_the_manifest_format_never_carried()
+    {
+        var reference = ForgeManifestReader.ReadFile(PathTo(Anchor));
+
+        reference.SchemaVersion.Should().Be(SchemaVersions.Current);
+        reference.Dimensions.Should().BeEmpty();
+        reference.Elements.Should().OnlyContain(e => e.Category == "Connector");
+
+        reference.Warnings.Should().Contain(
+            w => w.Contains("recorded connectors only") && w.Contains("unknown here rather than absent"));
+        reference.Warnings.Should().Contain(
+            w => w.Contains("never carried dimensions") && w.Contains("unknown here rather than empty"));
+    }
+
     public static TheoryData<string> AllManifests =>
     [
         "AT_SupplyDiffuser.json",

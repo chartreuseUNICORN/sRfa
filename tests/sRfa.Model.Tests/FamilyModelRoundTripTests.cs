@@ -163,7 +163,7 @@ public class FamilyModelRoundTripTests
     public void A_new_model_is_stamped_with_the_current_schema_version()
     {
         new FamilyReference().SchemaVersion.Should().Be(SchemaVersions.Current);
-        SchemaVersions.Current.Should().Be(1);
+        SchemaVersions.Current.Should().Be(2);
     }
 
     /// <summary>

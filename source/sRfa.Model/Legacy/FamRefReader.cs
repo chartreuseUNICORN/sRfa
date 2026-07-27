@@ -57,8 +57,51 @@ public static class FamRefReader
         var reference = CanonicalJson.Deserialize<FamilyReference>(json);
 
         Normalize(reference);
+        RecordPromotionCoverage(reference, declared);
         reference.SchemaVersion = SchemaVersions.Current;
         return reference;
+    }
+
+    /// <summary>
+    /// State which of the promoted document's empty collections are "unknown" rather than "none".
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is what makes promoting to schema v2 honest. Under v2 an empty collection is a positive
+    /// claim that the family has none of that thing — but a famref v1 has no
+    /// <c>Elements</c> because the format had no such field in 2019, not because the family was
+    /// empty. Stamping v2 on it without saying so would convert a gap in an old format into a
+    /// factual assertion about a family, which is precisely the inference the relation-baseline gate
+    /// was removed for.
+    /// </para>
+    /// <para>
+    /// The famref schema was additive, so what a document could carry is a function of its declared
+    /// version: v2 added elements, v3 the category, v4 dimensions. Three fields no famref version
+    /// ever carried are reported regardless.
+    /// </para>
+    /// </remarks>
+    private static void RecordPromotionCoverage(FamilyReference reference, int declared)
+    {
+        var missing = new List<string>();
+
+        if (declared < 2) missing.Add("Elements");
+        if (declared < 3) missing.Add("Category");
+        if (declared < 4) missing.Add("Dimensions");
+
+        if (missing.Count > 0)
+        {
+            reference.Warnings.Add(
+                "Promoted from famref v"
+                + declared.ToString(CultureInfo.InvariantCulture)
+                + " (sRfa.Legacy): that schema had no "
+                + string.Join(", ", missing)
+                + " field, so those are unknown here rather than empty. Do not read them as absences.");
+        }
+
+        reference.Warnings.Add(
+            "Promoted from famref (sRfa.Legacy): the famref schema never carried NestedFamilies, "
+            + "SharedParameters or ParameterDef.IsReporting, so those are unknown here rather than "
+            + "empty.");
     }
 
     /// <summary>Read a famref sidecar from disk and promote it to schema v1.</summary>
@@ -137,6 +180,7 @@ public static class FamRefReader
         reference.Dimensions ??= new List<DimensionSnapshot>();
         reference.NestedFamilies ??= new List<NestedFamilyRef>();
         reference.SharedParameters ??= new List<SharedParameterRef>();
+        reference.SizeTables ??= new List<SizeTableSnapshot>();
         reference.Warnings ??= new List<string>();
 
         foreach (var type in reference.Types)

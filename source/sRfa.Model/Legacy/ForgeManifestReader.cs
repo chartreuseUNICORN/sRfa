@@ -152,7 +152,30 @@ public static class ForgeManifestReader
             reference.Warnings.AddRange(metadata.Warnings);
         }
 
+        RecordPromotionCoverage(reference);
         return reference;
+    }
+
+    /// <summary>
+    /// State which of the promoted manifest's empty collections are "unknown" rather than "none".
+    /// </summary>
+    /// <remarks>
+    /// Required by schema v2, under which an empty collection is a positive claim that the family
+    /// has none of that thing. A 0.1.0 manifest recorded connectors but no reference planes,
+    /// materials or geometry, and no dimensions at all — so its <c>Elements</c> is partial and its
+    /// <c>Dimensions</c> is unknown. Promoting to v2 without saying so would turn a gap in the 0.1.0
+    /// format into an assertion about the family.
+    /// </remarks>
+    private static void RecordPromotionCoverage(FamilyReference reference)
+    {
+        reference.Warnings.Add(
+            "Promoted from FamilyForge manifest " + SchemaVersions.LegacyForgeManifest
+            + " (sRfa.Legacy): that format recorded connectors only, so Elements carries no "
+            + "reference planes, materials or geometry forms - unknown here rather than absent.");
+        reference.Warnings.Add(
+            "Promoted from FamilyForge manifest " + SchemaVersions.LegacyForgeManifest
+            + " (sRfa.Legacy): that format never carried dimensions or alignments, so Dimensions is "
+            + "unknown here rather than empty.");
     }
 
     /// <summary>

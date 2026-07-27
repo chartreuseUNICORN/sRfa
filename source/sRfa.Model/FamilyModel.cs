@@ -110,6 +110,17 @@ public class FamilyReference
     public List<SharedParameterRef> SharedParameters { get; set; } = new List<SharedParameterRef>();
 
     /// <summary>
+    /// Family size lookup tables, captured as values rather than as a file reference.
+    /// </summary>
+    /// <remarks>
+    /// A rebuild that restores the <c>size_lookup(...)</c> formula text but not the table it reads
+    /// produces a family that loads, flexes, and passes every parameter comparison while being
+    /// silently the wrong size. The formula round-trips perfectly; the data it reads does not. That
+    /// is why the cells travel here in full.
+    /// </remarks>
+    public List<SizeTableSnapshot> SizeTables { get; set; } = new List<SizeTableSnapshot>();
+
+    /// <summary>
     /// Capture-time problems that were not severe enough to abandon the capture. FamilyForge
     /// collects these rather than throwing; recording them keeps a partial capture honest about
     /// being partial instead of silently under-reporting.
@@ -158,6 +169,19 @@ public class ParameterDef
     /// recorded", not "false".
     /// </summary>
     public bool? IsReporting { get; set; }
+
+    /// <summary>
+    /// Zero-based position of this parameter in the family's own parameter order — the sequence
+    /// Revit shows in the Family Types dialog and that <c>FamilyManager.ReorderParameters</c> sets.
+    /// Null means not recorded, which is every famref and forge manifest: neither format captured it.
+    /// </summary>
+    /// <remarks>
+    /// This travels <i>alongside</i> the name sort rather than replacing it. The capture emits
+    /// parameters in name order for determinism — Revit's own enumeration order is not stable across
+    /// sessions — so the authored ordinal would otherwise be destroyed by the very sort that makes
+    /// the bytes reproducible. Determinism comes from the sort; parity comes from this field.
+    /// </remarks>
+    public int? Order { get; set; }
 }
 
 /// <summary>One family type: its name, and the value of every parameter keyed by parameter name.</summary>
@@ -283,6 +307,22 @@ public class RelationEndpoint
 
     /// <summary><c>ElementReferenceType</c> enum name, or null.</summary>
     public string? ReferenceType { get; set; }
+
+    /// <summary>
+    /// What this endpoint lands on, and therefore whether a rebuild can re-attach it:
+    /// <c>"ReferencePlane"</c>, <c>"NamedElement"</c>, <c>"Geometry"</c> or
+    /// <c>"Unresolved"</c>. Null means the capture did not classify it — every famref, which
+    /// recorded endpoints without ever asking this question.
+    /// </summary>
+    /// <remarks>
+    /// The distinction is the difference between a reconstructible dimension and a decorative one.
+    /// A dimension anchored to a named reference plane can be recreated, because the plane is
+    /// re-derivable by name in the rebuilt document. One anchored to a face of a solid cannot: the
+    /// stable reference string names geometry that will not exist until the solid is rebuilt, and
+    /// will not carry the same identity when it is. Recording the classification at capture time
+    /// keeps it a measurement; inferring it later from the reference string would be a guess.
+    /// </remarks>
+    public string? Anchor { get; set; }
 }
 
 /// <summary>
@@ -309,4 +349,43 @@ public class SharedParameterRef
 
     /// <summary><c>ForgeTypeId.TypeId</c> of the parameter's group.</summary>
     public string? ParameterGroup { get; set; }
+}
+
+/// <summary>
+/// One family size lookup table: its typed column headers and its cells, row-major.
+/// </summary>
+/// <remarks>
+/// This earns a type rather than folding into <see cref="ElementSnapshot"/>'s pseudo-values, which
+/// is where every other non-parameter property in this schema goes. A table is genuinely tabular:
+/// expressing it as a flat name-keyed dictionary would mean inventing a cell-coordinate key syntax
+/// and would leave each column's spec and unit with nowhere to live. Precedent is
+/// <see cref="DimensionSnapshot"/>, which earned a type for the same reason.
+/// </remarks>
+public class SizeTableSnapshot
+{
+    public string? Name { get; set; }
+
+    public List<SizeTableColumnDef> Columns { get; set; } = new List<SizeTableColumnDef>();
+
+    /// <summary>
+    /// Cell text, row-major: <c>Rows[r][c]</c>. Row and column order are meaningful and preserved —
+    /// a size lookup matches on the ordered column sequence, so reordering either would change what
+    /// the table means. A null cell is one the capture could not read, distinct from an empty one.
+    /// </summary>
+    public List<List<string?>> Rows { get; set; } = new List<List<string?>>();
+}
+
+/// <summary>
+/// One size-table column header. The spec and unit are what make a re-imported table <i>mean</i>
+/// the same thing rather than merely look the same.
+/// </summary>
+public class SizeTableColumnDef
+{
+    public string? Name { get; set; }
+
+    /// <summary><c>ForgeTypeId.TypeId</c> of the spec describing the column's values.</summary>
+    public string? SpecTypeId { get; set; }
+
+    /// <summary><c>ForgeTypeId.TypeId</c> of the unit quantifying the column's values.</summary>
+    public string? UnitTypeId { get; set; }
 }

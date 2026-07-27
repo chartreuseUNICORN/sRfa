@@ -67,6 +67,49 @@ public class FamRefReaderTests
         reference.Warnings.Should().NotBeNull();
     }
 
+    // ---- schema v2: promotion must not turn an old format's gap into a claim ----
+
+    /// <summary>
+    /// The reason the v1→v2 bump is safe. Under v2 an empty collection asserts the family has none
+    /// of that thing — but a famref carries no <c>NestedFamilies</c>, <c>SharedParameters</c> or
+    /// <c>IsReporting</c> because the schema never had them, not because the family lacked them.
+    /// Promotion says so.
+    /// </summary>
+    [Fact]
+    public void Promotion_records_what_the_famref_schema_never_carried()
+    {
+        var reference = FamRefReader.ReadFile(PathTo(V4Golden));
+
+        reference.SchemaVersion.Should().Be(SchemaVersions.Current);
+        reference.NestedFamilies.Should().BeEmpty();
+        reference.SharedParameters.Should().BeEmpty();
+        reference.Parameters.Should().OnlyContain(p => p.IsReporting == null);
+
+        reference.Warnings.Should().Contain(
+            w => w.Contains("never carried NestedFamilies")
+                 && w.Contains("unknown here rather than empty"),
+            "otherwise a v2 consumer would read those empties as facts about the family");
+    }
+
+    /// <summary>
+    /// The famref schema was additive, so how much is "unknown" depends on the declared version. A
+    /// v1 sidecar predates elements, category and dimensions alike, and all three must be named.
+    /// </summary>
+    [Fact]
+    public void Promotion_names_the_fields_the_declared_version_predates()
+    {
+        var v1 = FamRefReader.ReadFile(PathTo(V1Golden));
+
+        v1.Warnings.Should().Contain(
+            w => w.Contains("Promoted from famref v1")
+                 && w.Contains("Elements") && w.Contains("Category") && w.Contains("Dimensions"));
+
+        // v4 predates none of them, so only the never-carried warning applies.
+        var v4 = FamRefReader.ReadFile(PathTo(V4Golden));
+        v4.Warnings.Should().NotContain(w => w.Contains("Promoted from famref v4"),
+            "v4 carries elements, category and dimensions, so there is nothing to disclaim");
+    }
+
     [Fact]
     public void The_v4_capture_loads_with_all_of_its_coverage()
     {

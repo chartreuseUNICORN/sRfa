@@ -56,6 +56,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
                && ListEquals(x.Dimensions, y.Dimensions, DimensionEquals)
                && ListEquals(x.NestedFamilies, y.NestedFamilies, NestedEquals)
                && ListEquals(x.SharedParameters, y.SharedParameters, SharedEquals)
+               && ListEquals(x.SizeTables, y.SizeTables, SizeTableEquals)
                && ListEquals(x.Warnings, y.Warnings, Str);
     }
 
@@ -82,6 +83,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
         hash = Mix(hash, obj.Dimensions?.Count ?? -1);
         hash = Mix(hash, obj.NestedFamilies?.Count ?? -1);
         hash = Mix(hash, obj.SharedParameters?.Count ?? -1);
+        hash = Mix(hash, obj.SizeTables?.Count ?? -1);
         hash = Mix(hash, obj.Warnings?.Count ?? -1);
         return hash;
     }
@@ -102,7 +104,8 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
                && a.IsShared == b.IsShared
                && Str(a.SharedGuid, b.SharedGuid)
                && Str(a.BuiltInId, b.BuiltInId)
-               && a.IsReporting == b.IsReporting;
+               && a.IsReporting == b.IsReporting
+               && a.Order == b.Order;
     }
 
     private static bool TypeEquals(FamilyTypeSnapshot? a, FamilyTypeSnapshot? b)
@@ -164,7 +167,8 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
                && Str(a.ElementUniqueId, b.ElementUniqueId)
                && Str(a.ElementName, b.ElementName)
                && Str(a.ElementCategory, b.ElementCategory)
-               && Str(a.ReferenceType, b.ReferenceType);
+               && Str(a.ReferenceType, b.ReferenceType)
+               && Str(a.Anchor, b.Anchor);
     }
 
     private static bool NestedEquals(NestedFamilyRef? a, NestedFamilyRef? b)
@@ -185,6 +189,28 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
                && Str(a.DataType, b.DataType)
                && Str(a.ParameterGroup, b.ParameterGroup);
     }
+
+    private static bool SizeTableEquals(SizeTableSnapshot? a, SizeTableSnapshot? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Name, b.Name)
+               && ListEquals(a.Columns, b.Columns, SizeTableColumnEquals)
+               && ListEquals(a.Rows, b.Rows, RowEquals);
+    }
+
+    private static bool SizeTableColumnEquals(SizeTableColumnDef? a, SizeTableColumnDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Name, b.Name)
+               && Str(a.SpecTypeId, b.SpecTypeId)
+               && Str(a.UnitTypeId, b.UnitTypeId);
+    }
+
+    private static bool RowEquals(List<string?>? a, List<string?>? b) => ListEquals(a, b, Str);
 
     // ---- primitives ----
 
