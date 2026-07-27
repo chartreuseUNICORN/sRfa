@@ -9,7 +9,7 @@
 
         <IsPackable>true</IsPackable>
         <PackageId>sRfa.Model</PackageId>
-        <Description>Canonical Revit family JSON: the schema v1 model, the deterministic serializer, and readers for legacy formats.</Description>
+        <Description>Canonical Revit family JSON: the schema v2 model, the deterministic serializer, and readers for legacy formats.</Description>
     </PropertyGroup>
 
     <!-- DEPENDENCY BUDGET: System.Text.Json ONLY, and it stays pinned.
