@@ -366,13 +366,27 @@ The original plan follows.
 
 ### Phase 4 — solid geometry
 
+**Planned in full in [PHASE-4-GEOMETRY.md](PHASE-4-GEOMETRY.md)** — schema design, ordered steps
+with their verification, and the API evidence behind each verdict. Summary:
+
 15. Revit-free curve and profile POCOs, honouring `FamilyModel.cs`'s rule that no `Autodesk.*` type
-    may appear in the assembly.
+    may appear in the assembly. Flat discrimination following `ParameterValue`, not System.Text.Json
+    polymorphism — a `$type` key would sort into an arbitrary position under the canonical key sort.
 16. **Extrusions** (74.8% of model) first, then **sweeps** (38.8%), **blends** (12.5%),
-    **revolutions** (8.7%), **swept blends** (3.2%), **massing forms** (1.7%).
-17. **Geometry combinations** (51.0% of model) — half of model families have one, and nothing in the
-    plan or schema has ever accounted for them. Investigate before committing an ordering here.
-18. **Openings** (5.2%), **symbolic curves** (32.5%), **flip controls** (12.9%).
+    **revolutions** (8.7%), **swept blends** (3.2%). All five are reproducible. **Massing forms**
+    (1.7%) are not, and are declared capture-only: `ReferenceArrayArray` has no construction path
+    anywhere in the reference, and a geometric `Reference` does not survive cross-document.
+17. **Geometry combinations** (51.0% of model) — ~~investigate before committing an ordering~~
+    **settled**, and the answer is far smaller than the risk implied. They are not a Join/Cut graph:
+    `Document.CombineElements(CombinableElementArray)` creates one and `GeomCombination.AllMembers`
+    reads it back, so the capture is **a list of UniqueIds and nothing else**. The one constraint is
+    ordering — `FormCreationInvalidGeomCombination` says a combined form cannot be remade, so
+    combination is the last step of any rebuild.
+18. **Openings** (5.2%), **symbolic curves** (32.5%), **flip controls** (12.9%) — all reproducible,
+    all with readers covering every creation argument.
+
+The phase is capture-side only. Its DONE criterion is an argument-coverage test — every argument of
+every creation signature has a non-null captured value — not a rebuild, which is phase 5.
 
 ### Phase 5 — reconstruction and the parity loop
 

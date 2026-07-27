@@ -133,8 +133,27 @@ problem, not a transcription job.
 no geometry means no connectors. And any dimension endpoint landing on a solid face has nothing to
 reattach to. One gap, three areas.
 
-One hazard worth flagging early: `SweepProfile` has **no construction member anywhere in the
-references**. Sweeps may be uncreatable from the API even after the schema carries full geometry.
+~~One hazard worth flagging early: `SweepProfile` has **no construction member anywhere in the
+references**. Sweeps may be uncreatable from the API even after the schema carries full geometry.~~
+
+**Retracted — this was wrong, and wrong in the direction that makes work look impossible.** The
+type has no constructor, which is what the original grep found; the producer is on a different
+class. `Creation.Application.NewCurveLoopsProfile(CurveArrArray)`
+(`Autodesk.Revit.Creation.md:14`) returns a `CurveLoopsProfile`, and that it satisfies the
+`SweepProfile` parameter — an inheritance fact the generated reference cannot express — is settled
+by the compiling call at `Dev\ApiSurfaceProbe.cs:256-258`. Sweeps and swept blends are
+reproducible. The correction is recorded in [CAPTURE-PLAN.md](CAPTURE-PLAN.md) and the consequences
+worked through in [PHASE-4-GEOMETRY.md](PHASE-4-GEOMETRY.md).
+
+The lesson generalises past this one member: **a grep for a type name does not answer "can I
+construct one"** when the factory lives on `Creation.Application` rather than on the type. Three
+more types in the geometry surface follow the same pattern — `CurveArray`, `CurveArrArray` and
+`ReferenceArray` all have no `#ctor` and are built by `New*` members on that class.
+
+The genuinely open construction question is `ReferenceArrayArray`, needed by `NewLoftForm` and
+`NewSweptBlendForm`: no `#ctor`, no factory, and an `Append` typed to a namespace that does not
+exist. That, plus references not surviving cross-document, is what makes massing forms
+capture-only.
 
 Census: **4** `Extrusion`, and **zero** `Blend`, `Revolution`, `Sweep`, `SweptBlend` or `Form` — so
 this family cannot exercise the harder five. A family that does is needed before any claim about them.
