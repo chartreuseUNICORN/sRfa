@@ -160,7 +160,13 @@ Nothing here is committed to; this is the honest list of what is unfinished, in 
 | 2 | **Move the format-sniffing loader into `Model`.** `sRfa.Cli\FamilyFile.cs` picks a reader by inspecting `SchemaVersion`'s JSON type (number → famref, string → forge manifest) rather than trusting the file name. It was kept in the CLI to avoid widening the shared package during phase 2. | Anything that reads a family file needs this. Leaving it in the CLI guarantees the next reader reimplements it — the exact duplication this repo exists to end. |
 | 3 | **CI.** Nothing runs the suite except a human. The determinism and byte-identity invariants are precisely the kind that rot silently. | Also the natural place to enforce the zero-warning bar. |
 | 4 | **`sRfa.Capture`.** The *complete* extractor — materials, images, nested families, reference planes, geometry, dimensions and alignments. | `sRfa.Addin` already carries a partial reader (envelope, parameters, types, connectors) that declares its own gaps in `Warnings`, so this is no longer blocking; it is the merged, complete replacement. Still the one item that **cannot be verified headlessly**. See the note below. |
-| 5 | **Housekeeping.** A stale `artifacts\sRfa.Model.0.1.0.nupkg` (the 8 KB step-1 scaffold) still sits in the local feed beside 0.2.0 and 0.3.0. Gitignored and harmless, but it would silently serve a scaffold to anyone who pinned that version. | One `rm`. |
+
+Item 5 was housekeeping: four pre-rename packages — `RevitFamily.Model` 0.1.0/0.2.0/0.3.0 and
+`RevitFamily.Compare` 0.3.0 — left in the local feed at `artifacts\`. Deleted. The entry had drifted
+from reality twice over: the rebrand rewrote its text to name `sRfa.Model.0.1.0.nupkg`, a file that
+never existed under that name, and by the time it was cleared the whole `RevitFamily.*` set was
+stale rather than just the 0.1.0 scaffold. `artifacts\` now holds `sRfa.Model` and `sRfa.Compare`
+0.4.0 and nothing else.
 
 ### On `sRfa.Capture`
 
