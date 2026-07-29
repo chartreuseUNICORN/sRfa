@@ -125,6 +125,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
         return Str(a.Category, b.Category)
                && Str(a.Name, b.Name)
                && Str(a.UniqueId, b.UniqueId)
+               && Str(a.ElementId, b.ElementId)
                && DictEquals(a.Values, b.Values, ValueEquals)
                && DictEquals(a.Associations, b.Associations, Str);
     }
@@ -147,6 +148,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
         if (a is null || b is null) return false;
 
         return Str(a.UniqueId, b.UniqueId)
+               && Str(a.ElementId, b.ElementId)
                && Str(a.Kind, b.Kind)
                && Str(a.StyleType, b.StyleType)
                && Str(a.Label, b.Label)
@@ -165,6 +167,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
 
         return Str(a.StableReference, b.StableReference)
                && Str(a.ElementUniqueId, b.ElementUniqueId)
+               && Str(a.ElementId, b.ElementId)
                && Str(a.ElementName, b.ElementName)
                && Str(a.ElementCategory, b.ElementCategory)
                && Str(a.ReferenceType, b.ReferenceType)
