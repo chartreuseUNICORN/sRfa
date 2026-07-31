@@ -70,51 +70,75 @@ test that depends on it, and there is no second file to drift out of step with t
 from. `DownConvert` asserts each key it removes was actually present, so a golden that changed
 shape fails loudly instead of silently turning the down-conversion into a no-op.
 
-## `Capture/` — canonical v1, written by this library
+## `Capture/` — canonical v2, written by this library
 
 The only fixture here that **sRfa produced itself**. Everything else was copied from a
-consumer repo; this one came out of `sRfa.Addin`'s Serialize Family command running inside a
-live **Revit 2024** session on **2026-07-26**, reading
-`FamilyDiff\res\ME_SingleDuctTerminalUnit_R24.rfa` — the same `.rfa` behind the famref golden.
+consumer repo; this one came out of `sRfa.Addin` running inside a live **Revit 2024** session,
+reading `res\ME_SingleDuctTerminalUnit_R24.rfa` — the same `.rfa` behind the famref golden.
 
-> **Recaptured 2026-07-26 18:36 UTC**, after the ordering fix described below. The first capture is
-> superseded and must not be restored: it recorded Revit's raw enumeration order and is not
-> reproducible.
+> **Recaptured 2026-07-29 03:58 UTC**, from the run that added element ids and the identity built-in
+> parameters. Every earlier capture is superseded and must not be restored: the first recorded
+> Revit's raw enumeration order (see below) and is not reproducible at all, and the ones after it
+> carry no ids, so an id-aware diff against them reports the whole family as changed.
 
 | File | Schema | Category | Params | Types | Elements | Dimensions | Nested | Shared | Warnings |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|
-| `ME_SingleDuctTerminalUnit_R24.family.json` | **v1 canonical** | Mechanical Equipment | 55 | 2 | 4 | 0 | 0 | 0 | **3** |
+| `ME_SingleDuctTerminalUnit_R24.family.json` | **v2 canonical** | Mechanical Equipment | 55 | 2 | 48 | 38 | 6 | 34 | **8** |
 
 It is kept because it is the only evidence in this repository that the canonical writer produces
 conforming output *from Revit* rather than from a model a test constructed. `CanonicalCaptureTests`
 runs the determinism gate against it for exactly that reason.
 
-### It is a PARTIAL capture — read the warnings before diffing it
+### It is still a PARTIAL capture — read the warnings before diffing it
 
-The zeros above are gaps in the add-in's reader, **not** facts about the family. The file says so
-itself, in three warnings it carries:
+No column above is zero any more, but the capture is still partial and says so itself. It carries
+**eight** warnings in three kinds, and telling them apart is the whole point:
 
-> - Partial capture (RevitFamily.Addin): materials, images, nested families, reference planes and
->   geometry forms were not read, so Elements contains connectors only.
-> - Partial capture (RevitFamily.Addin): dimensions and alignments were not read, so Dimensions is
->   empty regardless of what the family contains.
-> - Partial capture (RevitFamily.Addin): NestedFamilies and SharedParameters were not read and are
->   empty. Do not diff this capture against a fuller one and read the absences as deletions.
+> - **Coverage claims (2)** — what *is* read. One lists the collections; one lists the identity
+>   built-in parameters (`Type Id`, `Host Id`, `Family`, `Family and Type`, and duct/pipe connector
+>   `System Classification`) recovered by explicit `get_Parameter` lookups, because
+>   `GetOrderedParameters` omits parameters with no UI slot. Where these apply, an empty slot is a
+>   fact about the family.
+> - **Partial-capture refusals (5)** — materials and images unread; forms and filled regions recorded
+>   without their geometry; the built-ins whose display names each map to more than one
+>   `BuiltInParameter` member (`Category`, `Design Option`, `Family Name`, `Type Name`, `Type`,
+>   `Area`) left unread rather than guessed at; and `System Classification` unread for *electrical*
+>   connectors, which no `BuiltInParameter` reaches at all. For these an absent key means
+>   **unknown**, not "the element has none".
+> - **A caveat on something fully read (1)** — every element, dimension and dimension endpoint
+>   records its Revit `ElementId`. Read in full, but document-scoped: not stable across a reload into
+>   a project, a version upgrade, or a rebuild from this record.
 
-Those quotes say **`RevitFamily.Addin`**, not `sRfa.Addin`, and that is not an oversight. They are
-transcribed verbatim from a file captured before the rename, and the file is byte-locked — the
-determinism gate compares it against its own bytes, so editing the string would break the very test
-the fixture exists for. The name inside a capture records which reader produced it, which is exactly
-the kind of provenance that must not be retconned.
+The middle group is why guessing was refused. A wrong `BuiltInParameter` member returns null, and a
+null is indistinguishable from an absent parameter — so a wrong guess would look exactly like
+success. Declaring the refusal is what keeps those keys honestly unknown.
 
-It will say `sRfa.Addin` when the fixture is next **recaptured from Revit** under the new assembly
-name. Until then this mismatch is the honest state, and `CanonicalCaptureTests` asserts only the
-substring `Partial capture`, so it survives the rename either way.
+The producer string inside the warnings now reads **`sRfa.Capture`**. Earlier revisions of this
+fixture said `RevitFamily.Addin`, transcribed verbatim from a capture taken before the rename and
+deliberately left alone: the name inside a capture is provenance, and the determinism gate compares
+the file against its own bytes, so editing the string would have broken the very test the fixture
+exists for. That mismatch resolved itself the only way it legitimately could — by recapturing from
+Revit under the current assembly name.
 
-The famref golden of the *same family* records **76 elements and 23 dimensions**. Diff the two and
-the engine will correctly report 72 removals — which is a statement about coverage, not about the
-family. `CrossToolCaptureTests` pins both halves of this so the distinction survives in code and not
-only in prose.
+The famref golden of the *same family* records **76 elements and 23 dimensions**, and neither side
+contains the other any more. Diff the two (`srfa diff`, literal) and the engine reports:
+
+| | count | what it is |
+|---|---:|---|
+| removed elements | 42 | materials — the one category famref still reads and this capture does not |
+| added elements | 14 | 13 model curves + 1 family settings, which famref's extractor never captured |
+| added relations | 15 | this capture's 38 dimensions are a strict superset of famref's 23 |
+| unchanged elements | 34 | including the 4 forms — see below |
+
+Both directions are statements about coverage, not about the family, which is why neither "removals"
+nor "additions" can be waved away without checking which categories they name.
+
+The 4 forms are the detail worth knowing. famref files them under `Geometry` and this capture under
+`Form`, but they are the **same four elements by UniqueId**, so they pair and come back changed
+rather than as 4 removals plus 4 additions. That is also why the element totals reconcile as
+76 − 48 = 28 = 42 − 14 with the forms cancelling out on both sides. `CrossToolCaptureTests` pins
+each half — the category-name divergence, the per-direction category sets, and the arithmetic — so
+the distinction survives in code and not only in prose.
 
 `capturedUtc` is a real timestamp, so this file cannot be regenerated byte-for-byte. That is fine:
 the tests read the stored golden and never re-capture. `sourcePath` is kept verbatim, as an absolute

@@ -69,14 +69,27 @@ static void PrintUsage()
         USAGE
           srfa show <file>              summarise a family file
           srfa validate <file>          check structure and cross-references
-          srfa diff <a> <b>             compare two family files
+          srfa diff [--s|--l] <a> <b>   compare two family files
           srfa migrate <file> [-o out]  rewrite as canonical schema v1
+
+        DIFF MODES
+          --l  literal (the default). Compare every recorded aspect, identity included.
+               Elements pair by UniqueId; a drifted ElementId or UniqueId is itself
+               reported, and id-valued parameters compare as raw numbers.
+          --s  structure. Compare the normalized structure and ignore identity drift.
+               Elements pair by category and name, and an id-valued parameter is
+               resolved to the element it points at before being compared.
+
+          Use --s to diff a family rebuilt from a capture against its source, where every
+          UniqueId and ElementId is fresh and --l would report the whole family as
+          removed-and-added. Use --l when the two captures come from one document and you
+          want the renumbering itself to show up.
 
         Both supported formats are read automatically: FamilyDiff .famref.json sidecars
         (schema v1-v4) and FamilyForge family.json manifests (0.1.0). The format is
         detected from the document, not the file name.
 
-        EXIT CODES
+        EXIT CODES (identical in both diff modes)
           0  success; for diff, no differences were found
           1  diff found differences, or validate found problems
           2  usage error
@@ -164,12 +177,39 @@ static int ValidateCommand(string[] args)
 
 static int Diff(string[] args)
 {
-    if (args.Length != 2) return Fail("diff takes exactly two files.", ExitUsage);
+    string? referencePath = null;
+    string? currentPath = null;
+    DiffMode? mode = null;
 
-    var (reference, _) = FamilyFile.Read(args[0]);
-    var (current, _) = FamilyFile.Read(args[1]);
+    // Flags are recognised in any position, following the shape Migrate uses below.
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--s" or "-s" or "--structure":
+                if (mode == DiffMode.Literal) return Fail("--s and --l are mutually exclusive.", ExitUsage);
+                mode = DiffMode.Structure;
+                break;
+            case "--l" or "-l" or "--literal":
+                if (mode == DiffMode.Structure) return Fail("--s and --l are mutually exclusive.", ExitUsage);
+                mode = DiffMode.Literal;
+                break;
+            default:
+                if (args[i].StartsWith("-", StringComparison.Ordinal))
+                    return Fail($"unknown option '{args[i]}'.", ExitUsage);
+                if (referencePath is null) referencePath = args[i];
+                else if (currentPath is null) currentPath = args[i];
+                else return Fail($"unexpected argument '{args[i]}'.", ExitUsage);
+                break;
+        }
+    }
 
-    FamilyDiffResult result = FamilyDiffEngine.Compare(reference, current);
+    if (referencePath is null || currentPath is null) return Fail("diff takes exactly two files.", ExitUsage);
+
+    var (reference, _) = FamilyFile.Read(referencePath);
+    var (current, _) = FamilyFile.Read(currentPath);
+
+    FamilyDiffResult result = FamilyDiffEngine.Compare(reference, current, mode ?? DiffMode.Literal);
     Console.Write(result.ToDisplayText());
     if (!result.ToDisplayText().EndsWith("\n", StringComparison.Ordinal))
         Console.WriteLine();

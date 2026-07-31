@@ -66,6 +66,7 @@ internal static class SampleFamily
                 Category = "Connector",
                 Name = "Supply Air 1",
                 UniqueId = "8a5f0b1c-0000-0000-0000-000000000001-0014a3f2",
+                ElementId = "324769",
                 Values =
                 {
                     // Key has a space and a slash; camelCase naming must not touch it.
@@ -88,6 +89,7 @@ internal static class SampleFamily
             new DimensionSnapshot
             {
                 UniqueId = "8a5f0b1c-0000-0000-0000-000000000002-0014a3f3",
+                ElementId = "324770",
                 Kind = "Dimension",
                 StyleType = "Linear",
                 Label = "Width",
@@ -102,6 +104,7 @@ internal static class SampleFamily
                     {
                         StableReference = "a1b2c3:0:SURFACE",
                         ElementUniqueId = "8a5f0b1c-0000-0000-0000-000000000003-0014a3f4",
+                        ElementId = "311",
                         ElementName = "Reference Plane : Center (Left/Right)",
                         ElementCategory = "Reference Planes",
                         ReferenceType = "Surface"
@@ -181,11 +184,13 @@ internal static class SampleFamily
             ["ElementSnapshot.Category"] = r => r.Elements[0].Category = "Material",
             ["ElementSnapshot.Name"] = r => r.Elements[0].Name = "Return Air 1",
             ["ElementSnapshot.UniqueId"] = r => r.Elements[0].UniqueId = "different-unique-id",
+            ["ElementSnapshot.ElementId"] = r => r.Elements[0].ElementId = "998211",
             ["ElementSnapshot.Values"] = r => r.Elements[0].Values["Domain"].AsString = "Piping",
             ["ElementSnapshot.Associations"] = r => r.Elements[0].Associations["Duct Width"] = "Height",
 
             // DimensionSnapshot
             ["DimensionSnapshot.UniqueId"] = r => r.Dimensions[0].UniqueId = "different-unique-id",
+            ["DimensionSnapshot.ElementId"] = r => r.Dimensions[0].ElementId = "998213",
             ["DimensionSnapshot.Kind"] = r => r.Dimensions[0].Kind = "Alignment",
             ["DimensionSnapshot.StyleType"] = r => r.Dimensions[0].StyleType = "Angular",
             ["DimensionSnapshot.Label"] = r => r.Dimensions[0].Label = "Height",
@@ -199,6 +204,7 @@ internal static class SampleFamily
             // RelationEndpoint
             ["RelationEndpoint.StableReference"] = r => r.Dimensions[0].Endpoints[0].StableReference = "z9y8x7:0:SURFACE",
             ["RelationEndpoint.ElementUniqueId"] = r => r.Dimensions[0].Endpoints[0].ElementUniqueId = "different-unique-id",
+            ["RelationEndpoint.ElementId"] = r => r.Dimensions[0].Endpoints[0].ElementId = "998212",
             ["RelationEndpoint.ElementName"] = r => r.Dimensions[0].Endpoints[0].ElementName = "Reference Plane : Center (Front/Back)",
             ["RelationEndpoint.ElementCategory"] = r => r.Dimensions[0].Endpoints[0].ElementCategory = "Lines",
             ["RelationEndpoint.ReferenceType"] = r => r.Dimensions[0].Endpoints[0].ReferenceType = "Linear",
