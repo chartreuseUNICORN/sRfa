@@ -10,23 +10,6 @@ namespace sRfa.Legacy;
 /// Reads FamilyDiff <c>.famref.json</c> sidecars, schema v1 through v4, and promotes them to
 /// schema v1 of the canonical format.
 /// </summary>
-/// <remarks>
-/// <para>
-/// There is no separate famref read model, and that is not a shortcut. The famref schema was
-/// purely additive — v2 added elements, v3 the family category, v4 dimensions — and canonical
-/// schema v1 is a superset of famref v4. So an older sidecar simply leaves the members it never
-/// had at their defaults, which is what FamilyDiff's own reader has always relied on. The two
-/// things that make it work are case-insensitive property matching (famref is PascalCase, written
-/// by Newtonsoft; canonical output is camelCase) and pre-initialized collections.
-/// </para>
-/// <para>
-/// <b>Note the version-number collision.</b> "Schema v1" means two different things: the oldest
-/// famref, and the current canonical format. It is harmless, because a famref v1 document is a
-/// valid canonical v1 document — the formats are genuinely nested, and reading either way
-/// produces the same model. It does mean this reader cannot tell you which one it was handed, and
-/// <see cref="Read"/> promotes 1 to 1 as a no-op.
-/// </para>
-/// </remarks>
 public static class FamRefReader
 {
     /// <summary>The sidecar file extension FamilyDiff writes.</summary>
@@ -62,24 +45,7 @@ public static class FamRefReader
         return reference;
     }
 
-    /// <summary>
-    /// State which of the promoted document's empty collections are "unknown" rather than "none".
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This is what makes promoting to schema v2 honest. Under v2 an empty collection is a positive
-    /// claim that the family has none of that thing — but a famref v1 has no
-    /// <c>Elements</c> because the format had no such field in 2019, not because the family was
-    /// empty. Stamping v2 on it without saying so would convert a gap in an old format into a
-    /// factual assertion about a family, which is precisely the inference the relation-baseline gate
-    /// was removed for.
-    /// </para>
-    /// <para>
-    /// The famref schema was additive, so what a document could carry is a function of its declared
-    /// version: v2 added elements, v3 the category, v4 dimensions. Three fields no famref version
-    /// ever carried are reported regardless.
-    /// </para>
-    /// </remarks>
+    /// <summary>State which of the promoted document's empty collections are "unknown" rather than "none".</summary>
     private static void RecordPromotionCoverage(FamilyReference reference, int declared)
     {
         var missing = new List<string>();
@@ -107,17 +73,7 @@ public static class FamRefReader
     /// <summary>Read a famref sidecar from disk and promote it to schema v1.</summary>
     public static FamilyReference ReadFile(string path) => Read(CanonicalJson.ReadText(path));
 
-    /// <summary>
-    /// Pull <c>SchemaVersion</c> out of the raw document before deserializing.
-    /// </summary>
-    /// <remarks>
-    /// Reading it from the deserialized object instead would be wrong in two ways. An absent
-    /// property would silently take the model's default of
-    /// <see cref="SchemaVersions.Current"/> — the reader would invent a version the file never
-    /// claimed. And a FamilyForge manifest, whose <c>schemaVersion</c> is the string "0.1.0",
-    /// would fail deep inside System.Text.Json with a message about a token type rather than the
-    /// one thing the caller needs to know: they reached for the wrong reader.
-    /// </remarks>
+    /// <summary>Pulls <c>SchemaVersion</c> out of the raw document before deserializing.</summary>
     private static int ReadDeclaredVersion(string json)
     {
         using var document = JsonDocument.Parse(json);
@@ -161,17 +117,7 @@ public static class FamRefReader
         return false;
     }
 
-    /// <summary>
-    /// Replace null collections with empty ones.
-    /// </summary>
-    /// <remarks>
-    /// An <i>absent</i> property never needs this — System.Text.Json leaves the field initializer
-    /// alone, which is the whole reason v1–v3 sidecars load without migration code. An
-    /// <i>explicit</i> <c>null</c> does: FamilyDiff serializes with Newtonsoft's
-    /// <c>NullValueHandling.Include</c>, so a reference whose list was null writes the key with a
-    /// null value, and System.Text.Json faithfully assigns that null over the initializer.
-    /// Consumers should not have to defend against that.
-    /// </remarks>
+    /// <summary>Replaces explicit null collections (from Newtonsoft's NullValueHandling.Include) with empty ones.</summary>
     private static void Normalize(FamilyReference reference)
     {
         reference.Parameters ??= new List<ParameterDef>();

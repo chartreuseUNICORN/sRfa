@@ -5,15 +5,8 @@ namespace sRfa.Compare.Tests;
 /// matched by UniqueId first, then Category+Name; each entry carries a nested report whose cells use
 /// the "Value"/"Association" pseudo-column keys.
 /// </summary>
-/// <remarks>
-/// Migrated from FamilyDiff's <c>Tests.Unit\DiffEngine\ElementDiffTests.cs</c> (NUnit).
-/// </remarks>
 public class ElementDiffTests
 {
-    /// <summary>
-    /// Baseline pair with NO family-parameter differences, so any HasChanges comes from the
-    /// elements under test.
-    /// </summary>
     private static (FamilyReference reference, FamilyReference current) CleanPair()
     {
         FamilyReference reference = SampleFactory.Baseline();

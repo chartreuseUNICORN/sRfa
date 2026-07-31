@@ -1,38 +1,16 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 
-// System.Windows.Forms.View collides with Autodesk.Revit.DB.View because the project sets
-// UseWindowsForms. Same trap as the TaskDialog ambiguity recorded in docs\PLAN.md, and it bites on
-// every configuration here rather than only on net8 - View exists in WinForms on both frameworks.
+// System.Windows.Forms.View collides with Autodesk.Revit.DB.View under UseWindowsForms.
 using View = Autodesk.Revit.DB.View;
 using Control = Autodesk.Revit.DB.Control;
 
 namespace sRfa.Addin.Dev;
 
 /// <summary>
-/// Compile-time probe for API facts the reference documentation cannot settle. <b>Nothing here is
-/// ever executed</b> — the compiler is the instrument, and a clean build IS the result.
+/// Compile-time probe for API facts (member reachability, property settability) the reference
+/// documentation cannot settle. Never executed — a clean build is the result.
 /// </summary>
-/// <remarks>
-/// <para>
-/// Two classes of question end up here. First, <b>reachability</b>: the generated API reference is
-/// built from Revit's XML documentation, which carries no inheritance data, so it cannot say whether
-/// <see cref="Document.FamilyCreate"/> reaches <c>ItemFactoryBase</c>. That single unknown decides
-/// whether reference planes, alignments, nested instances and model curves can be created inside a
-/// family document at all. Second, <b>settability</b>: the reference lists properties as bare
-/// <c>P:</c> entries with no get/set marker, so a property that looks capturable may have no setter.
-/// </para>
-/// <para>
-/// Both are answered by writing the call and building. A member that does not exist, or a property
-/// with no setter, is a compile error naming the exact member — which is the measurement. This is the
-/// same technique that settled FamilyDiff's <c>GetSpecTypeId</c> guard: compile against each
-/// release's own reference assemblies and let the build report the truth.
-/// </para>
-/// <para>
-/// Deliberately never invoked, and it opens no transaction. Executing any of this would mutate the
-/// user's open family; the whole point is to learn the API surface without touching a document.
-/// </para>
-/// </remarks>
 internal static class ApiSurfaceProbe
 {
     /// <summary>
@@ -44,26 +22,20 @@ internal static class ApiSurfaceProbe
         Curve curve, SketchPlane sketchPlane, FamilySymbol symbol, Line line, ReferenceArray refs,
         CurveArrArray profile)
     {
-        // ItemFactoryBase members - reachability is the open question.
         ReferencePlane plane = doc.FamilyCreate.NewReferencePlane(a, b, c, view);
         ReferencePlane plane2 = doc.FamilyCreate.NewReferencePlane2(a, b, c, view);
         Dimension alignment = doc.FamilyCreate.NewAlignment(view, r1, r2);
         ModelCurve modelCurve = doc.FamilyCreate.NewModelCurve(curve, sketchPlane);
         FamilyInstance instance = doc.FamilyCreate.NewFamilyInstance(a, symbol, StructuralType.NonStructural);
 
-        // FamilyItemFactory members - expected to be reachable; included as the control group. If
-        // these compile and the block above does not, the inheritance question is answered negatively.
+        // Control group: FamilyItemFactory members expected to be reachable.
         Extrusion extrusion = doc.FamilyCreate.NewExtrusion(true, profile, sketchPlane, 1.0);
         Dimension dimension = doc.FamilyCreate.NewLinearDimension(view, line, refs);
 
         Sink(plane, plane2, alignment, modelCurve, instance, extrusion, dimension);
     }
 
-    /// <summary>
-    /// Settability of the four properties the research flagged as unverified. If
-    /// <c>Dimension.FamilyLabel</c> has no setter, dimension labelling is capture-only and area 4
-    /// falls from PARTIAL to CAPTURE-ONLY — so this is the highest-value line in the file.
-    /// </summary>
+    /// <summary>Settability of properties flagged as unverified: FamilyLabel, IsLocked, AreSegmentsEqual, Name.</summary>
     public static void Settability(Dimension dimension, ReferencePlane plane, FamilyParameter parameter)
     {
         dimension.FamilyLabel = parameter;
@@ -72,10 +44,7 @@ internal static class ApiSurfaceProbe
         plane.Name = "probe";
     }
 
-    /// <summary>
-    /// Shared parameters are the one area where a captured identity can be forced back. Confirms the
-    /// GUID setter and the creation path exist as the reference describes them.
-    /// </summary>
+    /// <summary>Confirms the shared-parameter GUID setter and creation path.</summary>
     public static void SharedParameterIdentity(
         Document doc, ExternalDefinitionCreationOptions options, ExternalDefinition definition,
         System.Guid guid)
@@ -85,10 +54,7 @@ internal static class ApiSurfaceProbe
         Sink(element);
     }
 
-    /// <summary>
-    /// Parameter ordering: the members needed to restore the sequence
-    /// <c>FamilyDocumentReader</c> currently discards by sorting on name.
-    /// </summary>
+    /// <summary>Members needed to restore family-parameter ordering.</summary>
     public static void ParameterOrdering(
         FamilyManager manager, System.Collections.Generic.IList<FamilyParameter> ordered,
         FamilyParameter parameter)
@@ -99,13 +65,7 @@ internal static class ApiSurfaceProbe
         manager.MakeNonReporting(parameter);
     }
 
-    /// <summary>
-    /// Size lookup tables — a facet nothing in the schema knows exists, and this family depends on
-    /// it. Eleven of its parameters carry formulas of the form
-    /// <c>size_lookup(LookupTableName, "H", 18", InletSize)</c>, which read a CSV table embedded in
-    /// the family. Without the table those formulas resolve against nothing, so a rebuild would
-    /// produce a family whose dimensions silently collapse to their defaults.
-    /// </summary>
+    /// <summary>Size lookup table read and write members (<c>FamilySizeTableManager</c>).</summary>
     public static void SizeTables(Document doc, ElementId familyId, FamilySizeTableErrorInfo errorInfo)
     {
         FamilySizeTableManager manager = FamilySizeTableManager.GetFamilySizeTableManager(doc, familyId);
@@ -115,12 +75,9 @@ internal static class ApiSurfaceProbe
         bool has = manager.HasSizeTable("LookupTable");
         FamilySizeTable table = manager.GetSizeTable("LookupTable");
 
-        // Cell-level read: the table can be reconstructed value by value rather than only via CSV.
         int rows = table.NumberOfRows;
         int columns = table.NumberOfColumns;
-        // GetColumnHeader returns a typed column, not a string - so a captured table carries the
-        // spec and unit of each column, not just its text. That is what makes a re-imported table
-        // mean the same thing rather than merely look the same.
+        // GetColumnHeader returns a typed column carrying spec and unit, not just a string.
         FamilySizeTableColumn column = table.GetColumnHeader(0);
         string header = column.Name;
         ForgeTypeId columnSpec = column.GetSpecTypeId();
@@ -128,7 +85,6 @@ internal static class ApiSurfaceProbe
         string cell = table.AsValueString(0, 0);
         Sink(columnSpec, columnUnit);
 
-        // Write path.
         FamilySizeTableManager.CreateFamilySizeTableManager(doc, familyId);
         manager.ExportSizeTable("LookupTable", @"C:\probe\out.csv");
         manager.ImportSizeTable(doc, @"C:\probe\in.csv", errorInfo);
@@ -137,12 +93,7 @@ internal static class ApiSurfaceProbe
         Sink(count, names, has, rows, columns, header, cell);
     }
 
-    /// <summary>
-    /// Family-level settings. These live on <c>doc.OwnerFamily</c> rather than on any element, and
-    /// they decide how the family behaves once loaded — work-plane-based, always-vertical, shared,
-    /// room-calculation-point, part type, placement type. None of it is in the schema, and a family
-    /// rebuilt without it loads and then misbehaves in ways no parameter diff would explain.
-    /// </summary>
+    /// <summary>Family-level settings living on <c>doc.OwnerFamily</c> rather than on any element.</summary>
     public static void FamilySettings(Document doc)
     {
         Family family = doc.OwnerFamily;
@@ -153,18 +104,12 @@ internal static class ApiSurfaceProbe
         ElementId categoryId = family.FamilyCategoryId;
         System.Collections.Generic.ISet<ElementId> symbolIds = family.GetFamilySymbolIds();
 
-        // The behavioural flags are ordinary parameters on the Family element.
         System.Collections.Generic.IList<Parameter> parameters = family.GetOrderedParameters();
 
         Sink(placement, inPlace, category, categoryId, symbolIds, parameters);
     }
 
-    /// <summary>
-    /// Subcategories: the 1,442 <c>GraphicsStyle</c> elements the census found are mostly template
-    /// furniture, but the handful an author creates carry line weight, colour, line pattern and
-    /// material, and every piece of geometry points at one. Losing them means a rebuilt family draws
-    /// with the wrong pens.
-    /// </summary>
+    /// <summary>Subcategory (<c>GraphicsStyle</c>) creation and line-weight/pattern read and write members.</summary>
     public static void Subcategories(Document doc, Category parent, ElementId patternId)
     {
         CategoryNameMap children = parent.SubCategories;
@@ -181,10 +126,7 @@ internal static class ApiSurfaceProbe
         Sink(children, style, linePattern, created);
     }
 
-    /// <summary>
-    /// Per-element visibility: detail level and view orientation, set per form and per symbolic
-    /// curve. Authors spend real effort on this and it is invisible to a parameter-only capture.
-    /// </summary>
+    /// <summary>Per-element visibility (detail level, view orientation) on forms and symbolic curves.</summary>
     public static void Visibility(GenericForm form, SymbolicCurve curve, FamilyElementVisibility visibility)
     {
         FamilyElementVisibility fromForm = form.GetVisibility();
@@ -208,11 +150,7 @@ internal static class ApiSurfaceProbe
             solid, visible);
     }
 
-    /// <summary>
-    /// The remaining author-created element kinds the census found: flip controls, symbolic curves,
-    /// model text and openings. All are <c>FamilyItemFactory</c> members, so reachability is not in
-    /// question — the point is confirming the exact creation arguments each demands.
-    /// </summary>
+    /// <summary>Creation arguments for controls, symbolic curves, model text, and openings.</summary>
     public static void AuthoredElements(
         Document doc, View view, XYZ point, SketchPlane sketchPlane, Curve curve,
         ModelTextType textType, Element host, CurveArray profile)
@@ -227,43 +165,23 @@ internal static class ApiSurfaceProbe
     }
 
     /// <summary>
-    /// The facets the library sweep promoted, and the one it corrected.
+    /// Sweep/swept-blend profile construction (<c>Creation.Application.NewCurveLoopsProfile</c>), plus
+    /// detail lines, model lines, filled regions, and text notes.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>The correction.</b> docs\CAPTURE-PLAN.md recorded that <c>SweepProfile</c> has no
-    /// construction member anywhere in the references, and warned that sweeps might be uncreatable
-    /// even with full geometry in the schema. It does have one — <c>NewCurveLoopsProfile</c>, on
-    /// <c>Creation.Application</c> rather than on any sweep-related type, which is why searching
-    /// around <c>SweepProfile</c> missed it. Whether the returned <c>CurveLoopsProfile</c> actually
-    /// satisfies the <c>SweepProfile</c> parameter is precisely the inheritance question the XML
-    /// reference cannot answer, so it is settled here by compiling the call. Sweeps appear in 39.7%
-    /// of model families, so this is no longer a footnote.
-    /// </para>
-    /// <para>
-    /// <b>The promotions.</b> Detail lines, model lines, filled regions and text notes are absent
-    /// from the plan entirely, yet the sweep found them in roughly half the library — plain 2D
-    /// linework is in twice as many families as extrusions. They need only curve POCOs rather than
-    /// solid geometry, so if these calls compile they can ship long before the geometry phase.
-    /// </para>
-    /// </remarks>
     public static void PromotedFacets(
         Document doc, Autodesk.Revit.Creation.Application create, View view, Curve curve,
         SketchPlane sketchPlane, CurveArray curves, CurveArrArray loops, ElementId typeId,
         System.Collections.Generic.IList<CurveLoop> boundary, XYZ point, ElementId lineStyleId)
     {
-        // Sweeps: does a CurveLoopsProfile satisfy the SweepProfile parameter?
         SweepProfile profile = create.NewCurveLoopsProfile(loops);
         Sweep sweep = doc.FamilyCreate.NewSweep(true, curves, sketchPlane, profile, 0, ProfilePlaneLocation.Start);
         SweptBlend sweptBlend = doc.FamilyCreate.NewSweptBlend(true, curve, sketchPlane, profile, profile);
 
-        // Linework - ItemFactoryBase members, so reachable if FactoryReachability compiles.
         ModelCurve modelCurve = doc.FamilyCreate.NewModelCurve(curve, sketchPlane);
         ModelCurveArray modelCurves = doc.FamilyCreate.NewModelCurveArray(curves, sketchPlane);
         DetailCurve detailCurve = doc.FamilyCreate.NewDetailCurve(view, curve);
         DetailCurveArray detailCurves = doc.FamilyCreate.NewDetailCurveArray(view, curves);
 
-        // Filled regions: create, read the boundary back, and restyle - the full round trip.
         FilledRegion region = FilledRegion.Create(doc, typeId, view.Id, boundary);
         System.Collections.Generic.IList<CurveLoop> readBack = region.GetBoundaries();
         region.SetLineStyleId(lineStyleId);
@@ -277,30 +195,23 @@ internal static class ApiSurfaceProbe
     }
 
     /// <summary>
-    /// Phase 2's read surface. The census found five curve classes that matter — ModelLine (2,179
-    /// families), ModelArc (1,254), DetailLine (939), SymbolicCurve (680), DetailArc (428) — plus a
-    /// thin tail of ellipses and splines (25 families total). The open question is whether one
-    /// collector and one code path serve all of them, which is an inheritance question the XML
-    /// reference cannot answer.
+    /// Confirms <c>CurveElement</c> as the common base for ModelLine/ModelArc/DetailLine/DetailArc/
+    /// SymbolicCurve, and reads their geometry, sketch plane, and line style.
     /// </summary>
     public static void CurveReadSurface(Element element, CurveElement curveElement, Arc arc, Line line)
     {
-        // Is CurveElement the common base? If these three assignments compile, one
-        // OfClass(typeof(CurveElement)) collector reaches every kind the census found.
         CurveElement fromModel = (ModelCurve)element;
         CurveElement fromDetail = (DetailCurve)element;
         CurveElement fromSymbolic = (SymbolicCurve)element;
 
-        // And do ModelLine / ModelArc / DetailLine / DetailArc sit under those two bases?
         ModelCurve modelLine = (ModelLine)element;
         ModelCurve modelArc = (ModelArc)element;
         DetailCurve detailLine = (DetailLine)element;
         DetailCurve detailArc = (DetailArc)element;
 
-        // The geometry, and the sketch plane a rebuild needs to place it on.
         Curve geometry = curveElement.GeometryCurve;
         SketchPlane sketchPlane = curveElement.SketchPlane;
-        // LineStyle is typed as Element and is the subcategory a rebuild must restore.
+        // LineStyle is typed as Element; the subcategory a rebuild must restore.
         GraphicsStyle? style = curveElement.LineStyle as GraphicsStyle;
 
         bool bound = geometry.IsBound;
@@ -310,13 +221,11 @@ internal static class ApiSurfaceProbe
         XYZ origin = plane.Origin;
         XYZ normal = plane.Normal;
 
-        // Arc-specific: enough to call Arc.Create on the way back.
         XYZ centre = arc.Center;
         double radius = arc.Radius;
         XYZ xAxis = arc.XDirection;
         XYZ yAxis = arc.YDirection;
 
-        // Rebuild path.
         Line rebuiltLine = Line.CreateBound(start, start);
         Arc rebuiltArc = Arc.Create(centre, radius, 0.0, 1.0, xAxis, yAxis);
 
@@ -326,24 +235,16 @@ internal static class ApiSurfaceProbe
     }
 
     /// <summary>
-    /// Phase 3's read surface: every dimension facet plus its segments and references, the family
-    /// settings that still live only on <c>doc.OwnerFamily</c>, the one <c>FamilySizeTable</c>
-    /// member <see cref="SizeTables"/> did not already prove, <c>GenericForm.Subcategory</c>'s
-    /// static type, text notes, and the filled-region boundary round trip. Nothing here is executed
-    /// - a clean build is the confirmation that every member below exists with the shape the
-    /// reference implies.
+    /// Dimension facets plus segments and references, family settings not covered by
+    /// <see cref="FamilySettings"/>, the <c>FamilySizeTable</c> member <see cref="SizeTables"/> did
+    /// not prove, <c>GenericForm.Subcategory</c>'s static type, text notes, and the filled-region
+    /// boundary round trip.
     /// </summary>
     public static void Phase3ReadSurface(
         Document doc, Dimension dimension, FamilySizeTable table, GenericForm form, TextNote note,
         FilledRegion region)
     {
-        // (a) Dimension: scalar facets. Value and AreSegmentsEqual are the two the research flagged
-        // as maybe-nullable. Assigning to an explicitly nullable local cannot by itself settle that
-        // - T-to-T? is an implicit conversion, so it compiles either way - so each was additionally
-        // checked against its bare, non-nullable type: `double valueProbe = dimension.Value;` fails
-        // with CS0266 (Value is genuinely double?), while `bool areSegmentsEqualProbe =
-        // dimension.AreSegmentsEqual;` compiles clean (AreSegmentsEqual is a plain bool, not
-        // bool?), confirming the type below.
+        // Dimension.Value is double? (confirmed via CS0266 against a bare double); AreSegmentsEqual is a plain bool.
         double? value = dimension.Value;
         string valueString = dimension.ValueString;
         int numberOfSegments = dimension.NumberOfSegments;
@@ -365,19 +266,15 @@ internal static class ApiSurfaceProbe
         string below = dimension.Below;
         string valueOverride = dimension.ValueOverride;
 
-        // DimensionType.StyleType - confirms the enum is DimensionStyleType.
         DimensionStyleType styleType = dimensionType.StyleType;
 
-        // FamilyLabel is a FamilyParameter, not a string - its Definition carries the name, same
-        // path FamilyDocumentReader already uses for every other parameter.
+        // FamilyLabel is a FamilyParameter; its Definition carries the name.
         string familyLabelName = familyLabel.Definition.Name;
 
         Sink(value!, valueString, numberOfSegments, hasOneSegment, curve, shape, dimensionType,
             isLocked, areSegmentsEqual, areReferencesAvailable, origin, name, prefix, suffix, above,
             below, valueOverride, styleType, familyLabelName);
 
-        // Segments: DimensionSegmentArray is one of the array-plus-iterator collections (same
-        // family as ReferenceArray below), so a plain foreach reaches every DimensionSegment.
         foreach (DimensionSegment segment in segments)
         {
             double? segmentValue = segment.Value;
@@ -387,9 +284,7 @@ internal static class ApiSurfaceProbe
             Sink(segmentValue!, segmentValueString, segmentLocked, segmentOrigin);
         }
 
-        // (b) References: dimension.References is a ReferenceArray, not an IList<Reference> - this
-        // foreach is the enumeration a rebuild would use to walk every geometric reference a
-        // dimension is attached to.
+        // dimension.References is a ReferenceArray, not an IList<Reference>.
         foreach (Reference reference in references)
         {
             ElementId referenceElementId = reference.ElementId;
@@ -398,8 +293,6 @@ internal static class ApiSurfaceProbe
             Sink(referenceElementId, referenceType, stable);
         }
 
-        // (c) Family settings: doc.OwnerFamily, the same source FamilySettings reads from - these
-        // are the members that method does not already cover.
         Family family = doc.OwnerFamily;
         FamilyPlacementType placement = family.FamilyPlacementType;
         bool inPlace = family.IsInPlace;
@@ -412,21 +305,15 @@ internal static class ApiSurfaceProbe
         Sink(placement, inPlace, isParametric, isCurtainPanel, isConceptualMass, orderedParameters,
             familyUniqueId, familyName);
 
-        // (d) Size tables: IsValidColumnIndex is the one FamilySizeTable member SizeTables did not
-        // already prove.
         bool validColumn = table.IsValidColumnIndex(0);
         Sink(validColumn);
 
-        // (e) Forms: IsSolid/Visible/GetVisibility are already proven in Visibility. The open
-        // question is Subcategory's static type - an explicitly-typed local either confirms
-        // Category or the compiler names the real type.
         bool solid = form.IsSolid;
         bool visible = form.Visible;
         string formName = form.Name;
         Category subcategory = form.Subcategory;
         Sink(solid, visible, formName, subcategory);
 
-        // (f) Text notes.
         string text = note.Text;
         XYZ coord = note.Coord;
         double width = note.Width;
@@ -442,9 +329,7 @@ internal static class ApiSurfaceProbe
         Sink(text, coord, width, height, horizontal, vertical, baseDirection, upDirection,
             keepReadable, noteType, leaderCount, noteTypeName);
 
-        // (g) Filled regions: boundaries round-trip into typed curve loops. NumberOfCurves is
-        // listed as an M: in the reference rather than a P:, so it is a method, not a property.
-        // BUILDING_CURVE_GSTYLE is confirmed present in the BuiltInParameter reference.
+        // NumberOfCurves is a method, not a property.
         bool masking = region.IsMasking;
         ElementId typeId = region.GetTypeId();
         System.Collections.Generic.IList<CurveLoop> boundaries = region.GetBoundaries();

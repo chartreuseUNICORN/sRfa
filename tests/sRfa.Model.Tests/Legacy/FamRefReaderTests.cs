@@ -8,26 +8,7 @@ using sRfa.Serialization;
 
 namespace sRfa.Model.Tests.Legacy;
 
-/// <summary>
-/// Coverage for the famref v1–v4 reader.
-/// </summary>
-/// <remarks>
-/// <para>
-/// The version-tolerance cases are ported from FamilyDiff's
-/// <c>Tests.Unit\DiffEngine\FamilyReferenceSerializerTests.cs</c> — its <c>V1Sidecar</c>,
-/// <c>V2Sidecar</c> and <c>V3Sidecar</c> tests, plus the value-slot and dimension round-trip
-/// cases. Its <c>GetSidecarPath</c> cases deliberately did not come along: resolving where a
-/// sidecar lives is FamilyDiff's own storage policy, not part of the format.
-/// </para>
-/// <para>
-/// FamilyDiff derived its older-schema fixtures at runtime from a sample object, and this keeps
-/// that approach rather than the stored <c>*.synthetic.json</c> files the phase plan called for.
-/// Deriving from the <b>real</b> v4 capture is strictly better evidence: the input is captured
-/// data rather than something hand-authored, the down-conversion is visible in the test instead of
-/// buried in a file, and there is no fixture to drift out of step with the golden it came from.
-/// No v2 or v3 famref exists anywhere in the ecosystem, so one of the two had to be synthetic.
-/// </para>
-/// </remarks>
+/// <summary>Coverage for the famref v1-v4 reader.</summary>
 public class FamRefReaderTests
 {
     private const string V4Golden = "ME_SingleDuctTerminalUnit_R24.famref.json";
@@ -69,12 +50,6 @@ public class FamRefReaderTests
 
     // ---- schema v2: promotion must not turn an old format's gap into a claim ----
 
-    /// <summary>
-    /// The reason the v1→v2 bump is safe. Under v2 an empty collection asserts the family has none
-    /// of that thing — but a famref carries no <c>NestedFamilies</c>, <c>SharedParameters</c> or
-    /// <c>IsReporting</c> because the schema never had them, not because the family lacked them.
-    /// Promotion says so.
-    /// </summary>
     [Fact]
     public void Promotion_records_what_the_famref_schema_never_carried()
     {
@@ -91,10 +66,6 @@ public class FamRefReaderTests
             "otherwise a v2 consumer would read those empties as facts about the family");
     }
 
-    /// <summary>
-    /// The famref schema was additive, so how much is "unknown" depends on the declared version. A
-    /// v1 sidecar predates elements, category and dimensions alike, and all three must be named.
-    /// </summary>
     [Fact]
     public void Promotion_names_the_fields_the_declared_version_predates()
     {
@@ -133,12 +104,6 @@ public class FamRefReaderTests
         reference.SharedParameters.Should().BeEmpty();
     }
 
-    /// <summary>
-    /// Ported from <c>Deserialize_V1Sidecar_WithoutElements_YieldsEmptyElementsList</c>, but
-    /// against the real v1 capture rather than a fabricated one. A v1 sidecar predates elements,
-    /// the family category and dimensions; all three must come back empty or null with no
-    /// migration code, and no null-refs downstream.
-    /// </summary>
     [Fact]
     public void The_real_v1_capture_loads_with_its_later_sections_absent()
     {
@@ -156,7 +121,6 @@ public class FamRefReaderTests
             "v1 predates the family category — null reads as unknown, never as 'no category'");
     }
 
-    /// <summary>Ported from <c>Deserialize_V2Sidecar_WithoutCategory_YieldsNullCategory</c>.</summary>
     [Fact]
     public void A_v2_sidecar_loads_with_a_null_category()
     {
@@ -169,7 +133,6 @@ public class FamRefReaderTests
         reference.Elements.Should().HaveCount(76, "v2 did have element coverage");
     }
 
-    /// <summary>Ported from <c>Deserialize_V3Sidecar_WithoutDimensions_YieldsEmptyDimensionsList</c>.</summary>
     [Fact]
     public void A_v3_sidecar_loads_with_an_empty_dimensions_list()
     {
@@ -196,11 +159,6 @@ public class FamRefReaderTests
 
     // ---- content survives ----
 
-    /// <summary>
-    /// Ported from <c>SerializeDeserialize_ElementSnapshots_SurviveRoundTrip</c>. The association
-    /// map is the reason connectors keep this shape instead of FamilyForge's flat one, so losing
-    /// it would quietly remove the only thing that shape buys.
-    /// </summary>
     [Fact]
     public void Connector_values_and_associations_survive()
     {
@@ -218,10 +176,6 @@ public class FamRefReaderTests
             "an association maps a connector parameter to the family parameter driving it");
     }
 
-    /// <summary>
-    /// Ported from <c>Deserialize_ReturnsEquivalentGraph_ForEveryValueSlotKind</c>: all four typed
-    /// slots have to survive, and the real capture exercises every one of them.
-    /// </summary>
     [Fact]
     public void All_four_typed_value_slots_survive()
     {
@@ -240,11 +194,6 @@ public class FamRefReaderTests
         values.Should().Contain(v => v.AsElementId != null);
     }
 
-    /// <summary>
-    /// Ported from <c>RoundTrip_V4Dimensions_PreservesAllFieldsAndEndpointOrder</c>. Endpoint
-    /// order is how the diff engine matches one relation to another, so a reader that reordered
-    /// them would break matching without breaking any count.
-    /// </summary>
     [Fact]
     public void Dimension_endpoints_keep_their_order_through_a_round_trip()
     {
@@ -261,10 +210,6 @@ public class FamRefReaderTests
         after.Should().Equal(before);
     }
 
-    /// <summary>
-    /// The end-to-end claim of this phase: a real legacy capture becomes a canonical document, and
-    /// that document is stable.
-    /// </summary>
     [Theory]
     [MemberData(nameof(AllSidecars))]
     public void A_promoted_sidecar_round_trips_through_canonical_json(string fileName)
@@ -300,11 +245,6 @@ public class FamRefReaderTests
         act.Should().Throw<NotSupportedException>();
     }
 
-    /// <summary>
-    /// The two formats are easy to confuse — both are family JSON, and the vault holds them side
-    /// by side. Reaching for the wrong reader should say so, not surface a token-type error from
-    /// inside System.Text.Json.
-    /// </summary>
     [Fact]
     public void A_forge_manifest_is_refused_with_a_pointer_to_the_other_reader()
     {
@@ -332,11 +272,8 @@ public class FamRefReaderTests
         act.Should().Throw<JsonException>();
     }
 
-    /// <summary>
-    /// FamilyDiff serializes with Newtonsoft's <c>NullValueHandling.Include</c>, so a reference
-    /// whose list was null writes the key with an explicit null — which System.Text.Json then
-    /// assigns straight over the field initializer. Absent keys never need this; explicit nulls do.
-    /// </summary>
+    // A source with NullValueHandling.Include writes an explicit null instead of omitting the
+    // key; System.Text.Json then assigns that straight over the field initializer.
     [Fact]
     public void Explicitly_null_collections_are_normalized_to_empty()
     {
@@ -375,10 +312,7 @@ public class FamRefReaderTests
         act.Should().Throw<FileNotFoundException>();
     }
 
-    /// <summary>
-    /// Derive an older sidecar from the real v4 capture by dropping the sections that version did
-    /// not have. Keys are PascalCase because that is what Newtonsoft wrote.
-    /// </summary>
+    /// <summary>Derives an older sidecar from the real v4 capture by dropping sections that version lacked.</summary>
     private static string DownConvert(string json, int schemaVersion, params string[] removeKeys)
     {
         var root = JsonNode.Parse(json)!.AsObject();

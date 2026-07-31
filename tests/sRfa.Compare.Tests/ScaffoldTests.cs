@@ -1,11 +1,6 @@
 namespace sRfa.Compare.Tests;
 
-/// <summary>
-/// Proves the harness is wired before any engine code exists: this project resolves
-/// sRfa.Compare, and the schema v1 model reaches it transitively through Compare's
-/// project reference rather than needing a direct reference of its own. Replaced by the
-/// migrated diff coverage as the engine lands.
-/// </summary>
+/// <summary>Proves this project resolves sRfa.Compare and its transitive model reference.</summary>
 public class ScaffoldTests
 {
     [Fact]

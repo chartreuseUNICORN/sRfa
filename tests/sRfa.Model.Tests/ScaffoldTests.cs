@@ -1,9 +1,6 @@
 namespace sRfa.Model.Tests;
 
-/// <summary>
-/// Proves the harness is wired: the test project resolves the library and the schema
-/// constants are what the plan says they are. Replaced by real coverage as the model lands.
-/// </summary>
+/// <summary>Harness sanity checks: the test project resolves the library and schema constants are correct.</summary>
 public class ScaffoldTests
 {
     [Fact]

@@ -14,53 +14,17 @@ using Nice3point.Revit.Toolkit.External;
 namespace sRfa.Addin.Dev;
 
 /// <summary>
-/// Census of an entire family library rather than of one open document. Walks every <c>.rfa</c>
-/// under a root, opens each in memory, measures which facets it contains, and appends one JSON
-/// object per family to <c>%LOCALAPPDATA%\sRfa\library-census.jsonl</c>.
+/// Dev-only command: walks every <c>.rfa</c> under a root, opens each invisibly in memory, measures
+/// which facets it contains, and appends one JSON object per family to
+/// <c>%LOCALAPPDATA%\sRfa\library-census.jsonl</c>. Resumable and time-budgeted; suppresses modal
+/// dialogs for the duration. Not on the ribbon; opens no transaction and mutates no document.
 /// </summary>
-/// <remarks>
-/// <para>
-/// <see cref="InspectDocumentCommand"/> answers "what is in <i>this</i> family". That is the right
-/// instrument for depth and the wrong one for breadth: the golden family contains zero
-/// <c>Blend</c>, <c>Revolution</c>, <c>Sweep</c>, <c>SweptBlend</c> and <c>Form</c>, so every claim
-/// about those facets has been argument rather than measurement. A library sweep converts them into
-/// measurements, and — more valuable — reports the <i>distribution</i>: how many families use a
-/// facet at all, which is what decides the order of the capture work.
-/// </para>
-/// <para>
-/// <b>Opens documents invisibly.</b> <c>OpenDocumentFile(String)</c> is documented as opening "into
-/// memory but not visible to the user in any way", so no view is created and the user's own open
-/// documents are untouched. Any path already open is skipped outright rather than opened and closed,
-/// because closing it would shut a document the user is working in.
-/// </para>
-/// <para>
-/// <b>Resumable and budgeted.</b> Three thousand families is an hour or more of wall clock, during
-/// which Revit's UI is blocked. So the run stops on a time budget, and every completed family is
-/// flushed to disk immediately; re-running continues from where it stopped. A crash on family 2,000
-/// therefore costs one family, not the whole sweep. That property matters more than speed here —
-/// the alternative is a long unattended job whose only failure mode is losing everything.
-/// </para>
-/// <para>
-/// <b>Dialogs are suppressed</b> for the duration. One modal prompt on one malformed family would
-/// otherwise stall an unattended sweep indefinitely, and there is no operator present to dismiss it.
-/// The subscription is removed in a <c>finally</c>, so a throw cannot leave Revit silently
-/// answering the user's own dialogs afterwards.
-/// </para>
-/// <para>
-/// Development-only, never on the ribbon. It writes no transaction and mutates no document.
-/// </para>
-/// </remarks>
 [Transaction(TransactionMode.Manual)]
 public class LibraryCensusCommand : ExternalCommand
 {
     private const string DefaultRoot = @"C:\ProgramData\Autodesk\RVT 2024\Libraries\English";
 
-    /// <summary>
-    /// Wall-clock seconds before the sweep stops and asks to be re-run. Deliberately under the
-    /// harness shim's own 600s ceiling: at exactly 600 the command returns just after the client has
-    /// stopped listening, so a completed chunk is reported as a timeout. The margin is what makes the
-    /// exit code mean what it says.
-    /// </summary>
+    /// <summary>Wall-clock seconds before the sweep stops and asks to be re-run. Kept under the harness's 600s ceiling.</summary>
     private const int DefaultBudgetSeconds = 480;
 
     public static string JsonlPath => Path.Combine(DefaultDirectory, "library-census.jsonl");
@@ -112,7 +76,6 @@ public class LibraryCensusCommand : ExternalCommand
         log.AppendLine("pending : " + pending.Count.ToString(CultureInfo.InvariantCulture));
         log.AppendLine();
 
-        // One modal prompt on one bad family stalls the whole sweep, and nobody is watching.
         EventHandler<DialogBoxShowingEventArgs> suppress = (_, e) => e.OverrideResult(1);
         Application.DialogBoxShowing += suppress;
 
@@ -140,7 +103,6 @@ public class LibraryCensusCommand : ExternalCommand
                 writer.Flush();
                 processed++;
 
-                // Heartbeat, so progress is observable from outside a blocked Revit UI.
                 if (processed % 25 == 0)
                     Heartbeat(processed, pending.Count, failed, clock);
             }
@@ -165,11 +127,7 @@ public class LibraryCensusCommand : ExternalCommand
         WriteLog(log);
     }
 
-    /// <summary>
-    /// Opens one family, measures it, and closes it. Every failure is recorded as a row rather than
-    /// thrown: a family that will not open is itself a finding, and losing the sweep to it would be
-    /// the worse outcome.
-    /// </summary>
+    /// <summary>Opens one family, measures it, and closes it. Failures are recorded as a row rather than thrown.</summary>
     private Dictionary<string, object?> Measure(string path, string root, out bool ok)
     {
         var record = new Dictionary<string, object?>
@@ -240,8 +198,6 @@ public class LibraryCensusCommand : ExternalCommand
             record["shared"] = parameters.Count(p => SafeBool(() => p.IsShared) == true);
             record["instance"] = parameters.Count(p => SafeBool(() => p.IsInstance) == true);
 
-            // Written as null by the current reader on the grounds that it is release-dependent.
-            // Counting it across three thousand families settles whether that caution costs anything.
             record["reporting"] = parameters.Count(p => SafeBool(() => p.IsReporting) == true);
 
             List<string> formulas = parameters
@@ -252,8 +208,6 @@ public class LibraryCensusCommand : ExternalCommand
 
             record["formulas"] = formulas.Count;
 
-            // The facet with the sharpest failure mode: the formula text round-trips perfectly while
-            // the table it reads does not, so the rebuilt family is silently the wrong size.
             record["sizeLookupFormulas"] = formulas
                 .Count(f => f.IndexOf("size_lookup", StringComparison.OrdinalIgnoreCase) >= 0);
 
@@ -318,8 +272,7 @@ public class LibraryCensusCommand : ExternalCommand
 
             record["subcategories"] = names.Count;
 
-            // Built-in subcategories are angle-bracketed (<Hidden Lines>, <Overhead>); anything else
-            // is author-created, and it is only the author-created ones that carry design intent.
+            // Built-in subcategories are angle-bracketed (<Hidden Lines>, <Overhead>); others are author-created.
             record["authoredSubcategories"] = names
                 .Where(n => !n.StartsWith("<", StringComparison.Ordinal))
                 .OrderBy(n => n, StringComparer.Ordinal)
@@ -331,11 +284,7 @@ public class LibraryCensusCommand : ExternalCommand
         }
     }
 
-    /// <summary>
-    /// The payload: a histogram of every element's runtime class name. Recorded in full rather than
-    /// filtered to the classes currently of interest, because the sweep is expensive and questions
-    /// not yet asked should not require running it again.
-    /// </summary>
+    /// <summary>A histogram of every element's runtime class name, recorded in full.</summary>
     private static void DescribeElements(Document doc, Dictionary<string, object?> record)
     {
         try
@@ -375,8 +324,7 @@ public class LibraryCensusCommand : ExternalCommand
             record["formsHidden"] = forms.Count(f => SafeBool(() => f.Visible) == false);
             record["formsWithSubcategory"] = forms.Count(f => Safe(() => f.Subcategory?.Name) is not null);
 
-            // A form whose seven visibility flags are not all set is one an author has deliberately
-            // tuned - the clearest available signal that per-element visibility is worth capturing.
+            // A form whose visibility flags are not all set has been tuned by the author.
             record["formsTunedVisibility"] = forms.Count(f => SafeBool(() =>
             {
                 FamilyElementVisibility v = f.GetVisibility();
@@ -391,8 +339,7 @@ public class LibraryCensusCommand : ExternalCommand
         }
     }
 
-    /// <summary>Paths open in this session. Opening one again would hand back the user's own
-    /// document, and closing it would shut a window they are working in.</summary>
+    /// <summary>Paths already open in this session, so they are skipped rather than reopened and closed.</summary>
     private HashSet<string> OpenDocumentPaths()
     {
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -407,8 +354,7 @@ public class LibraryCensusCommand : ExternalCommand
         }
         catch
         {
-            // An unreadable document set is not worth losing the sweep over; the worst case is that
-            // an open family is skipped by the "already recorded" check instead.
+            // Ignored; worst case an open family is skipped by the "already recorded" check instead.
         }
 
         return paths;
@@ -433,8 +379,7 @@ public class LibraryCensusCommand : ExternalCommand
             }
             catch
             {
-                // A truncated final line is expected after a hard stop mid-write. Skipping it costs
-                // one family, which the sweep then simply measures again.
+                // A truncated final line is expected after a hard stop mid-write; skipped.
             }
         }
 
@@ -455,7 +400,7 @@ public class LibraryCensusCommand : ExternalCommand
         }
         catch
         {
-            // A heartbeat that cannot be written is not a reason to stop measuring.
+            // Ignored; a heartbeat failure does not stop the sweep.
         }
     }
 
@@ -469,7 +414,7 @@ public class LibraryCensusCommand : ExternalCommand
         }
         catch
         {
-            // Nothing useful left to report to if the log itself will not write.
+            // Ignored.
         }
     }
 

@@ -4,19 +4,14 @@ using System.Threading;
 using sRfa.Legacy.ForgeManifest;
 using sRfa.Serialization;
 
-// `NestedFamilyRef` and `SharedParameterRef` exist in both models: schema v1 adopted those two
-// names from the 0.1.0 manifest. Inside a `sRfa.*` namespace the v1 types win name lookup
-// over a using directive, so the legacy ones have to be named explicitly. Aliasing beats
-// renaming the v1 types — those are the primary API and docs/PLAN.md names them.
+// Aliased: NestedFamilyRef and SharedParameterRef exist in both models, and the v1 types win
+// name lookup over a using directive.
 using ForgeNestedFamilyRef = sRfa.Legacy.ForgeManifest.NestedFamilyRef;
 using ForgeSharedParameterRef = sRfa.Legacy.ForgeManifest.SharedParameterRef;
 
 namespace sRfa.Model.Tests.Serialization;
 
-/// <summary>
-/// Ported from <c>FamilyForge.Core.Tests\Manifest\CanonicalJsonSerializerTests.cs</c>, plus the
-/// guards marked below that FamilyForge did not have.
-/// </summary>
+/// <summary>Tests for CanonicalJson's serialization contract over FamilyMetadata.</summary>
 public class CanonicalJsonTests
 {
     private static FamilyMetadata CreateSampleMetadata() => new()
@@ -169,18 +164,11 @@ public class CanonicalJsonTests
         public double? Nullable { get; set; }
     }
 
-    /// <summary>
-    /// The ported converter is <c>JsonConverter&lt;double?&gt;</c> and therefore never sees a
-    /// non-nullable <c>double</c>. Every double in both legacy models is nullable, so the gap
-    /// was invisible — but it would silently drop G17 formatting the moment schema v1 declared
-    /// a plain <c>double</c>, and take byte-identity with it.
-    /// </summary>
     [Fact]
     public void Non_nullable_double_is_also_written_as_invariant_g17()
     {
-        // The value has to DISCRIMINATE, or this test passes with no converter registered at
-        // all. 0.1 + 0.2 does not: shortest-round-trip and G17 both give "0.30000000000000004".
-        // 0.1 does: shortest gives "0.1", G17 gives "0.10000000000000001".
+        // Value must discriminate: shortest-round-trip and G17 disagree on 0.1 ("0.1" vs
+        // "0.10000000000000001") but agree on 0.1 + 0.2.
         const double discriminating = 0.1;
         var expected = discriminating.ToString("G17", CultureInfo.InvariantCulture);
         expected.Should().Be("0.10000000000000001",
@@ -196,11 +184,6 @@ public class CanonicalJsonTests
             "the non-nullable slot must format identically to the nullable one");
     }
 
-    /// <summary>
-    /// Locale independence is asserted by FamilyForge's design comments but never actually
-    /// exercised. Under a comma-decimal culture an unguarded double writer emits "0,5", which
-    /// is not even valid JSON.
-    /// </summary>
     [Fact]
     public void Serialize_is_unaffected_by_the_current_culture()
     {
@@ -225,11 +208,6 @@ public class CanonicalJsonTests
         }
     }
 
-    /// <summary>
-    /// Ordinal ordering, not culture-aware ordering. These keys sort differently under a
-    /// linguistic comparison, so a machine with a different locale would otherwise produce a
-    /// different byte sequence for the same model.
-    /// </summary>
     [Fact]
     public void Key_ordering_is_ordinal_not_linguistic()
     {
@@ -252,7 +230,6 @@ public class CanonicalJsonTests
             .Should().BeLessThan(json.IndexOf("\"a\"", System.StringComparison.Ordinal));
     }
 
-    /// <summary>Array order carries meaning and must survive the sort untouched.</summary>
     [Fact]
     public void Array_order_is_preserved()
     {
@@ -264,10 +241,6 @@ public class CanonicalJsonTests
             .Should().BeLessThan(json.IndexOf("\"a\"", System.StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// Legacy famref JSON is PascalCase; canonical output is camelCase. One reader has to
-    /// accept both, which is what <c>PropertyNameCaseInsensitive</c> buys.
-    /// </summary>
     [Fact]
     public void Deserialize_accepts_pascal_case_input()
     {

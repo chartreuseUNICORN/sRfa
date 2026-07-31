@@ -5,12 +5,6 @@ namespace sRfa.Compare.Tests;
 /// surfaced as a synthesized row prepended to <see cref="FamilyDiffResult.Rows"/>, present in every
 /// type column. Null on either side is treated as unknown and never reported as a change.
 /// </summary>
-/// <remarks>
-/// Migrated from FamilyDiff's <c>Tests.Unit\DiffEngine\CategoryDiffTests.cs</c>. One case did not
-/// come across: <c>CategoryRow_ViewModel_HasNoDefinition_SoNoChevron</c> asserted against
-/// <c>DiffRowViewModel</c> and <c>ParameterNameCue</c>, which are FamilyDiff UI types. It covers the
-/// UI's reaction to this row rather than the row itself, so it stays with the UI it tests.
-/// </remarks>
 public class CategoryDiffTests
 {
     [Fact]

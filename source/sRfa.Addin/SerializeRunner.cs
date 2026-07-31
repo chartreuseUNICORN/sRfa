@@ -13,30 +13,14 @@ using sRfa.Serialization;
 namespace sRfa.Addin;
 
 /// <summary>
-/// The whole Serialize Family operation with no user interface: capture the document, write canonical
-/// JSON, read it back, diff it, and report what happened — including which assemblies actually served
-/// the run.
+/// Captures a family document, writes canonical JSON, reads it back, diffs it, and reports the result.
 /// </summary>
-/// <remarks>
-/// Split out of <see cref="Commands.SerializeFamilyCommand"/> so the same work has two entry points
-/// that cannot drift: the ribbon button, which wraps this in a save dialog and a TaskDialog, and
-/// <see cref="Dev.SerializeHeadlessCommand"/>, which the hot-reload harness drives unattended. A
-/// dialog-free path is what lets an agent iterate against a live Revit session; a shared runner is
-/// what stops the two paths measuring different things.
-/// </remarks>
 internal static class SerializeRunner
 {
     /// <summary>
     /// Reads <paramref name="doc"/> into a model, or returns <c>null</c> with the failure text in
     /// <paramref name="error"/>. Never throws.
     /// </summary>
-    /// <remarks>
-    /// Kept separate from <see cref="WriteAndReport"/> because the ribbon path must know the captured
-    /// family name before it can suggest a filename in the save dialog. Folding the two together
-    /// would force that dialog to guess the name from the document path instead. The behaviour now
-    /// lives in <see cref="FamilyDocumentReader.TryRead"/> — it moved out with the capture engine —
-    /// and this stays as the name the add-in's two entry points already call.
-    /// </remarks>
     public static FamilyReference? TryCapture(Document doc, out string? error) =>
         FamilyDocumentReader.TryRead(doc, out error);
 
@@ -113,9 +97,6 @@ internal static class SerializeRunner
         }
         catch (Exception ex)
         {
-            // Distinguished from a diff failure on purpose: an exception here most likely means an
-            // assembly failed to resolve, which is exactly the condition this add-in exists to
-            // surface.
             report.AppendLine("ROUND TRIP THREW — the file was written but could not be read back:");
             report.AppendLine();
             report.AppendLine(Truncate(ex.ToString(), 1500));
@@ -135,23 +116,7 @@ internal static class SerializeRunner
         return report.ToString();
     }
 
-    /// <summary>
-    /// Report which copy of each shared assembly actually served this run.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A successful round trip proves the shared assemblies loaded. It does NOT prove they were
-    /// <b>ours</b>. Revit 2024 runs every add-in in one net48 AppDomain, and an assembly with no
-    /// strong name is identified by simple name alone — version and path are ignored — so whichever
-    /// add-in first triggers a load of "sRfa.Model" has its copy serve every add-in for the
-    /// rest of the session. A sibling repo shipping an older build silently supplies it to us, and
-    /// the round trip still passes right up until we call a member that build lacks, which surfaces
-    /// as a <c>MissingMethodException</c> mid-operation rather than as a load error.
-    /// </para>
-    /// <para>
-    /// So this section is the difference between "it worked" and "it worked, and here is what ran".
-    /// </para>
-    /// </remarks>
+    /// <summary>Reports which copy of each shared assembly actually served this run.</summary>
     private static void AppendAssemblyProvenance(StringBuilder report)
     {
         report.AppendLine("Assemblies that served this run:");
@@ -191,27 +156,7 @@ internal static class SerializeRunner
         AppendVerdict(report, self, shared);
     }
 
-    /// <summary>
-    /// Decide whether the shared assemblies came from one consistent place, and say so plainly.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The obvious test — "did each shared assembly load from the same folder as the running
-    /// add-in?" — is wrong under the hot-reload harness, which loads this assembly from a run-scoped
-    /// temp folder. Comparing against that moving baseline reports a conflict on every harness run
-    /// and would train the reader to ignore the warning that matters.
-    /// </para>
-    /// <para>
-    /// But the harness case is not one case, it is two, and telling them apart is the whole value of
-    /// this section. The harness's resolve handler only answers for an assembly the AppDomain has
-    /// not <i>already</i> loaded. So if the deployed add-in has run in this session — someone pressed
-    /// the ribbon button — the shared assemblies are already present and the hot-loaded copy binds to
-    /// those DEPLOYED ones; the run is then real evidence about the deployment. In a fresh session
-    /// where nothing has touched them, the harness serves its own temp copies and the run says
-    /// nothing whatsoever about what Revit would bind. Both were measured on Revit 2024 within an
-    /// hour of each other, and the reports looked identical apart from these paths.
-    /// </para>
-    /// </remarks>
+    /// <summary>Decides whether the shared assemblies came from one consistent place, and reports it.</summary>
     private static void AppendVerdict(StringBuilder report, AssemblyFacts self, List<AssemblyFacts> shared)
     {
         var directories = new List<string>();
@@ -233,7 +178,6 @@ internal static class SerializeRunner
 
         string origin = directories[0];
 
-        // The case that must never be mistaken for a deployment result.
         if (IsHarnessDirectory(origin))
         {
             report.Append("The shared assemblies were HOT-LOADED from ").AppendLine(origin);
@@ -287,18 +231,9 @@ internal static class SerializeRunner
         + "this add-in. Treat them as evidence about the other build until the conflict is resolved.";
 
     /// <summary>
-    /// True when <paramref name="directory"/> belongs to the hot-reload harness rather than to a
-    /// deployed add-ins folder.
+    /// True when <paramref name="directory"/> is inside the hot-reload harness's temp root, rather
+    /// than a deployed add-ins folder.
     /// </summary>
-    /// <remarks>
-    /// Tests membership of the harness's temp <i>root</i>, not equality with the current run's
-    /// folder, and the difference is not academic. The harness gives every run a fresh
-    /// <c>…\RvtDevHarness\run-XXXXXXXX\</c> directory, but net48 cannot unload an assembly: whichever
-    /// run first supplied <c>sRfa.Model</c> keeps serving it for the rest of the session, from
-    /// that run's folder. Measured — the add-in reported <c>run-d8628003</c> while the assemblies it
-    /// depends on reported <c>run-584f87ea</c>, one run older. An equality check calls that
-    /// "deployed" and reports the exact opposite of the truth.
-    /// </remarks>
     private static bool IsHarnessDirectory(string directory)
     {
         string? implDir;
@@ -330,9 +265,6 @@ internal static class SerializeRunner
         }
         catch (Exception)
         {
-            // A directory that cannot be resolved to a full path is not one we can claim is the
-            // harness's, and guessing "deployed" here is the safer error: it produces a loud
-            // mismatch warning rather than a quiet false reassurance.
             return false;
         }
     }
@@ -342,9 +274,7 @@ internal static class SerializeRunner
         AssemblyName name = assembly.GetName();
         byte[]? token = name.GetPublicKeyToken();
 
-        // Location is empty for assemblies loaded from a byte stream — the normal case under the
-        // hot-reload harness on .NET 8, not a fault. Reading it can also throw for dynamic
-        // assemblies, so it is guarded rather than trusted.
+        // Location is empty for stream-loaded assemblies; reading it can also throw for dynamic ones.
         string location;
         try
         {

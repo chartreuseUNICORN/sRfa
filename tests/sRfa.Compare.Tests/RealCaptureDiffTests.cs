@@ -4,22 +4,9 @@ using sRfa.Legacy;
 namespace sRfa.Compare.Tests;
 
 /// <summary>
-/// Diffs real captured families, read from disk through <see cref="FamRefReader"/>.
+/// Diffs real captured families, read from disk through <see cref="FamRefReader"/>. Fixtures are
+/// linked from <c>sRfa.Model.Tests\TestData\FamRef\</c>.
 /// </summary>
-/// <remarks>
-/// <para>
-/// This class exists because every other test in this project — and every test in FamilyDiff's
-/// suite that these were migrated from — constructs its <see cref="FamilyReference"/> graphs in
-/// memory. That leaves the reader-to-engine seam completely uncovered, and it is a seam where
-/// things genuinely break: the relation-baseline gate this engine dropped would have failed here
-/// and nowhere else, because it keyed off a schema version that only a file has and that the
-/// reader rewrites on the way in.
-/// </para>
-/// <para>
-/// Fixtures are linked from <c>sRfa.Model.Tests\TestData\FamRef\</c>; their provenance is
-/// in that directory's README.
-/// </para>
-/// </remarks>
 public class RealCaptureDiffTests
 {
     private const string V4Golden = "ME_SingleDuctTerminalUnit_R24.famref.json";
@@ -34,13 +21,8 @@ public class RealCaptureDiffTests
         return FamRefReader.ReadFile(path);
     }
 
-    /// <summary>
-    /// The strongest available invariant: a capture diffed against itself reports nothing. It
-    /// exercises every matching path — parameters, types, all 76 elements, all 23 relations — over
-    /// real data, and any identity, ordering or equality defect in the engine breaks it. The two
-    /// sides are read separately so they are independent object graphs rather than the same
-    /// references compared to themselves.
-    /// </summary>
+    // The two sides are read separately so they are independent object graphs rather than
+    // the same references compared to themselves.
     [Fact]
     public void RealCapture_DiffedAgainstItself_ReportsNoDifferences()
     {
@@ -57,17 +39,9 @@ public class RealCaptureDiffTests
         result.RelationDiffs.Should().OnlyContain(r => !r.HasChanges);
     }
 
-    /// <summary>
-    /// The same family captured under famref v1 and under v4. v1 predates element and dimension
-    /// coverage entirely, so the v4 side carries 76 elements and 23 relations the v1 side never
-    /// recorded.
-    /// </summary>
-    /// <remarks>
-    /// This is the case FamilyDiff suppressed: it read the reference's declared version, concluded
-    /// there was no baseline, and reported nothing. This engine reports the additions, per the
-    /// decision recorded in docs\PLAN.md phase 2. The assertion is deliberately on the shape of the
-    /// output rather than on exact counts — the point is that the coverage gap is <i>visible</i>.
-    /// </remarks>
+    // The same family captured under famref v1 and under v4; v1 predates element and
+    // dimension coverage, so this engine must report the gap as additions rather than
+    // suppressing it.
     [Fact]
     public void V1ToV4_ReportsTheCoverageGapAsAdditions()
     {
@@ -92,12 +66,8 @@ public class RealCaptureDiffTests
         result.RelationDiffs.Should().HaveCount(current.Dimensions.Count);
     }
 
-    /// <summary>
-    /// Both captures promote to canonical v1 on read, so the declared version of the file on disk
-    /// is not visible to the engine. Pins the reader half of
-    /// <c>RelationDiffTests.SchemaVersion_DoesNotInfluenceTheDiff</c> — that test sets the field
-    /// directly, this one proves the reader is what erases it.
-    /// </summary>
+    // Both captures promote to canonical v1 on read, so the declared version of the file on
+    // disk is not visible to the engine.
     [Fact]
     public void BothCaptures_PromoteToCanonicalV1_OnRead()
     {
@@ -105,10 +75,6 @@ public class RealCaptureDiffTests
         Read(V4Golden).SchemaVersion.Should().Be(SchemaVersions.Current);
     }
 
-    /// <summary>
-    /// Two different families diff without throwing and report differences throughout. Guards the
-    /// paths where nothing matches on either side — a shape the same-family cases never reach.
-    /// </summary>
     [Fact]
     public void UnrelatedCaptures_DiffCleanly()
     {

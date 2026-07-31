@@ -5,40 +5,14 @@ using System.Text.Json;
 using sRfa.Legacy.ForgeManifest;
 using sRfa.Serialization;
 
-// `NestedFamilyRef` and `SharedParameterRef` name a type in both models — schema v1 adopted both
-// names from the 0.1.0 manifest. Inside a `sRfa.*` namespace the v1 types win name lookup
-// over the using directive above, so the legacy ones must be named explicitly. Both are in scope
-// in this file by definition; the aliases keep every use site unambiguous on sight.
+// Aliased because `NestedFamilyRef`/`SharedParameterRef` name a type in both models, and the
+// v1 types win name lookup inside a `sRfa.*` namespace.
 using ForgeNestedFamilyRef = sRfa.Legacy.ForgeManifest.NestedFamilyRef;
 using ForgeSharedParameterRef = sRfa.Legacy.ForgeManifest.SharedParameterRef;
 
 namespace sRfa.Legacy;
 
-/// <summary>
-/// Reads FamilyForge <c>family.json</c> manifests, schema 0.1.0, and promotes them to schema v1.
-/// </summary>
-/// <remarks>
-/// <para>
-/// Unlike <see cref="FamRefReader"/>, this needs a real mapping layer: 0.1.0 is a different shape,
-/// not an earlier version of the same one. The per-field decisions and what each one costs are
-/// tabulated in docs/PLAN.md, "Legacy field decisions". Two are worth repeating here because they
-/// are lossy and silent:
-/// </para>
-/// <para>
-/// <b>Connectors lose their identity.</b> 0.1.0 recorded no name and no unique id for a connector,
-/// so this synthesizes a name from the domain and a 1-based index. A famref-sourced model names
-/// the same connector "Hvac connector 1" from Revit's own element name and carries its
-/// <c>UniqueId</c>. Connector-level matching between a promoted manifest and a famref capture
-/// therefore cannot work. That is a limitation of what 0.1.0 captured, not something a mapping
-/// can repair.
-/// </para>
-/// <para>
-/// <b>0.1.0's connector "direction" is not FamilyDiff's "Flow Direction".</b> It is a geometric
-/// vector — "(0.000000000, -1.000000000, 0.000000000)" — where FamilyDiff's key of that name holds
-/// an in/out flow enum. They are mapped to distinct keys on purpose; equating them by name would
-/// have produced a diff that silently compares a vector against an enum.
-/// </para>
-/// </remarks>
+/// <summary>Reads FamilyForge <c>family.json</c> manifests, schema 0.1.0, and promotes them to schema v1.</summary>
 public static class ForgeManifestReader
 {
     /// <summary>Read a 0.1.0 manifest and promote it to schema v1.</summary>
@@ -156,16 +130,7 @@ public static class ForgeManifestReader
         return reference;
     }
 
-    /// <summary>
-    /// State which of the promoted manifest's empty collections are "unknown" rather than "none".
-    /// </summary>
-    /// <remarks>
-    /// Required by schema v2, under which an empty collection is a positive claim that the family
-    /// has none of that thing. A 0.1.0 manifest recorded connectors but no reference planes,
-    /// materials or geometry, and no dimensions at all — so its <c>Elements</c> is partial and its
-    /// <c>Dimensions</c> is unknown. Promoting to v2 without saying so would turn a gap in the 0.1.0
-    /// format into an assertion about the family.
-    /// </remarks>
+    /// <summary>State which of the promoted manifest's empty collections are "unknown" rather than "none".</summary>
     private static void RecordPromotionCoverage(FamilyReference reference)
     {
         reference.Warnings.Add(
@@ -178,17 +143,7 @@ public static class ForgeManifestReader
             + "unknown here rather than empty.");
     }
 
-    /// <summary>
-    /// Map one 0.1.0 parameter value onto the v1 slots.
-    /// </summary>
-    /// <remarks>
-    /// <c>storageType</c> is dropped. It duplicates <see cref="ParameterDef.StorageType"/>, and
-    /// the duplication is verified rather than assumed: across all eight captured manifests, all
-    /// 235 values, every key resolves to a parameter definition and every per-value storage type
-    /// matches that definition's. <c>ForgeManifestReaderTests.Per_value_storage_type_is_redundant
-    /// _in_every_golden</c> re-checks that on each run, so the day a manifest breaks the
-    /// assumption the drop stops being silent.
-    /// </remarks>
+    /// <summary>Maps one 0.1.0 parameter value onto the v1 slots. <c>storageType</c> is dropped as redundant with <see cref="ParameterDef.StorageType"/>.</summary>
     private static ParameterValue PromoteValue(FamilyParameterValue? value)
     {
         if (value is null) return new ParameterValue();
@@ -214,7 +169,7 @@ public static class ForgeManifestReader
         {
             Category = "Connector",
 
-            // Synthetic. 0.1.0 captured no connector name; see the class remarks.
+            // Synthetic: 0.1.0 captured no connector name.
             Name = $"{connector.Domain} {oneBasedIndex.ToString(CultureInfo.InvariantCulture)}",
             UniqueId = null
         };
@@ -225,8 +180,7 @@ public static class ForgeManifestReader
         AddPseudoValue(snapshot, "System Classification", connector.SystemClassification);
         AddPseudoValue(snapshot, "Shape", connector.Shape);
 
-        // NOT "Flow Direction" — this is a geometric vector, and FamilyDiff's key of that name
-        // holds an in/out enum. See the class remarks.
+        // NOT "Flow Direction": this is a geometric vector, not FamilyDiff's in/out flow enum.
         AddPseudoValue(snapshot, "Direction", connector.Direction);
 
         return snapshot;

@@ -4,15 +4,7 @@ using sRfa.Serialization;
 
 namespace sRfa.Model.Tests.Serialization;
 
-/// <summary>
-/// The determinism gate. Ported from
-/// <c>FamilyForge.Core.Tests\Manifest\DeterminismTests.cs</c>; the only changes are the
-/// TestData subdirectory and the generic type argument. Everything else — the same eight real
-/// captured manifests, the same four assertions — is deliberately unchanged, so this stays a
-/// regression test against the behaviour FamilyForge proved rather than a rewrite of it.
-///
-/// If these fail, the canonical format is broken and nothing downstream of it can be trusted.
-/// </summary>
+/// <summary>The determinism gate: byte-identical round trips over the eight captured golden manifests.</summary>
 public class DeterminismTests
 {
     private static string GetTestDataPath(string fileName) =>
@@ -74,13 +66,8 @@ public class DeterminismTests
             $"{fileName} should end with a trailing newline");
     }
 
-    /// <summary>
-    /// Guards the fixtures themselves, not the serializer. The three tests above read through
-    /// <c>File.ReadAllText</c>, which is line-ending agnostic — so if git ever normalised these
-    /// goldens on checkout, the LF assertions would still pass against rewritten bytes and the
-    /// determinism gate would quietly be testing nothing. This reads raw bytes instead, and
-    /// fails if the `-text` attribute in .gitattributes stops doing its job.
-    /// </summary>
+    // Reads raw bytes (unlike File.ReadAllText, which is line-ending agnostic) to catch git
+    // normalizing these goldens on checkout despite .gitattributes.
     [Theory]
     [MemberData(nameof(GoldenFiles))]
     public void Golden_file_bytes_are_unmodified_on_disk(string fileName)

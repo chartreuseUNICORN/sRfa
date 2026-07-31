@@ -1,19 +1,15 @@
 using System.Globalization;
 using System.Text.Json;
-// Top-level statements compile into the GLOBAL namespace, so sRfa.* is not in scope by
-// virtue of this project's RootNamespace the way it would be in a normal file. All four are needed.
 using sRfa;
 using sRfa.Cli;
 using sRfa.Compare;
 using sRfa.Serialization;
 
-// srfa - read, check, diff and migrate canonical Revit family JSON.
-//
-// EXIT CODES (chosen so `diff` composes in a shell):
-//   0  success; for diff, no differences
-//   1  differences found (diff), or validation problems found (validate)
-//   2  usage error
-//   3  input error - file missing, unreadable, or not a supported format
+// EXIT CODES
+// 0 = success (diff: no differences)
+// 1 = findings (diff: differences found; validate: problems found)
+// 2 = usage error
+// 3 = input error - file missing, unreadable, or not a supported format
 
 const int ExitOk = 0;
 const int ExitFindings = 1;

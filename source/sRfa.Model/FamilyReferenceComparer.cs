@@ -4,40 +4,16 @@ using System.Collections.Generic;
 namespace sRfa;
 
 /// <summary>
-/// Structural equality for <see cref="FamilyReference"/> and everything beneath it.
+/// Structural, deep, null-tolerant equality for <see cref="FamilyReference"/> and everything
+/// beneath it. Strings compare ordinally, doubles by bit pattern, dates on ticks and Kind, list
+/// order is significant, and dictionaries compare by key ignoring order.
 /// </summary>
-/// <remarks>
-/// <para>
-/// The v1 model is mutable classes (docs/PLAN.md — FamilyDiff's POCO style), which means
-/// reference equality and nothing else. That is fine for a snapshot being filled in by an
-/// extractor and fatal for the one assertion this library exists to support:
-/// <c>Deserialize(Serialize(x))</c> must equal <c>x</c>. This supplies the equality the class
-/// choice gave up. Records would have provided it for free — but only shallowly, since a record
-/// holding a <c>List&lt;T&gt;</c> still compares that list by reference, so a deep walk would
-/// have been needed either way.
-/// </para>
-/// <para>
-/// <b>This is deliberately strict, not lenient.</b> It is a round-trip oracle for a format whose
-/// contract is byte-identity, so it answers "would these serialize to the same bytes", not "are
-/// these about the same family". Concretely: strings compare ordinally, doubles compare by their
-/// bit pattern (so <c>-0.0</c> differs from <c>0.0</c>, exactly as their JSON text does),
-/// <see cref="DateTime"/> compares on <see cref="DateTime.Kind"/> as well as ticks (a local-kind
-/// timestamp writes an offset where a UTC one writes "Z"), and list order is significant because
-/// the canonical format preserves array order. Dictionaries are the one exception: they compare
-/// by key, ignoring order, because the canonical writer sorts every object's keys anyway and
-/// insertion order therefore cannot survive a round trip in the first place.
-/// </para>
-/// <para>
-/// Null-tolerant throughout, including inside collections. Legacy files can and do carry explicit
-/// <c>null</c> in slots a later schema made mandatory, and a comparer that throws on the data the
-/// legacy readers are built to accept would be useless for testing them.
-/// </para>
-/// </remarks>
 public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
 {
     /// <summary>The shared instance. The comparer is stateless.</summary>
     public static readonly FamilyReferenceComparer Instance = new FamilyReferenceComparer();
 
+    /// <summary>Deep structural equality. Two nulls are equal; one null is not.</summary>
     public bool Equals(FamilyReference? x, FamilyReference? y)
     {
         if (ReferenceEquals(x, y)) return true;
@@ -60,6 +36,8 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
                && ListEquals(x.Warnings, y.Warnings, Str);
     }
 
+    /// <summary>Hash consistent with <see cref="Equals(FamilyReference?, FamilyReference?)"/>.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="obj"/> is null.</exception>
     public int GetHashCode(FamilyReference obj)
     {
         if (obj is null) throw new ArgumentNullException(nameof(obj));
@@ -74,9 +52,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
         hash = Mix(hash, obj.CapturedUtc?.Ticks.GetHashCode() ?? 0);
         hash = Mix(hash, obj.CapturedUtc is null ? -1 : (int)obj.CapturedUtc.Value.Kind);
 
-        // Only the counts, not the contents. Hashing the whole tree would walk every parameter of
-        // every type on every lookup, and the equality check below it is the expensive-but-exact
-        // part; this just has to be consistent with Equals, which counts are.
+        // Hashes only collection counts, not contents; consistent with Equals since counts differ implies inequality.
         hash = Mix(hash, obj.Parameters?.Count ?? -1);
         hash = Mix(hash, obj.Types?.Count ?? -1);
         hash = Mix(hash, obj.Elements?.Count ?? -1);
@@ -216,23 +192,14 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
 
     private static bool Str(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal);
 
-    /// <summary>
-    /// Bit-pattern comparison, not <c>==</c>. The canonical writer emits G17 text, which
-    /// distinguishes <c>-0.0</c> from <c>0.0</c> even though the two compare equal numerically —
-    /// so treating them as equal here would let a genuine byte difference pass the round-trip
-    /// assertion.
-    /// </summary>
+    /// <summary>Bit-pattern comparison, not <c>==</c>; distinguishes <c>-0.0</c> from <c>0.0</c>.</summary>
     private static bool Dbl(double? a, double? b)
     {
         if (a is null || b is null) return a is null && b is null;
         return BitConverter.DoubleToInt64Bits(a.Value) == BitConverter.DoubleToInt64Bits(b.Value);
     }
 
-    /// <summary>
-    /// Ticks and <see cref="DateTime.Kind"/> both. Kind is not cosmetic here: it decides whether
-    /// the canonical writer emits "Z" or a numeric UTC offset, so two values with identical ticks
-    /// and different kinds serialize to different bytes.
-    /// </summary>
+    /// <summary>Compares both ticks and <see cref="DateTime.Kind"/>.</summary>
     private static bool SameInstant(DateTime? a, DateTime? b)
     {
         if (a is null || b is null) return a is null && b is null;
@@ -253,11 +220,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
         return true;
     }
 
-    /// <summary>
-    /// Key-set equality plus per-key value equality. Order is ignored on purpose: the canonical
-    /// writer sorts every object's keys, so a dictionary's insertion order is destroyed by the
-    /// first serialization and asserting on it would make every round trip fail.
-    /// </summary>
+    /// <summary>Key-set equality plus per-key value equality. Order is ignored.</summary>
     private static bool DictEquals<T>(
         Dictionary<string, T>? a,
         Dictionary<string, T>? b,
@@ -278,9 +241,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
 
     // ---- hashing ----
     //
-    // FNV-1a style, written out by hand because System.HashCode does not exist on
-    // netstandard2.0 and Microsoft.Bcl.HashCode would be a second runtime dependency — which the
-    // AppDomain budget in docs/VISION.md does not allow for a convenience.
+    // FNV-1a style, hand-written since System.HashCode is unavailable on netstandard2.0.
 
     private const int Seed = unchecked((int)2166136261);
 

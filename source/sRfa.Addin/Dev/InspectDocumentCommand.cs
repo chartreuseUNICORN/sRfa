@@ -11,28 +11,11 @@ using Nice3point.Revit.Toolkit.External;
 namespace sRfa.Addin.Dev;
 
 /// <summary>
-/// Census of everything in the open family document, written to
-/// <c>%LOCALAPPDATA%\sRfa\census.txt</c>. Measures the gap between what the document contains and
-/// what <see cref="sRfa.Capture.FamilyDocumentReader"/> currently captures.
+/// Dev-only command: writes a census of everything in the open family document to
+/// <c>%LOCALAPPDATA%\sRfa\census.txt</c>, comparing document content against what
+/// <see cref="sRfa.Capture.FamilyDocumentReader"/> currently captures. Not on the ribbon; overwrites
+/// its output without asking.
 /// </summary>
-/// <remarks>
-/// <para>
-/// <b>Deliberately built from the narrowest possible API surface.</b> It touches only
-/// <c>FilteredElementCollector</c>, the two element-type filters, and base <see cref="Element"/>
-/// members (<c>Id</c>, <c>UniqueId</c>, <c>Name</c>, <c>Category</c>) — every one verified against
-/// the 2024 reference before it was written. Runtime class names come from .NET reflection, not from
-/// Revit type checks. That is the point: a probe whose job is to discover which types are present
-/// must not itself presume which types are present, and an invented signature here would fail inside
-/// Revit where it is most expensive to find.
-/// </para>
-/// <para>
-/// So the sequence is census first, then verify the specific API for whatever it actually reports.
-/// Anything richer than a count belongs in the extractor, not in the instrument that sizes the job.
-/// </para>
-/// <para>
-/// Development-only, and never on the ribbon: it overwrites its output without asking.
-/// </para>
-/// </remarks>
 [Transaction(TransactionMode.Manual)]
 public class InspectDocumentCommand : ExternalCommand
 {
@@ -96,10 +79,8 @@ public class InspectDocumentCommand : ExternalCommand
     }
 
     /// <summary>
-    /// Family parameters as <c>FamilyManager</c> sees them, including the two flags the current
-    /// reader does not record: <c>IsReporting</c> (written as null unconditionally) and the count of
-    /// element parameters bound to each family parameter, which is the association graph seen from
-    /// the other end.
+    /// Family parameters as <c>FamilyManager</c> sees them, including <c>IsReporting</c> and the
+    /// count of element parameters bound to each family parameter.
     /// </summary>
     private static void WriteFamilyManagerSection(Document doc, StringBuilder report)
     {
@@ -123,9 +104,6 @@ public class InspectDocumentCommand : ExternalCommand
             string instance = Safe(() => parameter.IsInstance.ToString());
             string shared = Safe(() => parameter.IsShared.ToString());
 
-            // Verified present on the 2024 reference. The reader currently writes null here on the
-            // grounds that it is release-dependent - recording what it actually returns is the
-            // cheapest way to find out whether that caution is still warranted.
             string reporting = Safe(() => parameter.IsReporting.ToString());
 
             string formula = Safe(() => parameter.Formula) is { Length: > 0 } f ? f : "-";
@@ -138,21 +116,7 @@ public class InspectDocumentCommand : ExternalCommand
         report.AppendLine();
     }
 
-    /// <summary>
-    /// Every element in the document, instances and types alike, grouped by runtime class and
-    /// category.
-    /// </summary>
-    /// <remarks>
-    /// A collector with no filter applied throws, so the "everything" query is expressed as an OR of
-    /// <c>ElementIsElementTypeFilter(false)</c> and <c>ElementIsElementTypeFilter(true)</c> — the two
-    /// halves of the document. Filtering by class here would presuppose the answer.
-    /// </remarks>
-    /// <summary>
-    /// Settings that live on <c>doc.OwnerFamily</c> rather than on any element. They decide how the
-    /// family behaves once loaded - work-plane-based, always-vertical, shared, part type, room
-    /// calculation point - and none of them are in the schema. A family rebuilt without these loads
-    /// successfully and then misbehaves, which no parameter diff would explain.
-    /// </summary>
+    /// <summary>Settings that live on <c>doc.OwnerFamily</c> rather than on any element.</summary>
     private static void WriteFamilySettings(Document doc, StringBuilder report)
     {
         report.AppendLine("=== FAMILY SETTINGS (doc.OwnerFamily) ===");
@@ -183,12 +147,7 @@ public class InspectDocumentCommand : ExternalCommand
         report.AppendLine();
     }
 
-    /// <summary>
-    /// Size lookup tables. This family's formulas call
-    /// <c>size_lookup(LookupTableName, "H", 18", InletSize)</c> eleven times, so an embedded CSV
-    /// drives its dimensions. Nothing in the schema records it, and a rebuild without it would
-    /// produce a family whose sizes silently fall back to the formula defaults.
-    /// </summary>
+    /// <summary>Size lookup tables (<c>FamilySizeTableManager</c>) attached to the family.</summary>
     private static void WriteSizeTables(Document doc, StringBuilder report)
     {
         report.AppendLine("=== SIZE LOOKUP TABLES ===");
@@ -226,7 +185,7 @@ public class InspectDocumentCommand : ExternalCommand
                             + $" | unit={Safe(() => column.GetUnitTypeId()?.TypeId)}");
                     }
 
-                    // First two rows only - enough to show the shape without dumping the table.
+                    // First two rows only.
                     for (int r = 0; r < Math.Min(rows, 2); r++)
                     {
                         var cells = new List<string>();
@@ -253,11 +212,7 @@ public class InspectDocumentCommand : ExternalCommand
         report.AppendLine();
     }
 
-    /// <summary>
-    /// Subcategories of the family's own category. Most of the 1,442 GraphicsStyle elements are
-    /// template furniture, but the ones an author creates carry line weight, pattern and material,
-    /// and every piece of geometry points at one.
-    /// </summary>
+    /// <summary>Subcategories of the family's own category.</summary>
     private static void WriteSubcategories(Document doc, StringBuilder report)
     {
         report.AppendLine("=== SUBCATEGORIES (family category) ===");
@@ -298,9 +253,8 @@ public class InspectDocumentCommand : ExternalCommand
     }
 
     /// <summary>
-    /// Per-element facets an author sets deliberately and a parameter-only capture cannot see:
-    /// solid/void, subcategory assignment, and the seven visibility flags on every form and
-    /// symbolic curve.
+    /// Per-element facets a parameter-only capture cannot see: solid/void, subcategory assignment,
+    /// and visibility flags on forms and symbolic curves.
     /// </summary>
     private static void WriteAuthoredDetail(List<Element> elements, StringBuilder report)
     {
@@ -372,6 +326,10 @@ public class InspectDocumentCommand : ExternalCommand
         });
     }
 
+    /// <summary>
+    /// Every element in the document, instances and types alike, grouped by runtime class and
+    /// category, with sample identities per group.
+    /// </summary>
     private static List<Element> WriteElementCensus(Document doc, StringBuilder report)
     {
         var everything = new LogicalOrFilter(
@@ -442,18 +400,10 @@ public class InspectDocumentCommand : ExternalCommand
         public int Count { get; }
     }
 
-    /// <summary>
-    /// The gap, stated in one place: how many elements of each class the document holds, against
-    /// whether the current reader records them at all.
-    /// </summary>
-    /// <remarks>
-    /// Matched on runtime class NAME rather than on <c>is</c> checks, deliberately — a name match
-    /// cannot fail to compile against a release whose type set differs, and this table only has to
-    /// be indicative. The extractor that follows will use real type checks.
-    /// </remarks>
+    /// <summary>How many elements of each class the document holds, against whether the reader records them.</summary>
     private static void WriteCoverageComparison(List<GroupCount> groups, StringBuilder report)
     {
-        // Class name -> the schema v1 slot it would populate, per docs/PLAN.md.
+        // Class name -> the schema v1 slot it would populate.
         var targets = new (string ClassName, string Slot)[]
         {
             ("ConnectorElement", "Elements[Connector]      CAPTURED"),

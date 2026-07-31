@@ -1,20 +1,4 @@
-// Ported from FamilyDiff\FamilyDiff\DiffEngine\FamilyDiffEngine.cs (phase 2), retargeted at the
-// canonical schema v1 model. Semantics are preserved exactly except for the one deviation below:
-// formula-first cell evaluation, UniqueId-then-Category+Name element matching, and
-// Kind+endpoint-signature relation matching all behave as they do in FamilyDiff.
-//
-// FORMATTING IS THE ORIGINAL'S, DELIBERATELY — see the header of FamilyDiffResult.cs.
-//
-// DELIBERATE DEVIATION: the relation-baseline gate is gone. FamilyDiff inferred "the reference
-// predates schema v4, so it has no dimension baseline" from `reference.SchemaVersion < 4`, and on
-// that basis suppressed relation reporting and filtered the v4-new element categories (Reference
-// Plane, Geometry) out of the element diff. sRfa's legacy readers promote every famref
-// version to canonical v1, so that test would be true for every model this library produces and the
-// dimension diff would report nothing, silently. Rather than re-encode the version signal, this
-// engine analyses the data it is given: a difference in the data is reported as a difference. The
-// cost is that diffing against a capture that predates a coverage area reads as an add/remove flood
-// rather than being suppressed — accepted deliberately while the format is still in development.
-// See docs\PLAN.md, phase 2.
+// K&R braces are FamilyDiff's original formatting; do not reformat to sRfa's Allman style.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -34,24 +18,12 @@ namespace sRfa.Compare {
         /// <summary>Pseudo-column key for an element parameter's association cell (element reports).</summary>
         public const string ElementAssociationColumn = "Association";
 
-        // Relation-signature delimiters: NUL (0x00) between the Kind and the endpoint list, SOH
-        // (0x01) between endpoint identities. Control characters are the point - they cannot occur
-        // in a Revit stable-reference string, element UniqueId or reference-type name, so no set of
-        // endpoint identities can forge another set's signature. See RelationSignature.
-        //
-        // Declared as a cast from a number rather than written into a string literal, deliberately.
-        // FamilyDiff's original embeds both characters RAW in its source, where they are invisible
-        // in an editor and make the whole file read as binary to grep and diff - which is exactly
-        // how they were nearly lost when this file was ported. Escape sequences are only marginally
-        // better; they do not reliably survive a copy-paste round trip through tooling. A cast from
-        // a number is unambiguous at every layer, and DelimiterTests pins the values.
+        // NUL separates the Kind from the endpoint list, SOH separates endpoints; control chars cannot occur in a Revit stable-reference string, so no endpoint set can forge another's signature.
+        // Cast from a number rather than a literal so the characters stay visible to an editor and to grep. DelimiterTests pins the values.
         private static readonly string KindSeparator = ((char)0).ToString();
         private static readonly string EndpointSeparator = ((char)1).ToString();
 
-        /// <summary>
-        /// Compare <paramref name="reference"/> against <paramref name="current"/> and report the
-        /// added/removed/changed parameters, types, and per-cell value changes.
-        /// </summary>
+        /// <summary>Compare <paramref name="reference"/> against <paramref name="current"/> and report added/removed/changed parameters, types, and per-cell value changes.</summary>
         public static FamilyDiffResult Compare(FamilyReference reference, FamilyReference current) {
             if (reference == null) throw new ArgumentNullException(nameof(reference));
             if (current == null) throw new ArgumentNullException(nameof(current));
@@ -99,11 +71,7 @@ namespace sRfa.Compare {
                 else if (!DefinitionEquals(refDef, curDef)) row.Kind = RowChangeKind.DefinitionChanged;
                 else row.Kind = RowChangeKind.Unchanged;
 
-                // Formula-first evaluation: a formula is family-wide (one per parameter, all types),
-                // and any per-type value of a formula-driven parameter is DERIVED — its drift is
-                // caused by input parameters, which flag their own rows. So when either side has a
-                // formula, cells compare and display the formula ("= <formula>"); values are only
-                // compared when neither side has one.
+                // When either side has a formula, cells compare and display the formula ("= <formula>"); values compare only when neither side has one.
                 string? refFormula = inRef ? NormalizeFormula(refDef!.Formula) : null;
                 string? curFormula = inCur ? NormalizeFormula(curDef!.Formula) : null;
                 bool formulaDriven = refFormula != null || curFormula != null;
@@ -136,8 +104,7 @@ namespace sRfa.Compare {
                 result.Rows.Add(row);
             }
 
-            // Family Category: null on either side = unknown (a source that did not record one) ->
-            // not a change.
+            // Family Category: null on either side = unknown, not a change.
             if (!string.IsNullOrEmpty(reference.Category) && !string.IsNullOrEmpty(current.Category) &&
                 !string.Equals(reference.Category, current.Category, StringComparison.Ordinal)) {
                 var categoryRow = new ParameterDiffRow {
@@ -171,12 +138,7 @@ namespace sRfa.Compare {
             return result;
         }
 
-        /// <summary>
-        /// Pair reference/current element snapshots (UniqueId first, then Category+Name among the
-        /// unmatched — so a delete+recreate with the same name reads as changed, not remove+add)
-        /// and build a per-element report. Reference order is preserved; current-only elements
-        /// append as Added.
-        /// </summary>
+        /// <summary>Pair reference/current element snapshots (UniqueId first, then Category+Name among the unmatched) and build a per-element report. Current-only elements append as Added.</summary>
         private static List<ElementDiffEntry> CompareElements(
             List<ElementSnapshot>? refElements, List<ElementSnapshot>? curElements) {
             var refs = (refElements ?? new List<ElementSnapshot>()).Where(e => e != null).ToList();
@@ -228,9 +190,7 @@ namespace sRfa.Compare {
 
             var report = new FamilyDiffResult();
 
-            // A rename of a uid-matched element must SURFACE (VCS-diff semantics), not stay silent:
-            // lead the report with an "Element Name" row showing old -> new. (Name-matched pairs
-            // have equal names by construction; one-sided elements carry theirs in the entry.)
+            // A rename of a uid-matched element leads the report with an "Element Name" row showing old -> new.
             if (re != null && ce != null && !string.Equals(re.Name, ce.Name, StringComparison.Ordinal)) {
                 var nameRow = new ParameterDiffRow { ParameterName = "Element Name", Kind = RowChangeKind.Unchanged };
                 nameRow.Cells[ElementValueColumn] = new CellDiff {
@@ -241,8 +201,7 @@ namespace sRfa.Compare {
                 report.Rows.Add(nameRow);
             }
 
-            // Union over Values AND Associations keys: an association whose parameter carries no
-            // snapshotted value (hand-edited/older graphs) still gets a row instead of vanishing.
+            // Union over Values AND Associations keys, so an association with no snapshotted value still gets a row.
             List<string> paramOrder = UnionOrder(
                 (re?.Values?.Keys ?? Enumerable.Empty<string>())
                     .Concat(re?.Associations?.Keys ?? Enumerable.Empty<string>()),
@@ -256,9 +215,7 @@ namespace sRfa.Compare {
                 string? curAssoc = GetElementAssociation(ce, paramName);
                 if (refVal == null && curVal == null && refAssoc == null && curAssoc == null) continue;
 
-                // One-sided ELEMENTS keep the entry kind on every row. On MATCHED elements, a
-                // parameter present on only one side (no value AND no association on the other)
-                // is itself an add/remove, so that row gets the same full-row fill.
+                // One-sided elements keep the entry kind on every row; on matched elements, a parameter present on only one side is itself an add/remove.
                 bool onRef = refVal != null || refAssoc != null;
                 bool onCur = curVal != null || curAssoc != null;
                 RowChangeKind rowKind = entry.Kind != RowChangeKind.Unchanged ? entry.Kind
@@ -310,12 +267,7 @@ namespace sRfa.Compare {
             return entry;
         }
 
-        /// <summary>
-        /// Pair reference/current dimension snapshots and build a per-relation report. Match in two
-        /// passes — UniqueId first, then a Kind+endpoint-identity signature among the leftovers
-        /// (absorbs stable-reference drift). Reference order is preserved; current-only relations
-        /// append as Added.
-        /// </summary>
+        /// <summary>Pair reference/current dimension snapshots and build a per-relation report. Match by UniqueId first, then a Kind+endpoint-identity signature. Current-only relations append as Added.</summary>
         private static List<RelationDiffEntry> CompareRelations(
             List<DimensionSnapshot>? refDims, List<DimensionSnapshot>? curDims) {
             var curs = (curDims ?? new List<DimensionSnapshot>()).Where(d => d != null).ToList();
@@ -353,20 +305,7 @@ namespace sRfa.Compare {
             return pairs.Select(p => BuildRelationEntry(p.Key, p.Value)).ToList();
         }
 
-        /// <summary>
-        /// Match signature: Kind plus the sorted multiset of endpoint identities.
-        /// </summary>
-        /// <remarks>
-        /// The separators are control characters, and that is load-bearing: they cannot occur in a
-        /// Revit stable-reference string, element UniqueId or reference-type name, so no combination
-        /// of endpoint identities can forge another combination's signature. A printable separator
-        /// would not be safe, and an empty one is actively wrong — joining with "" makes
-        /// ["ab", "c"] and ["a", "bc"] produce the same signature, which would pair unrelated
-        /// relations in pass 2 of <see cref="CompareRelations"/>.
-        ///
-        /// See <see cref="KindSeparator"/> and <see cref="EndpointSeparator"/> for why they are
-        /// declared as casts from a number rather than written into the literal.
-        /// </remarks>
+        /// <summary>Match signature: Kind plus the sorted multiset of endpoint identities.</summary>
         private static string RelationSignature(DimensionSnapshot d) {
             IEnumerable<string> ids = (d.Endpoints ?? new List<RelationEndpoint>())
                 .Select(EndpointIdentity)
@@ -395,8 +334,7 @@ namespace sRfa.Compare {
                      : RowChangeKind.Unchanged
             };
 
-            // One-sided ENTRIES keep the entry kind on every row; matched entries use the Unchanged
-            // row kind and carry the signal at cell level (mirrors BuildElementEntry).
+            // One-sided entries keep the entry kind on every row; matched entries carry the signal at cell level.
             RowChangeKind rowKind = entry.Kind;
 
             var report = new FamilyDiffResult();
@@ -412,8 +350,7 @@ namespace sRfa.Compare {
             string? ceLocked = ce == null ? null : (ce.IsLocked ? "Yes" : "No");
             report.Rows.Add(FieldRow("Locked", rowKind, reLocked, ceLocked, StringCellKind(reLocked, ceLocked)));
 
-            // Value: when either side carries a numeric value or a display string. Equality is on the
-            // DOUBLE (with tolerance) when both sides have a value; otherwise ordinal on the display.
+            // Value: equality is on the double (with tolerance) when both sides have one; otherwise ordinal on the display.
             bool reHasValue = re != null && (re.Value.HasValue || !string.IsNullOrEmpty(re.ValueString));
             bool ceHasValue = ce != null && (ce.Value.HasValue || !string.IsNullOrEmpty(ce.ValueString));
             if (reHasValue || ceHasValue) {
@@ -448,9 +385,7 @@ namespace sRfa.Compare {
                 report.Rows.Add(FieldRow("Equal Constraint", rowKind, reEq, ceEq, StringCellKind(reEq, ceEq)));
             }
 
-            // Endpoints: pair by identity first (greedy in reference order), then leftovers
-            // index-wise. A pure reorder of identical endpoints yields no changed cell; a retarget
-            // reads old -> new. Number in reference order; current-only pairs appended.
+            // Endpoints: pair by identity first (greedy in reference order), then leftovers index-wise; current-only pairs appended.
             AddEndpointRows(report, rowKind, re, ce);
 
             report.HasChanges =
@@ -613,12 +548,7 @@ namespace sRfa.Compare {
             return GetDefinitionChanges(a, b).Count == 0;
         }
 
-        /// <summary>
-        /// Per-field diff of a parameter's definition/identity metadata: every field
-        /// <see cref="DefinitionEquals"/> compares, in the same order, so a caller can render
-        /// exactly what changed instead of a bare "DefinitionChanged" flag. Both arguments are
-        /// expected non-null; callers guarantee the parameter exists on both sides.
-        /// </summary>
+        /// <summary>Per-field diff of a parameter's definition/identity metadata, in the same order as <see cref="DefinitionEquals"/>. Both arguments are expected non-null.</summary>
         public static List<DefinitionFieldChange> GetDefinitionChanges(ParameterDef reference, ParameterDef current) {
             var changes = new List<DefinitionFieldChange>();
 

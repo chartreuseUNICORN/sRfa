@@ -5,9 +5,6 @@ namespace sRfa.Compare.Tests;
 /// <see cref="ParameterDiffRow"/>, <see cref="FamilyDiffEngine.GetDefinitionChanges"/>, and the
 /// resulting <see cref="FamilyDiffResult.ToDisplayText"/> rendering.
 /// </summary>
-/// <remarks>
-/// Migrated from FamilyDiff's <c>Tests.Unit\DiffEngine\DefinitionDetailTests.cs</c> (NUnit).
-/// </remarks>
 public class DefinitionDetailTests
 {
     private static ParameterDiffRow Row(FamilyDiffResult result, string name) =>

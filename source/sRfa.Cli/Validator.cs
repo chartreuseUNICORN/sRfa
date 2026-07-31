@@ -1,24 +1,6 @@
 namespace sRfa.Cli;
 
-/// <summary>
-/// Structural checks over a loaded <see cref="FamilyReference"/>.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>What "valid" means here.</b> docs/PLAN.md names a <c>validate</c> verb but does not define
-/// it, so the definition is this: the document parsed, it declares a schema this library knows,
-/// and its internal cross-references hold. That last part is the only interesting one — a family
-/// file is a small graph, and the failure worth catching is a type quoting a parameter that no
-/// longer has a definition, which no amount of JSON schema validation would find.
-/// </para>
-/// <para>
-/// <b>What it deliberately does not check.</b> Nothing here is a completeness requirement. A
-/// capture with no parameters, no types or no elements is valid — <c>GA_RefLoc_R22</c> and
-/// <c>GA_Target_R22</c> in the test goldens are real families with zero parameters. Absent data
-/// means "the capture did not record this", which the model documents as meaningful, so treating
-/// emptiness as an error would fail honest files.
-/// </para>
-/// </remarks>
+/// <summary>Structural checks over a loaded <see cref="FamilyReference"/>.</summary>
 internal static class Validator
 {
     public static List<string> Validate(FamilyReference family)
@@ -36,8 +18,7 @@ internal static class Validator
         if (string.IsNullOrWhiteSpace(family.FamilyName))
             problems.Add("familyName is missing or blank.");
 
-        // CapturedUtc must be UTC or the same family captured in two time zones serializes to
-        // different bytes - the exact failure the canonical format exists to prevent.
+        // A non-UTC CapturedUtc serializes with an offset instead of 'Z', breaking byte identity.
         if (family.CapturedUtc.HasValue && family.CapturedUtc.Value.Kind != DateTimeKind.Utc)
         {
             problems.Add(

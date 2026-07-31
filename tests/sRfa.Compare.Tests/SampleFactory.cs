@@ -4,17 +4,8 @@ namespace sRfa.Compare.Tests;
 
 /// <summary>
 /// Builders for representative <see cref="FamilyReference"/> graphs used across the diff-engine
-/// cases. Migrated from FamilyDiff's <c>Tests.Unit\DiffEngine\SampleFactory.cs</c> so the ported
-/// cases keep exercising the same shapes. ForgeTypeId strings mirror the real TypeId format but are
-/// opaque to the POCOs.
+/// cases. ForgeTypeId strings mirror the real TypeId format but are opaque to the POCOs.
 /// </summary>
-/// <remarks>
-/// Two deliberate changes from the original. <c>FamilyReference.CurrentSchemaVersion</c> became
-/// <see cref="SchemaVersions.Current"/>, and the numeric display strings are formatted with
-/// <see cref="CultureInfo.InvariantCulture"/> — the original used the ambient culture, which is
-/// harmless while every value is compared against another value formatted the same way, but makes
-/// the suite's behaviour depend on the machine running it.
-/// </remarks>
 internal static class SampleFactory
 {
     public const string LengthSpec = "autodesk.spec.aec:length-2.0.0";
@@ -57,10 +48,7 @@ internal static class SampleFactory
     public static ElementSnapshot Elem(string category, string name, string? uid = null) =>
         new ElementSnapshot { Category = category, Name = name, UniqueId = uid ?? category + ":" + name };
 
-    /// <summary>
-    /// A representative snapshot: 5 params (formula + null formula, shared + built-in origin,
-    /// all four value-slot kinds) across 3 types.
-    /// </summary>
+    /// <summary>Builds a representative snapshot: 5 params across 3 types.</summary>
     public static FamilyReference RepresentativeReference()
     {
         var reference = new FamilyReference
@@ -118,9 +106,7 @@ internal static class SampleFactory
         };
     }
 
-    /// <summary>
-    /// A minimal two-parameter / two-type snapshot the diff-engine cases mutate copy-wise.
-    /// </summary>
+    /// <summary>Builds a minimal two-parameter / two-type snapshot for copy-and-mutate cases.</summary>
     public static FamilyReference Baseline()
     {
         var reference = new FamilyReference
@@ -146,7 +132,7 @@ internal static class SampleFactory
         return reference;
     }
 
-    /// <summary>Deep-ish clone (independent object graph) so a case can mutate one side freely.</summary>
+    /// <summary>Deep-ish clone: an independent object graph so a case can mutate one side freely.</summary>
     public static FamilyReference Clone(FamilyReference src)
     {
         var copy = new FamilyReference

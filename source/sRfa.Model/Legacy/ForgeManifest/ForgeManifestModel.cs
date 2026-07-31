@@ -2,19 +2,7 @@ using System.Collections.Generic;
 
 namespace sRfa.Legacy.ForgeManifest;
 
-// The FamilyForge `family.json` 0.1.0 read model, ported verbatim from
-// RevitForge\platform\source\FamilyForge.Core\Models\. Files already exist on disk and in vault
-// commits, so this shape must keep loading forever (docs/VISION.md — "Readers are permissive,
-// writers are strict"). It is a READ model only: nothing writes 0.1.0 any more.
-//
-// Kept as records with `required`/`init` exactly as FamilyForge declared them, so the ported
-// determinism tests exercise the same types they always did. PolySharp backfills the language
-// support on netstandard2.0 at compile time only. Schema v1's own POCOs are mutable classes;
-// that difference is intentional and does not apply here.
-//
-// Deliberately NOT ported: FamilyDescriptor (a vault concept — which directory holds which
-// family, not a format concept), and TestRun / FamilyTestSuite / AssertionResult /
-// AssertionStatus (RfaTest owns the test-result vocabulary).
+// The FamilyForge `family.json` 0.1.0 read model. READ model only: nothing writes 0.1.0 any more.
 
 /// <summary>Root of a FamilyForge <c>family.json</c> manifest, schema 0.1.0.</summary>
 public sealed record FamilyMetadata
@@ -34,8 +22,7 @@ public sealed record FamilyMetadata
     public required IReadOnlyList<string> Warnings { get; init; }
 }
 
-/// <summary>A family parameter definition. <c>IsReporting</c> has no famref equivalent and is
-/// one of the fields schema v1 adopts from this model.</summary>
+/// <summary>A family parameter definition.</summary>
 public sealed record ParameterSpec
 {
     public required string Name { get; init; }
@@ -66,12 +53,7 @@ public sealed record FamilyParameterValue
     public int? ElementIdValue { get; init; }
 }
 
-/// <summary>
-/// A connector, flat. Note it carries no parameter associations, which is why schema v1 keeps
-/// FamilyDiff's ElementSnapshot shape for connectors and folds these fields in as values
-/// instead (docs/PLAN.md) — RfaTest's ConnectorParamAssociated requirement needs the
-/// association data this shape cannot express.
-/// </summary>
+/// <summary>A connector, flat. Carries no parameter associations.</summary>
 public sealed record ConnectorSpec
 {
     public required string Domain { get; init; }

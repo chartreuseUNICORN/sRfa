@@ -1,23 +1,11 @@
 namespace sRfa.Compare.Tests;
 
 /// <summary>
-/// Table-driven coverage for <see cref="FamilyDiffEngine.Compare"/>: the added/removed/changed
+/// Table-driven coverage for <see cref="FamilyDiffEngine.Compare"/>: added/removed/changed
 /// parameter and type detections, formula-first cell evaluation, and the summary text.
 /// </summary>
-/// <remarks>
-/// Migrated verbatim in substance from FamilyDiff's
-/// <c>Tests.Unit\DiffEngine\FamilyDiffEngineTests.cs</c> (NUnit) — same cases, same assertions,
-/// expressed in xunit + FluentAssertions.
-/// </remarks>
 public class FamilyDiffEngineTests
 {
-    /// <summary>
-    /// Throws rather than returning null when the row is absent. The original returned
-    /// <c>FirstOrDefault</c> and let a missing row fail as "expected Added, was null"; a throwing
-    /// lookup says which row is missing, and — more importantly — makes it impossible to write
-    /// <c>Row(r, "x")?.Kind.Should()...</c>, where the null-conditional would swallow the whole
-    /// assertion chain and leave the test silently vacuous.
-    /// </summary>
     private static ParameterDiffRow Row(FamilyDiffResult result, string name) =>
         result.Rows.FirstOrDefault(x => x.ParameterName == name)
         ?? throw new InvalidOperationException($"No diff row named '{name}'.");
