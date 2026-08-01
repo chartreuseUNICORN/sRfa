@@ -156,22 +156,8 @@ public class ElementSnapshot
     /// Document-scoped and volatile: stable across saves of one document, but not across a reload
     /// into a project, a version upgrade, or a rebuild from this record.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This is what makes a capture's references resolvable. An id-valued
-    /// <see cref="ParameterValue.AsElementId"/> — a nested instance's type, its host, an element's
-    /// design option — is a bare number that names some element in the same document; without this
-    /// field nothing in the file says <i>which</i> captured element that is, so the reference is a
-    /// dangling pointer and a retarget is indistinguishable from noise.
-    /// </para>
-    /// <para>
-    /// <b>Typed as a string to match <see cref="ParameterValue.AsElementId"/>, deliberately.</b>
-    /// Resolution is a lookup keyed by this field with an <c>AsElementId</c> for the key, so the two
-    /// must be the same type or every lookup carries a parse that can fail. It also sidesteps the
-    /// 2024 widening: <c>ElementId.Value</c> is 64-bit where <c>IntegerValue</c> was 32-bit, and the
-    /// string form is identical either way.
-    /// </para>
-    /// </remarks>
+    // String-typed to match ParameterValue.AsElementId, which is the lookup key that resolves an
+    // id-valued parameter back to a captured element. Same type both sides, so no parse can fail.
     public string? ElementId { get; set; }
 
     /// <summary>Parameter and pseudo-property values, keyed by display name.</summary>

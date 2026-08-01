@@ -383,13 +383,8 @@ namespace sRfa.Compare {
         /// reference-type. Structure: the target element's category and name plus the reference
         /// type.
         /// </summary>
-        /// <remarks>
-        /// Structure mode cannot use the stable reference even though it is the more precise
-        /// identity, and that is not an oversight: a stable-reference string is built out of element
-        /// ids, so it is exactly as document-scoped as the ids themselves and is fully rewritten by
-        /// a rebuild. ElementUniqueId is out for the same reason. What is left - what the endpoint
-        /// lands on, by name - is the part a rebuild reproduces.
-        /// </remarks>
+        // Structure mode cannot use the stable reference: it is built out of element ids, so it is
+        // as document-scoped as the ids and is rewritten by a rebuild. ElementUniqueId likewise.
         private static string EndpointIdentity(RelationEndpoint? ep, DiffContext ctx) {
             if (ep == null) return "";
             if (ctx.Mode == DiffMode.Structure)
@@ -681,23 +676,9 @@ namespace sRfa.Compare {
         /// Compare the ElementId slot of two values. Literal: ordinal on the raw number. Structure:
         /// resolve each id to the element it points at and compare that element's identity.
         /// </summary>
-        /// <remarks>
-        /// <para>
-        /// This is the method the whole ElementId capture exists to make possible. An id-valued
-        /// parameter - a nested instance's Type Id, an element's Host Id or Design Option - stores a
-        /// bare document-scoped number. Comparing those numbers literally reports a change every
-        /// time a family is rebuilt or reloaded, and comparing them not at all loses the retarget
-        /// that the number is the only evidence of. Resolving the number to the captured element it
-        /// names gives an identity that means the same thing in both documents.
-        /// </para>
-        /// <para>
-        /// The fallbacks are ordered by how much they can be trusted, and every one of them is
-        /// reachable in a real capture: not every id names an element the capture contains (a
-        /// material, a level, a symbol living outside the family document), and for those the
-        /// display string - which for an id-valued parameter is Revit's own
-        /// <c>AsValueString()</c> - is the best structural evidence available.
-        /// </para>
-        /// </remarks>
+        // Fallbacks are ordered by trust. Not every id names an element the capture contains (a
+        // material, a level, a symbol outside the family), and for those the display string is the
+        // best structural evidence available.
         private static bool ElementIdEquals(ParameterValue a, ParameterValue b, DiffContext ctx) {
             string? ra = a.AsElementId;
             string? rb = b.AsElementId;
@@ -744,19 +725,9 @@ namespace sRfa.Compare {
         /// Add a row for a document-scoped identity field, but only when both sides recorded one and
         /// the two actually differ.
         /// </summary>
-        /// <remarks>
-        /// <para>
-        /// Skipping the equal case keeps an unchanged UniqueId on every matched element from burying
-        /// the report.
-        /// </para>
-        /// <para>
-        /// Skipping the one-sided case is the schema's absence rule, not a convenience. A null here
-        /// means "this capture did not record the field", which is not the same claim as "the field
-        /// changed" — and treating it as a change would make every capture taken before ElementIds
-        /// existed report every one of its elements as modified when diffed against a current one.
-        /// A file that never made a claim cannot be said to disagree.
-        /// </para>
-        /// </remarks>
+        // A null means "this capture did not record the field", not "the field changed" - so a
+        // one-sided value is skipped, or every pre-ElementId capture would report every element
+        // as modified.
         private static void AddIdentityRow(
             FamilyDiffResult report, string name, string? refValue, string? curValue) {
             if (refValue == null || curValue == null) return;

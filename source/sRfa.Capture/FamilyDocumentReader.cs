@@ -276,31 +276,11 @@ public static class FamilyDocumentReader
     /// element, and so never appear in <c>GetOrderedParameters()</c>. Read explicitly by
     /// <see cref="ReadElementParameters"/> after the ordered pass.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Without these the capture has element ids but no edges between them: which type a nested
-    /// instance points at is the single most consequential thing a family diff can miss, and before
-    /// this list existed, repointing one produced a completely empty diff.
-    /// </para>
-    /// <para>
-    /// <b>Every member here is one the API reference pins to exactly one enum value for the observed
-    /// display name.</b> That bar excludes more than it admits, on purpose: a mis-guessed member
-    /// returns null from <c>get_Parameter</c>, which is indistinguishable from the parameter being
-    /// legitimately absent, so a wrong entry here would look exactly like success and quietly
-    /// capture nothing. Deliberately NOT included, and declared in <see cref="RecordCoverage"/>
-    /// instead — <c>Category</c> and <c>Design Option</c> (two same-named members each, and which
-    /// one an element answers to is not documented), <c>Family Name</c>, <c>Type Name</c> and
-    /// <c>Type</c> (likewise ambiguous, and the evidence suggests "Type" was never a parameter),
-    /// and <c>Area</c> (fourteen members share that display name).
-    /// </para>
-    /// <para>
-    /// The electrical connectors that started this — the ones missing System Classification where
-    /// HVAC connectors have it — are NOT fixed by this list, and cannot be: no BuiltInParameter
-    /// exposes System Classification for the electrical domain at all. Only the typed
-    /// <c>ConnectorElement.SystemClassification</c> property reaches it, which would have to be a
-    /// prefixed pseudo-value rather than a parameter. Also declared as an open gap.
-    /// </para>
-    /// </remarks>
+    // Only add a member the API reference pins to exactly one enum value for the display name. A
+    // mis-guessed member returns null from get_Parameter, which is indistinguishable from the
+    // parameter being legitimately absent - a wrong entry captures nothing and looks like success.
+    // Ambiguous names (Category, Design Option, Family Name, Type Name, Type, Area) are excluded
+    // and declared in RecordCoverage instead.
     private static readonly BuiltInParameter[] IdentityBuiltIns =
     {
         BuiltInParameter.SYMBOL_ID_PARAM,                                   // "Type Id"
