@@ -182,7 +182,16 @@ public class ElementDiffTests
         result.ElementDiffs.Should().HaveCount(1, "paired, not Removed+Added");
         ElementDiffEntry entry = Entry(result, "Steel");
         entry.Kind.Should().Be(RowChangeKind.Unchanged);
-        entry.Report.Rows.Single().Cells["Value"].Kind.Should().Be(CellChangeKind.Changed);
+        entry.Report.Rows.Single(r => r.ParameterName == "Transparency")
+            .Cells["Value"].Kind.Should().Be(CellChangeKind.Changed);
+
+        // Literal mode reports the recreation itself, not just its consequences: the pair only
+        // reached Category+Name matching BECAUSE the UniqueId changed, and that change is recorded
+        // in the capture, so leaving it unreported would be the silent half of a real edit.
+        entry.Report.Rows.Single(r => r.ParameterName == "Element UniqueId")
+            .Cells["Value"].Should().Match<CellDiff>(c =>
+                c.ReferenceValue == "uid-old" && c.CurrentValue == "uid-new" &&
+                c.Kind == CellChangeKind.Changed);
     }
 
     [Fact]

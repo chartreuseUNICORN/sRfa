@@ -51,11 +51,24 @@ internal static class SampleFactory
 
     public static ParameterValue Str(string v) => new ParameterValue { AsString = v, Display = v };
 
-    public static ParameterValue Eid(string id) => new ParameterValue { AsElementId = id, Display = id };
+    /// <summary>
+    /// An id-valued parameter value. <paramref name="display"/> defaults to the id itself, which is
+    /// what a capture records when Revit has no value string for the target; pass it explicitly to
+    /// model the usual case, where the display is the target's name ("Level 1").
+    /// </summary>
+    public static ParameterValue Eid(string id, string? display = null) =>
+        new ParameterValue { AsElementId = id, Display = display ?? id };
 
     /// <summary>Element snapshot builder.</summary>
-    public static ElementSnapshot Elem(string category, string name, string? uid = null) =>
-        new ElementSnapshot { Category = category, Name = name, UniqueId = uid ?? category + ":" + name };
+    public static ElementSnapshot Elem(
+        string category, string name, string? uid = null, string? elementId = null) =>
+        new ElementSnapshot
+        {
+            Category = category,
+            Name = name,
+            UniqueId = uid ?? category + ":" + name,
+            ElementId = elementId
+        };
 
     /// <summary>
     /// A representative snapshot: 5 params (formula + null formula, shared + built-in origin,

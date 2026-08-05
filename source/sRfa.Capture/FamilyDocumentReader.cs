@@ -308,6 +308,7 @@ public static class FamilyDocumentReader
                         ? "Connector " + index.ToString(CultureInfo.InvariantCulture)
                         : connector.Name,
                     UniqueId = connector.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(connector.Id)),
                 };
 
                 ReadElementParameters(connector, manager, snapshot, reference);
@@ -340,24 +341,92 @@ public static class FamilyDocumentReader
         Element element, FamilyManager manager, ElementSnapshot snapshot, FamilyReference reference)
     {
         foreach (Parameter parameter in element.GetOrderedParameters())
+            RecordParameter(parameter, manager, snapshot, reference, overwrite: true);
+
+        // Second pass: the identity built-ins GetOrderedParameters cannot reach. See
+        // IdentityBuiltIns for what is in the list and what is deliberately not.
+        foreach (BuiltInParameter builtIn in IdentityBuiltIns)
         {
-            try
-            {
-                string? name = parameter.Definition?.Name;
-                if (string.IsNullOrEmpty(name)) continue;
+            Parameter? parameter = SafeRead(() => element.get_Parameter(builtIn));
+            if (parameter == null) continue;
+            RecordParameter(parameter, manager, snapshot, reference, overwrite: false);
+        }
+    }
 
-                snapshot.Values[name!] = ReadElementValue(parameter);
+    /// <summary>
+    /// Built-in parameters that carry an element's identity references but have no UI slot on the
+    /// element, and so never appear in <c>GetOrderedParameters()</c>. Read explicitly by
+    /// <see cref="ReadElementParameters"/> after the ordered pass.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Without these the capture has element ids but no edges between them: which type a nested
+    /// instance points at is the single most consequential thing a family diff can miss, and before
+    /// this list existed, repointing one produced a completely empty diff.
+    /// </para>
+    /// <para>
+    /// <b>Every member here is one the API reference pins to exactly one enum value for the observed
+    /// display name.</b> That bar excludes more than it admits, on purpose: a mis-guessed member
+    /// returns null from <c>get_Parameter</c>, which is indistinguishable from the parameter being
+    /// legitimately absent, so a wrong entry here would look exactly like success and quietly
+    /// capture nothing. Deliberately NOT included, and declared in <see cref="RecordCoverage"/>
+    /// instead — <c>Category</c> and <c>Design Option</c> (two same-named members each, and which
+    /// one an element answers to is not documented), <c>Family Name</c>, <c>Type Name</c> and
+    /// <c>Type</c> (likewise ambiguous, and the evidence suggests "Type" was never a parameter),
+    /// and <c>Area</c> (fourteen members share that display name).
+    /// </para>
+    /// <para>
+    /// The electrical connectors that started this — the ones missing System Classification where
+    /// HVAC connectors have it — are NOT fixed by this list, and cannot be: no BuiltInParameter
+    /// exposes System Classification for the electrical domain at all. Only the typed
+    /// <c>ConnectorElement.SystemClassification</c> property reaches it, which would have to be a
+    /// prefixed pseudo-value rather than a parameter. Also declared as an open gap.
+    /// </para>
+    /// </remarks>
+    private static readonly BuiltInParameter[] IdentityBuiltIns =
+    {
+        BuiltInParameter.SYMBOL_ID_PARAM,                                   // "Type Id"
+        BuiltInParameter.HOST_ID_PARAM,                                     // "Host Id"
+        BuiltInParameter.ELEM_FAMILY_PARAM,                                 // "Family"
+        BuiltInParameter.ELEM_FAMILY_AND_TYPE_PARAM,                        // "Family and Type"
+        BuiltInParameter.RBS_DUCT_CONNECTOR_SYSTEM_CLASSIFICATION_PARAM,    // duct connectors
+        BuiltInParameter.RBS_PIPE_CONNECTOR_SYSTEM_CLASSIFICATION_PARAM,    // pipe connectors
+    };
 
-                FamilyParameter? associated = manager.GetAssociatedFamilyParameter(parameter);
-                string? associatedName = associated?.Definition?.Name;
-                if (!string.IsNullOrEmpty(associatedName))
-                    snapshot.Associations[name!] = associatedName!;
-            }
-            catch (Exception ex)
-            {
-                reference.Warnings.Add(
-                    $"Failed to read a parameter on '{snapshot.Name}': {ex.Message}");
-            }
+    /// <summary>
+    /// Record one parameter's value and any family-parameter association onto the snapshot.
+    /// </summary>
+    /// <param name="overwrite">
+    /// True for the ordered pass, which owns the snapshot's value keys. False for the identity pass,
+    /// which must never clobber a key that is already there: an existing key is either the same
+    /// parameter the ordered pass already read, or a caller's pseudo-value — and silently
+    /// overwriting a pseudo-value is exactly how "Visible" and "Subcategory" lost their data before
+    /// they were renamed (see this method's caller and the remarks on ReadForms).
+    /// </param>
+    private static void RecordParameter(
+        Parameter parameter, FamilyManager manager, ElementSnapshot snapshot,
+        FamilyReference reference, bool overwrite)
+    {
+        try
+        {
+            // The key is Revit's own definition name, never a display string assumed here. If a
+            // built-in in the list above turns out to be named something other than expected, the
+            // capture records the truth rather than a guess.
+            string? name = parameter.Definition?.Name;
+            if (string.IsNullOrEmpty(name)) return;
+            if (!overwrite && snapshot.Values.ContainsKey(name!)) return;
+
+            snapshot.Values[name!] = ReadElementValue(parameter);
+
+            FamilyParameter? associated = manager.GetAssociatedFamilyParameter(parameter);
+            string? associatedName = associated?.Definition?.Name;
+            if (!string.IsNullOrEmpty(associatedName))
+                snapshot.Associations[name!] = associatedName!;
+        }
+        catch (Exception ex)
+        {
+            reference.Warnings.Add(
+                $"Failed to read a parameter on '{snapshot.Name}': {ex.Message}");
         }
     }
 
@@ -407,6 +476,7 @@ public static class FamilyDocumentReader
                     Category = "Reference Plane",
                     Name = name,
                     UniqueId = element.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(element.Id)),
                 };
 
                 AddPoint(snapshot, "Bubble End", SafeRead(() => plane.BubbleEnd));
@@ -492,6 +562,7 @@ public static class FamilyDocumentReader
                         ? SafeRead(() => instance.Name)
                         : (familyName ?? "?") + " : " + (typeName ?? "?"),
                     UniqueId = element.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(element.Id)),
                 };
 
                 ReadElementParameters(element, manager, snapshot, reference);
@@ -563,6 +634,7 @@ public static class FamilyDocumentReader
                     // its line style, which is recorded separately below as a value.
                     Name = element.GetType().Name,
                     UniqueId = element.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(element.Id)),
                 };
 
                 AddString(snapshot, "Line Style", SafeRead(() => curveElement.LineStyle?.Name));
@@ -672,6 +744,11 @@ public static class FamilyDocumentReader
                     Name = SafeRead(() => child.Name),
                     // Category has an Id but no UniqueId; the built-in id is its stable identity.
                     UniqueId = SafeRead(() => ElementIdToLong(child.Id).ToString(CultureInfo.InvariantCulture)),
+                    // Deliberately the same value as UniqueId above. A subcategory is the one kind
+                    // here whose stable identity IS its id, and leaving this null to avoid the
+                    // duplication would punch a hole in the ElementId -> element index that
+                    // structure-mode reference resolution looks things up in.
+                    ElementId = SafeRead(() => ElementIdToString(child.Id)),
                 };
 
                 AddDouble(snapshot, "Line Weight Projection",
@@ -719,6 +796,7 @@ public static class FamilyDocumentReader
                 // only honest display name available.
                 Name = SafeRead(() => family.Name) is { Length: > 0 } named ? named : reference.FamilyName,
                 UniqueId = SafeRead(() => family.UniqueId),
+                ElementId = SafeRead(() => ElementIdToString(family.Id)),
             };
 
             AddString(snapshot, "Family Placement Type", SafeRead(() => family.FamilyPlacementType.ToString()));
@@ -782,6 +860,7 @@ public static class FamilyDocumentReader
                     Category = "Form",
                     Name = name,
                     UniqueId = element.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(element.Id)),
                 };
 
                 AddString(snapshot, "Form Type", element.GetType().Name);
@@ -844,6 +923,7 @@ public static class FamilyDocumentReader
                     Category = "Filled Region",
                     Name = SafeRead(() => element.Name),
                     UniqueId = element.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(element.Id)),
                 };
 
                 AddString(snapshot, "Is Masking", BoolString(SafeBool(() => region.IsMasking)));
@@ -898,6 +978,7 @@ public static class FamilyDocumentReader
                     Category = "Text Note",
                     Name = displayName,
                     UniqueId = element.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(element.Id)),
                 };
 
                 AddString(snapshot, "Text", text);
@@ -958,6 +1039,7 @@ public static class FamilyDocumentReader
                 var snapshot = new DimensionSnapshot
                 {
                     UniqueId = element.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(element.Id)),
                     SegmentCount = segmentCount ?? 0,
                     Value = value,
                     // Revit reports NumberOfSegments == 0 for a single-segment dimension as well as
@@ -1021,6 +1103,7 @@ public static class FamilyDocumentReader
                 StableReference = SafeRead(() => dimensionReference.ConvertToStableRepresentation(doc)),
                 ReferenceType = SafeRead(() => dimensionReference.ElementReferenceType.ToString()),
                 ElementUniqueId = SafeRead(() => target?.UniqueId),
+                ElementId = SafeRead(() => ElementIdToString(target?.Id)),
                 ElementName = SafeRead(() => target?.Name),
                 ElementCategory = SafeRead(() => target?.Category?.Name),
                 Anchor = target switch
@@ -1304,6 +1387,29 @@ public static class FamilyDocumentReader
             "Partial capture (sRfa.Capture): filled regions are recorded by identity, type and "
             + "boundary counts only. Their boundary curves are not captured, so a region listed "
             + "here cannot be rebuilt from this record.");
+        reference.Warnings.Add(
+            "Capture coverage (sRfa.Capture): every element, dimension and dimension endpoint "
+            + "records its Revit ElementId alongside its UniqueId. An ElementId is document-scoped "
+            + "and is NOT stable across a reload into a project, a version upgrade, or a rebuild "
+            + "from this record - compare it only within one document's lineage.");
+        reference.Warnings.Add(
+            "Capture coverage (sRfa.Capture): the identity built-in parameters Type Id, Host Id, "
+            + "Family, Family and Type, and duct/pipe connector System Classification ARE read, "
+            + "via explicit built-in lookups rather than GetOrderedParameters. An empty slot for "
+            + "one of those means the element does not carry it.");
+        reference.Warnings.Add(
+            "Partial capture (sRfa.Capture): the built-in identity parameters Category, Design "
+            + "Option, Family Name, Type Name, Type and Area are NOT read. GetOrderedParameters "
+            + "omits them and each one's display name maps to more than one BuiltInParameter "
+            + "member, so reading them would mean guessing which - and a wrong guess returns null, "
+            + "which is indistinguishable from an absent parameter. An absent key for any of those "
+            + "is therefore unknown, not 'the element has none'.");
+        reference.Warnings.Add(
+            "Partial capture (sRfa.Capture): System Classification is NOT read for electrical "
+            + "connectors, only for duct and pipe connectors. No BuiltInParameter exposes it in the "
+            + "electrical domain; only the typed ConnectorElement.SystemClassification property "
+            + "reaches it. An electrical connector with no System Classification key here has not "
+            + "been shown to lack one.");
     }
 
     /// <summary>

@@ -192,9 +192,14 @@ public class CanonicalCaptureTests
     /// What remains genuinely unread has shrunk to materials and images; forms and filled regions
     /// are read but only partially - identity and a few properties, not their geometry - and each
     /// says exactly what it left out. So a reader that fills a collection must also say it filled
-    /// it, and a reader that reads something incompletely must say what is missing. This test is the
-    /// guard: it requires every non-"ARE read" warning to say "Partial capture", and it fails the
-    /// moment a warning claims a collection is empty when phase 3 made that collection a fact.
+    /// it, and a reader that reads something incompletely must say what is missing.
+    /// </para>
+    /// <para>
+    /// Element ids added a third kind of warning that is neither. The ids <i>are</i> read, so it is
+    /// not a "Partial capture"; but an ElementId is document-scoped, so declaring it read without
+    /// declaring it unstable would invite exactly the wrong comparison across a reload or a rebuild.
+    /// A caveat on something fully read is its own category, and the count here is what stops a
+    /// future warning from being dropped into the file without a matching claim about what it means.
     /// </para>
     /// </remarks>
     [Fact]
@@ -202,17 +207,39 @@ public class CanonicalCaptureTests
     {
         var captured = Read();
 
-        captured.Warnings.Should().HaveCount(4);
+        captured.Warnings.Should().HaveCount(8);
 
-        captured.Warnings.Should().ContainSingle(w => w.Contains("ARE read"))
-            .Which.Should().Contain("dimensions and alignments").And.Contain("size lookup tables");
+        // Two warnings now claim coverage rather than one, so neither can be selected by being the
+        // only "ARE read" any more. Each is picked by what it actually declares - which is stricter
+        // than ContainSingle was, because a warning that stopped naming its subject would now fail
+        // here instead of quietly satisfying the count.
+        captured.Warnings.Should()
+            .ContainSingle(w => w.Contains("ARE read") && w.Contains("dimensions and alignments"))
+            .Which.Should().Contain("size lookup tables");
 
-        captured.Warnings.Where(w => w.Contains("Partial capture")).Should().HaveCount(3);
+        captured.Warnings.Should()
+            .ContainSingle(w => w.Contains("ARE read") && w.Contains("explicit built-in lookups"))
+            .Which.Should().Contain("Type Id").And.Contain("Host Id");
+
+        captured.Warnings.Should().Contain(w => w.Contains("records its Revit ElementId"),
+            "an ElementId is document-scoped, so the capture has to say it is not portable rather "
+            + "than leave a reader to assume a number that looks stable actually is");
+
+        captured.Warnings.Where(w => w.Contains("Partial capture")).Should().HaveCount(5);
         captured.Warnings.Should().Contain(w => w.Contains("materials and images were not read"));
         captured.Warnings.Should().Contain(
             w => w.Contains("geometry forms are recorded by identity, subcategory"));
         captured.Warnings.Should().Contain(
             w => w.Contains("filled regions are recorded by identity, type and boundary counts"));
+
+        // The two refusals. Both name a parameter the reader could have guessed an enum member for
+        // and deliberately did not, because a wrong guess returns null - and a null is
+        // indistinguishable from an absent parameter, which would turn a silent miss into apparent
+        // success. Declaring them is what keeps those keys "unknown" rather than "none".
+        captured.Warnings.Should().Contain(
+            w => w.Contains("Category, Design Option, Family Name, Type Name, Type and Area are NOT read"));
+        captured.Warnings.Should().Contain(
+            w => w.Contains("System Classification is NOT read for electrical connectors"));
 
         // The populated collections are now facts about the family, and the coverage warning is
         // what licenses reading them that way.
@@ -380,7 +407,11 @@ public class CanonicalCaptureTests
             .ContainSingle(e => e.Category == "Family Settings").Which;
 
         settings.Name.Should().Be("ME_SingleDuctTerminalUnit_R24");
-        settings.Values.Should().HaveCount(17);
+
+        // 17 document-level flags, plus the three identity built-ins the second pass recovers.
+        // Type Id, Family and Family and Type resolve on every element rather than only on nested
+        // instances, so they land on this one too - measured, not assumed.
+        settings.Values.Should().HaveCount(20);
 
         settings.Values["Family Placement Type"].AsString.Should().Be("OneLevelBased");
 

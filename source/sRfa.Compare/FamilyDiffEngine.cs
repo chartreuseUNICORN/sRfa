@@ -52,10 +52,30 @@ namespace sRfa.Compare {
         /// Compare <paramref name="reference"/> against <paramref name="current"/> and report the
         /// added/removed/changed parameters, types, and per-cell value changes.
         /// </summary>
-        public static FamilyDiffResult Compare(FamilyReference reference, FamilyReference current) {
+        /// <remarks>
+        /// Compares literally — see <see cref="DiffMode.Literal"/>. This overload keeps the exact
+        /// signature and behaviour it has always had, so every existing caller is unaffected by the
+        /// introduction of modes.
+        /// </remarks>
+        public static FamilyDiffResult Compare(FamilyReference reference, FamilyReference current) =>
+            Compare(reference, current, DiffMode.Literal);
+
+        /// <summary>
+        /// Compare <paramref name="reference"/> against <paramref name="current"/> under an explicit
+        /// <paramref name="mode"/>, and report the added/removed/changed parameters, types, and
+        /// per-cell value changes.
+        /// </summary>
+        /// <remarks>
+        /// Mode selection belongs here rather than in any caller: the choice changes how elements
+        /// and relations are <i>paired</i>, not just how their cells are rendered, so a caller
+        /// cannot implement it by post-filtering the result.
+        /// </remarks>
+        public static FamilyDiffResult Compare(
+            FamilyReference reference, FamilyReference current, DiffMode mode) {
             if (reference == null) throw new ArgumentNullException(nameof(reference));
             if (current == null) throw new ArgumentNullException(nameof(current));
 
+            var context = DiffContext.Build(reference, current, mode);
             var result = new FamilyDiffResult();
 
             // --- type-name universe (reference order first, then current-only) ---
@@ -118,7 +138,7 @@ namespace sRfa.Compare {
                     if (refVal != null && curVal != null) {
                         bool equal = formulaDriven
                             ? string.Equals(refFormula, curFormula, StringComparison.Ordinal)
-                            : ValueEquals(refVal, curVal);
+                            : ValueEquals(refVal, curVal, context);
                         kind = equal ? CellChangeKind.Unchanged : CellChangeKind.Changed;
                     }
                     else if (curVal != null)
@@ -155,10 +175,10 @@ namespace sRfa.Compare {
             }
 
             // --- element-level diffs (materials, images, nested families, connectors) ---
-            result.ElementDiffs = CompareElements(reference.Elements, current.Elements);
+            result.ElementDiffs = CompareElements(reference.Elements, current.Elements, context);
 
             // --- relation-level diffs (dimension/alignment constraints) ---
-            result.RelationDiffs = CompareRelations(reference.Dimensions, current.Dimensions);
+            result.RelationDiffs = CompareRelations(reference.Dimensions, current.Dimensions, context);
 
             result.HasChanges =
                 result.AddedTypes.Count > 0 ||
@@ -178,13 +198,38 @@ namespace sRfa.Compare {
         /// append as Added.
         /// </summary>
         private static List<ElementDiffEntry> CompareElements(
-            List<ElementSnapshot>? refElements, List<ElementSnapshot>? curElements) {
+            List<ElementSnapshot>? refElements, List<ElementSnapshot>? curElements, DiffContext ctx) {
             var refs = (refElements ?? new List<ElementSnapshot>()).Where(e => e != null).ToList();
             var curs = (curElements ?? new List<ElementSnapshot>()).Where(e => e != null).ToList();
 
             var matchedCur = new HashSet<ElementSnapshot>();
             var pairs = new List<KeyValuePair<ElementSnapshot?, ElementSnapshot?>>();
             var unmatchedRefs = new List<ElementSnapshot>();
+
+            if (ctx.Mode == DiffMode.Structure) {
+                // Structure mode never consults UniqueId: in a document rebuilt from a capture every
+                // one of them is fresh, so a UniqueId pass would match nothing and the whole family
+                // would read as removed-and-added. Category+Name is the identity that survives.
+                //
+                // Duplicate keys - several unnamed reference planes, several connectors sharing a
+                // name - pair INDEX-WISE, because the match is greedy in reference order over the
+                // still-unmatched current elements: the nth reference element with a key takes the
+                // nth current element with that key. That is the same shape AddEndpointRows uses for
+                // its leftovers, and it is reproducible because the capture writer emits both lists
+                // in a deterministic order. It is correct by order rather than by identity, so a
+                // family that genuinely reorders same-named siblings will mispair them here; literal
+                // mode remains the ground truth for that case.
+                foreach (ElementSnapshot re in refs) {
+                    ElementSnapshot ce = curs.FirstOrDefault(c => !matchedCur.Contains(c) &&
+                        StructuralKeyEquals(c, re));
+                    if (ce != null) matchedCur.Add(ce);
+                    pairs.Add(new KeyValuePair<ElementSnapshot?, ElementSnapshot?>(re, ce));
+                }
+                foreach (ElementSnapshot ce in curs.Where(c => !matchedCur.Contains(c)))
+                    pairs.Add(new KeyValuePair<ElementSnapshot?, ElementSnapshot?>(null, ce));
+
+                return pairs.Select(p => BuildElementEntry(p.Key, p.Value, ctx)).ToList();
+            }
 
             // Pass 1: UniqueId identity (survives renames).
             foreach (ElementSnapshot re in refs) {
@@ -203,19 +248,30 @@ namespace sRfa.Compare {
             // Pass 2: Category+Name among the leftovers; anything still unmatched is Removed/Added.
             foreach (ElementSnapshot re in unmatchedRefs) {
                 ElementSnapshot ce = curs.FirstOrDefault(c => !matchedCur.Contains(c) &&
-                    string.Equals(c.Category, re.Category, StringComparison.Ordinal) &&
-                    string.Equals(c.Name, re.Name, StringComparison.Ordinal));
+                    StructuralKeyEquals(c, re));
                 if (ce != null) matchedCur.Add(ce);
                 pairs.Add(new KeyValuePair<ElementSnapshot?, ElementSnapshot?>(re, ce));
             }
             foreach (ElementSnapshot ce in curs.Where(c => !matchedCur.Contains(c)))
                 pairs.Add(new KeyValuePair<ElementSnapshot?, ElementSnapshot?>(null, ce));
 
-            return pairs.Select(p => BuildElementEntry(p.Key, p.Value)).ToList();
+            return pairs.Select(p => BuildElementEntry(p.Key, p.Value, ctx)).ToList();
+        }
+
+        /// <summary>
+        /// The identity that survives a rebuild: coverage category plus display name, ordinal.
+        /// Shared by structure-mode element pairing and structure-mode id resolution so the two
+        /// cannot disagree about what "the same element" means.
+        /// </summary>
+        private static bool StructuralKeyEquals(ElementSnapshot? a, ElementSnapshot? b) {
+            if (a == null || b == null) return false;
+            return string.Equals(a.Category, b.Category, StringComparison.Ordinal)
+                && string.Equals(a.Name, b.Name, StringComparison.Ordinal);
         }
 
         /// <summary>Build one element's diff entry; either side (but not both) may be null.</summary>
-        private static ElementDiffEntry BuildElementEntry(ElementSnapshot? re, ElementSnapshot? ce) {
+        private static ElementDiffEntry BuildElementEntry(
+            ElementSnapshot? re, ElementSnapshot? ce, DiffContext ctx) {
             ElementSnapshot identity = (ce ?? re)!;
             var entry = new ElementDiffEntry {
                 Category = identity.Category,
@@ -240,6 +296,18 @@ namespace sRfa.Compare {
                 };
                 report.Rows.Add(nameRow);
             }
+
+            // Document-scoped identity, literal mode only. Neither field lives in Values, so without
+            // these rows a drifted ElementId or UniqueId would be recorded in the capture and
+            // reported by nothing - and "diff every recorded aspect" is the whole definition of
+            // literal mode. A UniqueId row can only appear on a pair matched by Category+Name in
+            // pass 2, where it carries real meaning: the element was deleted and recreated.
+            // Structure mode suppresses both by design; that drift is exactly what it normalizes.
+            if (ctx.Mode == DiffMode.Literal && re != null && ce != null) {
+                AddIdentityRow(report, "Element Id", re.ElementId, ce.ElementId);
+                AddIdentityRow(report, "Element UniqueId", re.UniqueId, ce.UniqueId);
+            }
+
 
             // Union over Values AND Associations keys: an association whose parameter carries no
             // snapshotted value (hand-edited/older graphs) still gets a row instead of vanishing.
@@ -270,7 +338,7 @@ namespace sRfa.Compare {
                 if (refVal != null || curVal != null) {
                     CellChangeKind kind;
                     if (refVal != null && curVal != null)
-                        kind = ValueEquals(refVal, curVal) ? CellChangeKind.Unchanged : CellChangeKind.Changed;
+                        kind = ValueEquals(refVal, curVal, ctx) ? CellChangeKind.Unchanged : CellChangeKind.Changed;
                     else if (curVal != null)
                         kind = CellChangeKind.Added;
                     else
@@ -317,7 +385,7 @@ namespace sRfa.Compare {
         /// append as Added.
         /// </summary>
         private static List<RelationDiffEntry> CompareRelations(
-            List<DimensionSnapshot>? refDims, List<DimensionSnapshot>? curDims) {
+            List<DimensionSnapshot>? refDims, List<DimensionSnapshot>? curDims, DiffContext ctx) {
             var curs = (curDims ?? new List<DimensionSnapshot>()).Where(d => d != null).ToList();
             var refs = (refDims ?? new List<DimensionSnapshot>()).Where(d => d != null).ToList();
 
@@ -325,32 +393,38 @@ namespace sRfa.Compare {
             var pairs = new List<KeyValuePair<DimensionSnapshot?, DimensionSnapshot?>>();
             var unmatchedRefs = new List<DimensionSnapshot>();
 
-            // Pass 1: UniqueId identity (survives stable-reference drift).
-            foreach (DimensionSnapshot re in refs) {
-                DimensionSnapshot? ce = string.IsNullOrEmpty(re.UniqueId)
-                    ? null
-                    : curs.FirstOrDefault(c => !matchedCur.Contains(c) &&
-                        string.Equals(c.UniqueId, re.UniqueId, StringComparison.Ordinal));
-                if (ce != null) {
-                    matchedCur.Add(ce);
-                    pairs.Add(new KeyValuePair<DimensionSnapshot?, DimensionSnapshot?>(re, ce));
-                } else {
-                    unmatchedRefs.Add(re);
+            // Pass 1: UniqueId identity (survives stable-reference drift). Structure mode skips
+            // straight to the signature pass - the signature is already built from endpoint
+            // identity, which structure mode has made portable, so pass 2 alone does the whole job.
+            if (ctx.Mode == DiffMode.Structure) {
+                unmatchedRefs.AddRange(refs);
+            } else {
+                foreach (DimensionSnapshot re in refs) {
+                    DimensionSnapshot? ce = string.IsNullOrEmpty(re.UniqueId)
+                        ? null
+                        : curs.FirstOrDefault(c => !matchedCur.Contains(c) &&
+                            string.Equals(c.UniqueId, re.UniqueId, StringComparison.Ordinal));
+                    if (ce != null) {
+                        matchedCur.Add(ce);
+                        pairs.Add(new KeyValuePair<DimensionSnapshot?, DimensionSnapshot?>(re, ce));
+                    } else {
+                        unmatchedRefs.Add(re);
+                    }
                 }
             }
 
             // Pass 2: signature = Kind + sorted endpoint-identity multiset, among the leftovers.
             foreach (DimensionSnapshot re in unmatchedRefs) {
-                string reSig = RelationSignature(re);
+                string reSig = RelationSignature(re, ctx);
                 DimensionSnapshot ce = curs.FirstOrDefault(c => !matchedCur.Contains(c) &&
-                    string.Equals(RelationSignature(c), reSig, StringComparison.Ordinal));
+                    string.Equals(RelationSignature(c, ctx), reSig, StringComparison.Ordinal));
                 if (ce != null) matchedCur.Add(ce);
                 pairs.Add(new KeyValuePair<DimensionSnapshot?, DimensionSnapshot?>(re, ce));
             }
             foreach (DimensionSnapshot ce in curs.Where(c => !matchedCur.Contains(c)))
                 pairs.Add(new KeyValuePair<DimensionSnapshot?, DimensionSnapshot?>(null, ce));
 
-            return pairs.Select(p => BuildRelationEntry(p.Key, p.Value)).ToList();
+            return pairs.Select(p => BuildRelationEntry(p.Key, p.Value, ctx)).ToList();
         }
 
         /// <summary>
@@ -367,22 +441,37 @@ namespace sRfa.Compare {
         /// See <see cref="KindSeparator"/> and <see cref="EndpointSeparator"/> for why they are
         /// declared as casts from a number rather than written into the literal.
         /// </remarks>
-        private static string RelationSignature(DimensionSnapshot d) {
+        private static string RelationSignature(DimensionSnapshot d, DiffContext ctx) {
             IEnumerable<string> ids = (d.Endpoints ?? new List<RelationEndpoint>())
-                .Select(EndpointIdentity)
+                .Select(ep => EndpointIdentity(ep, ctx))
                 .OrderBy(s => s, StringComparer.Ordinal);
             return (d.Kind ?? "") + KindSeparator + string.Join(EndpointSeparator, ids);
         }
 
-        /// <summary>Endpoint identity: stable reference when present, else element-uid + reference-type.</summary>
-        private static string EndpointIdentity(RelationEndpoint? ep) {
+        /// <summary>
+        /// Endpoint identity. Literal: stable reference when present, else element-uid +
+        /// reference-type. Structure: the target element's category and name plus the reference
+        /// type.
+        /// </summary>
+        /// <remarks>
+        /// Structure mode cannot use the stable reference even though it is the more precise
+        /// identity, and that is not an oversight: a stable-reference string is built out of element
+        /// ids, so it is exactly as document-scoped as the ids themselves and is fully rewritten by
+        /// a rebuild. ElementUniqueId is out for the same reason. What is left - what the endpoint
+        /// lands on, by name - is the part a rebuild reproduces.
+        /// </remarks>
+        private static string EndpointIdentity(RelationEndpoint? ep, DiffContext ctx) {
             if (ep == null) return "";
+            if (ctx.Mode == DiffMode.Structure)
+                return (ep.ElementCategory ?? "") + "|" + (ep.ElementName ?? "")
+                    + "|" + (ep.ReferenceType ?? "");
             if (!string.IsNullOrEmpty(ep.StableReference)) return ep.StableReference!;
             return (ep.ElementUniqueId ?? "") + "|" + (ep.ReferenceType ?? "");
         }
 
         /// <summary>Build one relation's diff entry; either side (but not both) may be null.</summary>
-        private static RelationDiffEntry BuildRelationEntry(DimensionSnapshot? re, DimensionSnapshot? ce) {
+        private static RelationDiffEntry BuildRelationEntry(
+            DimensionSnapshot? re, DimensionSnapshot? ce, DiffContext ctx) {
             DimensionSnapshot identity = (ce ?? re)!;
             var entry = new RelationDiffEntry {
                 Category = identity.Kind,
@@ -451,7 +540,7 @@ namespace sRfa.Compare {
             // Endpoints: pair by identity first (greedy in reference order), then leftovers
             // index-wise. A pure reorder of identical endpoints yields no changed cell; a retarget
             // reads old -> new. Number in reference order; current-only pairs appended.
-            AddEndpointRows(report, rowKind, re, ce);
+            AddEndpointRows(report, rowKind, re, ce, ctx);
 
             report.HasChanges =
                 report.Rows.Any(r => r.Kind != RowChangeKind.Unchanged) ||
@@ -461,7 +550,8 @@ namespace sRfa.Compare {
         }
 
         private static void AddEndpointRows(
-            FamilyDiffResult report, RowChangeKind rowKind, DimensionSnapshot? re, DimensionSnapshot? ce) {
+            FamilyDiffResult report, RowChangeKind rowKind,
+            DimensionSnapshot? re, DimensionSnapshot? ce, DiffContext ctx) {
             List<RelationEndpoint> reEps = (re?.Endpoints ?? new List<RelationEndpoint>())
                 .Where(e => e != null).ToList();
             List<RelationEndpoint> ceEps = (ce?.Endpoints ?? new List<RelationEndpoint>())
@@ -473,9 +563,9 @@ namespace sRfa.Compare {
 
             // Pass 1: identity match, greedy in reference order.
             foreach (RelationEndpoint rep in reEps) {
-                string id = EndpointIdentity(rep);
+                string id = EndpointIdentity(rep, ctx);
                 RelationEndpoint match = ceEps.FirstOrDefault(c => !matchedCe.Contains(c) &&
-                    string.Equals(EndpointIdentity(c), id, StringComparison.Ordinal));
+                    string.Equals(EndpointIdentity(c, ctx), id, StringComparison.Ordinal));
                 if (match != null) {
                     matchedCe.Add(match);
                     pairOf[rep] = match;
@@ -498,19 +588,20 @@ namespace sRfa.Compare {
             int n = 1;
             foreach (RelationEndpoint rep in reEps) {
                 pairOf.TryGetValue(rep, out RelationEndpoint? cep);
-                report.Rows.Add(EndpointRow(n++, rowKind, rep, cep));
+                report.Rows.Add(EndpointRow(n++, rowKind, rep, cep, ctx));
             }
             foreach (RelationEndpoint cep in ceEps.Where(c => !matchedCe.Contains(c)))
-                report.Rows.Add(EndpointRow(n++, rowKind, null, cep));
+                report.Rows.Add(EndpointRow(n++, rowKind, null, cep, ctx));
         }
 
         private static ParameterDiffRow EndpointRow(
-            int n, RowChangeKind rowKind, RelationEndpoint? re, RelationEndpoint? ce) {
+            int n, RowChangeKind rowKind, RelationEndpoint? re, RelationEndpoint? ce, DiffContext ctx) {
             string? reDisp = EndpointDisplay(re);
             string? ceDisp = EndpointDisplay(ce);
             CellChangeKind kind;
             if (re != null && ce != null) {
-                bool same = string.Equals(EndpointIdentity(re), EndpointIdentity(ce), StringComparison.Ordinal)
+                bool same = string.Equals(
+                        EndpointIdentity(re, ctx), EndpointIdentity(ce, ctx), StringComparison.Ordinal)
                     && string.Equals(reDisp, ceDisp, StringComparison.Ordinal);
                 kind = same ? CellChangeKind.Unchanged : CellChangeKind.Changed;
             } else if (ce != null) {
@@ -657,17 +748,185 @@ namespace sRfa.Compare {
             }
         }
 
-        private static bool ValueEquals(ParameterValue a, ParameterValue b) {
+        private static bool ValueEquals(ParameterValue a, ParameterValue b, DiffContext ctx) {
             return NullableDoubleEquals(a.AsDouble, b.AsDouble)
                 && a.AsInteger == b.AsInteger
                 && string.Equals(a.AsString, b.AsString, StringComparison.Ordinal)
-                && string.Equals(a.AsElementId, b.AsElementId, StringComparison.Ordinal);
+                && ElementIdEquals(a, b, ctx);
+        }
+
+        /// <summary>
+        /// Compare the ElementId slot of two values. Literal: ordinal on the raw number. Structure:
+        /// resolve each id to the element it points at and compare that element's identity.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// This is the method the whole ElementId capture exists to make possible. An id-valued
+        /// parameter - a nested instance's Type Id, an element's Host Id or Design Option - stores a
+        /// bare document-scoped number. Comparing those numbers literally reports a change every
+        /// time a family is rebuilt or reloaded, and comparing them not at all loses the retarget
+        /// that the number is the only evidence of. Resolving the number to the captured element it
+        /// names gives an identity that means the same thing in both documents.
+        /// </para>
+        /// <para>
+        /// The fallbacks are ordered by how much they can be trusted, and every one of them is
+        /// reachable in a real capture: not every id names an element the capture contains (a
+        /// material, a level, a symbol living outside the family document), and for those the
+        /// display string is the best structural evidence available - but only when there IS one.
+        /// <c>FamilyDocumentReader.ReadElementValue</c> uses Revit's <c>AsValueString()</c> when it
+        /// is non-empty and otherwise echoes the raw id into the display, so a display that equals
+        /// its own id is not evidence at all. See <see cref="IsIdEcho"/>.
+        /// </para>
+        /// </remarks>
+        private static bool ElementIdEquals(ParameterValue a, ParameterValue b, DiffContext ctx) {
+            string? ra = a.AsElementId;
+            string? rb = b.AsElementId;
+
+            if (ctx.Mode == DiffMode.Literal)
+                return string.Equals(ra, rb, StringComparison.Ordinal);
+
+            // Neither side is an id-valued parameter at all.
+            if (ra == null && rb == null) return true;
+            if (ra == null || rb == null) return false;
+
+            // NOTE: there is deliberately no "the two id strings are equal, so return true"
+            // shortcut here, tempting as it looks. Equal ids do NOT imply equal targets in the case
+            // this mode exists for: a rebuild reassigns ids, so the same number routinely names a
+            // different element on each side. Short-circuiting on it made a genuine retarget
+            // invisible whenever the old and new ids happened to collide - a false negative in
+            // precisely the mode whose job is to catch retargets. Resolve first, always.
+
+            // Ids at or below zero are not document-scoped and so are never drift: -1 is
+            // InvalidElementId ("no host", "no design option") and the negatives below it are
+            // built-in category and parameter ids, identical in every document. They mean the same
+            // thing everywhere, so they are compared as written.
+            if (IsStableId(ra) || IsStableId(rb))
+                return string.Equals(ra, rb, StringComparison.Ordinal);
+
+            ElementSnapshot? ta = ctx.ResolveReference(ra);
+            ElementSnapshot? tb = ctx.ResolveCurrent(rb);
+            if (ta != null && tb != null) return StructuralKeyEquals(ta, tb);
+
+            // Unresolvable on at least one side - the target is not among the captured elements, so
+            // the display is the only evidence left. When BOTH displays are bare id echoes there is
+            // no evidence: comparing them is the raw-number comparison this mode exists to avoid,
+            // and the difference between them is renumbering, which is precisely what a display was
+            // supposed to see past. Type Id is exactly that case in every real capture - the reader
+            // emits no FamilySymbol snapshot, so it resolves on neither side, and Revit returns no
+            // value string for it - and comparing those echoes reported every nested instance of a
+            // rebuilt family as changed.
+            //
+            // One echo and one real display still falls through: a side that names its target is
+            // evidence, and disagreeing with a side that cannot is a difference worth reporting.
+            if (IsIdEcho(a, ra) && IsIdEcho(b, rb)) return true;
+
+            return string.Equals(a.Display, b.Display, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Whether a value's display says nothing beyond the id itself - either no display was
+        /// recorded, or the reader echoed the raw number because Revit had no value string for the
+        /// target. Such a display cannot say WHAT the id names, so neither its agreement nor its
+        /// disagreement carries structural meaning.
+        /// </summary>
+        private static bool IsIdEcho(ParameterValue value, string id) =>
+            value.Display == null || string.Equals(value.Display, id, StringComparison.Ordinal);
+
+        /// <summary>
+        /// Whether an id is document-independent: <c>InvalidElementId</c> (-1) or a built-in
+        /// category/parameter id, all of which are negative and identical across documents. A value
+        /// that is not an integer at all is not treated as stable — it goes on to be resolved.
+        /// </summary>
+        private static bool IsStableId(string id) =>
+            long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long value)
+            && value <= 0;
+
+        /// <summary>
+        /// Add a row for a document-scoped identity field, but only when both sides recorded one and
+        /// the two actually differ.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Skipping the equal case keeps an unchanged UniqueId on every matched element from burying
+        /// the report.
+        /// </para>
+        /// <para>
+        /// Skipping the one-sided case is the schema's absence rule, not a convenience. A null here
+        /// means "this capture did not record the field", which is not the same claim as "the field
+        /// changed" — and treating it as a change would make every capture taken before ElementIds
+        /// existed report every one of its elements as modified when diffed against a current one.
+        /// A file that never made a claim cannot be said to disagree.
+        /// </para>
+        /// </remarks>
+        private static void AddIdentityRow(
+            FamilyDiffResult report, string name, string? refValue, string? curValue) {
+            if (refValue == null || curValue == null) return;
+            if (string.Equals(refValue, curValue, StringComparison.Ordinal)) return;
+            report.Rows.Add(FieldRow(
+                name, RowChangeKind.Unchanged, refValue, curValue, StringCellKind(refValue, curValue)));
         }
 
         private static bool NullableDoubleEquals(double? a, double? b) {
             if (!a.HasValue && !b.HasValue) return true;
             if (a.HasValue != b.HasValue) return false;
             return Math.Abs(a!.Value - b!.Value) <= DoubleTolerance;
+        }
+
+        /// <summary>
+        /// The mode, plus the per-side ElementId → element lookup that structure mode resolves
+        /// references through. Built once per <see cref="Compare(FamilyReference, FamilyReference, DiffMode)"/>
+        /// call rather than per cell, because an id-valued parameter on every element of a large
+        /// family would otherwise rescan the element list once per comparison.
+        /// </summary>
+        private sealed class DiffContext {
+            private readonly Dictionary<string, ElementSnapshot> _referenceById;
+            private readonly Dictionary<string, ElementSnapshot> _currentById;
+
+            private DiffContext(
+                DiffMode mode,
+                Dictionary<string, ElementSnapshot> referenceById,
+                Dictionary<string, ElementSnapshot> currentById) {
+                Mode = mode;
+                _referenceById = referenceById;
+                _currentById = currentById;
+            }
+
+            public DiffMode Mode { get; }
+
+            public static DiffContext Build(
+                FamilyReference reference, FamilyReference current, DiffMode mode) {
+                // Literal mode never resolves an id, so building the indexes would be pure waste on
+                // the overwhelmingly common path.
+                if (mode == DiffMode.Literal)
+                    return new DiffContext(mode, Empty(), Empty());
+
+                return new DiffContext(mode, IndexById(reference.Elements), IndexById(current.Elements));
+            }
+
+            public ElementSnapshot? ResolveReference(string id) => Lookup(_referenceById, id);
+
+            public ElementSnapshot? ResolveCurrent(string id) => Lookup(_currentById, id);
+
+            private static ElementSnapshot? Lookup(Dictionary<string, ElementSnapshot> index, string id) =>
+                index.TryGetValue(id, out ElementSnapshot found) ? found : null;
+
+            private static Dictionary<string, ElementSnapshot> Empty() =>
+                new Dictionary<string, ElementSnapshot>(StringComparer.Ordinal);
+
+            /// <summary>
+            /// Index the captured elements by their recorded ElementId. First writer wins on a
+            /// duplicate: an id is unique within a Revit document, so a collision means a
+            /// hand-edited or merged file, and silently preferring one entry keeps the diff running
+            /// where throwing would make the whole comparison unavailable.
+            /// </summary>
+            private static Dictionary<string, ElementSnapshot> IndexById(List<ElementSnapshot>? elements) {
+                var index = Empty();
+                foreach (ElementSnapshot element in elements ?? new List<ElementSnapshot>()) {
+                    if (element == null || string.IsNullOrEmpty(element.ElementId)) continue;
+                    if (!index.ContainsKey(element.ElementId!)) index[element.ElementId!] = element;
+                }
+                return index;
+            }
         }
     }
 }

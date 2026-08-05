@@ -336,3 +336,138 @@ Everything above was measured through hot-loaded code. This closes it on the dep
 The provenance reading was taken with the session **frozen**, so `RfaTest.Addin`'s 0.2.0.0 could not load at all. Together with the earlier unfrozen measurement — where our copy won a genuine race against it — Revit 2024 is settled on both counts: we win when contested, and the freeze works when we would rather not be.
 
 Note what made the ordering defect findable at all. Two captures of the same family differing by 16 bytes is a signal only if something is comparing them; the golden is what turned an invisible variance into a diff. Accounting for a byte-count difference *exactly*, rather than accepting "close enough", is the same discipline that surfaced the bug in the first place.
+
+## ElementId capture and the two diff modes — 2026-07-28
+
+Closes the reference-graph half of issue #1. Two changes that only make sense together.
+
+**Capture records ElementIds.** `ElementSnapshot`, `DimensionSnapshot` and `RelationEndpoint` each
+gained a `string? ElementId`. It is a string, not an int, so it compares directly against
+`ParameterValue.AsElementId` with no parse step and no 32-vs-64-bit divergence across the 2024
+`ElementId.Value` widening. Additive, so **no schema bump** — nulls are omitted on write and older
+captures round-trip unchanged.
+
+Alone this would only add noise. Its point is that an id-valued parameter — a nested instance's
+`Type Id`, an element's `Host Id` — stores a bare number naming some element in the same document,
+and until now nothing in the file said *which* captured element that was. The ids are what turn
+those numbers from dangling pointers into edges.
+
+**`Compare` gained modes.** `FamilyDiffEngine.Compare(reference, current, DiffMode)`, surfaced as
+`srfa diff [--s|--l] <a> <b>`. The two-argument overload still exists and still means literal, so
+nothing that already called it changed behaviour.
+
+| | Pairs elements by | Id-valued parameters | Identity drift |
+|---|---|---|---|
+| `--l` literal (default) | `UniqueId`, then `Category`+`Name` | raw number, ordinal | reported as `Element Id` / `Element UniqueId` rows |
+| `--s` structure | `Category`+`Name` only | resolved to the target element's identity | absorbed |
+
+Structure mode's fallback chain for an id-valued cell, in order: ids ≤ 0 compare literally
+(`-1` is `InvalidElementId`, and the negatives below it are built-in category ids — all stable
+across documents, so a difference there is a real change); otherwise both sides resolve through an
+`ElementId` → element index and compare the target's category and name; otherwise the `Display`
+string, which for an id-valued parameter is Revit's own `AsValueString()` and is already structural.
+
+There is deliberately **no "the two id strings are equal, so they match" shortcut** at the top of
+that chain, and the omission is load-bearing. It was there in the first cut, and a verification pass
+built the case that breaks it: across a rebuild that reassigns ids, two documents routinely store
+the *same* number for *different* elements. Swap two nested types' ids and rewire the instance
+between them and both captures read `Type Id = "500"` — the shortcut called that unchanged, making a
+genuine retarget invisible in the one mode whose stated purpose is catching retargets. Resolve
+first, always. `StructureModeTests.Colliding_ids_that_name_different_targets_are_a_change_not_drift`
+pins it, and the older retarget test was strengthened to assert the changed *cell* rather than
+`HasChanges` — it had been passing for an unrelated reason.
+
+A null `ElementId` is likewise **not** a difference in either mode. Absence means "this capture did
+not record one", which is not the claim "it changed"; treating it as a change made every capture
+taken before this work report all of its elements as modified the moment it met a current one.
+
+**The `Element UniqueId` row is deliberate, and it is a behaviour change against `main`.** Literal
+mode now emits one when a matched pair's UniqueIds differ. Because pass 1 pairs *by* UniqueId, such a
+pair can only have been matched in pass 2 by `Category`+`Name` — so the row appears exactly when an
+element was deleted and recreated, which is a real event that nothing else in the report names. It
+was raised as a candidate for suppression on the grounds that it changes existing output, and kept:
+literal mode's definition is "diff every recorded aspect", and a recorded field that no row can ever
+surface is the silent-false-negative class this whole change exists to close.
+
+### What the two modes are actually for, and a limit worth knowing
+
+Structure mode is **not** "literal mode but quieter". Run against the two goldens in `res\` it is
+*noisier* — 98 changed elements against literal's 90 — and the reason is instructive. That pair is
+two **different extractors** capturing the **same document**: UniqueIds match (so literal pairs
+everything), but the extractors disagree on names and categories — the retired one calls a connector
+`Hvac connector 1` where `sRfa.Capture` calls it `Global`, and labels forms `Geometry` where the
+current reader says `Form`. Structure mode pairs on exactly those disagreeing fields, so it splits
+four matched connectors into four removed plus four added.
+
+The inverse case is the one structure mode exists for: **one extractor, a rebuilt document**, where
+every UniqueId is fresh and literal mode would report the entire family as removed-and-added.
+
+Neither mode dominates. That is why literal stayed the default: it is the safe answer when the two
+files' provenance is unknown.
+
+### Identity built-ins: what is read, and what is refused
+
+`ReadElementParameters` now runs a second pass over an explicit `BuiltInParameter` list after the
+`GetOrderedParameters()` loop, write-if-absent so it can never clobber a pseudo-value. Read:
+`SYMBOL_ID_PARAM`, `HOST_ID_PARAM`, `ELEM_FAMILY_PARAM`, `ELEM_FAMILY_AND_TYPE_PARAM`, and the duct
+and pipe connector `System Classification` members. All six compile against R22–R26.
+
+Deliberately **not** read, and declared in `Warnings` rather than left silent: `Category`, `Design
+Option`, `Family Name`, `Type Name`, `Type` and `Area`. Each display name maps to more than one
+`BuiltInParameter` member and the reference does not say which one an element answers to. A guess
+that lands wrong returns `null`, which is indistinguishable from the parameter being genuinely
+absent — so a wrong entry would look exactly like success while capturing nothing. The bar for this
+list is *the reference pins exactly one member*, and these do not clear it.
+
+The electrical-connector `System Classification` gap that opened issue #1 is **not** fixed, and the
+original hypothesis for it was wrong. It is not two different enum members: no `BuiltInParameter`
+exposes System Classification in the electrical domain at all. Only the typed
+`ConnectorElement.SystemClassification` property reaches it, which would have to become a prefixed
+pseudo-value. Declared as an open gap.
+
+### Live verification — Revit 2024.3, 2026-07-29
+
+Run against `res\ME_SingleDuctTerminalUnit_R24.rfa` through `rvtharness reload-run serialize`, with
+the canary confirming the fresh build executed. The capture half has no headless harness, so this is
+the only way any of it can be observed.
+
+**Coverage, measured rather than assumed.** All 48 elements, all 38 dimensions and all 81 dimension
+endpoints carry an `elementId`. `Host Id` lands on exactly the 13 nested instances; duct-connector
+`System Classification` on exactly 2 connectors, with electrical absent as declared. `Type Id`,
+`Family` and `Family and Type` resolve on **all 48 elements**, not only nested instances — broader
+than this plan predicted, and the reason `Family Settings` went from 17 recorded values to 20. All
+eight coverage warnings are present.
+
+**Determinism holds.** Three captures across the session are byte-identical apart from
+`capturedUtc`, including one taken after a modify-and-undo cycle. Both diff modes report
+`No differences.` on two such captures, which is also what proves `capturedUtc` is excluded from
+comparison.
+
+**The retarget, end to end.** A standalone `z_GM_ControlPoint` instance was placed, captured,
+repointed `DigitalIn → AnalogIn`, and captured again. Literal mode reports **one changed element,
+four changed cells**: `Element Name`, `Type Id` (`1351308 → 1351306`), `Family and Type`, and
+`Family`. Stripping the new keys from the same pair reproduces what the old format would have said —
+**one cell**, the name.
+
+So the premise this work started from was overstated, and the honest version is narrower. A retarget
+between *differently named* types was never invisible: the element name is `Family : Type`, so the
+name row caught it. What the old format could not do is say what the instance now points *at*, and
+it was genuinely blind in two cases — a retarget between types that **share a name** (the rebuilt
+family case), and `Family`, whose display string is unchanged by a retarget while its id moves. That
+last one is visible in this capture and nothing in the old format could have surfaced it.
+
+**A limit found on real data.** Structure mode reported **8** changed elements for that
+one-instance retarget, against literal's 1, including a spurious removed/added pair. Pairing is by
+`Category`+`Name`, so the retarget moved the element between name groups (`DigitalIn` 2→1,
+`AnalogIn` 5→6) and index-wise tie-breaking then re-aligned six others against different physical
+elements. This is the duplicate-key risk this plan listed, now measured. It is not a regression —
+the pair came from one document, which is the case the CLI help already directs at `--l` — but in a
+family with 13 identically-named instances `--s` degrades badly, and hardening it would mean a
+stable secondary discriminator among tied names rather than raw index.
+
+**The transition case.** Diffing a pre-change capture (no ids at all) against a current one reports
+**zero** spurious `Element Id` rows across all 48 elements, confirming the null-absence rule on real
+data rather than only on constructed models. The 3–4 changed cells per element are the identity
+parameters genuinely appearing where nothing existed.
+
+The `Capture/` golden was regenerated from this run; 407 tests green.
