@@ -772,8 +772,10 @@ namespace sRfa.Compare {
         /// The fallbacks are ordered by how much they can be trusted, and every one of them is
         /// reachable in a real capture: not every id names an element the capture contains (a
         /// material, a level, a symbol living outside the family document), and for those the
-        /// display string - which for an id-valued parameter is Revit's own
-        /// <c>AsValueString()</c> - is the best structural evidence available.
+        /// display string is the best structural evidence available - but only when there IS one.
+        /// <c>FamilyDocumentReader.ReadElementValue</c> uses Revit's <c>AsValueString()</c> when it
+        /// is non-empty and otherwise echoes the raw id into the display, so a display that equals
+        /// its own id is not evidence at all. See <see cref="IsIdEcho"/>.
         /// </para>
         /// </remarks>
         private static bool ElementIdEquals(ParameterValue a, ParameterValue b, DiffContext ctx) {
@@ -805,9 +807,30 @@ namespace sRfa.Compare {
             ElementSnapshot? tb = ctx.ResolveCurrent(rb);
             if (ta != null && tb != null) return StructuralKeyEquals(ta, tb);
 
-            // Unresolvable on at least one side - the target is not among the captured elements.
+            // Unresolvable on at least one side - the target is not among the captured elements, so
+            // the display is the only evidence left. When BOTH displays are bare id echoes there is
+            // no evidence: comparing them is the raw-number comparison this mode exists to avoid,
+            // and the difference between them is renumbering, which is precisely what a display was
+            // supposed to see past. Type Id is exactly that case in every real capture - the reader
+            // emits no FamilySymbol snapshot, so it resolves on neither side, and Revit returns no
+            // value string for it - and comparing those echoes reported every nested instance of a
+            // rebuilt family as changed.
+            //
+            // One echo and one real display still falls through: a side that names its target is
+            // evidence, and disagreeing with a side that cannot is a difference worth reporting.
+            if (IsIdEcho(a, ra) && IsIdEcho(b, rb)) return true;
+
             return string.Equals(a.Display, b.Display, StringComparison.Ordinal);
         }
+
+        /// <summary>
+        /// Whether a value's display says nothing beyond the id itself - either no display was
+        /// recorded, or the reader echoed the raw number because Revit had no value string for the
+        /// target. Such a display cannot say WHAT the id names, so neither its agreement nor its
+        /// disagreement carries structural meaning.
+        /// </summary>
+        private static bool IsIdEcho(ParameterValue value, string id) =>
+            value.Display == null || string.Equals(value.Display, id, StringComparison.Ordinal);
 
         /// <summary>
         /// Whether an id is document-independent: <c>InvalidElementId</c> (-1) or a built-in

@@ -241,6 +241,40 @@ public class StructureModeTests
         Structure(reference, current).HasChanges.Should().BeTrue();
     }
 
+    [Fact]
+    public void Renumbered_type_id_is_drift_even_when_no_symbol_was_captured()
+    {
+        // The production shape of Renumbered_reference_to_the_same_target, and the one the golden
+        // capture actually has: FamilyDocumentReader emits no FamilySymbol snapshot, so Type Id
+        // resolves on NEITHER side, and Revit returns no value string for it, so each display is
+        // the raw id echoed back. Comparing those echoes reported all 13 nested instances of a
+        // rebuilt family as changed - the exact false positive structure mode exists to remove.
+        //
+        // Note there is no Symbol() here: adding one is what made the sibling tests pass while the
+        // real capture still regressed.
+        var (reference, current) = CleanPair();
+        reference.Elements.Add(Nested("inst-uid-a", "324769", typeId: "1351264"));
+        current.Elements.Add(Nested("inst-uid-b", "77002", typeId: "77001"));
+
+        Structure(reference, current).HasChanges.Should().BeFalse(
+            "neither Type Id resolves and neither display says what it names, so the two bare "
+            + "numbers are renumbering with no evidence of a retarget");
+        Literal(reference, current).HasChanges.Should().BeTrue(
+            "literal mode still compares the raw numbers, which differ");
+    }
+
+    [Fact]
+    public void An_id_echo_against_a_real_display_is_still_a_change()
+    {
+        // Only one side can say what its id names. That is evidence, and it disagrees with a side
+        // that has none - so the suppression above requires BOTH displays to be echoes.
+        var (reference, current) = CleanPair();
+        reference.Elements.Add(Leveled("inst-uid", "311", "311"));
+        current.Elements.Add(Leveled("inst-uid", "90210", "Level 2"));
+
+        Structure(reference, current).HasChanges.Should().BeTrue();
+    }
+
     // ---- the rebuilt-family case: every UniqueId is fresh ----
 
     [Fact]
