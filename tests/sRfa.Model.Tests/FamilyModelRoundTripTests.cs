@@ -4,12 +4,7 @@ using sRfa.Serialization;
 
 namespace sRfa.Model.Tests;
 
-/// <summary>
-/// The schema v1 half of the contract: the model survives the canonical serializer intact, and
-/// serializing an unchanged model twice produces the same bytes. Determinism itself is proved
-/// against the real captured goldens in
-/// <see cref="Serialization.DeterminismTests"/>; this proves the v1 shape does not break it.
-/// </summary>
+/// <summary>Round-trip tests for FamilyReference through CanonicalJson.</summary>
 public class FamilyModelRoundTripTests
 {
     private static readonly FamilyReferenceComparer Comparer = FamilyReferenceComparer.Instance;
@@ -38,12 +33,6 @@ public class FamilyModelRoundTripTests
         Comparer.Equals(original, restored).Should().BeTrue();
     }
 
-    /// <summary>
-    /// The round-trip assertion above only covers what actually reaches the JSON. This closes
-    /// that gap from the other side: if a member were <c>[JsonIgnore]</c>d, or shadowed, or
-    /// otherwise never written, changing it would leave the output identical and this fails —
-    /// while the round trip would still pass, because the member never left memory.
-    /// </summary>
     [Theory]
     [MemberData(nameof(MutationCases))]
     public void Changing_any_single_member_changes_the_json(string member)
@@ -75,11 +64,6 @@ public class FamilyModelRoundTripTests
         second.Should().Be(first);
     }
 
-    /// <summary>
-    /// A round trip that silently converted the timestamp to local time would still compare equal
-    /// as an instant but would serialize with a numeric offset instead of "Z" — a different byte
-    /// sequence on every machine outside UTC.
-    /// </summary>
     [Fact]
     public void Captured_utc_survives_the_round_trip_including_its_kind()
     {
@@ -100,11 +84,6 @@ public class FamilyModelRoundTripTests
         json.Should().Contain("\"capturedUtc\": \"2026-07-23T12:57:58.2860283Z\"");
     }
 
-    /// <summary>
-    /// Property names are camel-cased; dictionary keys are data and must not be. Parameter names
-    /// like "Visibility/Graphics Overrides" and "Default Elevation" come straight from the Revit
-    /// document, and rewriting them would break every consumer that looks a parameter up by name.
-    /// </summary>
     [Fact]
     public void Dictionary_keys_are_left_alone_while_property_names_are_camel_cased()
     {
@@ -131,10 +110,6 @@ public class FamilyModelRoundTripTests
         json.Should().Contain("\"value\": " + expected, "DimensionSnapshot.Value is a double? too");
     }
 
-    /// <summary>
-    /// Absence has meaning in this model — <c>null</c> category reads as "not recorded", not "no
-    /// category" — so nulls are omitted rather than written, and a reader restores them as null.
-    /// </summary>
     [Fact]
     public void Unset_members_are_omitted_and_come_back_as_null()
     {
@@ -166,12 +141,6 @@ public class FamilyModelRoundTripTests
         SchemaVersions.Current.Should().Be(2);
     }
 
-    /// <summary>
-    /// The v1 model must not drag a Revit assembly into the package. This assembly is loaded into
-    /// add-ins targeting five different Revit releases inside one shared net48 AppDomain
-    /// (docs/VISION.md), and a binding to any single one of them would be fatal there — but
-    /// invisible in a headless test run unless something checks.
-    /// </summary>
     [Fact]
     public void The_model_assembly_references_nothing_from_autodesk()
     {

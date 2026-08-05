@@ -14,29 +14,9 @@ using TaskDialog = Autodesk.Revit.UI.TaskDialog;
 namespace sRfa.Addin.Commands;
 
 /// <summary>
-/// The inverse of <see cref="SerializeFamilyCommand"/>: construct a family document from a
-/// canonical JSON file. <b>Deliberately a stub.</b>
+/// Ribbon command: reads a canonical family JSON file and reports what it would have to build.
+/// Not implemented — does not construct the family document.
 /// </summary>
-/// <remarks>
-/// <para>
-/// It exists to close the loop in the design — the canonical format is only genuinely a contract if
-/// it can be written <i>and</i> read back into a document, and naming the command makes the missing
-/// half visible instead of leaving it as an unstated assumption.
-/// </para>
-/// <para>
-/// The read half is real: it loads the file, reports exactly what it would have to build, and then
-/// says plainly that it does not build it. A stub that did nothing at all would be dead weight;
-/// this one at least proves the file parses in a Revit session and states the size of the job.
-/// </para>
-/// <para>
-/// <b>Why the rest is not written.</b> Authoring a family document is not the mirror image of
-/// reading one. Parameters have creation order and formula dependencies; types must exist before
-/// their values can be set; connectors need host geometry that the canonical model does not
-/// describe; and none of the captured UniqueIds can be reproduced, so a rebuilt family is a new
-/// family that merely resembles the original. Every one of those is a design decision, not a
-/// coding task, and guessing at them inside a stub would be worse than leaving it honest.
-/// </para>
-/// </remarks>
 [Transaction(TransactionMode.Manual)]
 public class CreateSerializedFamilyCommand : ExternalCommand
 {

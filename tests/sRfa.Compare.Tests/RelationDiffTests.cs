@@ -6,13 +6,6 @@ namespace sRfa.Compare.Tests;
 /// field rows (Label, Locked, Value, Style, Equal Constraint, Endpoint n) use the "Value"
 /// pseudo-column.
 /// </summary>
-/// <remarks>
-/// Migrated from FamilyDiff's <c>Tests.Unit\DiffEngine\RelationDiffTests.cs</c> (NUnit). One case
-/// did not come across: <c>PreV4Reference_GatesRelations_AndExcludesV4NewElementCategories</c>
-/// asserted the relation-baseline gate, which this engine deliberately does not have. It is
-/// replaced by <see cref="CoverageGapOnReference_ReportsAdditions_RatherThanSuppressingThem"/> and
-/// <see cref="SchemaVersion_DoesNotInfluenceTheDiff"/>, which pin the opposite behaviour.
-/// </remarks>
 public class RelationDiffTests
 {
     private static (FamilyReference reference, FamilyReference current) CleanPair()
@@ -244,15 +237,8 @@ public class RelationDiffTests
         result.HasChanges.Should().BeFalse();
     }
 
-    // --- (i) REPLACES the pre-v4 gating case. See the class remarks. ---
+    // --- (i) Coverage gap on the reference side reports additions, not suppression ---
 
-    /// <summary>
-    /// The setup FamilyDiff used to prove suppression, asserting the opposite outcome. A reference
-    /// captured before a coverage area existed has no dimensions and none of the later element
-    /// categories; the current side has both. FamilyDiff suppressed all of it as "no baseline".
-    /// This engine reports it, because it analyses the data rather than inferring intent from a
-    /// version number — the tradeoff recorded in docs\PLAN.md, phase 2.
-    /// </summary>
     [Fact]
     public void CoverageGapOnReference_ReportsAdditions_RatherThanSuppressingThem()
     {
@@ -288,12 +274,8 @@ public class RelationDiffTests
             .Should().Be(RowChangeKind.Unchanged, "unchanged on both sides");
     }
 
-    /// <summary>
-    /// SchemaVersion must not reach the diff at all. FamilyDiff branched on it, and this library's
-    /// readers promote every legacy version to canonical v1 — so a lingering read of it would be
-    /// both meaningless and silent. Identical data under different declared versions must produce
-    /// identical output.
-    /// </summary>
+    // SchemaVersion must not influence the diff: identical data under different declared
+    // versions must produce identical output.
     [Fact]
     public void SchemaVersion_DoesNotInfluenceTheDiff()
     {

@@ -9,51 +9,15 @@ namespace sRfa.Capture;
 
 /// <summary>
 /// Reads a live family <see cref="Document"/> into a schema v1 <see cref="FamilyReference"/>.
-/// Pure read: opens no transaction and mutates nothing.
+/// Pure read: opens no transaction and mutates nothing. Captures parameters, types, elements,
+/// dimensions, size tables and family settings; not materials or images.
 /// </summary>
-/// <remarks>
-/// <para>
-/// <b>Coverage is partial, and stated in both directions.</b> This captures the envelope, parameter
-/// definitions, family types with their values, connectors, reference planes, nested family
-/// definitions and instances, shared parameters, model/detail/symbolic curves, author-created
-/// subcategories, dimensions and alignments, family settings, size lookup tables, geometry forms,
-/// filled regions and text notes — each with its parameter associations where one applies. It does
-/// not capture materials or images.
-/// </para>
-/// <para>
-/// The phase 1 additions were chosen by measurement rather than by guess: a census of all 3,232
-/// families in the Revit 2024 library found reference planes in 99.0% of them and nested family
-/// definitions in 99.0% of model families, which makes them the two largest gaps by a wide margin.
-/// See docs/CAPTURE-PLAN.md.
-/// </para>
-/// <para>
-/// <b>Both the gaps and the coverage are recorded in <see cref="FamilyReference.Warnings"/>, and
-/// that is the important part.</b> Absence in this model is meaningful, and it now means two
-/// opposite things in the same file: an empty <c>Elements</c> category such as materials or images
-/// means "not read", while an empty <c>SharedParameters</c> or <c>Dimensions</c> means "the family
-/// has none". Identical bytes, opposite claims — so the
-/// reader states which is which rather than leaving a consumer to infer it. Without that, a diff
-/// against a fuller capture would report deletions that never happened. It is the same class of
-/// mistake as the relation-baseline gate removed in phase 2: inferring what a file means from
-/// something other than what it says.
-/// </para>
-/// <para>
-/// Per-item failures are collected as warnings rather than thrown. A family that cannot be read
-/// perfectly should still produce an honest partial capture; the alternative is a modeller losing
-/// the whole operation to one malformed parameter.
-/// </para>
-/// </remarks>
 public static class FamilyDocumentReader
 {
     /// <summary>
     /// Reads <paramref name="doc"/> into a model, or returns <c>null</c> with the failure text in
     /// <paramref name="error"/>. Never throws.
     /// </summary>
-    /// <remarks>
-    /// Kept separate from writing the file because a caller driving a save dialog must know the
-    /// captured family name before it can suggest a filename. Folding the two together would force
-    /// that dialog to guess the name from the document path instead.
-    /// </remarks>
     public static FamilyReference? TryRead(Document doc, out string? error)
     {
         try
@@ -85,14 +49,10 @@ public static class FamilyDocumentReader
             FamilyName = SafeFamilyName(doc),
             SourcePath = string.IsNullOrEmpty(doc.PathName) ? doc.Title : doc.PathName,
             RevitVersion = doc.Application.VersionNumber,
-            // OwnerFamily / FamilyCategory null-returns are undocumented; null means "unknown",
-            // which the model defines as distinct from "absent".
             Category = doc.OwnerFamily?.FamilyCategory?.Name,
             CapturedUtc = DateTime.UtcNow,
         };
 
-        // After construction, not in the initializer: it reports its own failures into
-        // reference.Warnings, which does not exist until the object does.
         reference.CategoryId = ReadCategoryId(doc, reference);
 
         var parameters = ReadParameters(manager, reference);
@@ -113,10 +73,7 @@ public static class FamilyDocumentReader
         ReadDimensions(doc, reference);
         ReadSizeTables(doc, reference);
 
-        // Sorted here rather than relying on the order the readers happen to run in, so adding a
-        // future element kind cannot silently reorder the array and break byte-identity. Category
-        // first keeps each kind contiguous; UniqueId is the tiebreak for the same reason
-        // ReadConnectors uses it - names are not unique and may be empty.
+        // Sorted explicitly by category then UniqueId, so element order is deterministic.
         reference.Elements.Sort(CompareElements);
 
         RecordCoverage(reference);
@@ -148,9 +105,8 @@ public static class FamilyDocumentReader
     {
         var mapped = new List<MappedParameter>();
 
-        // Captured before the name sort below, from the enumeration's own position: determinism
-        // comes from the sort, parity with the family's authored order comes from this field.
-        // Reading the ordinal after sorting would record the sort's own output, not Revit's.
+        // Ordinal is captured from enumeration order before the name sort below, to preserve
+        // the family's authored parameter order.
         int ordinal = 0;
         foreach (FamilyParameter parameter in manager.GetParameters().Cast<FamilyParameter>())
         {
@@ -179,30 +135,12 @@ public static class FamilyDocumentReader
             }
         }
 
-        // Sorted, for the reason given on ReadTypes. Done here rather than in the enumeration so a
-        // parameter whose Definition throws is still caught per-item above; by this point every Name
-        // is already materialised and cannot fail.
         mapped.Sort((a, b) => string.CompareOrdinal(a.Definition.Name, b.Definition.Name));
 
         return mapped;
     }
 
-    /// <remarks>
-    /// <para>
-    /// Types are emitted in <b>name order</b>, not in Revit's enumeration order. This is load-bearing.
-    /// <c>FamilyManager.Types</c> gives no ordering guarantee, and it demonstrably varies: the same
-    /// unchanged family captured twice on Revit 2024, ninety minutes apart across a session restart,
-    /// produced <c>[SingleDuctTerminalUnit_NoHeat, SingleDuctTerminalUnit]</c> and then
-    /// <c>[SingleDuctTerminalUnit, SingleDuctTerminalUnit_NoHeat]</c> — identical data, different
-    /// bytes.
-    /// </para>
-    /// <para>
-    /// That is precisely the failure the canonical format exists to prevent. The serializer sorts
-    /// object <i>keys</i> recursively but deliberately preserves array order, because array order can
-    /// carry meaning — so a capture that feeds it a non-deterministic sequence defeats byte-identity
-    /// no matter how careful the writer is. Determinism has to start here, at the source.
-    /// </para>
-    /// </remarks>
+    /// <summary>Reads family types, emitted in name order rather than Revit's enumeration order (which is not stable).</summary>
     private static void ReadTypes(
         FamilyManager manager, List<MappedParameter> parameters, FamilyReference reference)
     {
@@ -244,7 +182,7 @@ public static class FamilyDocumentReader
     {
         var value = new ParameterValue();
 
-        // A type that has no value for the parameter yields an all-null cell rather than a zero.
+        // No value for this type yields an all-null cell, not a zero.
         if (!type.HasValue(parameter)) return value;
 
         switch (parameter.StorageType)
@@ -263,8 +201,7 @@ public static class FamilyDocumentReader
                 break;
         }
 
-        // AsValueString is the units-aware human form where the storage type supports one; fall
-        // back to the raw typed value so Display is never silently empty.
+        // AsValueString is the units-aware display form; fall back to the raw typed value.
         string? valueString = type.AsValueString(parameter);
         value.Display = !string.IsNullOrEmpty(valueString)
             ? valueString
@@ -276,19 +213,10 @@ public static class FamilyDocumentReader
         return value;
     }
 
-    /// <summary>
-    /// Connectors, with the parameter associations that make them worth capturing — an association
-    /// is the link between a connector's parameter and the family parameter driving it, and it is
-    /// what RfaTest's connector requirement evaluates.
-    /// </summary>
+    /// <summary>Connectors, with the family parameter associations driving each.</summary>
     private static void ReadConnectors(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        // Ordered by UniqueId for the determinism reason given on ReadTypes. A FilteredElementCollector
-        // guarantees no order either, and UniqueId is the only key here that is both stable within
-        // the document and actually unique — this family has two connectors both named "Global", so
-        // name alone would leave their relative order to chance. It also makes the fallback numbering
-        // below deterministic: with an unordered source, an unnamed connector could be "Connector 1"
-        // in one capture and "Connector 3" in the next.
+        // Ordered by UniqueId, since names are not unique (may collide or be empty).
         List<Element> connectors = new FilteredElementCollector(doc)
             .OfClass(typeof(ConnectorElement))
             .ToElements()
@@ -322,21 +250,11 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Every literal Revit parameter on one element, plus the family parameter each is associated
-    /// with. Shared by connectors, reference planes and nested instances — an association is the
-    /// same relationship in all three cases, and duplicating the read per element kind is how the
-    /// three drift apart.
+    /// Every literal Revit parameter on one element, plus its associated family parameter.
+    /// Must be called last, after any pseudo-values written into the same
+    /// <see cref="ElementSnapshot.Values"/> dictionary — this overwrites keys that collide with
+    /// real Revit parameter names, so pseudo-value keys must carry a distinguishing prefix.
     /// </summary>
-    /// <remarks>
-    /// <b>Always called last, after any pseudo-values a caller writes into the same
-    /// <see cref="ElementSnapshot.Values"/> dictionary.</b> A pseudo-value whose key happens to
-    /// match a real Revit parameter name is silently overwritten here — this is exactly how
-    /// <see cref="ReadForms"/>'s "Visible" and "Subcategory" pseudo-values lost data to Revit's own
-    /// same-named parameters, caught only by a live capture. So: any future pseudo-value whose
-    /// meaning differs from a same-named Revit parameter must carry a distinguishing prefix (as
-    /// "Form Visible" and "Form Subcategory" now do); do not reorder the calls to "fix" this
-    /// instead, since that would silently change every other element kind's behaviour.
-    /// </remarks>
     private static void ReadElementParameters(
         Element element, FamilyManager manager, ElementSnapshot snapshot, FamilyReference reference)
     {
@@ -358,31 +276,11 @@ public static class FamilyDocumentReader
     /// element, and so never appear in <c>GetOrderedParameters()</c>. Read explicitly by
     /// <see cref="ReadElementParameters"/> after the ordered pass.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Without these the capture has element ids but no edges between them: which type a nested
-    /// instance points at is the single most consequential thing a family diff can miss, and before
-    /// this list existed, repointing one produced a completely empty diff.
-    /// </para>
-    /// <para>
-    /// <b>Every member here is one the API reference pins to exactly one enum value for the observed
-    /// display name.</b> That bar excludes more than it admits, on purpose: a mis-guessed member
-    /// returns null from <c>get_Parameter</c>, which is indistinguishable from the parameter being
-    /// legitimately absent, so a wrong entry here would look exactly like success and quietly
-    /// capture nothing. Deliberately NOT included, and declared in <see cref="RecordCoverage"/>
-    /// instead — <c>Category</c> and <c>Design Option</c> (two same-named members each, and which
-    /// one an element answers to is not documented), <c>Family Name</c>, <c>Type Name</c> and
-    /// <c>Type</c> (likewise ambiguous, and the evidence suggests "Type" was never a parameter),
-    /// and <c>Area</c> (fourteen members share that display name).
-    /// </para>
-    /// <para>
-    /// The electrical connectors that started this — the ones missing System Classification where
-    /// HVAC connectors have it — are NOT fixed by this list, and cannot be: no BuiltInParameter
-    /// exposes System Classification for the electrical domain at all. Only the typed
-    /// <c>ConnectorElement.SystemClassification</c> property reaches it, which would have to be a
-    /// prefixed pseudo-value rather than a parameter. Also declared as an open gap.
-    /// </para>
-    /// </remarks>
+    // Only add a member the API reference pins to exactly one enum value for the display name. A
+    // mis-guessed member returns null from get_Parameter, which is indistinguishable from the
+    // parameter being legitimately absent - a wrong entry captures nothing and looks like success.
+    // Ambiguous names (Category, Design Option, Family Name, Type Name, Type, Area) are excluded
+    // and declared in RecordCoverage instead.
     private static readonly BuiltInParameter[] IdentityBuiltIns =
     {
         BuiltInParameter.SYMBOL_ID_PARAM,                                   // "Type Id"
@@ -431,24 +329,9 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Reference planes — in 99.0% of the 3,232 families censused, and the highest-value gap the
-    /// library sweep measured.
+    /// Reference planes, with bubble/free/normal points matching the
+    /// <c>NewReferencePlane(bubbleEnd, freeEnd, cutVec, view)</c> creation arguments.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// They matter out of proportion to their own content: a reference plane is the only endpoint
-    /// class that is re-derivable <i>by name</i>, so it is the anchor a reconstructed dimension can
-    /// actually be attached to. A dimension landing on solid geometry can be captured but not
-    /// rebuilt; one landing on a named reference plane can. Capturing planes first is what makes
-    /// the later dimension work reconstructible rather than merely diffable.
-    /// </para>
-    /// <para>
-    /// The three points recorded are exactly the arguments
-    /// <c>NewReferencePlane(bubbleEnd, freeEnd, cutVec, view)</c> demands, per PARITY.md's rule that
-    /// capture fields are derived backwards from creation-API arguments rather than forwards from
-    /// whatever the read API happens to expose.
-    /// </para>
-    /// </remarks>
     private static void ReadReferencePlanes(Document doc, FamilyManager manager, FamilyReference reference)
     {
         List<Element> planes = new FilteredElementCollector(doc)
@@ -465,8 +348,6 @@ public static class FamilyDocumentReader
             {
                 var plane = (ReferencePlane)element;
 
-                // Unnamed reference planes are ordinary - Revit only names the ones an author names.
-                // The index fallback is deterministic because the source list is sorted above.
                 string name = SafeRead(() => plane.Name) is { Length: > 0 } named
                     ? named
                     : "Reference Plane " + index.ToString(CultureInfo.InvariantCulture);
@@ -498,13 +379,6 @@ public static class FamilyDocumentReader
     /// <see cref="FamilyReference.NestedFamilies"/> and the placed instances into
     /// <see cref="FamilyReference.Elements"/>.
     /// </summary>
-    /// <remarks>
-    /// Both, not either — the model's own remarks note that FamilyDiff and FamilyForge recorded this
-    /// same subject at different depths and schema v1 deliberately keeps both forms. The library
-    /// sweep says why it is worth the duplication: nested family <i>types</i> are in 99.0% of model
-    /// families while placed <i>instances</i> are in only 17.7%, so a family can load a definition
-    /// and place none of it. Recording only instances would silently lose the definition.
-    /// </remarks>
     private static void ReadNestedFamilies(Document doc, FamilyManager manager, FamilyReference reference)
     {
         ElementId? ownerId = SafeRead(() => doc.OwnerFamily?.Id);
@@ -514,8 +388,7 @@ public static class FamilyDocumentReader
         {
             try
             {
-                // The document's own family is a Family element in the document too; it is the
-                // subject of the capture, not something nested inside it.
+                // Skip the document's own owner family; it is the subject, not something nested.
                 if (ownerId is not null && element.Id == ownerId) continue;
 
                 var family = (Family)element;
@@ -557,7 +430,6 @@ public static class FamilyDocumentReader
                 var snapshot = new ElementSnapshot
                 {
                     Category = "Nested Family",
-                    // "Family : Type", the form the model's remarks specify for this category.
                     Name = string.IsNullOrEmpty(familyName) && string.IsNullOrEmpty(typeName)
                         ? SafeRead(() => instance.Name)
                         : (familyName ?? "?") + " : " + (typeName ?? "?"),
@@ -575,36 +447,7 @@ public static class FamilyDocumentReader
         }
     }
 
-    /// <summary>
-    /// Linework: model curves, detail curves and symbolic curves. The largest measured gap after
-    /// phase 1 — model lines are in 95.6% of model families and detail lines in 82.4% of annotation
-    /// families, so plain 2D linework appears in more families than extrusions do.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// One collector serves all three kinds: <c>ModelCurve</c>, <c>DetailCurve</c> and
-    /// <c>SymbolicCurve</c> all derive from <c>CurveElement</c>, confirmed by compiling
-    /// <c>ApiSurfaceProbe.CurveReadSurface</c> — an inheritance fact the XML reference cannot state.
-    /// Symbolic curves were planned for phase 4, but sharing a base class means <i>excluding</i>
-    /// them would have been the extra work, so they arrive here.
-    /// </para>
-    /// <para>
-    /// <b>No new schema types.</b> Geometry travels as pseudo-values, the shape
-    /// <see cref="ElementSnapshot"/> documents for exactly this case and the one phase 1 used for
-    /// reference-plane endpoints. The fields are those the rebuild calls demand —
-    /// <c>Line.CreateBound(start, end)</c> and
-    /// <c>Arc.Create(centre, radius, startAngle, endAngle, xAxis, yAxis)</c> — plus the sketch
-    /// plane's origin and normal, because <c>NewModelCurve</c> takes a <c>SketchPlane</c> and a
-    /// curve without its plane cannot be placed. Solid geometry in phase 4 will need real POCOs;
-    /// lines and arcs do not.
-    /// </para>
-    /// <para>
-    /// <b>The tail is recorded, not dropped.</b> Ellipses and splines appear in 25 families of
-    /// 3,232. Their control points are not captured, but their presence, type, endpoints and plane
-    /// are — and each one adds a warning naming the element, so a rebuild cannot quietly omit a
-    /// curve and still look complete.
-    /// </para>
-    /// </remarks>
+    /// <summary>Linework: model curves, detail curves and symbolic curves (all derive from <c>CurveElement</c>).</summary>
     private static void ReadCurves(Document doc, FamilyManager manager, FamilyReference reference)
     {
         List<Element> curves = new FilteredElementCollector(doc)
@@ -630,8 +473,7 @@ public static class FamilyDocumentReader
                 var snapshot = new ElementSnapshot
                 {
                     Category = category,
-                    // The runtime class is the only name these carry - Element.Name on a curve is
-                    // its line style, which is recorded separately below as a value.
+                    // Element.Name on a curve is its line style (recorded separately below).
                     Name = element.GetType().Name,
                     UniqueId = element.UniqueId,
                     ElementId = SafeRead(() => ElementIdToString(element.Id)),
@@ -687,8 +529,6 @@ public static class FamilyDocumentReader
         }
         else if (curve is not Line)
         {
-            // Ellipses and splines: 25 families of 3,232. Captured as far as the common surface
-            // allows, and named so the shortfall is visible rather than inferred from a silence.
             reference.Warnings.Add(
                 $"Curve '{snapshot.UniqueId}' is a {curve.GetType().Name}; its control points were "
                 + "not captured, so it cannot be rebuilt from this record.");
@@ -697,23 +537,14 @@ public static class FamilyDocumentReader
         Plane? plane = SafeRead(() => curveElement.SketchPlane?.GetPlane());
         if (plane is null) return;
 
-        // NewModelCurve and NewSymbolicCurve both take a SketchPlane, so a curve without its plane
-        // is not placeable no matter how exactly its geometry was recorded.
         AddPoint(snapshot, "Plane Origin", SafeRead(() => plane.Origin));
         AddPoint(snapshot, "Plane Normal", SafeRead(() => plane.Normal));
     }
 
     /// <summary>
-    /// Subcategories of the family's own category — in 59.4% of the library, up to 14 in one family,
-    /// and the same proportion in model and annotation families alike.
+    /// Author-created subcategories of the family's own category. Revit's built-in subcategories
+    /// are angle-bracketed (<c>&lt;Hidden Lines&gt;</c>, <c>&lt;Overhead&gt;</c>) and excluded.
     /// </summary>
-    /// <remarks>
-    /// Only author-created ones are recorded. Revit's built-in subcategories are angle-bracketed
-    /// (<c>&lt;Hidden Lines&gt;</c>, <c>&lt;Overhead&gt;</c>) and arrive with the template, so
-    /// capturing them would bury the handful an author actually made in boilerplate — the same
-    /// author-intent rule that keeps 4.6 million library-wide <c>GraphicsStyle</c> elements out of
-    /// the capture.
-    /// </remarks>
     private static void ReadSubcategories(Document doc, FamilyReference reference)
     {
         Category? parent = SafeRead(() => doc.OwnerFamily?.FamilyCategory);
@@ -742,7 +573,7 @@ public static class FamilyDocumentReader
                 {
                     Category = "Subcategory",
                     Name = SafeRead(() => child.Name),
-                    // Category has an Id but no UniqueId; the built-in id is its stable identity.
+                    // Category has an Id but no UniqueId.
                     UniqueId = SafeRead(() => ElementIdToLong(child.Id).ToString(CultureInfo.InvariantCulture)),
                     // Deliberately the same value as UniqueId above. A subcategory is the one kind
                     // here whose stable identity IS its id, and leaving this null to avoid the
@@ -770,18 +601,10 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Family-level settings that live on <see cref="Document.OwnerFamily"/> rather than on any
-    /// element in it: placement type, in-place, parametric, curtain panel, conceptual mass, plus
-    /// the twelve behavioural parameters (Always vertical, Shared, Work Plane-Based, Part Type,
-    /// Room Calculation Point, OmniClass, …) that ride along as ordinary parameters on the Family
-    /// element and arrive via <see cref="ReadElementParameters"/>.
+    /// Family-level settings on <see cref="Document.OwnerFamily"/>: placement type, in-place,
+    /// parametric, curtain panel, conceptual mass, plus behavioural parameters read via
+    /// <see cref="ReadElementParameters"/>.
     /// </summary>
-    /// <remarks>
-    /// A family rebuilt without these loads successfully and then misbehaves in a way no parameter
-    /// diff would explain: it floats free of its host's work plane, drops its room calculation
-    /// point, or refuses to nest where its placement type says it should. The failure is
-    /// behavioural, not a value mismatch, which is exactly why it is easy to miss.
-    /// </remarks>
     private static void ReadFamilySettings(Document doc, FamilyManager manager, FamilyReference reference)
     {
         try
@@ -791,9 +614,7 @@ public static class FamilyDocumentReader
             var snapshot = new ElementSnapshot
             {
                 Category = "Family Settings",
-                // In a family document doc.OwnerFamily.Name is empty because the owner family is
-                // not named until it is loaded into a project, so the document's own name is the
-                // only honest display name available.
+                // OwnerFamily.Name is empty until the family is loaded into a project.
                 Name = SafeRead(() => family.Name) is { Length: > 0 } named ? named : reference.FamilyName,
                 UniqueId = SafeRead(() => family.UniqueId),
                 ElementId = SafeRead(() => ElementIdToString(family.Id)),
@@ -815,28 +636,10 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Geometry forms — identity, subcategory and visibility only.
+    /// Geometry forms — identity, subcategory and visibility only; not a geometry capture, so a
+    /// form here cannot be rebuilt from this record. "Form Visible"/"Form Subcategory" are prefixed
+    /// to avoid colliding with Revit's own same-named parameters read later by <see cref="ReadElementParameters"/>.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>This is not a geometry capture.</b> A form's solid is deliberately not read here; that is
-    /// phase 4's job. A form listed here therefore cannot be rebuilt from this record — only
-    /// recognised, restyled and re-hidden if the solid itself is rebuilt some other way.
-    /// </para>
-    /// <para>
-    /// <b>"Form Visible" and "Form Subcategory" are prefixed, not written as "Visible" and
-    /// "Subcategory".</b> Every pseudo-value below shares one dictionary with the element's real
-    /// Revit parameters, and <see cref="ReadElementParameters"/> runs after these lines and
-    /// overwrites any key it also uses. Revit itself has parameters literally named "Visible" and
-    /// "Subcategory", so both were being silently destroyed: the pseudo-value's boolean was
-    /// replaced by Revit's own "Visible" parameter, and — the damaging case — the pseudo-value's
-    /// subcategory NAME was replaced by an ElementId-valued "Subcategory" parameter that cannot
-    /// re-derive a subcategory by name, which is what a rebuild needs. A live capture of
-    /// ME_SingleDuctTerminalUnit_R24 proved this, not inspection; that family has no form
-    /// subcategory so nothing was lost there, but a library census found form subcategories in
-    /// 14.5% of model families, and in every one the name was being destroyed.
-    /// </para>
-    /// </remarks>
     private static void ReadForms(Document doc, FamilyManager manager, FamilyReference reference)
     {
         List<Element> forms = new FilteredElementCollector(doc)
@@ -896,14 +699,9 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Filled regions, recorded by identity, type and boundary counts.
+    /// Filled regions, recorded by identity, type and boundary counts. Boundary curves are not
+    /// captured, so a region here cannot be rebuilt from this record.
     /// </summary>
-    /// <remarks>
-    /// Their boundary curves are not captured, so a region listed here cannot be rebuilt from this
-    /// record — the same shortfall <see cref="ReadCurveGeometry"/> records for ellipses and
-    /// splines, and recorded the same way: a warning naming the element, so the gap is visible
-    /// rather than inferred from a silence.
-    /// </remarks>
     private static void ReadFilledRegions(Document doc, FamilyManager manager, FamilyReference reference)
     {
         List<Element> regions = new FilteredElementCollector(doc)
@@ -1007,18 +805,9 @@ public static class FamilyDocumentReader
     /// <summary>
     /// Dimensions and alignments, into <see cref="FamilyReference.Dimensions"/> rather than
     /// <see cref="FamilyReference.Elements"/> — these are relations between references, not
-    /// elements in their own right.
+    /// elements in their own right. Reads every <c>Dimension</c> element without filtering,
+    /// including Revit's own automatic sketch dimensions.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>Over-capture, not filtering.</b> This reads every <c>Dimension</c> element the document
-    /// holds, including the ones Revit generates itself under "Automatic Sketch Dimensions".
-    /// Filtering them would need a <c>BuiltInCategory</c> identity that could not be verified
-    /// against the local 2024 reference, and keying on the localized display name would silently
-    /// capture nothing on a non-English Revit. Over-capturing is visible in a diff; silently
-    /// dropping is not.
-    /// </para>
-    /// </remarks>
     private static void ReadDimensions(Document doc, FamilyReference reference)
     {
         List<Element> dimensions = new FilteredElementCollector(doc)
@@ -1042,20 +831,12 @@ public static class FamilyDocumentReader
                     ElementId = SafeRead(() => ElementIdToString(element.Id)),
                     SegmentCount = segmentCount ?? 0,
                     Value = value,
-                    // Revit reports NumberOfSegments == 0 for a single-segment dimension as well as
-                    // for an alignment, so segment count alone cannot separate them - but a
-                    // single-segment dimension carries a Value and an alignment does not. Validated
-                    // against FamilyDiff's independently written extractor: applied to its 23
-                    // recorded dimensions for this family, this rule reproduces its own 13-Alignment
-                    // / 10-Dimension split exactly (13 with no segments and no value, 7
-                    // single-segment carrying a value, 3 multi-segment). A confirmed rule, not a
-                    // guess.
+                    // NumberOfSegments == 0 for both an alignment and a single-segment dimension;
+                    // a single-segment dimension carries a Value and an alignment does not.
                     Kind = (segmentCount ?? 0) == 0 && value is null ? "Alignment" : "Dimension",
                     StyleType = SafeRead(() => dimension.DimensionType?.StyleType.ToString()),
                     Label = SafeRead(() => dimension.FamilyLabel?.Definition?.Name),
                     IsLocked = SafeBool(() => dimension.IsLocked) ?? false,
-                    // The model slot is bool?; the Revit property is plain bool, so null here means
-                    // the read itself failed, not that the dimension has no equality state.
                     AreSegmentsEqual = SafeBool(() => dimension.AreSegmentsEqual),
                     ValueString = SafeRead(() => dimension.ValueString),
                 };
@@ -1076,22 +857,10 @@ public static class FamilyDocumentReader
 
     /// <summary>
     /// One endpoint per <see cref="Reference"/> in <c>dimension.References</c>, order preserved.
+    /// <see cref="RelationEndpoint.Anchor"/> is classified by the resolved element's type, not the
+    /// reference type (which carries no re-derivability information). Defaults to
+    /// <c>"Geometry"</c> conservatively when re-derivability is not known.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <see cref="RelationEndpoint.Anchor"/> is classified by the RESOLVED ELEMENT'S TYPE, never by
-    /// the reference type. In FamilyDiff's capture of this family, all 49 endpoints report
-    /// <c>REFERENCE_TYPE_SURFACE</c> — including every one of the 31 landing on a reference plane —
-    /// so the reference type carries no information about re-derivability; only the resolved
-    /// element does.
-    /// </para>
-    /// <para>
-    /// The element NAME cannot be used either: an <c>Extrusion</c> reports
-    /// <c>Name == "Extrusion"</c>, so a non-empty name would wrongly read as author-given. The
-    /// default is <c>"Geometry"</c> deliberately — claiming re-derivability wrongly is the dangerous
-    /// error, so anything not known to be re-derivable falls to the conservative side.
-    /// </para>
-    /// </remarks>
     private static void ReadDimensionEndpoints(Document doc, Dimension dimension, DimensionSnapshot snapshot)
     {
         foreach (Reference dimensionReference in dimension.References)
@@ -1119,13 +888,9 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Family size lookup tables, into <see cref="FamilyReference.SizeTables"/>.
+    /// Family size lookup tables, into <see cref="FamilyReference.SizeTables"/>. Cells travel as
+    /// values rather than a file reference, so the table data survives independent of the file.
     /// </summary>
-    /// <remarks>
-    /// The cells travel as values, not as a file reference, because a rebuild that restores the
-    /// <c>size_lookup(...)</c> formula text without the table it reads produces a family that
-    /// loads, flexes, passes every parameter comparison and is silently the wrong size.
-    /// </remarks>
     private static void ReadSizeTables(Document doc, FamilyReference reference)
     {
         ElementId? familyId = SafeRead(() => doc.OwnerFamily?.Id);
@@ -1142,7 +907,7 @@ public static class FamilyDocumentReader
             return;
         }
 
-        // Null is the normal answer for a family with no size tables, not an error.
+        // Null means the family has no size tables, not an error.
         if (manager is null) return;
 
         IList<string> names;
@@ -1182,10 +947,7 @@ public static class FamilyDocumentReader
                     var row = new List<string?>();
                     for (int c = 0; c < columnCount; c++)
                     {
-                        // Copied into locals before the lambda closes over them - a for loop's
-                        // control variables are shared across iterations, unlike a foreach's, so a
-                        // lambda capturing r/c directly would silently read the wrong cell. Same
-                        // pattern InspectDocumentCommand.WriteSizeTables already uses.
+                        // Copied to locals: the lambda would otherwise close over the loop variables.
                         int rowIndex = r;
                         int columnIndex = c;
                         row.Add(SafeRead(() => table.AsValueString(rowIndex, columnIndex)));
@@ -1228,12 +990,7 @@ public static class FamilyDocumentReader
         }
     }
 
-    /// <summary>
-    /// Line weight, which Revit returns as a nullable int — its own "not set" is meaningful, and
-    /// distinct from the read having failed. Both collapse to null here because
-    /// <see cref="AddDouble"/> omits the key either way, and the coverage warning already says the
-    /// reader looked.
-    /// </summary>
+    /// <summary>Line weight; "not set" and a failed read both collapse to null.</summary>
     private static double? SafeLineWeight(Category category, GraphicsStyleType styleType)
     {
         try
@@ -1247,14 +1004,9 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// The typed shared-parameter summary. Sourced from the family parameters that report
-    /// <c>IsShared</c> rather than from <c>SharedParameterElement</c>, because it is the binding
-    /// this family actually uses that matters, not every definition the document happens to know.
+    /// The typed shared-parameter summary, sourced from family parameters with <c>IsShared</c> set.
+    /// Ordered by GUID, the shared parameter's identity (names may collide).
     /// </summary>
-    /// <remarks>
-    /// Ordered by GUID, which is the shared parameter's identity — two shared parameters may carry
-    /// the same name, and it is precisely the GUID that distinguishes them.
-    /// </remarks>
     private static void ReadSharedParameters(List<MappedParameter> parameters, FamilyReference reference)
     {
         var shared = new List<SharedParameterRef>();
@@ -1342,34 +1094,11 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// State the reader's coverage — both halves of it — so no empty collection has to be guessed at.
+    /// States the reader's coverage — both what is read and what is not — into
+    /// <see cref="FamilyReference.Warnings"/>, so no empty collection has to be guessed at.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The gap half is unchanged in purpose: an empty materials/images slot in <c>Elements</c> must
-    /// not be mistaken for a family that genuinely has none — that read never happened.
-    /// </para>
-    /// <para>
-    /// The <b>covered</b> half is what lets each phase land without a schema bump. Until phase 1,
-    /// every collection this reader left empty was declared unread, so "empty" always meant
-    /// "unknown". Now that reference planes, nested families, shared parameters, dimensions,
-    /// family settings, size tables, forms, filled regions and text notes are read, empty means the
-    /// family has none — the opposite claim, from identical bytes. Saying so positively keeps that
-    /// a <i>statement</i> rather than an inference, which is the same principle behind the
-    /// relation-baseline gate removed in phase 2. A schema version would carry this more cheaply
-    /// for machines and remains the right next step; this does not depend on it.
-    /// </para>
-    /// </remarks>
     private static void RecordCoverage(FamilyReference reference)
     {
-        // These name the assembly that produced the capture, which is now sRfa.Capture rather than
-        // sRfa.Addin. The golden at
-        // tests/sRfa.Model.Tests/TestData/Capture/ME_SingleDuctTerminalUnit_R24.family.json still
-        // carries the old text and is knowingly stale: it can only be regenerated by re-capturing
-        // from a live Revit session, and nothing headless runs this reader. The suite stays green
-        // because every assertion matches on a substring that excludes the assembly name
-        // ("ARE read", "Partial capture", "materials and images were not read"). Do not edit the
-        // golden to compensate — regenerate it.
         reference.Warnings.Add(
             "Capture coverage (sRfa.Capture): parameters, types, connectors, reference planes, "
             + "nested family definitions and instances, shared parameters, model/detail/symbolic "
@@ -1412,18 +1141,7 @@ public static class FamilyDocumentReader
             + "been shown to lack one.");
     }
 
-    /// <summary>
-    /// <c>FamilyParameter.IsReporting</c>, which this reader previously wrote as an unconditional
-    /// <c>null</c> on the grounds that it exists only on some releases.
-    /// </summary>
-    /// <remarks>
-    /// The library census read it on every parameter of all 3,232 families in the Revit 2024
-    /// library without a single failure, and found 51 families using it. Whether it compiles on
-    /// 2022 and 2023 is a separate question that the ten-configuration build answers directly —
-    /// each configuration compiles against its own release's reference assemblies, so a missing
-    /// member is a build error naming it rather than a runtime surprise. No guard is written here
-    /// speculatively; if a release needs one the compiler will say which.
-    /// </remarks>
+    /// <summary><c>FamilyParameter.IsReporting</c>, null if the read fails.</summary>
     private static bool? GetIsReporting(FamilyParameter parameter)
     {
         try
@@ -1437,10 +1155,7 @@ public static class FamilyDocumentReader
         }
     }
 
-    /// <summary>
-    /// Evaluates a probe expression, yielding null for whatever it throws. One property that throws
-    /// on one element is a data point, not a reason to lose the element.
-    /// </summary>
+    /// <summary>Evaluates a probe expression, yielding null for whatever it throws.</summary>
     private static T? SafeRead<T>(Func<T?> read) where T : class
     {
         try
@@ -1465,11 +1180,7 @@ public static class FamilyDocumentReader
         }
     }
 
-    /// <summary>
-    /// Same shape as <see cref="SafeDouble"/>, for probes whose result is already nullable —
-    /// <c>Dimension.Value</c> being the case that forced this, since <c>double? read()</c> cannot
-    /// be passed where <see cref="SafeDouble"/> expects a plain <c>double</c>.
-    /// </summary>
+    /// <summary>Same shape as <see cref="SafeDouble"/>, for probes whose result is already nullable.</summary>
     private static double? SafeNullableDouble(Func<double?> read)
     {
         try
@@ -1534,30 +1245,10 @@ public static class FamilyDocumentReader
 
     // --- cross-version API drift -----------------------------------------------------------
     //
-    // The symbols come from Nice3point.Revit.Sdk, confirmed by querying DefineConstants rather
-    // than assumed: an R24 build defines REVIT2024, REVIT2024_OR_GREATER, REVIT2023_OR_GREATER
-    // and REVIT2022_OR_GREATER; an R22 build defines only REVIT2022 and REVIT2022_OR_GREATER.
-    //
-    // Each branch compiles against that release's own reference assemblies, so a clean build
-    // across all ten configurations proves these members EXIST on each. It does not prove they
-    // behave identically - only a live session per release can show that.
+    // Each build configuration compiles against its own Revit release's reference assemblies,
+    // so a missing member across all ten configurations is a build error, not a runtime surprise.
 
-    /// <summary>
-    /// The parameter's data type. <b>No version guard is needed</b>, which contradicts the
-    /// assumption carried in FamilyDiff's extractor.
-    /// </summary>
-    /// <remarks>
-    /// FamilyDiff branches here on <c>#if R21 || R22</c>, calling the older
-    /// <c>Definition.GetSpecTypeId()</c> on 2022 with the comment "GetDataType() not yet present"
-    /// - explicitly marked "unverified (no local 2021/2022 refs)". With the Revit 2022 reference
-    /// assemblies actually restored, that turns out to be wrong for 2022: <c>GetDataType()</c>
-    /// exists and compiles clean, while <c>GetSpecTypeId()</c> is already marked
-    /// <c>[Obsolete]</c> there ("deprecated in Revit 2022 ... please use the GetDataType() method
-    /// instead") and produces CS0618.
-    ///
-    /// So the guard was not merely unnecessary on 2022 - it selected the deprecated call. 2021 is
-    /// untested and outside this add-in's range; the claim may well hold there.
-    /// </remarks>
+    // Revit 2022+: GetDataType() exists and GetSpecTypeId() is [Obsolete].
     private static string? GetDataTypeId(Definition definition)
     {
         ForgeTypeId dataType = definition.GetDataType();
@@ -1570,9 +1261,7 @@ public static class FamilyDocumentReader
         ForgeTypeId group = definition.GetGroupTypeId();
         return group?.TypeId;
 #else
-        // 2022/2023: GetGroupTypeId() is unavailable; the BuiltInParameterGroup enum name is the
-        // stable identifier. Note this makes DataTypeId/GroupTypeId encodings differ by release -
-        // a diff across releases will report changes that are encoding drift, not edits.
+        // 2022/2023: GetGroupTypeId() is unavailable; use the BuiltInParameterGroup enum name.
         return definition.ParameterGroup.ToString();
 #endif
     }

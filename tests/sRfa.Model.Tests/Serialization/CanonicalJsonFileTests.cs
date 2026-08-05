@@ -6,12 +6,7 @@ using sRfa.Serialization;
 
 namespace sRfa.Model.Tests.Serialization;
 
-/// <summary>
-/// The file-level half of the canonical contract. Encoding is not an implementation detail here:
-/// a byte-order mark is three bytes that make an otherwise identical capture compare unequal, and
-/// .NET's default <c>UTF8Encoding</c> emits one. Ported in spirit from FamilyDiff's
-/// <c>Serialize_FileContents_AreByteIdenticalTo_SerializeToString</c>.
-/// </summary>
+/// <summary>File-level tests for CanonicalJson: encoding, BOM handling, and read/write round trips.</summary>
 public class CanonicalJsonFileTests : IDisposable
 {
     private readonly string _root = Path.Combine(
@@ -83,10 +78,6 @@ public class CanonicalJsonFileTests : IDisposable
         File.Exists(path).Should().BeTrue();
     }
 
-    /// <summary>
-    /// Readers permissive, writers strict: this library never writes a BOM, but something else
-    /// might have, and refusing to read such a file would be a needless failure.
-    /// </summary>
     [Fact]
     public void ReadText_tolerates_a_byte_order_mark_it_would_never_write()
     {

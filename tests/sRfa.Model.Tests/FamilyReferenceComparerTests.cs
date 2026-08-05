@@ -5,12 +5,7 @@ using System.Reflection;
 
 namespace sRfa.Model.Tests;
 
-/// <summary>
-/// The comparer is the oracle every round-trip assertion in this library leans on, so it is
-/// tested before it is trusted. A comparer that quietly ignores a member would make
-/// <c>Deserialize(Serialize(x)) == x</c> pass while the serializer dropped that member on the
-/// floor — the round-trip test would be green and meaningless.
-/// </summary>
+/// <summary>Tests for FamilyReferenceComparer's equality and hashing.</summary>
 public class FamilyReferenceComparerTests
 {
     private static readonly FamilyReferenceComparer Comparer = FamilyReferenceComparer.Instance;
@@ -50,10 +45,6 @@ public class FamilyReferenceComparerTests
             "equal models must hash equally or the comparer is unusable in a dictionary or set");
     }
 
-    /// <summary>
-    /// One case per member of every schema v1 type. If the comparer stops looking at a member,
-    /// exactly one of these turns red and names it.
-    /// </summary>
     [Theory]
     [MemberData(nameof(MutationCases))]
     public void Changing_any_single_member_breaks_equality(string member)
@@ -67,11 +58,6 @@ public class FamilyReferenceComparerTests
             $"the comparer must notice a change to {member}");
     }
 
-    /// <summary>
-    /// Keeps the mutation set honest as the schema grows. Adding a property to any v1 type
-    /// without adding a mutation case for it fails here, rather than silently weakening every
-    /// round-trip test in the suite.
-    /// </summary>
     [Fact]
     public void Every_model_property_has_a_mutation_case()
     {
@@ -93,10 +79,7 @@ public class FamilyReferenceComparerTests
         Comparer.Equals(null, SampleFamily.Populated()).Should().BeFalse();
     }
 
-    /// <summary>
-    /// <c>-0.0 == 0.0</c> is true in IEEE arithmetic and false in the canonical format, which
-    /// writes "-0" and "0". The comparer answers the format's question, not arithmetic's.
-    /// </summary>
+    // Canonical format writes "-0" and "0" as different bytes; the comparer must too.
     [Fact]
     public void Negative_zero_differs_from_positive_zero()
     {
@@ -110,10 +93,6 @@ public class FamilyReferenceComparerTests
         Comparer.Equals(a, b).Should().BeFalse("they serialize to different bytes");
     }
 
-    /// <summary>
-    /// Kind decides whether the writer emits "Z" or a numeric offset, so it is part of the value
-    /// as far as byte identity is concerned.
-    /// </summary>
     [Fact]
     public void DateTime_kind_is_part_of_the_comparison()
     {
@@ -126,10 +105,6 @@ public class FamilyReferenceComparerTests
         Comparer.Equals(a, b).Should().BeFalse();
     }
 
-    /// <summary>
-    /// The canonical writer sorts every object's keys, so a dictionary's insertion order cannot
-    /// survive a round trip. Treating it as significant would fail every round-trip assertion.
-    /// </summary>
     [Fact]
     public void Dictionary_insertion_order_is_ignored()
     {
@@ -151,10 +126,6 @@ public class FamilyReferenceComparerTests
         Comparer.Equals(a, b).Should().BeTrue();
     }
 
-    /// <summary>
-    /// Lists are the opposite case: array order is preserved verbatim by the canonical format, so
-    /// reordering one is a real difference.
-    /// </summary>
     [Fact]
     public void List_order_is_significant()
     {
@@ -168,11 +139,6 @@ public class FamilyReferenceComparerTests
         Comparer.Equals(a, b).Should().BeFalse();
     }
 
-    /// <summary>
-    /// Legacy files carry explicit <c>null</c> in slots later schemas made mandatory, and
-    /// System.Text.Json will place those nulls inside lists and dictionaries. A comparer that
-    /// throws on the data the legacy readers exist to accept would be useless for testing them.
-    /// </summary>
     [Fact]
     public void Null_entries_inside_collections_do_not_throw()
     {

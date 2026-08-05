@@ -3,31 +3,14 @@ using System.Collections.Generic;
 
 namespace sRfa.Model.Tests;
 
-/// <summary>
-/// A schema v1 model with <b>every</b> member populated to a distinctive, non-default value.
-/// </summary>
-/// <remarks>
-/// "Every member" is the point, and it is enforced rather than trusted:
-/// <c>FamilyReferenceComparerTests.Every_model_property_has_a_mutation_case</c> reflects over the
-/// model types and fails if one is not covered by a mutation case, and every mutation case
-/// changes a value produced here. A round-trip assertion over a half-filled sample proves only
-/// that the half it fills survives.
-/// </remarks>
+/// <summary>A schema v1 model with every member populated to a distinctive, non-default value.</summary>
 internal static class SampleFamily
 {
-    /// <summary>
-    /// Sub-second precision matches what a real capture writes — the famref fixtures carry seven
-    /// fractional digits (<c>2026-07-23T12:57:58.2860283Z</c>). A whole-second timestamp would
-    /// round-trip even if the fractional part were being truncated.
-    /// </summary>
+    /// <summary>Sub-second precision matching a real capture, to catch truncation.</summary>
     internal static readonly DateTime CapturedUtc =
         new DateTime(2026, 7, 23, 12, 57, 58, DateTimeKind.Utc).AddTicks(2_860_283);
 
-    /// <summary>
-    /// G17 and shortest-round-trip formatting disagree on this value ("0.10000000000000001"
-    /// vs "0.1"), so a double carrying it detects a serializer that has quietly stopped applying
-    /// the invariant converter.
-    /// </summary>
+    /// <summary>A double where G17 and shortest-round-trip formatting disagree ("0.10000000000000001" vs "0.1").</summary>
     internal const double DiscriminatingDouble = 0.1;
 
     internal static FamilyReference Populated() => new FamilyReference
@@ -86,15 +69,12 @@ internal static class SampleFamily
                 ElementId = "324769",
                 Values =
                 {
-                    // A real famref key: it contains a space and a slash, and camelCase naming
-                    // must not touch it. Dictionary keys are data, not property names.
+                    // Key has a space and a slash; camelCase naming must not touch it.
                     ["Visibility/Graphics Overrides"] = new ParameterValue
                     {
                         AsInteger = 57406,
                         Display = "Visible"
                     },
-                    // FamilyForge's flat ConnectorSpec fields, folded in as values rather than
-                    // given typed members (docs/PLAN.md, "Connectors keep FamilyDiff's shape").
                     ["Domain"] = new ParameterValue { AsString = "Air", Display = "Air" }
                 },
                 Associations =
@@ -155,11 +135,7 @@ internal static class SampleFamily
         }
     };
 
-    /// <summary>
-    /// The mutation cases, keyed <c>Type.Property</c>. Each one changes exactly the named member
-    /// of <see cref="Populated"/> to a different value, so that a comparer ignoring that member
-    /// reports the mutated model equal to the original and the test fails.
-    /// </summary>
+    /// <summary>Mutation cases keyed "Type.Property", each changing one member of Populated() to a different value.</summary>
     internal static IReadOnlyDictionary<string, Action<FamilyReference>> Mutations { get; } =
         new Dictionary<string, Action<FamilyReference>>
         {

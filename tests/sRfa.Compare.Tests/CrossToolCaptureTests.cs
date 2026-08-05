@@ -5,24 +5,9 @@ using sRfa.Serialization;
 namespace sRfa.Compare.Tests;
 
 /// <summary>
-/// The same <c>.rfa</c>, captured by two independently written extractors, diffed against each other.
+/// The same <c>.rfa</c>, captured by two independently written extractors (FamilyDiff's
+/// <c>.famref.json</c> and sRfa.Addin's canonical capture), diffed against each other.
 /// </summary>
-/// <remarks>
-/// <para>
-/// <c>ME_SingleDuctTerminalUnit_R24</c> is the anchor family: FamilyDiff captured it to
-/// <c>.famref.json</c>, and <c>sRfa.Addin</c> captured it to canonical v1 from a live Revit
-/// 2024 session. Neither tool's authors saw the other's code. Where they agree, the agreement is
-/// evidence about Revit rather than about either implementation — which is the strongest thing this
-/// suite can say about the extraction being right.
-/// </para>
-/// <para>
-/// Where they disagree, the disagreement is <b>known and one-directional</b>: the add-in's reader is
-/// deliberately partial and says so in the warnings it carries. These tests pin both halves, so a
-/// future change to that reader either keeps the agreement or fails here — which is exactly what
-/// happened when phase 1 added reference planes and nested families, and the pinned expectations had
-/// to be re-measured rather than merely relaxed.
-/// </para>
-/// </remarks>
 public class CrossToolCaptureTests
 {
     private static FamilyReference ReadFamRef() =>
@@ -41,11 +26,7 @@ public class CrossToolCaptureTests
         return path;
     }
 
-    /// <summary>
-    /// The headline result: both tools found exactly the same 55 parameters, by name, with no
-    /// difference in either direction. Asserted as set equality rather than as a count, because two
-    /// tools finding 55 different parameters each would satisfy a count and prove nothing.
-    /// </summary>
+    // Both tools found exactly the same 55 parameters, by name.
     [Fact]
     public void BothTools_FindTheSameParameters()
     {
@@ -58,9 +39,6 @@ public class CrossToolCaptureTests
             + "parameter set, or at least one of them is wrong about the family");
     }
 
-    /// <summary>
-    /// Types agree too — both tools see the family's two types.
-    /// </summary>
     [Fact]
     public void BothTools_FindTheSameTypes()
     {
@@ -71,22 +49,8 @@ public class CrossToolCaptureTests
         fromCapture.Should().BeEquivalentTo(fromFamRef);
     }
 
-    /// <summary>
-    /// The known divergence, stated precisely — and after phase 2 it runs in <b>both</b> directions.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Through phase 1 the famref side was a strict superset: it read everything the add-in did,
-    /// plus materials and geometry. Phase 2 ended that. The add-in now reads 13 model curves that
-    /// FamilyDiff's extractor does not capture at all, so neither side contains the other.
-    /// </para>
-    /// <para>
-    /// That matters for how a diff between them reads. Neither "removals" nor "additions" can be
-    /// dismissed as coverage any more — each direction has to be checked against the specific
-    /// categories below, which is exactly why they are asserted as exact sets rather than as
-    /// "fewer than".
-    /// </para>
-    /// </remarks>
+    // The known coverage divergence between the two extractors, stated precisely: neither
+    // side is a strict subset of the other.
     [Fact]
     public void TheElementGap_IsExactlyWhatTheCaptureWarnsAbout()
     {
@@ -128,18 +92,8 @@ public class CrossToolCaptureTests
             w => w.Contains("filled regions are recorded by identity, type and boundary counts"));
     }
 
-    /// <summary>
-    /// FamilyDiff's "Geometry" elements and sRfa's "Form" elements are the identical four elements,
-    /// by <c>UniqueId</c> - two independently written extractors found the same objects and
-    /// disagreed only on what to call the category.
-    /// </summary>
-    /// <remarks>
-    /// sRfa keeps "Form" deliberately. It records identity, subcategory and visibility but
-    /// explicitly <b>not</b> geometry - the coverage warnings say so - so calling the category
-    /// "Geometry" would name something the capture does not contain. The divergence in naming is
-    /// documented by this test rather than hidden behind a rename that would overstate what sRfa
-    /// reads.
-    /// </remarks>
+    // FamilyDiff's "Geometry" elements and sRfa's "Form" elements are the identical four
+    // elements, by UniqueId; the tools disagree only on what to call the category.
     [Fact]
     public void BothTools_FindTheSameFormsUnderDifferentCategoryNames()
     {
@@ -154,16 +108,7 @@ public class CrossToolCaptureTests
             + "disagreed only on what to call the category");
     }
 
-    /// <summary>
-    /// FamilyDiff's 23 dimensions are a strict subset of sRfa's 38 - the first time this cross-tool
-    /// oracle catches a gap in FamilyDiff rather than in sRfa.
-    /// </summary>
-    /// <remarks>
-    /// Six of the fifteen dimensions FamilyDiff's extractor missed carry a family parameter label.
-    /// A labelled dimension binds a family parameter to geometry, so those six are load-bearing
-    /// rather than decorative: this is not FamilyDiff skipping cosmetic annotation, it is FamilyDiff
-    /// missing constraints a rebuild needs.
-    /// </remarks>
+    // FamilyDiff's 23 dimensions are a strict subset of sRfa's 38.
     [Fact]
     public void TheCapture_FindsEveryDimensionFamilyDiffFound_AndFifteenMore()
     {
@@ -185,17 +130,7 @@ public class CrossToolCaptureTests
             + "a family parameter to geometry");
     }
 
-    /// <summary>
-    /// On the 23 dimensions both tools captured, Kind, Label and SegmentCount agree in every case.
-    /// </summary>
-    /// <remarks>
-    /// This independently confirms the alignment-vs-dimension rule. Revit reports
-    /// <c>NumberOfSegments == 0</c> for a single-segment dimension as well as for an alignment, so
-    /// the reader separates them by whether a <c>Value</c> is present rather than by segment count
-    /// alone. Two codebases sharing nothing but the Revit API classify all 23 shared dimensions
-    /// identically, which is the strongest evidence available that the rule is right rather than an
-    /// artifact of one reader's assumptions.
-    /// </remarks>
+    // On the 23 dimensions both tools captured, Kind, Label and SegmentCount agree in every case.
     [Fact]
     public void WhereBothToolsSawADimension_TheyAgreeOnWhatItIs()
     {
@@ -215,17 +150,7 @@ public class CrossToolCaptureTests
             + "shared dimension identically, or at least one of them is wrong about the family");
     }
 
-    /// <summary>
-    /// Phase 1's headline cross-tool result: both extractors independently find the <b>same 13
-    /// reference planes, by name</b> — including the two the author never named, which both tools
-    /// render as Revit's default "Reference Plane".
-    /// </summary>
-    /// <remarks>
-    /// This is the strongest evidence available for the phase 1 work being right, and it is worth
-    /// more than the count. Reference planes are the anchor every reconstructible dimension attaches
-    /// to, so agreement here is what makes the later dimension work trustworthy. Asserted as a
-    /// multiset (the duplicate name is meaningful) rather than as a set.
-    /// </remarks>
+    // Both extractors independently find the same 13 reference planes, by name.
     [Fact]
     public void BothTools_FindTheSameReferencePlanes()
     {
@@ -244,9 +169,6 @@ public class CrossToolCaptureTests
             + "reference planes, or at least one of them is wrong about the family");
     }
 
-    /// <summary>
-    /// Nested family instances agree too — both tools see the same 13, by "Family : Type" name.
-    /// </summary>
     [Fact]
     public void BothTools_FindTheSameNestedFamilyInstances()
     {
@@ -263,18 +185,8 @@ public class CrossToolCaptureTests
         fromCapture.Should().BeEquivalentTo(Nested(ReadFamRef()));
     }
 
-    /// <summary>
-    /// The typed lists only the add-in's reader populates: nested family <i>definitions</i> and
-    /// shared-parameter bindings. FamilyDiff's famref schema has no slot for either, so there is
-    /// nothing to cross-check against — which is exactly why the capture states positively that it
-    /// read them.
-    /// </summary>
-    /// <remarks>
-    /// The 34 shared bindings are the family parameters that report <c>IsShared</c>, not the 45
-    /// <c>SharedParameterElement</c> definitions the document happens to know about. The 11-entry
-    /// difference is definitions the document carries but this family does not bind, and the
-    /// distinction is deliberate: a rebuild needs the bindings.
-    /// </remarks>
+    // The typed lists only the add-in's reader populates: nested family definitions and
+    // shared-parameter bindings. FamilyDiff's famref schema has no slot for either.
     [Fact]
     public void TheTypedLists_ArePopulatedOnlyByTheAddinReader()
     {
@@ -296,16 +208,7 @@ public class CrossToolCaptureTests
             "an empty typed list now means the family has none, and only the capture says so");
     }
 
-    /// <summary>
-    /// <c>IsReporting</c> is recorded rather than written as an unconditional null.
-    /// </summary>
-    /// <remarks>
-    /// The reader previously wrote null on the grounds that the member exists "only on some
-    /// releases". Building all ten configurations disproves that — it compiles on R22 through R26 —
-    /// and a census of all 3,232 families in the Revit 2024 library read it without one failure.
-    /// This family has no reporting parameters, so every value is a measured <c>false</c>; the
-    /// distinction from null is the whole point, since null means "not recorded".
-    /// </remarks>
+    // IsReporting is recorded rather than written as an unconditional null.
     [Fact]
     public void IsReporting_IsMeasuredRatherThanLeftUnrecorded()
     {
@@ -321,24 +224,9 @@ public class CrossToolCaptureTests
             "the famref schema never carried the flag, so null there is honest");
     }
 
-    /// <summary>
-    /// Diffing the partial capture against the fuller one reports the gap honestly rather than
-    /// hiding it — as removals for the ground famref still exclusively covers (materials), and as
-    /// additions for the ground that has flipped in phase 3: sRfa's dimension coverage is now the
-    /// fuller side.
-    /// </summary>
-    /// <remarks>
-    /// Through phase 2, dimensions were exclusively famref's ground - the reference (famref) was
-    /// always fuller there, so every relation diff came back <c>Removed</c>. Phase 3 flips that:
-    /// sRfa's 38 dimensions are now a superset of famref's 23 (see
-    /// <see cref="TheCapture_FindsEveryDimensionFamilyDiffFound_AndFifteenMore"/>), so the relation
-    /// gap this diff reports is <c>Added</c> rows, not <c>Removed</c> ones — the same decision
-    /// recorded for the v1-to-v4 case in
-    /// <see cref="RealCaptureDiffTests.V1ToV4_ReportsTheCoverageGapAsAdditions"/>, just now true of
-    /// dimensions as well as elements. The test exists to prove the engine <i>surfaces</i> whichever
-    /// direction the gap runs in — reading it correctly is the human's job, and the warning
-    /// travelling inside the file is what makes that possible.
-    /// </remarks>
+    // Diffing the partial capture against the fuller one reports the gap honestly: removals
+    // for what famref exclusively covers (materials), additions for what sRfa's dimension
+    // coverage now exceeds famref on.
     [Fact]
     public void DiffingTheFullerCaptureAgainstThePartialOne_SurfacesTheGap()
     {
@@ -358,18 +246,8 @@ public class CrossToolCaptureTests
             "the 15 dimensions only sRfa read must show up as additions, not be silently dropped");
     }
 
-    /// <summary>
-    /// The result this whole class exists for. Set aside the coverage gap — the elements and
-    /// dimensions one tool reads and the other does not — and the two captures are
-    /// <b>indistinguishable</b>: 55 parameter rows, every one unchanged, not a single differing cell
-    /// across either family type.
-    /// </summary>
-    /// <remarks>
-    /// Agreeing on parameter <i>names</i> would already be meaningful. This is agreement on every
-    /// name, every per-type value, and every definition field, reached by two codebases that share
-    /// nothing but the Revit API and the family they read. Whatever else is uncertain about this
-    /// library, the parameter extraction is not guesswork.
-    /// </remarks>
+    // With the coverage gap (elements/dimensions one tool reads and the other does not) set
+    // aside, the two captures are indistinguishable: 55 parameter rows, all unchanged.
     [Fact]
     public void WithTheCoverageGapSetAside_TheTwoCapturesAreIndistinguishable()
     {

@@ -9,18 +9,12 @@ using sRfa.Addin.Commands;
 
 namespace sRfa.Addin;
 
-/// <summary>
-/// Ribbon entry point. Two buttons, no background work, no event subscriptions — this add-in
-/// exists to be run deliberately by a human, not to observe the session.
-/// </summary>
+/// <summary>Ribbon entry point that adds the Serialize Family and Create From Serialized buttons.</summary>
 public class sRfaApplication : ExternalApplication
 {
     public override void OnStartup()
     {
-        // Nothing may throw out of OnStartup: Revit responds by reporting "cannot run the external
-        // application" and disabling the add-in entirely, which would look identical to the
-        // assembly-binding failure this add-in was built to detect. Swallowing here keeps a ribbon
-        // problem from masquerading as a binding problem.
+        // Exceptions must not escape OnStartup, or Revit disables the add-in entirely.
         try
         {
             var panel = Application.CreatePanel("sRfa", "sRfa");

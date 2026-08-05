@@ -14,24 +14,7 @@ internal enum FamilyFileFormat
     ForgeManifest
 }
 
-/// <summary>
-/// Loads a family file of either supported format, choosing the reader by inspecting the document
-/// rather than by trusting the file name.
-/// </summary>
-/// <remarks>
-/// <para>
-/// This dispatcher lives in the CLI rather than in sRfa.Model deliberately. Phase 2's scope
-/// is Compare plus this tool, and adding a format-sniffing entry point to the shared package would
-/// widen its public surface for every add-in that loads it. It is a good candidate to move into
-/// Model in phase 3, when the consumers that also need it are actually switching over.
-/// </para>
-/// <para>
-/// Detection keys off the type of the <c>SchemaVersion</c> property, which is exactly the
-/// discriminator the two formats already differ on: famref writes a number, the forge manifest
-/// writes the string "0.1.0". File extensions are not consulted — a renamed file should still read
-/// correctly, and <c>.famref.json</c> vs <c>family.json</c> is a convention, not a guarantee.
-/// </para>
-/// </remarks>
+/// <summary>Loads a family file of either supported format, detecting the format from the document rather than the file name.</summary>
 internal static class FamilyFile
 {
     /// <summary>Read a family file, detecting its format.</summary>

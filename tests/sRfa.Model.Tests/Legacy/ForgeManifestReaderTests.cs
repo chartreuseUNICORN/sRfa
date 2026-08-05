@@ -19,11 +19,6 @@ public class ForgeManifestReaderTests
 
     private static string PathTo(string fileName) => Path.Combine("TestData", "ForgeManifest", fileName);
 
-    /// <summary>
-    /// Schema v2 makes an empty collection a positive claim, so promotion must disclaim the ones
-    /// 0.1.0 could never fill. The manifest recorded connectors but no reference planes, materials
-    /// or geometry, and no dimensions at all.
-    /// </summary>
     [Fact]
     public void Promotion_records_what_the_manifest_format_never_carried()
     {
@@ -99,11 +94,6 @@ public class ForgeManifestReaderTests
         shared.BuiltInId.Should().BeNull("0.1.0 never captured built-in parameter identity");
     }
 
-    /// <summary>
-    /// Connectors carry no identity in 0.1.0, so the promoted name is synthesized and the unique
-    /// id stays null. This test exists to keep that visible: it is the reason a promoted manifest
-    /// cannot be matched connector-for-connector against a famref capture.
-    /// </summary>
     [Fact]
     public void Connectors_get_a_synthetic_name_and_no_unique_id()
     {
@@ -119,11 +109,8 @@ public class ForgeManifestReaderTests
             "0.1.0 recorded no connector identity, and a synthetic id would be worse than none");
     }
 
-    /// <summary>
-    /// 0.1.0's connector <c>direction</c> is a geometric vector; FamilyDiff's "Flow Direction" is
-    /// an in/out enum. Mapping the first onto the second by name would produce a diff that
-    /// compares a vector against an enum and reports every connector as changed.
-    /// </summary>
+    // 0.1.0's connector "direction" is a geometric vector; FamilyDiff's "Flow Direction" is an
+    // in/out enum. They must not be mapped onto each other by name.
     [Fact]
     public void Connector_direction_is_not_mapped_onto_flow_direction()
     {
@@ -139,11 +126,6 @@ public class ForgeManifestReaderTests
         connector.Values.Should().ContainKeys("Domain", "System Classification", "Shape");
     }
 
-    /// <summary>
-    /// <c>MC_Sensor_R24</c> is the only one of the eight captured manifests that records an
-    /// <c>elementIdValue</c> — five of them. The anchor family has none, so this cannot ride along
-    /// with the other anchor tests.
-    /// </summary>
     [Fact]
     public void Element_id_values_become_invariant_strings()
     {
@@ -157,12 +139,8 @@ public class ForgeManifestReaderTests
             "invariant formatting — a digit-grouping locale would write \"1,351,264\"");
     }
 
-    /// <summary>
-    /// The evidence behind dropping <c>parameterValues[].storageType</c> during promotion. It
-    /// duplicates the parameter definition's storage type, and this re-checks that across the
-    /// whole captured corpus on every run — so if a manifest ever breaks the assumption, the drop
-    /// stops being silent.
-    /// </summary>
+    // Confirms parameterValues[].storageType (dropped during promotion) is redundant with the
+    // parameter definition's storage type, across the whole captured corpus.
     [Theory]
     [MemberData(nameof(AllManifests))]
     public void Per_value_storage_type_is_redundant_in_every_golden(string fileName)
@@ -242,11 +220,6 @@ public class ForgeManifestReaderTests
 
     // ---- the cross-format anchor ----
 
-    /// <summary>
-    /// <c>ME_SingleDuctTerminalUnit_R24</c> is the one family both tools captured, which makes it
-    /// the only place the merged schema can be checked against reality rather than against a
-    /// design document.
-    /// </summary>
     [Fact]
     public void Both_tools_captured_exactly_the_same_55_parameters()
     {
@@ -268,11 +241,6 @@ public class ForgeManifestReaderTests
                 + "the two encodings must agree on how many there are");
     }
 
-    /// <summary>
-    /// The two tools encode the family's category differently, which is exactly why schema v1
-    /// carries <c>CategoryId</c> alongside <c>Category</c>: the integer id is the one form that
-    /// does not vary between them or with the host's UI language.
-    /// </summary>
     [Fact]
     public void The_two_tools_disagree_on_category_encoding()
     {
@@ -288,12 +256,9 @@ public class ForgeManifestReaderTests
         fromFamRef.CategoryId.Should().BeNull("famref never carried the id — the gap v1 closes");
     }
 
-    /// <summary>
-    /// The nested-family lists are not two encodings of one thing: FamilyDiff records the
-    /// instances <i>placed</i> in the document, FamilyForge the families <i>loaded</i> into it. A
-    /// family can be loaded without being placed, and one placed family yields many instances. That
-    /// is why schema v1 keeps both rather than collapsing them.
-    /// </summary>
+    // FamilyDiff records instances placed in the document; FamilyForge records families loaded
+    // into it. A family can be loaded without being placed, and one placed family yields many
+    // instances.
     [Fact]
     public void The_two_nested_family_representations_measure_different_things()
     {

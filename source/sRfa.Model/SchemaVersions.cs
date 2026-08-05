@@ -1,43 +1,12 @@
 namespace sRfa;
 
-/// <summary>
-/// Schema identifiers for the canonical family JSON and the two legacy formats it supersedes.
-/// The format is versioned independently of this library — see docs/VISION.md, "The format is
-/// versioned; the library is only its reference implementation."
-/// </summary>
+/// <summary>Schema identifiers for the canonical family JSON and the two legacy formats it supersedes.</summary>
 public static class SchemaVersions
 {
-    /// <summary>
-    /// The unified canonical schema. Writers emit this and only this.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>v2 — coverage became a positive claim.</b> Through v1 every collection a reader left empty
-    /// was declared unread, so "empty" uniformly meant "unknown". Capture phase 1 broke that: with
-    /// reference planes, nested families and shared parameters now read, an empty
-    /// <see cref="FamilyReference.SharedParameters"/> means the family has none, while an empty
-    /// <see cref="FamilyReference.Dimensions"/> still means "not read". Same bytes, opposite claims.
-    /// </para>
-    /// <para>
-    /// The change is purely additive to the shape — no member was added, removed or retyped, so a v1
-    /// document deserializes into the v2 model unchanged. What the number distinguishes is the
-    /// <i>meaning of absence</i>, which is not something a consumer can recover by inspecting the
-    /// document. Precedent: the famref schema was also purely additive across v2, v3 and v4 and
-    /// still bumped each time.
-    /// </para>
-    /// <para>
-    /// Both legacy readers promote to this value and record what the source format could never
-    /// carry, so a promoted document does not silently acquire v2's stronger claim about its own
-    /// empty collections. That is the whole reason the bump is safe.
-    /// </para>
-    /// </remarks>
+    /// <summary>The unified canonical schema. Writers emit this and only this.</summary>
     public const int Current = 2;
 
-    /// <summary>
-    /// The first canonical schema. Retained because the legacy readers must state which absences in
-    /// a promoted document are "unknown" rather than "none", and that distinction is exactly what
-    /// separates v1 from <see cref="Current"/>.
-    /// </summary>
+    /// <summary>The first canonical schema.</summary>
     public const int FirstCanonical = 1;
 
     /// <summary>

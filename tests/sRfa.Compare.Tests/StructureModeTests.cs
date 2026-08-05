@@ -5,11 +5,8 @@ namespace sRfa.Compare.Tests;
 /// are identity drift that structure mode must absorb, and which are real changes that it must
 /// still report.
 /// </summary>
-/// <remarks>
-/// Nearly every case here asserts BOTH modes on the same pair. That is the point of the suite — a
-/// mode that reports nothing is trivially quiet, and a mode that reports everything is trivially
-/// complete; only the difference between the two says whether the normalization is doing its job.
-/// </remarks>
+// Most cases assert BOTH modes on the same pair: only the difference between them shows the
+// normalization works, since a mode reporting nothing or everything would pass on its own.
 public class StructureModeTests
 {
     /// <summary>

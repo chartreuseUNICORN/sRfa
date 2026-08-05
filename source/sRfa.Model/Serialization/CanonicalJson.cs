@@ -10,27 +10,12 @@ using System.Text.Json.Serialization;
 namespace sRfa.Serialization;
 
 /// <summary>
-/// The canonical family JSON writer and reader. This is the contract: capturing an unchanged
-/// family twice must produce identical bytes (docs/VISION.md, "Byte-identical capture"), and
-/// that property is enforced here rather than by the extractors.
+/// The canonical family JSON writer and reader. Capturing an unchanged family twice must produce
+/// identical bytes.
 /// </summary>
-/// <remarks>
-/// <para>
-/// Ported from <c>FamilyForge.Core\Manifest\CanonicalJsonSerializer.cs</c>, which proved the
-/// property in FamilyForge's phase 0 spike. The only change is that it is generic: the original
-/// was typed to <c>FamilyMetadata</c>, and schema v1 plus both legacy read models all need it.
-/// </para>
-/// <para>
-/// <b>Do not consolidate the two options objects.</b> They look redundant and are not.
-/// <see cref="SerializeOptions"/> carries the invariant double converters, which write G17 text
-/// into the node tree. <see cref="OutputOptions"/> deliberately omits them, because by then the
-/// numbers are already raw JSON text held by the nodes and re-emitting them through a converter
-/// is neither needed nor correct. Merging the two loses G17 formatting and, with it, byte
-/// identity. This is guarded by the determinism tests, not by the compiler.
-/// </para>
-/// </remarks>
 public static class CanonicalJson
 {
+    // Do not consolidate the two options objects: SerializeOptions carries the G17 double converters, OutputOptions must omit them or byte identity is lost.
     private static readonly JsonSerializerOptions SerializeOptions = new()
     {
         WriteIndented = true,
@@ -53,9 +38,7 @@ public static class CanonicalJson
 
     private static readonly JsonSerializerOptions DeserializeOptions = new()
     {
-        // Load-bearing: legacy FamilyDiff .famref.json is PascalCase (Newtonsoft's default),
-        // canonical output is camelCase. Case-insensitive matching is what lets one reader
-        // accept both without a second set of POCOs.
+        // Legacy FamilyDiff .famref.json is PascalCase; canonical output is camelCase.
         PropertyNameCaseInsensitive = true,
         Converters =
         {
@@ -84,10 +67,7 @@ public static class CanonicalJson
         return output;
     }
 
-    /// <summary>
-    /// Read canonical JSON — or either legacy encoding, which case-insensitive property
-    /// matching makes possible.
-    /// </summary>
+    /// <summary>Read canonical JSON, or either legacy encoding.</summary>
     public static T Deserialize<T>(string json)
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
@@ -96,17 +76,7 @@ public static class CanonicalJson
                ?? throw new JsonException("Deserialization returned null.");
     }
 
-    /// <summary>
-    /// Write canonical JSON to <paramref name="path"/> as UTF-8 <b>without</b> a byte-order mark,
-    /// creating the directory if needed.
-    /// </summary>
-    /// <remarks>
-    /// The encoding is part of the contract, not an implementation detail: a BOM is three bytes
-    /// that make an otherwise identical capture compare unequal, and .NET's default
-    /// <c>UTF8Encoding</c> emits one. Every consumer getting this right independently is exactly
-    /// the kind of duplication this library exists to remove — FamilyDiff already had to spell
-    /// out <c>encoderShouldEmitUTF8Identifier: false</c> in its own serializer.
-    /// </remarks>
+    /// <summary>Write canonical JSON to <paramref name="path"/> as UTF-8 without a byte-order mark, creating the directory if needed.</summary>
     public static void WriteFile<T>(T value, string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -121,10 +91,7 @@ public static class CanonicalJson
         File.WriteAllText(path, json, Utf8NoBom);
     }
 
-    /// <summary>
-    /// Read a file's text, tolerating a byte-order mark the writer would never have produced.
-    /// Permissive on the way in, strict on the way out (docs/VISION.md).
-    /// </summary>
+    /// <summary>Read a file's text, tolerating a byte-order mark the writer would never have produced.</summary>
     public static string ReadText(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -140,12 +107,7 @@ public static class CanonicalJson
 
     private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
-    /// <summary>
-    /// Recursively reorder every object's properties by ordinal key comparison. Ordinal, not
-    /// culture-aware: a culture-sensitive sort would order keys differently on different
-    /// machines, which is the exact failure this format exists to prevent. Array order is
-    /// meaningful and is left alone.
-    /// </summary>
+    /// <summary>Recursively reorders every object's properties by ordinal key comparison. Array order is left alone.</summary>
     private static JsonNode SortProperties(JsonNode node)
     {
         if (node is JsonObject obj)

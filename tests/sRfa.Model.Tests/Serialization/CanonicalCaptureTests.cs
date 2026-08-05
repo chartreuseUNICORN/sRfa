@@ -5,26 +5,7 @@ using sRfa.Serialization;
 
 namespace sRfa.Model.Tests.Serialization;
 
-/// <summary>
-/// The determinism gate applied to output this library produced itself.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <see cref="DeterminismTests"/> proves the canonical serializer round-trips eight goldens captured
-/// by <b>FamilyForge</b>. Valuable, but it only ever proves we can reproduce someone else's bytes.
-/// This fixture is the other direction: a file <c>sRfa.Addin</c> wrote from a live Revit 2024
-/// session, which must survive the same gate. If the two ever disagree, the format has forked from
-/// its own reference implementation.
-/// </para>
-/// <para>
-/// The capture is still <b>partial</b> — see the warnings it carries and the provenance note in
-/// <c>TestData\README.md</c> — but after phase 1 it is partial in only one direction. Materials,
-/// images, geometry forms and dimensions remain unread; reference planes, nested families and
-/// shared parameters are now read, so <i>their</i> emptiness would be a fact about the family.
-/// <see cref="Capture_declares_its_coverage_in_both_directions"/> exists so which is which stays a
-/// stated fact rather than a detail someone has to remember.
-/// </para>
-/// </remarks>
+/// <summary>The determinism gate applied to a real add-in capture: TestData\Capture\ME_SingleDuctTerminalUnit_R24.family.json.</summary>
 public class CanonicalCaptureTests
 {
     private const string FileName = "ME_SingleDuctTerminalUnit_R24.family.json";
@@ -34,11 +15,6 @@ public class CanonicalCaptureTests
     private static FamilyReference Read() =>
         CanonicalJson.ReadFile<FamilyReference>(CapturePath);
 
-    /// <summary>
-    /// The claim that matters: real add-in output re-serializes to exactly the bytes on disk. A
-    /// serializer that only reproduces its own synthetic models proves nothing about what Revit
-    /// actually produced.
-    /// </summary>
     [Fact]
     public void Capture_round_trips_to_identical_json()
     {
@@ -63,10 +39,6 @@ public class CanonicalCaptureTests
         captured.CategoryId.Should().Be(-2001140);
     }
 
-    /// <summary>
-    /// Locks the shape so a change in the add-in's reader shows up here as a deliberate decision
-    /// rather than a silent drift in what "a capture" means.
-    /// </summary>
     [Fact]
     public void Capture_has_the_contents_it_was_recorded_with()
     {
@@ -105,11 +77,6 @@ public class CanonicalCaptureTests
         captured.SizeTables.Should().HaveCount(1);
     }
 
-    /// <summary>
-    /// Reference planes carry the three points <c>NewReferencePlane</c> needs, as numbers rather
-    /// than as a formatted string — so a diff can report that one ordinate moved, and no double
-    /// round-trips through text.
-    /// </summary>
     [Fact]
     public void Reference_planes_carry_their_creation_geometry()
     {
@@ -131,14 +98,6 @@ public class CanonicalCaptureTests
                   "the ordinates are numbers, not preformatted strings");
     }
 
-    /// <summary>
-    /// Phase 2's curves carry what the rebuild calls demand: <c>Line.CreateBound(start, end)</c>,
-    /// <c>Arc.Create(centre, radius, ..., xAxis, yAxis)</c>, and the sketch plane both need.
-    /// </summary>
-    /// <remarks>
-    /// The plane is not optional detail. <c>NewModelCurve</c> takes a <c>SketchPlane</c>, so a curve
-    /// recorded to full precision but without its plane still cannot be placed.
-    /// </remarks>
     [Fact]
     public void Curves_carry_what_a_rebuild_would_need()
     {
@@ -175,33 +134,8 @@ public class CanonicalCaptureTests
                   "a line has no radius, and an absent key is how the model says so");
     }
 
-    /// <summary>
-    /// The capture states its coverage in <b>both</b> directions, which is what phase 1 made
-    /// necessary.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Before phase 1 every collection this reader left empty was declared unread, so "empty" always
-    /// meant "unknown" and one kind of warning sufficed. Phase 3 finishes what phase 1 started:
-    /// <c>Dimensions</c> is no longer one of the collections the coverage warning disclaims. It is
-    /// read now, and its emptiness would be a fact about the family, exactly like
-    /// <c>SharedParameters</c> before it. Identical bytes, opposite claims - still the point, just
-    /// with one more collection on the "read" side of the line.
-    /// </para>
-    /// <para>
-    /// What remains genuinely unread has shrunk to materials and images; forms and filled regions
-    /// are read but only partially - identity and a few properties, not their geometry - and each
-    /// says exactly what it left out. So a reader that fills a collection must also say it filled
-    /// it, and a reader that reads something incompletely must say what is missing.
-    /// </para>
-    /// <para>
-    /// Element ids added a third kind of warning that is neither. The ids <i>are</i> read, so it is
-    /// not a "Partial capture"; but an ElementId is document-scoped, so declaring it read without
-    /// declaring it unstable would invite exactly the wrong comparison across a reload or a rebuild.
-    /// A caveat on something fully read is its own category, and the count here is what stops a
-    /// future warning from being dropped into the file without a matching claim about what it means.
-    /// </para>
-    /// </remarks>
+    // Warnings come in three kinds: a coverage claim, a "Partial capture" disclaimer naming what
+    // was left out, and a caveat on element ids - read in full, but document-scoped and unstable.
     [Fact]
     public void Capture_declares_its_coverage_in_both_directions()
     {
@@ -248,26 +182,6 @@ public class CanonicalCaptureTests
         captured.Dimensions.Should().NotBeEmpty();
     }
 
-    /// <summary>
-    /// Every array in a capture must be in a deterministic order, and this is the only place that
-    /// can be checked without Revit.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This exists because the ordering was once wrong and the failure was nearly invisible. The
-    /// same unchanged family, captured twice on Revit 2024 ninety minutes apart across a session
-    /// restart, produced two files of <b>identical length</b> containing identical data whose
-    /// <c>types</c> array had simply swapped — <c>FamilyManager.Types</c> gives no ordering
-    /// guarantee. Nothing about either file looked wrong; only diffing them revealed it.
-    /// </para>
-    /// <para>
-    /// It defeats the whole premise of the format. The serializer sorts object keys but preserves
-    /// array order on purpose, so determinism has to be established by the capture itself.
-    /// <c>FamilyDocumentReader</c> now sorts types and parameters by name and connectors by
-    /// <c>UniqueId</c> — the last because this family has two connectors both named "Global", so a
-    /// name is not a unique key. That reader needs Revit to run; this fixture is its proxy.
-    /// </para>
-    /// </remarks>
     [Fact]
     public void Capture_arrays_are_in_deterministic_order()
     {
@@ -308,20 +222,6 @@ public class CanonicalCaptureTests
             .Should().BeInAscendingOrder(StringComparer.Ordinal);
     }
 
-    /// <summary>
-    /// Every dimension endpoint says what it landed on, and the family's own faces prove why "what
-    /// kind of reference it is" and "whether it can be rebuilt" are not the same question.
-    /// </summary>
-    /// <remarks>
-    /// A capture that classified endpoints by <c>ReferenceType</c> alone would put reference
-    /// planes, extrusion faces and nested-family instances in one <c>REFERENCE_TYPE_SURFACE</c>
-    /// bucket - all three report that same reference type. The resolved element is the only thing
-    /// that separates a re-derivable reference plane from a face that will not exist, under the same
-    /// stable-reference identity, until its solid is rebuilt. This test is what stops someone
-    /// "simplifying" the classifier back to the reference type: it asserts <c>REFERENCE_TYPE_SURFACE</c>
-    /// occurs under all three anchor values, so collapsing <c>Anchor</c> into <c>ReferenceType</c>
-    /// would silently lose information this family actually has.
-    /// </remarks>
     [Fact]
     public void Dimensions_record_whether_each_endpoint_could_be_re_derived()
     {
@@ -351,16 +251,6 @@ public class CanonicalCaptureTests
                 + "be redundant with ReferenceType instead of disambiguating it");
     }
 
-    /// <summary>
-    /// The family's one size lookup table travels as its column headers and cell values, not as a
-    /// reference to the file it was authored in.
-    /// </summary>
-    /// <remarks>
-    /// A rebuild that restores the <c>size_lookup(...)</c> formula text but not the table it reads
-    /// produces a family that loads, flexes, passes every parameter comparison, and is silently the
-    /// wrong size. The formula round-trips perfectly; the data it reads does not - unless the cells
-    /// travel here in full, which is what this test pins.
-    /// </remarks>
     [Fact]
     public void Size_table_travels_as_values_rather_than_a_file_reference()
     {
@@ -389,17 +279,6 @@ public class CanonicalCaptureTests
             "4", "4.000000", "22.125000", "12.000000", "8.000000", "12.000000", "8.000000", "3.812500");
     }
 
-    /// <summary>
-    /// The single "Family Settings" element carries the document-level flags that decide how the
-    /// family behaves once loaded and placed, not just what its parameters compute.
-    /// </summary>
-    /// <remarks>
-    /// These are invisible to every parameter comparison: no family parameter reports whether the
-    /// family is work-plane-based, always-vertical, or has a room calculation point. A rebuild that
-    /// gets every parameter value right but skips these flags produces a family that loads
-    /// successfully and then misbehaves - placing itself wrong, refusing to rotate, or omitting its
-    /// room-calculation point - with no parameter diff to point at.
-    /// </remarks>
     [Fact]
     public void Family_settings_carry_what_changes_behaviour_after_loading()
     {
@@ -422,19 +301,6 @@ public class CanonicalCaptureTests
         settings.Values.Should().ContainKey("Room Calculation Point");
     }
 
-    /// <summary>
-    /// Every form carries its own pseudo-values ("Form Type", "Is Solid", "Form Visible", the seven
-    /// "Shown In ..." view-visibility flags) <b>alongside</b> Revit's own "Visible" parameter, in
-    /// the same dictionary, without either overwriting the other.
-    /// </summary>
-    /// <remarks>
-    /// Pseudo-values and real Revit parameters share one dictionary, and the parameter read runs
-    /// last. An unprefixed "Visible" pseudo-value was being silently overwritten by Revit's own
-    /// "Visible" parameter - caught by a live capture, not by inspection, because both are
-    /// legitimately named "Visible" and the collision only shows up once real Revit data replaces a
-    /// synthetic model. The "Form " prefix is what keeps the subcategory <b>name</b> a rebuild needs
-    /// from being silently replaced by Revit's own ElementId form of the same concept.
-    /// </remarks>
     [Fact]
     public void Forms_carry_visibility_and_subcategory_without_their_geometry()
     {
@@ -462,17 +328,6 @@ public class CanonicalCaptureTests
             "the pseudo-value and Revit's own parameter must both survive, distinctly");
     }
 
-    /// <summary>
-    /// Every parameter's authored <c>Order</c> is recorded, the full 0..54 range is used exactly
-    /// once, and it does not simply mirror the name sort the array is stored in.
-    /// </summary>
-    /// <remarks>
-    /// Determinism comes from the name sort this capture applies to the array; parity with the
-    /// family's authored order comes from this field. If <c>Order</c> merely reproduced the name
-    /// sort's own output, it would be ascending in array position and would tell a rebuild nothing
-    /// the sort did not already provide. It is not ascending here - that is the proof this field
-    /// records the family's own parameter order rather than the sort's.
-    /// </remarks>
     [Fact]
     public void Parameter_order_is_recorded_alongside_the_name_sort()
     {
@@ -503,12 +358,8 @@ public class CanonicalCaptureTests
         File.ReadAllText(CapturePath).Should().EndWith("\n");
     }
 
-    /// <summary>
-    /// Guards the fixture rather than the serializer, for the reason spelled out in
-    /// <see cref="DeterminismTests.Golden_file_bytes_are_unmodified_on_disk"/>: the assertions above
-    /// read through <c>File.ReadAllText</c> and would pass just as happily against bytes git had
-    /// rewritten on checkout.
-    /// </summary>
+    // Guards the fixture rather than the serializer: reads raw bytes since File.ReadAllText
+    // would tolerate git rewriting line endings on checkout.
     [Fact]
     public void Capture_bytes_are_unmodified_on_disk()
     {

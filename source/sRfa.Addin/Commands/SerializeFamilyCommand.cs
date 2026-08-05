@@ -13,28 +13,9 @@ using TaskDialog = Autodesk.Revit.UI.TaskDialog;
 namespace sRfa.Addin.Commands;
 
 /// <summary>
-/// Serialize the active family document to canonical JSON, then read it back and diff it against
-/// what was captured.
+/// Ribbon command: prompts for a save location, serializes the active family document to canonical
+/// JSON, reads it back, diffs it, and reports the result. Read-only; opens no transaction.
 /// </summary>
-/// <remarks>
-/// <para>
-/// The round trip is the point. Writing a file only proves <c>sRfa.Model</c> loaded; reading
-/// it back and comparing exercises the serializer, both legacy readers and
-/// <c>sRfa.Compare</c> — so a successful run is evidence that <b>both</b> shared assemblies
-/// resolved and executed inside Revit's AppDomain, which is the one thing this repository's headless
-/// tests cannot establish. The report also names the folder each assembly loaded from, because
-/// "they loaded" and "ours loaded" are different claims on net48.
-/// </para>
-/// <para>
-/// This class is the human-facing shell only — a save dialog and a TaskDialog around
-/// <see cref="SerializeRunner"/>. The work itself lives there so the unattended path
-/// (<see cref="Dev.SerializeHeadlessCommand"/>) cannot drift from this one.
-/// </para>
-/// <para>
-/// Read-only: <see cref="TransactionMode.Manual"/> is declared because Revit requires a mode, not
-/// because a transaction is opened. Nothing here modifies the document.
-/// </para>
-/// </remarks>
 [Transaction(TransactionMode.Manual)]
 public class SerializeFamilyCommand : ExternalCommand
 {
@@ -81,7 +62,7 @@ public class SerializeFamilyCommand : ExternalCommand
         }
         catch
         {
-            // An unsaved document has no directory to start from; the dialog picks its own.
+            // An unsaved document has no directory; the dialog picks its own.
         }
 
         using var dialog = new WinForms.SaveFileDialog

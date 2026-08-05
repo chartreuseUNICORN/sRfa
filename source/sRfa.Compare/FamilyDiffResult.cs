@@ -1,24 +1,4 @@
-// Ported from FamilyDiff\FamilyDiff\DiffEngine\FamilyDiffResult.cs (phase 2).
-//
-// FORMATTING IS THE ORIGINAL'S, DELIBERATELY. This file keeps FamilyDiff's K&R braces and
-// layout rather than sRfa's Allman style, so that `diff` against the original stays
-// readable for as long as both copies exist. FamilyDiff keeps its copy until phase 3; being
-// able to diff the two files is the cheapest audit that this port is faithful. Reformat once
-// the original is deleted, not before.
-//
-// ONE DELIBERATE DEVIATION: the RelationBaselineMissing property is gone. In FamilyDiff it
-// carried "the reference sidecar predates schema v4, so there is no dimension baseline to diff
-// against" and suppressed relation reporting. sRfa's readers promote every famref to
-// canonical v1, which erases the version signal that flag was inferred from, and the decision
-// for this library is that the engine reports what the data says: if the dimensions differ,
-// that is a difference. A capture-coverage gap therefore reads as an add/remove flood rather
-// than being silently swallowed. See docs\PLAN.md, phase 2.
-//
-// NULLABILITY: every string and reference-typed member here is nullable, and that is not laziness.
-// These types are a projection of the schema v1 model, whose members are nullable for documented
-// reasons (a capture that never recorded a field writes null, and null means "not recorded"). A
-// diff of two such models cannot manufacture non-null where its inputs had none. The collection
-// properties are the exception - they are pre-initialized and never null.
+// K&R braces are FamilyDiff's original formatting; do not reformat to sRfa's Allman style.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,35 +22,19 @@ namespace sRfa.Compare {
         Removed
     }
 
-    /// <summary>
-    /// Result of comparing two <see cref="FamilyReference"/> snapshots: rows keyed by parameter,
-    /// cells keyed by type name, plus added/removed type lists. Directly consumable by a UI
-    /// viewmodel and renderable as plain text (<see cref="ToDisplayText"/>).
-    /// </summary>
+    /// <summary>Result of comparing two <see cref="FamilyReference"/> snapshots: rows keyed by parameter, cells keyed by type name, plus added/removed type lists.</summary>
     public class FamilyDiffResult {
         public bool HasChanges { get; set; }
         public List<ParameterDiffRow> Rows { get; set; } = new List<ParameterDiffRow>();
         public List<string> AddedTypes { get; set; } = new List<string>();
         public List<string> RemovedTypes { get; set; } = new List<string>();
-        /// <summary>
-        /// Per-element diffs (materials, images, nested families, connectors). Each entry carries
-        /// its own nested <see cref="FamilyDiffResult"/> report whose cells use the pseudo-column
-        /// keys "Value" and "Association", so the same grid viewmodel renders it.
-        /// </summary>
+        /// <summary>Per-element diffs (materials, images, nested families, connectors).</summary>
         public List<ElementDiffEntry> ElementDiffs { get; set; } = new List<ElementDiffEntry>();
 
-        /// <summary>
-        /// Per-relation diffs (dimension/alignment constraints). Each entry carries its own nested
-        /// <see cref="FamilyDiffResult"/> report whose cells use the pseudo-column key "Value", so
-        /// the same grid viewmodel renders it.
-        /// </summary>
+        /// <summary>Per-relation diffs (dimension/alignment constraints).</summary>
         public List<RelationDiffEntry> RelationDiffs { get; set; } = new List<RelationDiffEntry>();
 
-        /// <summary>
-        /// Plain-text rendering: a summary line followed by one line per changed row (and per
-        /// changed cell), plus any added/removed types. Returns a short "No differences." message
-        /// when nothing changed.
-        /// </summary>
+        /// <summary>Plain-text rendering: a summary line, one line per changed row/cell, plus added/removed types. Returns "No differences." when nothing changed.</summary>
         public string ToDisplayText() {
             if (!HasChanges)
                 return "No differences.";
@@ -80,8 +44,7 @@ namespace sRfa.Compare {
             int added = Rows.Count(r => r.Kind == RowChangeKind.Added);
             int removed = Rows.Count(r => r.Kind == RowChangeKind.Removed);
             int defChanged = Rows.Count(r => r.Kind == RowChangeKind.DefinitionChanged);
-            // Count every value-level cell change (Changed, and Added/Removed values on surviving
-            // rows); cells on Added/Removed rows are implied by the row and not counted again.
+            // Cells on Added/Removed rows are implied by the row and not counted again.
             int changedCells = Rows
                 .Where(r => r.Kind == RowChangeKind.Unchanged || r.Kind == RowChangeKind.DefinitionChanged)
                 .Sum(r => r.Cells.Values.Count(c => c.Kind != CellChangeKind.Unchanged));
@@ -178,24 +141,14 @@ namespace sRfa.Compare {
         public CellChangeKind Kind { get; set; }
     }
 
-    /// <summary>
-    /// One changed field within a parameter's definition/identity metadata: the field name plus its
-    /// reference and current raw values, as produced by
-    /// <see cref="FamilyDiffEngine.GetDefinitionChanges"/>.
-    /// </summary>
+    /// <summary>One changed field within a parameter's definition/identity metadata, as produced by <see cref="FamilyDiffEngine.GetDefinitionChanges"/>.</summary>
     public class DefinitionFieldChange {
         public string? FieldName { get; set; }
         public string? ReferenceValue { get; set; }
         public string? CurrentValue { get; set; }
     }
 
-    /// <summary>
-    /// Diff of one covered element (material, image, nested family instance, connector) between the
-    /// reference and current snapshots. <see cref="Kind"/> is Added/Removed for one-sided elements
-    /// and Unchanged for matched ones — a matched element's changes live in <see cref="Report"/>,
-    /// whose rows are the element's parameters with cells keyed "Value" (and "Association" where a
-    /// parameter association exists on either side).
-    /// </summary>
+    /// <summary>Diff of one covered element (material, image, nested family instance, connector) between the reference and current snapshots.</summary>
     public class ElementDiffEntry {
         public string? Category { get; set; }
         public string? Name { get; set; }
@@ -207,13 +160,7 @@ namespace sRfa.Compare {
         public bool HasChanges => Kind != RowChangeKind.Unchanged || (Report != null && Report.HasChanges);
     }
 
-    /// <summary>
-    /// Diff of one dimension/alignment relation between the reference and current snapshots.
-    /// <see cref="Kind"/> is Added/Removed for one-sided relations and Unchanged for matched ones —
-    /// a matched relation's changes live in <see cref="Report"/>, whose rows are the relation's
-    /// fields (Label, Locked, Value, Style, Equal Constraint, Endpoint n) with cells keyed by the
-    /// "Value" pseudo-column.
-    /// </summary>
+    /// <summary>Diff of one dimension/alignment relation between the reference and current snapshots.</summary>
     public class RelationDiffEntry {
         /// <summary>The snapshot Kind string: "Dimension" | "Alignment".</summary>
         public string? Category { get; set; }

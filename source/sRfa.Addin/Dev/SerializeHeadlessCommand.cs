@@ -8,26 +8,10 @@ using Nice3point.Revit.Toolkit.External;
 namespace sRfa.Addin.Dev;
 
 /// <summary>
-/// Serialize Family with no user interface, for the RvtDevHarness hot-reload loop.
+/// Dev-only command: runs Serialize Family with no dialogs, for the RvtDevHarness hot-reload loop.
+/// Writes its report to a file rather than the command message. Overwrites files without asking,
+/// so it is not on the ribbon.
 /// </summary>
-/// <remarks>
-/// <para>
-/// Identical work to <see cref="Commands.SerializeFamilyCommand"/> — both call
-/// <see cref="SerializeRunner"/> — minus every dialog. That is the entire reason it exists: a modal
-/// save dialog inside a hot-loaded command blocks Revit's UI thread until a human answers it, which
-/// defeats unattended iteration and can trip the harness's ExternalEvent timeout.
-/// </para>
-/// <para>
-/// The report is written to a <b>file</b> rather than returned through the command message, because
-/// <c>ExternalCommand.ErrorMessage</c> is capped at 1023 characters and is documented as displayed
-/// only when the result is <c>Failed</c>. The report is routinely longer than that, and truncating
-/// the assembly-provenance section would defeat the point of running this at all.
-/// </para>
-/// <para>
-/// Development-only. It is deliberately not on the ribbon: it overwrites files without asking, which
-/// is correct for an agent loop and wrong for a person.
-/// </para>
-/// </remarks>
 [Transaction(TransactionMode.Manual)]
 public class SerializeHeadlessCommand : ExternalCommand
 {
@@ -41,16 +25,7 @@ public class SerializeHeadlessCommand : ExternalCommand
     public static string LastRunReportPath =>
         Path.Combine(DefaultDirectory, "last-run.report.txt");
 
-    /// <summary>
-    /// <c>%LOCALAPPDATA%\sRfa\</c>.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately NOT <see cref="Path.GetTempPath"/>: Revit redirects its process TEMP to a
-    /// per-session GUID folder (measured — <c>%LOCALAPPDATA%\Temp\7a0b8d38-…\</c>), so a temp-based
-    /// path is unpredictable from outside the process and changes every session. That defeats the
-    /// entire purpose of a fixed report location. LocalApplicationData is stable across sessions and
-    /// resolvable by the agent driving the loop.
-    /// </remarks>
+    /// <summary><c>%LOCALAPPDATA%\sRfa\</c>. Not TEMP: Revit redirects process TEMP per-session.</summary>
     private static string DefaultDirectory =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
