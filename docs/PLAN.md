@@ -419,55 +419,70 @@ that lands wrong returns `null`, which is indistinguishable from the parameter b
 absent — so a wrong entry would look exactly like success while capturing nothing. The bar for this
 list is *the reference pins exactly one member*, and these do not clear it.
 
-The electrical-connector `System Classification` gap that opened issue #1 is **not** fixed, and the
-original hypothesis for it was wrong. It is not two different enum members: no `BuiltInParameter`
-exposes System Classification in the electrical domain at all. Only the typed
-`ConnectorElement.SystemClassification` property reaches it, which would have to become a prefixed
-pseudo-value. Declared as an open gap.
+The electrical-connector `System Classification` gap that opened issue #1 is **not** fixed here, and
+the original hypothesis for it was wrong. It is not two different enum members: no
+`BuiltInParameter` exposes System Classification in the electrical domain at all. Only the typed
+`ConnectorElement.SystemClassification` property reaches it. Declared as an open gap — and closed
+below.
 
-### Live verification — Revit 2024.3, 2026-07-29
+## Typed connector properties — 2026-08-05
 
-Run against `res\ME_SingleDuctTerminalUnit_R24.rfa` through `rvtharness reload-run serialize`, with
-the canary confirming the fresh build executed. The capture half has no headless harness, so this is
-the only way any of it can be observed.
+Closes issue #5, the residual gap from #1. The distance between the two was one word:
+`ReadConnectors` filtered on `typeof(ConnectorElement)` and then materialised `List<Element>`, so
+every read went through the parameter API and the typed surface was never in scope. A *route*
+problem, not a lookup-table problem — which is why no amount of work on `IdentityBuiltIns` could
+have reached it.
 
-**Coverage, measured rather than assumed.** All 48 elements, all 38 dimensions and all 81 dimension
-endpoints carry an `elementId`. `Host Id` lands on exactly the 13 nested instances; duct-connector
-`System Classification` on exactly 2 connectors, with electrical absent as declared. `Type Id`,
-`Family` and `Family and Type` resolve on **all 48 elements**, not only nested instances — broader
-than this plan predicted, and the reason `Family Settings` went from 17 recorded values to 20. All
-eight coverage warnings are present.
+Binding the loop variable as `ConnectorElement` makes two properties available. Both are now
+recorded on every connector, as pseudo-values under the key names `FamRefReader` and
+`ForgeManifestReader` already use, so the ecosystem keeps one name per fact.
 
-**Determinism holds.** Three captures across the session are byte-identical apart from
-`capturedUtc`, including one taken after a modify-and-undo cycle. Both diff modes report
-`No differences.` on two such captures, which is also what proves `capturedUtc` is excluded from
-comparison.
+**They are written after the parameter passes, and only where the key is absent.** That inverts the
+ordering rule in `ReadElementParameters`' remarks, and does so without weakening it. The rule exists
+because a pseudo-value written *first* is overwritten with no error and no warning; an explicit
+absence check (`AddStringIfAbsent`) leaves a real parameter with exactly the same precedence and
+makes the outcome legible at the call site. The alternative — shadowing, as FamilyDiff's retired
+extractor did — was considered and rejected: it would have rewritten the duct rows' captured
+integers, which are correct.
 
-**The retarget, end to end.** A standalone `z_GM_ControlPoint` instance was placed, captured,
-repointed `DigitalIn → AnalogIn`, and captured again. Literal mode reports **one changed element,
-four changed cells**: `Element Name`, `Type Id` (`1351308 → 1351306`), `Family and Type`, and
-`Family`. Stripping the new keys from the same pair reproduces what the old format would have said —
-**one cell**, the name.
+| | Duct / pipe | Electrical |
+|---|---|---|
+| `Domain` | `DomainHvac` | `DomainElectrical` |
+| `System Classification` | `{asInteger: 29, display: "Global"}` — built-in, untouched | `PowerUnBalanced`, `Controls` — typed property |
 
-So the premise this work started from was overstated, and the honest version is narrower. A retarget
-between *differently named* types was never invisible: the element name is `Family : Type`, so the
-name row caught it. What the old format could not do is say what the instance now points *at*, and
-it was genuinely blind in two cases — a retarget between types that **share a name** (the rebuilt
-family case), and `Family`, whose display string is unchanged by a retarget while its id moves. That
-last one is visible in this capture and nothing in the old format could have surfaced it.
+So **one key carries two encodings**, and the coverage warning says so rather than leaving it to be
+discovered. `RecordCoverage`'s refusal became a claim; the count stays at 8, with the refusals
+dropping 5 → 4. The two RBS members stay in `IdentityBuiltIns` and are not redundant: they are read
+first, so duct and pipe keep Revit's own display string, and they are the fallback if the typed read
+throws. `SystemClassification` gets a catch that names the connector in a warning rather than
+`SafeRead`'s silent null, because a swallowed throw would be indistinguishable from "this connector
+has none" — the exact condition that made the original gap invisible.
 
-**A limit found on real data.** Structure mode reported **8** changed elements for that
-one-instance retarget, against literal's 1, including a spurious removed/added pair. Pairing is by
-`Category`+`Name`, so the retarget moved the element between name groups (`DigitalIn` 2→1,
-`AnalogIn` 5→6) and index-wise tie-breaking then re-aligned six others against different physical
-elements. This is the duplicate-key risk this plan listed, now measured. It is not a regression —
-the pair came from one document, which is the case the CLI help already directs at `--l` — but in a
-family with 13 identically-named instances `--s` degrades badly, and hardening it would mean a
-stable secondary discriminator among tied names rather than raw index.
+### Evidence
 
-**The transition case.** Diffing a pre-change capture (no ids at all) against a current one reports
-**zero** spurious `Element Id` rows across all 48 elements, confirming the null-absence rule on real
-data rather than only on constructed models. The 3–4 changed cells per element are the identity
-parameters genuinely appearing where nothing existed.
+Captured live on Revit 2024 against the same golden family. The delta against the previous golden is
+`capturedUtc`, six value blocks and one warning — **+879 bytes, accounted for line by line**, with
+the two duct connectors' existing values unmoved. Eight warnings, not nine, so neither typed read
+threw.
 
-The `Capture/` golden was regenerated from this run; 407 tests green.
+The values were then checked against the famref golden of the same family — FamilyDiff's
+independently written extractor, sharing nothing with this one but the Revit API. **All eight cells
+agree**, including `Domain` reading `DomainHvac`/`DomainElectrical` rather than the unprefixed
+`ConnectorDomainType` members the local API reference lists. Suite: **413 tests**, 0 warnings, ten
+add-in configurations clean.
+
+### The bind was being lost to a consumer, silently
+
+Worth recording because it nearly produced a false negative and the run that produced it exited 0
+with the canary green. The first capture attempt came back with no `Domain` and four warnings where
+the code emits eight. The run report named the cause: `sRfa.Model`, `sRfa.Compare` **and
+`sRfa.Capture`** had all resolved from `…\Addins\2024\FamilyDiff\`. FamilyDiff has adopted these
+packages and deploys its own copies; its manifest sorts first, so its build of `FamilyDocumentReader`
+served the whole AppDomain.
+
+This is the first-loaded-wins hazard `DEVLOOP.md` describes, arriving from a direction the freeze did
+not cover — `FamilyDiff.addin` was deployed on 7/29, one day *after* the 7/28 session stash, so it
+was never in `_inactive\`. Stashing it and restarting produced the correct capture immediately. The
+general fix is strong names on the shared assemblies; the freeze is a workaround, and the report
+saying *which folder* served each assembly is what made a five-minute diagnosis out of what would
+otherwise have looked like the new code not working.

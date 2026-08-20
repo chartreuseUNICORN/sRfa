@@ -1,5 +1,5 @@
 {
-  "capturedUtc": "2026-07-29T03:58:48.6341614Z",
+  "capturedUtc": "2026-08-06T03:57:34.268987Z",
   "category": "Mechanical Equipment",
   "categoryId": -2001140,
   "dimensions": [
@@ -1209,6 +1209,10 @@
           "asDouble": 0.5,
           "display": "6.00\""
         },
+        "Domain": {
+          "asString": "DomainHvac",
+          "display": "DomainHvac"
+        },
         "Family": {
           "asElementId": "-1",
           "display": "-1"
@@ -1289,6 +1293,10 @@
         "Diameter": {
           "asDouble": 2,
           "display": "24.00\""
+        },
+        "Domain": {
+          "asString": "DomainHvac",
+          "display": "DomainHvac"
         },
         "Family": {
           "asElementId": "-1",
@@ -1379,6 +1387,10 @@
           "asString": "",
           "display": ""
         },
+        "Domain": {
+          "asString": "DomainElectrical",
+          "display": "DomainElectrical"
+        },
         "Family": {
           "asElementId": "-1",
           "display": "-1"
@@ -1406,6 +1418,10 @@
         "Power Factor State": {
           "asInteger": 1,
           "display": "Lagging"
+        },
+        "System Classification": {
+          "asString": "PowerUnBalanced",
+          "display": "PowerUnBalanced"
         },
         "System Type": {
           "asInteger": 31,
@@ -1436,6 +1452,10 @@
           "asString": "",
           "display": ""
         },
+        "Domain": {
+          "asString": "DomainElectrical",
+          "display": "DomainElectrical"
+        },
         "Family": {
           "asElementId": "-1",
           "display": "-1"
@@ -1443,6 +1463,10 @@
         "Family and Type": {
           "asElementId": "-1",
           "display": "-1"
+        },
+        "System Classification": {
+          "asString": "Controls",
+          "display": "Controls"
         },
         "System Type": {
           "asInteger": 13,
@@ -6557,6 +6581,6 @@
     "Capture coverage (sRfa.Capture): every element, dimension and dimension endpoint records its Revit ElementId alongside its UniqueId. An ElementId is document-scoped and is NOT stable across a reload into a project, a version upgrade, or a rebuild from this record - compare it only within one document's lineage.",
     "Capture coverage (sRfa.Capture): the identity built-in parameters Type Id, Host Id, Family, Family and Type, and duct/pipe connector System Classification ARE read, via explicit built-in lookups rather than GetOrderedParameters. An empty slot for one of those means the element does not carry it.",
     "Partial capture (sRfa.Capture): the built-in identity parameters Category, Design Option, Family Name, Type Name, Type and Area are NOT read. GetOrderedParameters omits them and each one's display name maps to more than one BuiltInParameter member, so reading them would mean guessing which - and a wrong guess returns null, which is indistinguishable from an absent parameter. An absent key for any of those is therefore unknown, not 'the element has none'.",
-    "Partial capture (sRfa.Capture): System Classification is NOT read for electrical connectors, only for duct and pipe connectors. No BuiltInParameter exposes it in the electrical domain; only the typed ConnectorElement.SystemClassification property reaches it. An electrical connector with no System Classification key here has not been shown to lack one."
+    "Capture coverage (sRfa.Capture): Domain and System Classification ARE read on every connector, from the typed ConnectorElement members. System Classification comes from the duct or pipe built-in parameter where the connector has one and from the typed property otherwise, so that one key carries an integer with a localised display on duct and pipe connectors and a locale-stable enum member name elsewhere - compare it as a display string, not as a storage slot. A connector missing either key means the typed read threw, and a separate warning names that connector."
   ]
 }

@@ -289,14 +289,18 @@ public static class FamilyDocumentReader
         // name alone would leave their relative order to chance. It also makes the fallback numbering
         // below deterministic: with an unordered source, an unnamed connector could be "Connector 1"
         // in one capture and "Connector 3" in the next.
-        List<Element> connectors = new FilteredElementCollector(doc)
+        // Bound as ConnectorElement rather than Element. The collector already guarantees the type;
+        // binding it loosely was the whole reason Domain and the electrical System Classification
+        // were unreachable, since every read then went through the parameter API.
+        List<ConnectorElement> connectors = new FilteredElementCollector(doc)
             .OfClass(typeof(ConnectorElement))
             .ToElements()
+            .Cast<ConnectorElement>()
             .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
             .ToList();
 
         int index = 0;
-        foreach (Element connector in connectors)
+        foreach (ConnectorElement connector in connectors)
         {
             index++;
             try
@@ -312,12 +316,54 @@ public static class FamilyDocumentReader
                 };
 
                 ReadElementParameters(connector, manager, snapshot, reference);
+
+                // The two typed members no BuiltInParameter reaches. Written AFTER the parameter
+                // passes and only where the key is absent - which is not the ordering violation it
+                // looks like. ReadElementParameters' remarks forbid writing a pseudo-value first
+                // because the collision is then silent; an explicit absence check gives a real
+                // parameter the same precedence with none of the silence. So a duct or pipe
+                // connector keeps the built-in's integer and only the connectors that have no such
+                // parameter - the electrical ones - are filled from the typed property.
+                AddStringIfAbsent(snapshot, "Domain", SafeRead(() => connector.Domain.ToString()));
+                AddStringIfAbsent(
+                    snapshot,
+                    "System Classification",
+                    ReadSystemClassification(connector, snapshot, reference));
+
                 reference.Elements.Add(snapshot);
             }
             catch (Exception ex)
             {
                 reference.Warnings.Add("Failed to read a connector element: " + ex.Message);
             }
+        }
+    }
+
+    /// <summary>
+    /// <c>ConnectorElement.SystemClassification</c>, the only route to a connector's system
+    /// classification outside the duct and pipe domains.
+    /// </summary>
+    /// <remarks>
+    /// Not <see cref="SafeRead{T}"/>, deliberately. Getter behaviour on domains that are neither
+    /// duct nor pipe is undocumented, so a throw must not take the whole connector read down with
+    /// it — but it must also not collapse to the same silent null as "this connector genuinely has
+    /// none", which is precisely the condition that made the original gap invisible. A warning
+    /// naming the connector is what keeps the two apart. <c>ToString()</c> on the enum rather than
+    /// the parameter's display string, because the member name is locale-stable and the display
+    /// string is not.
+    /// </remarks>
+    private static string? ReadSystemClassification(
+        ConnectorElement connector, ElementSnapshot snapshot, FamilyReference reference)
+    {
+        try
+        {
+            return connector.SystemClassification.ToString();
+        }
+        catch (Exception ex)
+        {
+            reference.Warnings.Add(
+                $"Failed to read SystemClassification on connector '{snapshot.Name}': {ex.Message}");
+            return null;
         }
     }
 
@@ -377,10 +423,13 @@ public static class FamilyDocumentReader
     /// </para>
     /// <para>
     /// The electrical connectors that started this — the ones missing System Classification where
-    /// HVAC connectors have it — are NOT fixed by this list, and cannot be: no BuiltInParameter
-    /// exposes System Classification for the electrical domain at all. Only the typed
-    /// <c>ConnectorElement.SystemClassification</c> property reaches it, which would have to be a
-    /// prefixed pseudo-value rather than a parameter. Also declared as an open gap.
+    /// HVAC connectors have it — are not fixed by this list and cannot be: no BuiltInParameter
+    /// exposes System Classification for the electrical domain at all. That gap is closed a level
+    /// up instead, in <see cref="ReadConnectors"/>, from the typed
+    /// <c>ConnectorElement.SystemClassification</c> property. The two RBS members below are not
+    /// made redundant by it and stay: they are read first, so duct and pipe connectors keep an
+    /// integer value carrying Revit's own display string rather than an enum member name, and they
+    /// remain the fallback if the typed read throws.
     /// </para>
     /// </remarks>
     private static readonly BuiltInParameter[] IdentityBuiltIns =
@@ -1213,6 +1262,25 @@ public static class FamilyDocumentReader
         snapshot.Values[name] = new ParameterValue { AsString = value, Display = value };
     }
 
+    /// <summary>
+    /// A pseudo-value that yields to a real Revit parameter of the same name instead of racing it.
+    /// </summary>
+    /// <remarks>
+    /// The inverse of <see cref="AddString"/>, and what lets a caller write a pseudo-value *after*
+    /// <see cref="ReadElementParameters"/> without breaking the ordering rule in that method's
+    /// remarks. The rule exists because a pseudo-value written first is overwritten with no error
+    /// and no warning; an explicit absence check leaves the real parameter with exactly the same
+    /// precedence and makes the outcome legible at the call site. Use this only where the
+    /// pseudo-value and a same-named parameter mean the same thing — where they mean different
+    /// things, the key still needs a distinguishing prefix.
+    /// </remarks>
+    private static void AddStringIfAbsent(ElementSnapshot snapshot, string name, string? value)
+    {
+        if (snapshot.Values.ContainsKey(name)) return;
+
+        AddString(snapshot, name, value);
+    }
+
     /// <summary>Renders a nullable bool as "True"/"False", or null when the read itself failed.</summary>
     private static string? BoolString(bool? value) => value is null ? null : (value.Value ? "True" : "False");
 
@@ -1405,11 +1473,13 @@ public static class FamilyDocumentReader
             + "which is indistinguishable from an absent parameter. An absent key for any of those "
             + "is therefore unknown, not 'the element has none'.");
         reference.Warnings.Add(
-            "Partial capture (sRfa.Capture): System Classification is NOT read for electrical "
-            + "connectors, only for duct and pipe connectors. No BuiltInParameter exposes it in the "
-            + "electrical domain; only the typed ConnectorElement.SystemClassification property "
-            + "reaches it. An electrical connector with no System Classification key here has not "
-            + "been shown to lack one.");
+            "Capture coverage (sRfa.Capture): Domain and System Classification ARE read on every "
+            + "connector, from the typed ConnectorElement members. System Classification comes from "
+            + "the duct or pipe built-in parameter where the connector has one and from the typed "
+            + "property otherwise, so that one key carries an integer with a localised display on "
+            + "duct and pipe connectors and a locale-stable enum member name elsewhere - compare it "
+            + "as a display string, not as a storage slot. A connector missing either key means the "
+            + "typed read threw, and a separate warning names that connector.");
     }
 
     /// <summary>
