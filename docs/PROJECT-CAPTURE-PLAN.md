@@ -1,0 +1,407 @@
+# Project documents — a reflection-based capture engine
+
+_Companion to [VISION.md](VISION.md), [CAPTURE-PLAN.md](CAPTURE-PLAN.md) and
+[PHASE-4-GEOMETRY.md](PHASE-4-GEOMETRY.md). Written 2026-12-17._
+
+**Status: planned, not started, not approved.** Nothing below has been written or run. Revit was
+not running when this was drafted, so every Revit-side claim is reference- or source-verified only,
+and each one that matters has a spike step that settles it before code depends on it.
+
+## The ask
+
+Extend serialization from family documents (`.rfa`) to **project documents** (`.rvt`), using a
+reflection-based engine that inspects and records what the API exposes instead of hand-written
+extraction paths. Geometry gets special handling: a stable serialized representation of the kind
+ACIS provides, **without going through Dynamo** (revised 2026-12-17 after the first draft proposed a
+Dynamo route). A limited first scope is fine. The essentials are:
+
+- schedules (structure and representation)
+- families, their types, and their instances
+- text styles, line styles, object styles
+- material definitions
+- project settings
+- views, specifically view templates
+- filters
+
+## What this changes in VISION.md
+
+Two of VISION's invariants are written for families only, and one is in direct tension with
+reflection. Recording them here so the amendments are deliberate:
+
+| Invariant | Today | Proposed |
+|---|---|---|
+| Scope | "one canonical **family** format" | One envelope per document kind. `FamilyReference` stays as is; projects get a new envelope (see *Schema*). |
+| **Capture stays narrow** | Each fact is read by code that names it. | The *engine* becomes generic; narrowness moves into a **declarative policy** (which roots, which members are denied, how parametric members expand). The output contract stays canonical and versioned. |
+| **Byte-identical capture** | Holds. | **Must still hold.** This is the invariant reflection threatens most (volatile members, unordered collections, exception text), so it is a gate on every phase below, not a later check. |
+| Dependency-minimal shared libs | `Model` takes only STJ 8.0.5. | Unchanged. The engine lives in a Revit-side assembly, and is vendored, not package-referenced (see next section). |
+
+## Engine: vendor LookupEngine, port RevitLookup's descriptors — don't fork RevitLookup
+
+RevitLookup is already split in a way that makes a full fork unnecessary. Its decomposition core
+is a separate MIT repository, **LookupEngine** (`lookup-foundation/LookupEngine`, pulled into
+RevitLookup as a git submodule). It targets `net48;net8.0;net10.0` and is Revit-free. RevitLookup
+itself contributes two things on top: about 119 **descriptors** (one per Revit type, in
+`source/RevitLookup/Decomposition/Descriptors/`) and the WPF UI. We want the first two and none of
+the UI.
+
+**What the descriptors buy us is exactly the "no literal search paths" requirement.** A descriptor
+does not say *where* data lives; it says how to treat members of one type when the engine meets
+them. For example `ViewDescriptor` declares that `View.GetFilterOverrides(ElementId)` should be
+expanded over `view.GetFilters()`, that `View.GetCategoryOverrides(ElementId)` should be expanded
+over the document's categories, and that `View.Dispose` must never be called. The engine walks
+everything else by plain reflection. That is policy, not paths.
+
+**Why vendor rather than reference the `LookupEngine` NuGet package:**
+
+1. **First-loaded-wins.** Anyone with RevitLookup installed already has a `LookupEngine.dll` in
+   Revit's AppDomain. On net48 a second copy under the same simple name binds to whichever loaded
+   first — the same hazard DEVLOOP.md and the FamilyDiff incident in PLAN.md already documented.
+   Vendoring under a renamed namespace and assembly (`sRfa.Reflection`) removes the collision.
+2. **Dependency budget.** On net48 the package references `System.Text.Json` **10.0.12**; this
+   ecosystem pins **8.0.5** inside Revit. The engine source does not actually use STJ, so the
+   vendored copy drops the reference.
+3. **The engine needs changing.** LookupEngine decomposes **one level** and leaves drill-down to the
+   UI, and it formats values as display strings with timing and allocation metrics. We need a
+   recursive walk, stable keys and no diagnostics. Those are edits to its internals, which a package
+   cannot take.
+
+**What we port from RevitLookup:** the descriptors for types in scope, stripped of their
+`RevitLookup.UI.Framework`/WPF dependencies (18 descriptor files reference them) and with variant
+labels changed from display text (`"{filter.Name}: {result}"`) to stable identity keys. RevitLookup
+has **no** descriptors for `ParameterFilterElement`, `FilterRule`, `Material`, `TextNoteType`,
+`LinePatternElement`, `FillPatternElement` or `OverrideGraphicSettings`. The generic object path
+covers their parameterless members, but their parametric members need new descriptors that we
+write.
+
+**Licensing.** Both repos are MIT. Keep their `LICENSE` text in `source/sRfa.Reflection/THIRD-PARTY.md`
+and record the upstream commit each file was taken from, so later upstream fixes can be diffed in.
+
+**Language-level risk.** LookupEngine uses recent C# (extension blocks, `init`) plus the `Polyfill`
+package on net48. Step 0 confirms it compiles under this repo's SDK and `LangVersion` across R22–R26
+before anything depends on it.
+
+## Engine design
+
+### Two halves, so most of it tests headlessly
+
+- **`sRfa.Reflection` (Revit-free core).** The vendored engine, the recursive walker, the value
+  encoder and the policy model. It walks *any* object graph, so it is unit-tested against POCO
+  fixture graphs with `dotnet test`, exactly as `Model` and `Compare` are today.
+- **`sRfa.Capture.Project` (Revit adapter).** The ported descriptors, the Revit value converters
+  (`ElementId`, `ForgeTypeId`, `XYZ`, `Color` …), the root collectors and the B-rep reader. This is
+  the only part that needs a live session.
+
+### Roots are declared by type, not by path
+
+A **scope manifest** (JSON, checked in) lists root *classes* and *categories*. The adapter feeds each
+one to a `FilteredElementCollector`. Adding coverage means adding a type name, not writing a reader.
+The first manifest is in *Scope* below.
+
+### Graph, not tree: elements are nodes, everything else is inlined
+
+- Every `Element` reached becomes **one top-level node keyed by `UniqueId`**, emitted once.
+- Any member value that is an `Element` or a resolvable `ElementId` becomes a **reference**
+  `{ "kind": "ref", "ref": "<UniqueId>" }`. That is what turns the capture into a structure (an
+  instance points at its type, the type at its family, a view at its template, a template at its
+  filters) and it is what breaks cycles.
+- Negative `ElementId`s resolve to their `BuiltInCategory` / `BuiltInParameter` name.
+- Non-element API objects (`ScheduleDefinition`, `OverrideGraphicSettings`, `CompoundStructure`,
+  `FilterRule`, `TableSectionData` …) are **inlined** recursively under a depth limit, with a
+  reference-identity cycle guard.
+- Values reflect on the **runtime** type, not the declared one. `ElementParameterFilter.GetRules()`
+  returns `IList<FilterRule>`; the useful members live on `FilterStringRule`/`FilterDoubleRule`.
+
+### Member policy, in four layers
+
+Evaluated in order; the first that decides wins.
+
+1. **Global denies.** Anything returning `void`; names starting `Set`, `Delete`, `Create`, `New`,
+   `Add`, `Remove`, `Edit`, `Dispose`, `Reload`, `Save`; any member taking a `Transaction`. These
+   are the members that can change the model, and the walker runs with no transaction open, so
+   anything that slips through throws rather than writes — but deny first anyway.
+2. **Descriptors.** Per-type `Disable`, `Resolve` (expand a parametric method into keyed variants)
+   and `Extension` (add a computed member, e.g. `Family → GetFamilySymbolIds` as references).
+3. **Determinism overlay.** Members whose value changes without a model edit are excluded and
+   listed in the capture's warnings: `Document.PathName`, `IsModified`, `Element.VersionGuid`,
+   `GetHashCode`, worksharing ownership/checkout state, timestamps. This list grows from evidence
+   (step 2's double-capture test), not from guessing.
+4. **Budget.** Max depth, max collection size (truncate and warn), a per-member timeout. A truncation
+   is always recorded; silent loss is what this repo has already rejected for dimensions and curves.
+
+### Value encoding — flat, following `ParameterValue`
+
+One `ValueNode` type with a `Kind` string and nullable per-kind slots, the same choice PHASE-4 made
+for `CurveDef` and for the same reason: `$type` discriminators fight the recursive key sort.
+
+| Kind | Carries |
+|---|---|
+| `double` / `int` / `bool` / `string` | the value. Doubles in **internal units**, invariant culture. |
+| `enum` | the member name |
+| `typeId` | a `ForgeTypeId.TypeId` string |
+| `ref` | target `UniqueId`, or a built-in name |
+| `object` | runtime type name + `members` map |
+| `list` | items, with `ordered: true/false` |
+| `map` | keyed variants from a descriptor `Resolve` |
+| `geometry` | see *Geometry* |
+| `error` | exception type name only (messages can carry ids and locale text) |
+| `denied` / `truncated` | why the member was not read |
+
+**Collection order.** Default is API order. A descriptor marks a collection unordered (category
+sets, `GetFilters()` before 2021's ordered variant) and the encoder sorts it by identity. Order that
+carries meaning — schedule fields, filter order on a view, compound structure layers, filter rules —
+is preserved.
+
+**Parameters** are captured as their own list on each node, keyed by definition identity
+(`BuiltInParameter` name, shared GUID, or name for project parameters), value by `StorageType`.
+The display string is kept as an optional extra, because it depends on project units.
+
+## Schema
+
+A new envelope in `sRfa.Model`, **not** an extension of `FamilyReference`:
+
+```
+DocumentCapture
+  kind            "project"            (room for "family" later — see step 9)
+  schemaVersion   1
+  source, revitVersion, capturedUtc, scopeManifestHash
+  nodes           map<UniqueId, Node>
+  geometry        map<sha256, GeometryBlob>    (deduplicated)
+  warnings        list<string>
+
+Node
+  class           runtime type name, e.g. "Autodesk.Revit.DB.ViewSchedule"
+  category        BuiltInCategory name or null
+  name
+  members         map<string, ValueNode>
+  parameters      list<ParameterEntry>
+```
+
+The body is schema-light by design, because reflection decides what is in it. What the schema
+fixes is the **envelope and the value encoding**, and that is what `validate` checks: every `ref`
+resolves to a node or a built-in, every `geometry` hash resolves to a blob, and no key is
+duplicated.
+
+**Size.** Projects are large. The canonical serializer is in-memory today. Plan for a streaming
+writer that keeps the same canonical rules, and an optional **split layout**
+(`<capture>/nodes/<class>/<UniqueId>.json`, `geometry/<sha256>.sat`) that diffs and versions
+far better in git than one multi-megabyte file. Single-file stays the default for small scopes.
+
+## Geometry
+
+**No Dynamo.** The requirement is a stable, serialized, open representation of the kind ACIS
+provides. That means an exact boundary representation (B-rep): faces carrying analytic or NURBS
+surfaces, bounded by loops of edges carrying exact curves. A mesh does not count, and neither does
+a summary. The Revit API exposes that structure directly, and it has a matching *writer*, so the
+plan serialises Revit's own B-rep rather than routing it through another kernel.
+
+Three layers, cheapest first.
+
+### Layer 1 — a canonical summary, always
+
+Per `GeometryElement`: solid count, volume, surface area, bounding box, centroid, face and edge
+counts, and a histogram of face surface types. It is cheap, it never fails, and it is what `diff`
+reads first. Doubles are rounded to a stated tolerance so that kernel noise does not show up as a
+change.
+
+### Layer 2 — exact B-rep in canonical JSON (the stable representation)
+
+**Read side.** `Solid.Faces` → `Face.GetSurface()` (Plane, CylindricalSurface, ConicalSurface,
+RevolvedSurface, RuledSurface, HermiteSurface) plus `Face.OrientationMatchesSurfaceOrientation`
+→ `Face.EdgeLoops` → `Edge.AsCurveFollowingFace(face)` and the edge's curve. Curves reuse PHASE-4's
+`CurveDef`/`PointDef` unchanged, so one curve encoding serves sketches, sweeps and solids.
+
+**Write side, which is what makes it more than a description.** `BRepBuilder` (Revit 2018+) takes
+exactly this shape: `AddFace(BRepBuilderSurfaceGeometry, bool)`, `AddLoop`, `AddEdge(BRepBuilderEdgeGeometry)`,
+`AddCoEdge`, with surfaces built from the same Plane/Cylindrical/Conical/Revolved/Ruled types or as
+NURBS. The schema is therefore derived backwards from `BRepBuilder`'s arguments, the method PARITY.md
+and PHASE-4 already use: if `BRepBuilder` can take it, the capture must carry it.
+
+New types, following PHASE-4's flat-discrimination rule:
+
+| Type | Carries |
+|---|---|
+| `SurfaceDef` | `Kind` + per-kind slots: frame (origin, basis X/Y/Z), radius, half-angle, profile `CurveDef` + axis (revolved), two `CurveDef` rails (ruled), or NURBS degree/knots/control points/weights |
+| `EdgeDef` | `Id` (index within the solid), `CurveDef` |
+| `CoEdgeDef` | `EdgeId`, `Reversed` |
+| `LoopDef` | ordered `List<CoEdgeDef>` |
+| `FaceDef` | `SurfaceDef`, `OrientationMatchesSurface`, `List<LoopDef>`, material ref |
+| `BRepDef` | `Kind` (`Solid`\|`OpenShell`), `List<EdgeDef>`, `List<FaceDef>` |
+
+**Determinism is ours to enforce, because Revit's face and edge order is not a contract.** Faces are
+sorted by a geometric key (surface kind, then rounded centroid and area); edges are numbered in
+first-use order over the sorted faces; each loop starts at its lowest-keyed co-edge. Doubles are
+written at full precision (this layer is a rebuild source; only Layer 1 rounds). The determinism
+gate is: capture twice, and the B-rep bytes match.
+
+**Where it is lossy, said up front.** `HermiteFace` exposes points and tangents but not always a
+clean NURBS form; some faces may only be readable as tessellation. Those faces take
+`Kind = "Unsupported"` and carry `Face.Triangulate()` output, with a warning naming the element.
+The step-6 report counts them per surface type rather than asserting zero, as PHASE-4 does for
+curves.
+
+**Why this rather than ACIS itself.** ACIS SAT is a proprietary format with a published but
+versioned text grammar, and Revit has no API that writes SAT for an arbitrary solid; its only SAT
+writer is view-based export (below). A JSON B-rep is open by construction, diffs face by face in
+git, uses the same canonical serializer as everything else, and rebuilds through a supported API.
+
+### Layer 3 — native ACIS interchange, optional and spiked
+
+For consumers that want an actual `.sat`: `Document.Export(folder, name, viewIds, SATExportOptions)`
+is Revit's own ACIS writer, no Dynamo involved. It exports *views*, so isolating one type's
+geometry needs a temporary 3D view inside a rolled-back transaction, and whether export is allowed
+inside an open transaction is unverified. The SAT header carries a timestamp, so the blob is
+normalised before hashing, and its body's byte-stability across sessions is also unverified.
+If the spike fails either test, Layer 3 is dropped and nothing else changes, because Layer 2 is the
+stable representation.
+
+**Encoding.** A `geometry` value is `{ brep: <BRepDef>, summary: <Layer 1> }` deduplicated into
+the envelope's blob table by the sha256 of the canonical `BRepDef` bytes. A Layer 3 SAT, when
+present, sits beside it as `{ format: "acis-sat", sha256, data: <base64> }`. In the split layout
+each blob is its own file named by its hash.
+
+**What geometry to capture.** Per **type**, not per instance: `FamilySymbol` geometry in symbol
+coordinates, captured once and deduplicated by hash, with each instance carrying only its transform.
+Instance geometry is captured separately only when it differs from the symbol's — joins, cuts,
+`FamilyInstance.HasModifiedGeometry()`. Project-wide geometry for system families (walls, floors) is
+**out of the first scope**: their types are captured, their instances' geometry is not.
+
+## Scope — the first manifest
+
+| Area | Roots | Members that need a descriptor (parametric or non-obvious) |
+|---|---|---|
+| Project settings | `ProjectInfo`, `doc.GetUnits()`, `ProjectLocation`/`SiteLocation`, `Phase`, `GlobalParameter`, base points | `Units.GetFormatOptions(ForgeTypeId)` expanded over `UnitUtils.GetAllMeasurableSpecs()` |
+| Object styles | `doc.Settings.Categories` and subcategories (not elements — keyed by `BuiltInCategory` or parent/name) | `Category.GetLineWeight(GraphicsStyleType)`, `GetLinePatternId(GraphicsStyleType)` for projection and cut |
+| Line styles | `OST_Lines` subcategories, their `GraphicsStyle`s, `LinePatternElement` | `LinePattern.GetSegments()` |
+| Text styles | `TextNoteType`, plus dimension and tag types later | Mostly parameters; generic path suffices |
+| Materials | `Material`, `AppearanceAssetElement`, `PropertySetElement`, `FillPatternElement` | `GetRenderingAsset()` → asset properties (RevitLookup's `AssetProperty*` descriptors port directly) |
+| Filters | `ParameterFilterElement`, `SelectionFilterElement` | `GetElementFilter()` → logical filter tree → `GetRules()` → rule subclasses (`GetRuleParameter`, evaluator, value) |
+| View templates | `View` where `IsTemplate` | `GetCategoryOverrides`/`GetCategoryHidden` over categories, `GetFilterOverrides`/`GetFilterVisibility`/`GetIsFilterEnabled` over `GetOrderedFilters()`, `GetTemplateParameterIds`, `GetNonControlledTemplateParameterIds`, view range (`PlanViewRange` descriptor exists) |
+| Schedules | `ViewSchedule` | `ScheduleDefinition.GetField(i)`, `GetFilter(i)`, `GetSortGroupField(i)` by count; `TableData`/`TableSectionData` for appearance; cell text opt-in only, since it changes with the model |
+| Families | `Family` | `GetFamilySymbolIds` as refs. **Opt-in:** `doc.EditFamily(family)` and run the existing `FamilyDocumentReader`, linking the typed family capture by hash |
+| Types | `FamilySymbol`, and `ElementType` generally | `WallType.GetCompoundStructure()` and kin (descriptors exist) |
+| Instances | `FamilyInstance` | Symbol, host, location, transform, facing/hand orientation, mirrored, sub-components, geometry per the policy above |
+
+Non-template views, sheets, rooms, MEP systems and links are explicitly out of the first manifest.
+
+## Steps
+
+Ordered so the build and tests are green after each, in this repo's existing style.
+
+### Step 0 — spikes, nothing kept
+
+Settle the four unknowns that can change the plan:
+
+1. Vendored LookupEngine compiles for all ten add-in configurations at 0 warnings.
+2. It runs in Revit **alongside an installed RevitLookup** with no binding conflict (the run report
+   names which folder served each assembly).
+3. B-rep round trip: read every solid in the golden family to `BRepDef`, rebuild each through
+   `BRepBuilder` into a scratch family, and compare volume and area. Add `Face.GetSurface`,
+   `BRepBuilder.AddFace/AddEdge/AddCoEdge` and `BRepBuilderSurfaceGeometry.Create*` to
+   `ApiSurfaceProbe` so the read and write sides are compile-verified on R22–R26. Count faces that
+   only tessellate, by surface type.
+4. Native SAT (Layer 3): is `Document.Export` with `SATExportOptions` allowed inside a rolled-back
+   transaction, and is the body byte-stable across sessions after header normalisation?
+
+**Verify:** a short written result for each, added to this file. Step 7 waits on 3; step 7's Layer 3
+part waits on 4.
+
+### Step 1 — `sRfa.Reflection`, Revit-free
+
+Vendor the engine under the new namespace, drop the diagnosers and STJ reference, add the recursive
+walker, cycle guard, budget and the `ValueNode` encoder.
+**Verify:** headless tests over POCO graphs — cycles terminate, depth and size limits truncate *and
+say so*, an unordered set serialises identically under shuffled input, a throwing getter yields
+`error` and does not abort the walk.
+
+### Step 2 — the envelope in `sRfa.Model`
+
+`DocumentCapture`, `Node`, `ValueNode`, `ParameterEntry`, `GeometryBlob`; comparer and mutation-map
+entries; `validate` rules; `srfa show`/`validate` learn the new kind. A `sRfa.Model` change, so
+**restart Revit** before the next harness run (PHASE-4 note).
+**Verify:** round-trip and determinism tests; a hand-built capture with a dangling `ref` fails
+`validate`.
+
+### Step 3 — adapter and the non-view scope
+
+Root collectors driven by the manifest; Revit value converters; ported or new descriptors for
+project settings, object styles, line styles, text styles, materials and filters.
+**Verify:** capture a purpose-built small project twice → **byte-identical**. Every `ref` resolves.
+The determinism overlay is seeded from whatever differs between those two captures.
+
+### Step 4 — view templates and schedules
+
+**Verify:** capture, change one category override on one template, capture again → the diff is that
+one value. Same for reordering two schedule fields.
+
+### Step 5 — families, types, instances (no geometry yet)
+
+Including the opt-in `EditFamily` path into `FamilyDocumentReader`.
+**Verify:** every instance's symbol `ref` resolves; each opted-in family capture validates as a
+`FamilyReference`.
+
+### Step 6 — geometry Layer 1
+
+**Verify:** two captures agree within tolerance; moving one instance changes only its transform,
+not its symbol's summary.
+
+### Step 7 — geometry Layer 2 (exact B-rep), then Layer 3 if the spike allows
+
+`SurfaceDef`, `EdgeDef`, `CoEdgeDef`, `LoopDef`, `FaceDef`, `BRepDef` in `sRfa.Model` (restart
+Revit after), the reader in the adapter, and the canonical face/edge ordering.
+**Verify:** two captures are byte-identical; every captured B-rep rebuilds through `BRepBuilder`
+to a solid whose volume and area match Layer 1 within tolerance; the tessellation-only count is
+reported. Negative controls: perturb one control point and confirm the hash changes; shuffle face
+order before canonicalisation and confirm it does not.
+
+### Step 8 — graph diff
+
+`sRfa.Compare` gains a node-graph diff: match by `UniqueId`, fall back to class + name (the
+equivalent of today's structure mode), report member-level changes and broken references.
+**Verify:** the controlled edits from steps 4–6 each produce exactly one reported change; a
+self-diff of a full capture reports none.
+
+### Step 9 — families on the same engine (later)
+
+Run the generic engine on `.rfa` documents and compare it, fact for fact, against the existing
+typed `FamilyDocumentReader` on the goldens. The typed reader stays the ground truth until the two
+agree; this is the differential-harness method PLAN.md used to port the diff engine.
+
+### Gates on every step
+
+Negative controls, per the standing rule: remove one entry from the determinism overlay and confirm
+the double-capture test fails; break one `ref` and confirm `validate` fails; reverse an ordered
+list and confirm the diff reports it; shuffle an unordered one and confirm it does not.
+
+## Test corpus
+
+There is no project golden. Build one **in Revit via the harness**, sized to the manifest: two
+text styles, three line styles, a few object-style overrides, three materials (one with an
+appearance asset), two filters (one nested logical filter), two view templates, two schedules
+(one with filters and grouping), three loadable families with types and instances, including one
+cut or joined instance. Small enough to commit, every scope row exercised. Autodesk's sample
+projects are a later stress test, not a golden; their licence and size both argue against
+committing them.
+
+## Decisions for you
+
+1. **Vendor LookupEngine instead of forking RevitLookup** — recommended for the three reasons
+   above. This differs from your starting idea, so flagging it.
+2. **Geometry as our own exact B-rep in JSON, built to `BRepBuilder`'s shape**, instead of ACIS
+   itself. Revit cannot write SAT for an arbitrary solid; its native SAT export is view-based and
+   kept as an optional Layer 3 behind a spike. No Dynamo anywhere.
+3. **Blobs inline (base64/JSON) vs sidecar files** — inline by default as you described, with the
+   split layout as an option for large projects.
+4. **Generic body vs typed schema** — this plan keeps the project body reflection-shaped and
+   schema-light, and keeps `FamilyReference` typed. The alternative is to type every project facet
+   the way families are typed, which is far more work per facet and defeats the purpose of
+   reflection.
+
+## Bounds
+
+- Nothing here ran in Revit. The RevitLookup and LookupEngine claims come from reading their
+  current `main` branches on 2026-12-17; API claims are from those sources and the existing
+  2024 references, and are unverified on R22, R23, R25 and R26.
+- Reflection captures **what the API exposes**, not what the model contains. Anything Revit keeps
+  internal (some schedule formatting, browser organisation, certain view settings) is absent, and
+  the capture can only say so where the policy knows to look.
+- Projects are one-way, like families: this plan does not rebuild a project from its capture.
