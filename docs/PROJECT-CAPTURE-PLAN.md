@@ -380,6 +380,61 @@ project settings, object styles, line styles, text styles, materials and filters
 **Verify:** capture a purpose-built small project twice → **byte-identical**. Every `ref` resolves.
 The determinism overlay is seeded from whatever differs between those two captures.
 
+#### Step 3 results (2026-12-17)
+
+Run on Revit 2024 against *Snowdon Towers Sample HVAC*, through `revit_eval`. The capture code was
+compiled into one uniquely named scratch assembly, so it shared no identity with the deployed
+add-in.
+
+- **Counts.** 2,129 nodes and 4,341 parameters, 11.7 MB. By area: project settings 10, object
+  styles 777, line styles 87, text styles 7, materials 179, filters 13. Another 1,056 nodes are
+  stubs: elements and categories reached by reference outside the roots. They now carry
+  `"stub": true` (a new optional `Node.Stub`; the validator rejects a stub with members or
+  parameters, and an explicit `false`).
+- **Double capture: byte-identical, 0 validator problems, 0 root failures.** `srfa validate`
+  passes on the result.
+- **Across sessions.** The unchanged step-3 code captured the model in two Revit processes, before
+  and after a restart. The files differed only in `capturedUtc`, which the caller sets. Thumbnail
+  paths, `IsModifiable`, `VersionGuid` and every other value were stable.
+- **The overlay therefore rests on meaning, not on movement.** Denied for determinism:
+  - `Element.IsModifiable`: worksharing ownership and read-only state, not design data.
+  - The appearance-asset `thumbnail` property: a PNG path in the temp folder of whoever last
+    rendered the preview, with their user name and a process id in it.
+  - `GetHashCode`, `ToString`, `Document.PathName`, `Document.IsModified`, `Element.VersionGuid`,
+    as before.
+- **Renumbering-safe values.**
+  - Built-in line patterns were raw negative ids. They are now `BuiltInLinePattern.<name>` refs
+    (`Solid` from `GetSolidPatternId`, the rest from `LinePatternElement.GetLinePattern(doc, id).Name`).
+  - Id-valued parameters no longer carry a `display` string.
+  - `ElementType.GetSimilarTypes` is unordered.
+  - Aliased enum values (24 on `BuiltInParameter` in 2024) are written as the ordinal-smallest
+    alias. For example, the type-name parameter is now `ALL_MODEL_TYPE_NAME`, not
+    `SYMBOL_NAME_PARAM`.
+  - `Source` is the document name without `.rvt`. A workshared model is named by its central file.
+- **Failures fail.** A root that throws, or a required root that yields no nodes, now fails
+  `ProjectCaptureRun` and the dev command. `GlobalParameter` and `SelectionFilterElement` are
+  marked optional.
+- **F4: the two empty roots.** Snowdon Towers has no global parameters and no selection filters.
+  One of each was created inside a transaction, captured, and then rolled back
+  (`doc.IsModified` stayed false). The global parameter's node holds its definition and
+  `GetValue` (a `DoubleParameterValue` of 3.5). The selection filter's `GetElementIds` holds
+  three refs to node keys in an unordered list. Both roots reported 1 node.
+- **Errors left.** 4 values: `Material.GetThermalAsset` threw `InternalException` on 4
+  materials. The 885 `InvalidOperationException` values from the external-reference getters are
+  gone: those getters are now skipped on elements that are not external file references.
+- **Known gaps.**
+  - Not run on R22, R23, R25 or R26. Those builds compile at 0 warnings, and that is all.
+  - The purpose-built corpus project from "Test corpus" does not exist yet. Snowdon Towers
+    stands in for it, so the "purpose-built small project" in Verify is still open.
+  - Category names, subcategory keys, built-in line pattern names and `display` strings come
+    from the UI, so they may differ by UI language. Only one language was tested.
+  - The overlay negative control from "Gates on every step" cannot pass yet. The control removes
+    one overlay entry and expects the double capture to fail. Removing `GetHashCode` or
+    `Element.IsModifiable` still gave byte-identical captures, in one process and across a
+    restart. No overlay entry is needed for determinism on this model; each one is there by
+    policy. The control needs a model that has a value which really moves, such as a workshared
+    model or one with a value that changes over time.
+
 ### Step 4 — view templates and schedules
 
 **Verify:** capture, change one category override on one template, capture again → the diff is that

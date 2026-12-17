@@ -189,7 +189,8 @@
       "class": "Autodesk.Revit.DB.Level",
       "members": {},
       "name": "Level 1",
-      "parameters": []
+      "parameters": [],
+      "stub": true
     }
   },
   "revitVersion": "2025",

@@ -39,8 +39,9 @@ public class ProjectCaptureCommand : ExternalCommand
             ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, DefaultDirectory, ScopeManifest.LoadDefault());
             report = run.ToReport();
             ErrorMessage = $"nodes {run.NodeCount}; byte-identical {(run.Identical ? "yes" : "no")}; " +
-                           $"validator problems {run.Problems.Count}; warnings {run.WarningCount}; {run.TotalMs} ms";
-            if (!run.Identical || run.Problems.Count > 0)
+                           $"validator problems {run.Problems.Count}; root failures {run.RootFailures.Count}; " +
+                           $"warnings {run.WarningCount}; {run.TotalMs} ms";
+            if (!run.Passed)
                 Result = Autodesk.Revit.UI.Result.Failed;
         }
         catch (Exception ex)

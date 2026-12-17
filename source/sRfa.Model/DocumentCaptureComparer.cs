@@ -68,6 +68,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         return Str(a.Class, b.Class)
                && Str(a.Category, b.Category)
                && Str(a.Name, b.Name)
+               && a.Stub == b.Stub
                && DictEquals(a.Members, b.Members, ValueEquals)
                && ListEquals(a.Parameters, b.Parameters, ParameterEquals);
     }

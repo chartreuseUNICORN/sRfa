@@ -84,6 +84,11 @@ public static class DocumentCaptureValidator
                 continue;
             }
 
+            if (node.Stub == false)
+                problems.Add($"{where} has stub false; a walked node omits stub.");
+            else if (node.Stub == true && (node.Members?.Count > 0 || node.Parameters?.Count > 0))
+                problems.Add($"{where} is a stub but has members or parameters; a stub carries class, category and name only.");
+
             if (node.Members is not null)
             {
                 foreach (var member in node.Members)

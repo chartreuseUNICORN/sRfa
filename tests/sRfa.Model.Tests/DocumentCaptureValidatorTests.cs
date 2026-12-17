@@ -123,6 +123,8 @@ public class DocumentCaptureValidatorTests
     [Theory]
     [InlineData("BuiltInCategory.OST_Walls")]
     [InlineData("BuiltInParameter.WALL_ATTR_WIDTH_PARAM")]
+    [InlineData("BuiltInLinePattern.Solid")]
+    [InlineData("BuiltInLinePattern.Aligning_Line")]
     public void A_built_in_ref_resolves_without_a_node(string target)
     {
         var capture = SampleCapture.Populated();
@@ -135,6 +137,8 @@ public class DocumentCaptureValidatorTests
     [InlineData("BuiltInCategory.")]
     [InlineData("builtincategory.OST_Walls")]
     [InlineData("BuiltInFoo.Bar")]
+    [InlineData("BuiltInLinePattern.Aligning Line")]
+    [InlineData("BuiltInLinePattern.")]
     [InlineData("OST_Walls")]
     public void A_malformed_built_in_ref_is_dangling(string target)
     {
@@ -236,5 +240,58 @@ public class DocumentCaptureValidatorTests
             $"duplicate key '{SampleCapture.LevelId}' in $['nodes'].");
         DocumentCaptureValidator.Validate(capture).Should().BeEmpty(
             "the model alone cannot see the duplicate, which is why the source text is checked");
+    }
+
+    // ---- stubs ----
+
+    [Fact]
+    public void A_stub_with_no_members_or_parameters_is_valid()
+    {
+        var capture = SampleCapture.Populated();
+
+        capture.Nodes[SampleCapture.LevelId].Stub.Should().BeTrue("the sample's level is a stub");
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_stub_with_members_fails()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Nodes[SampleCapture.LevelId].Members["Elevation"] = ValueNode.FromDouble(0);
+
+        DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Contain("is a stub but has members or parameters");
+    }
+
+    [Fact]
+    public void A_stub_with_parameters_fails()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Nodes[SampleCapture.LevelId].Parameters.Add(new ParameterEntry
+        {
+            Kind = ParameterKinds.BuiltIn,
+            Key = "LEVEL_ELEV",
+            StorageType = "Double",
+            Value = ValueNode.FromDouble(0)
+        });
+
+        DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Contain("is a stub but has members or parameters");
+    }
+
+    [Fact]
+    public void An_explicit_stub_false_fails()
+    {
+        var capture = SampleCapture.Populated();
+        Wall(capture).Stub = false;
+
+        DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Contain("has stub false");
+    }
+
+    [Fact]
+    public void A_walked_node_omits_stub_and_a_stub_writes_true()
+    {
+        var json = CanonicalJson.Serialize(SampleCapture.Populated());
+
+        json.Split(new[] { "\"stub\"" }, StringSplitOptions.None).Length.Should().Be(2, "only the level is a stub");
+        json.Should().Contain("\"stub\": true");
     }
 }

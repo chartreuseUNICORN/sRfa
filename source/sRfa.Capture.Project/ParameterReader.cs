@@ -79,7 +79,7 @@ internal static class ParameterReader
         else if (definition is InternalDefinition { BuiltInParameter: var builtIn } && builtIn != BuiltInParameter.INVALID)
         {
             kind = ParameterKinds.BuiltIn;
-            key = builtIn.ToString();
+            key = CaptureContext.BuiltInParameterName((long)builtIn) ?? builtIn.ToString();
         }
         else
         {
@@ -105,8 +105,10 @@ internal static class ParameterReader
             value = ValueNode.Error(exception.GetType().FullName ?? exception.GetType().Name);
         }
 
+        // No display for an id: AsValueString gives the raw id number (or a name the ref already
+        // resolves), which changes when the document renumbers and says nothing the ref does not.
         string? display = null;
-        if (parameter.HasValue)
+        if (parameter.HasValue && storage != StorageType.ElementId)
         {
             try
             {

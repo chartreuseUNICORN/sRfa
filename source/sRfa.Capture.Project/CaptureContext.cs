@@ -31,7 +31,7 @@ internal sealed class CaptureContext
     /// <summary>Positive ids that resolved to neither an element nor a category.</summary>
     public int UnresolvedIds { get; set; }
 
-    /// <summary>Negative ids that are neither a BuiltInCategory nor a BuiltInParameter.</summary>
+    /// <summary>Negative ids that are neither a BuiltInCategory, a BuiltInParameter nor a built-in line pattern.</summary>
     public int UnnamedNegativeIds { get; set; }
 
     public static long IdValue(ElementId id)
@@ -61,18 +61,50 @@ internal sealed class CaptureContext
         return BuiltInName(typeof(BuiltInParameter), value, (long)BuiltInParameter.INVALID);
     }
 
-    /// <summary>
-    /// Enum.ToObject rather than a cast to int: <c>Enum.IsDefined</c> throws ArgumentException when
-    /// the value's type is not the enum's underlying type, and that differs across Revit versions
-    /// (measured on 2024, where an int argument threw for both enums).
-    /// </summary>
-    private static string? BuiltInName(Type enumType, long value, long invalid)
-    {
-        if (value == invalid)
-            return null;
+    private static string? BuiltInName(Type enumType, long value, long invalid) =>
+        value == invalid ? null : CanonicalEnumName(enumType, value);
 
-        var member = Enum.ToObject(enumType, value);
-        return Enum.IsDefined(enumType, member) ? member.ToString() : null;
+    /// <summary>Per enum type: each defined value's canonical name. Built once per type, on first use.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Dictionary<long, string>> CanonicalNames = new();
+
+    /// <summary>
+    /// The one name this capture writes for an enum value: the <b>ordinal-smallest</b> of the
+    /// member names that share it, or null when no member has the value. Revit enums alias values
+    /// (on 2024, 24 <c>BuiltInParameter</c> values have more than one name, e.g. -1001301 is
+    /// <c>CASEWORK_WIDTH</c>, <c>DOOR_WIDTH</c>, <c>FAMILY_WIDTH_PARAM</c>, ...), and
+    /// <c>Enum.ToString</c> does not specify which alias it returns.
+    /// </summary>
+    public static string? CanonicalEnumName(Type enumType, long value)
+    {
+        var names = CanonicalNames.GetOrAdd(enumType, type =>
+        {
+            var map = new Dictionary<long, string>();
+            foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+            {
+                var fieldValue = Convert.ToInt64(field.GetRawConstantValue(), System.Globalization.CultureInfo.InvariantCulture);
+                if (!map.TryGetValue(fieldValue, out var existing) || string.CompareOrdinal(field.Name, existing) < 0)
+                    map[fieldValue] = field.Name;
+            }
+
+            return map;
+        });
+
+        return names.TryGetValue(value, out var name) ? name : null;
+    }
+
+    /// <summary>
+    /// <see cref="CanonicalEnumName(Type, long)"/> for a boxed enum; an undefined value (a flags
+    /// combination, say) falls back to <c>ToString</c>, which is then the only spelling there is.
+    /// </summary>
+    public static string EnumName(Enum value)
+    {
+        var type = value.GetType();
+        var underlying = Enum.GetUnderlyingType(type);
+        // A ulong above long.MaxValue has no long form; no Revit enum has one.
+        if (underlying == typeof(ulong) && Convert.ToUInt64(value, System.Globalization.CultureInfo.InvariantCulture) > long.MaxValue)
+            return value.ToString();
+
+        return CanonicalEnumName(type, Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture)) ?? value.ToString();
     }
 
     /// <summary>
@@ -119,7 +151,7 @@ internal sealed class CaptureContext
     }
 
     /// <summary>
-    /// An ElementId: invalid → <c>null</c>; a built-in category or parameter → its built-in ref;
+    /// An ElementId: invalid → <c>null</c>; a built-in category, parameter or line pattern → its built-in ref;
     /// an element → a ref to its UniqueId; a category → a ref to its key; anything else → an
     /// <c>ElementId</c> object carrying the raw value, counted in the warnings.
     /// </summary>
@@ -138,6 +170,10 @@ internal sealed class CaptureContext
             var parameter = BuiltInParameterName(value);
             if (parameter is not null)
                 return ValueNode.FromRef(BuiltInRefs.Parameter(parameter));
+
+            var linePattern = BuiltInLinePatternName(id);
+            if (linePattern is not null)
+                return ValueNode.FromRef(BuiltInRefs.LinePattern(linePattern));
 
             UnnamedNegativeIds++;
             return RawId(value);
@@ -159,6 +195,53 @@ internal sealed class CaptureContext
 
         UnresolvedIds++;
         return RawId(value);
+    }
+
+    private readonly Dictionary<long, string?> _linePatternNames = new();
+
+    /// <summary>
+    /// A built-in line pattern's member for <see cref="BuiltInRefs.LinePattern"/>, or null when the
+    /// negative id is not one. The solid pattern is named by the API itself
+    /// (<see cref="LinePatternElement.GetSolidPatternId"/>; <c>GetLinePattern</c> returns null for
+    /// it, measured on 2024). The rest are named by <see cref="LinePatternElement.GetLinePattern(Document, ElementId)"/>'s
+    /// <see cref="LinePattern.Name"/>, with every character outside <c>[A-Za-z0-9_]</c> written as
+    /// <c>_</c>. That name is the UI's, so it may differ by UI language, like category names.
+    /// </summary>
+    private string? BuiltInLinePatternName(ElementId id)
+    {
+        var value = IdValue(id);
+        if (_linePatternNames.TryGetValue(value, out var cached))
+            return cached;
+
+        string? name = null;
+        try
+        {
+            if (value == IdValue(LinePatternElement.GetSolidPatternId()))
+                name = "Solid";
+            else if (LinePatternElement.GetLinePattern(Document, id)?.Name is { Length: > 0 } patternName)
+                name = Identifier(patternName);
+        }
+        catch (Exception)
+        {
+            // Not a line pattern id.
+        }
+
+        _linePatternNames[value] = name;
+        return name;
+    }
+
+    private static string Identifier(string text)
+    {
+        var chars = text.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            var c = chars[i];
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+                chars[i] = '_';
+        }
+
+        var result = new string(chars);
+        return result[0] >= '0' && result[0] <= '9' ? "_" + result : result;
     }
 
     private static ValueNode RawId(long value) =>

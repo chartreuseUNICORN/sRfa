@@ -79,6 +79,16 @@ public class Node
 
     public string? Name { get; set; }
 
+    /// <summary>
+    /// <c>true</c> for a <b>stub</b>: an element or category the capture reached only by reference,
+    /// outside its roots, so that every <c>ref</c> resolves. A stub carries <see cref="Class"/>,
+    /// <see cref="Category"/> and <see cref="Name"/> only; its <see cref="Members"/> and
+    /// <see cref="Parameters"/> are empty because it was not walked, not because it has none.
+    /// Null (absent from the JSON) for a walked node. Writers never write <c>false</c>; the
+    /// validator rejects it, so there is one encoding per meaning.
+    /// </summary>
+    public bool? Stub { get; set; }
+
     public Dictionary<string, ValueNode> Members { get; set; } = new Dictionary<string, ValueNode>();
 
     /// <summary>
@@ -251,12 +261,23 @@ public static class BuiltInRefs
 
     public const string ParameterPrefix = "BuiltInParameter.";
 
+    /// <summary>
+    /// A built-in line pattern: a negative id with no element behind it (Revit 2024 reports
+    /// <c>-3000010</c> for <c>LinePatternElement.GetSolidPatternId()</c>, and <c>-3000011</c> to
+    /// <c>-3000020</c> for the rest). There is no Revit enum for these, so the member is the
+    /// adapter's identifier form of the pattern's name (<c>Solid</c>, <c>Dash</c>,
+    /// <c>Aligning_Line</c>), not an enum member.
+    /// </summary>
+    public const string LinePatternPrefix = "BuiltInLinePattern.";
+
     /// <summary>Every accepted built-in prefix.</summary>
-    public static IReadOnlyList<string> Prefixes { get; } = new[] { CategoryPrefix, ParameterPrefix };
+    public static IReadOnlyList<string> Prefixes { get; } = new[] { CategoryPrefix, ParameterPrefix, LinePatternPrefix };
 
     public static string Category(string member) => CategoryPrefix + member;
 
     public static string Parameter(string member) => ParameterPrefix + member;
+
+    public static string LinePattern(string member) => LinePatternPrefix + member;
 
     /// <summary>True when <paramref name="target"/> is a well-formed built-in reference.</summary>
     public static bool IsBuiltIn(string? target)

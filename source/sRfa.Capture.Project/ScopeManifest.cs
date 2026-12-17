@@ -76,10 +76,18 @@ public sealed class ScopeRoot
     /// <summary>Optional: keep only elements whose category's parent is this <c>BuiltInCategory</c>.</summary>
     public string? CategoryParent { get; set; }
 
+    /// <summary>
+    /// A root that may legitimately yield no nodes (a project need not have global parameters or
+    /// selection filters). A root that is not optional and yields none fails the capture, as does
+    /// any root that throws, optional or not.
+    /// </summary>
+    public bool Optional { get; set; }
+
     public override string ToString() =>
-        Class is not null ? "class " + Class + (CategoryParent is null ? "" : " under " + CategoryParent)
-        : Category is not null ? "category " + Category
-        : "source " + Source;
+        (Class is not null ? "class " + Class + (CategoryParent is null ? "" : " under " + CategoryParent)
+         : Category is not null ? "category " + Category
+         : "source " + Source)
+        + (Optional ? " (optional)" : "");
 }
 
 public sealed class ScopeBudget

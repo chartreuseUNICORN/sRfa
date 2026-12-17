@@ -72,11 +72,18 @@ internal static class Keyed
 /// parameter collections are disabled because parameters are captured as the node's own
 /// <c>parameters</c> list (docs/PROJECT-CAPTURE-PLAN.md, "Parameters").
 /// </summary>
+/// <remarks>
+/// The three external-reference getters are disabled on an element that is not an external file
+/// reference: on the Snowdon Towers capture each threw InvalidOperationException on every walked
+/// element (885 error values, no information).
+/// </remarks>
 internal sealed class ElementDescriptor : Descriptor, IDescriptorConfigurator
 {
+    private readonly Element _element;
+
     public ElementDescriptor(Element element)
     {
-        _ = element;
+        _element = element;
     }
 
     public void Configure(IMemberConfigurator configuration)
@@ -85,6 +92,27 @@ internal sealed class ElementDescriptor : Descriptor, IDescriptorConfigurator
         configuration.Member(nameof(Element.Parameters)).Disable();
         configuration.Member(nameof(Element.ParametersMap)).Disable();
         configuration.Member(nameof(Element.GetOrderedParameters)).Disable();
+
+        if (!IsExternalFileReference())
+        {
+            configuration.Member(nameof(Element.GetExternalFileReference)).Disable();
+            configuration.Member(nameof(Element.GetExternalResourceReferences)).Disable();
+            // A string, not nameof: Revit 2022's Element has no GetExternalResourceReferencesExpanded.
+            configuration.Member("GetExternalResourceReferencesExpanded").Disable();
+        }
+    }
+
+    private bool IsExternalFileReference()
+    {
+        try
+        {
+            return _element.IsExternalFileReference();
+        }
+        catch (Exception)
+        {
+            // Unknown: leave the getters enabled, so whatever they do is recorded.
+            return true;
+        }
     }
 }
 
@@ -157,8 +185,18 @@ internal sealed class UnitsDescriptor : Descriptor, IDescriptorConfigurator
 /// the asset's properties is not a change. Upstream's <c>FindByName</c> resolution (the same
 /// range again) is dropped: it would duplicate every property.
 /// </summary>
+/// <remarks>
+/// <see cref="DeniedPropertyNames"/> are written as <c>denied/determinism</c>: the
+/// <c>thumbnail</c> string of an appearance asset is the path of a PNG in the temp folder of
+/// whoever last rendered the material's preview (on Snowdon Towers, 24 values of the form
+/// <c>C:/Users/&lt;someone&gt;/AppData/Local/Temp/MaterialThumbnails_PID_&lt;pid&gt;/&lt;hash&gt;.png</c>):
+/// machine- and process-local, not design data, and personal.
+/// </remarks>
 internal sealed class AssetPropertiesDescriptor : Descriptor, IDescriptorConfigurator
 {
+    /// <summary>Asset property names denied for determinism, matched ordinally.</summary>
+    public static readonly IReadOnlyCollection<string> DeniedPropertyNames = new[] { "thumbnail" };
+
     private readonly AssetProperties _properties;
 
     public AssetPropertiesDescriptor(AssetProperties properties)
@@ -174,7 +212,11 @@ internal sealed class AssetPropertiesDescriptor : Descriptor, IDescriptorConfigu
             for (var i = 0; i < _properties.Size; i++)
             {
                 var property = _properties.Get(i);
-                entries.Add(Keyed.Entry(property?.Name ?? "#" + i, () => property));
+                var name = property?.Name ?? "#" + i;
+                if (property is not null && ((ICollection<string>)DeniedPropertyNames).Contains(name))
+                    entries.Add(Keyed.Entry(name, () => ValueNode.Denied(ValueReasons.Determinism)));
+                else
+                    entries.Add(Keyed.Entry(name, () => property));
             }
 
             return Keyed.Build(entries);

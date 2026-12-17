@@ -119,7 +119,8 @@ internal static class SampleCapture
             {
                 Class = "Autodesk.Revit.DB.Level",
                 Category = null,
-                Name = "Level 1"
+                Name = "Level 1",
+                Stub = true
             }
         },
 
@@ -185,6 +186,7 @@ internal static class SampleCapture
             ["Node.Class"] = c => Wall(c).Class = "Autodesk.Revit.DB.FamilyInstance",
             ["Node.Category"] = c => Wall(c).Category = "OST_Doors",
             ["Node.Name"] = c => Wall(c).Name = "Curtain Wall",
+            ["Node.Stub"] = c => Wall(c).Stub = true,
             ["Node.Members"] = c => Wall(c).Members["Extra"] = ValueNode.Null(),
             ["Node.Parameters"] = c => Wall(c).Parameters.Add(new ParameterEntry()),
 

@@ -19,8 +19,8 @@ namespace sRfa.Capture.Project;
 /// category (and subcategory) is one node keyed by <see cref="CaptureContext.CategoryKey"/>; the
 /// document's <see cref="Units"/> is one node keyed <see cref="UnitsKey"/>. An element or category
 /// reached only by reference gets a <b>stub</b> node (class, category, name; no members or
-/// parameters) so that every <c>ref</c> resolves without the capture growing into the whole model.
-/// Stubs are counted in the warnings.
+/// parameters, and <see cref="Node.Stub"/> <c>true</c>) so that every <c>ref</c> resolves without
+/// the capture growing into the whole model. Stubs are counted in the warnings.
 /// </para>
 /// <para>
 /// <b>Determinism.</b> Nothing in the envelope depends on time except <see cref="DocumentCapture.CapturedUtc"/>,
@@ -37,14 +37,17 @@ public static class ProjectCapture
 
     /// <summary>Capture <paramref name="document"/> with the checked-in manifest.</summary>
     public static DocumentCapture Capture(Document document, DateTime capturedUtc) =>
-        Capture(document, ScopeManifest.LoadDefault(), capturedUtc, out _);
+        Capture(document, ScopeManifest.LoadDefault(), capturedUtc, out _, out _);
 
     /// <summary>
     /// Capture <paramref name="document"/> under <paramref name="manifest"/>.
     /// <paramref name="nodeAreas"/> receives each node key's scope-table area (<c>stub</c> for stubs).
+    /// <paramref name="rootFailures"/> receives one line per root that threw, or that yielded no
+    /// nodes without being <see cref="ScopeRoot.Optional"/>; a non-empty list means the capture is
+    /// incomplete and the caller must fail. Each line is also in the warnings.
     /// </summary>
     public static DocumentCapture Capture(Document document, ScopeManifest manifest, DateTime capturedUtc,
-        out Dictionary<string, string> nodeAreas)
+        out Dictionary<string, string> nodeAreas, out List<string> rootFailures)
     {
         if (document is null) throw new ArgumentNullException(nameof(document));
         if (manifest is null) throw new ArgumentNullException(nameof(manifest));
@@ -55,6 +58,7 @@ public static class ProjectCapture
         var nodes = new Dictionary<string, Node>(StringComparer.Ordinal);
         var areas = new Dictionary<string, string>(StringComparer.Ordinal);
         var warnings = new List<string>();
+        var failures = new List<string>();
 
         foreach (var root in manifest.Roots)
         {
@@ -84,26 +88,70 @@ public static class ProjectCapture
             }
             catch (Exception exception)
             {
-                warnings.Add($"root {root}: failed with {exception.GetType().FullName}; {nodes.Count - before} nodes captured before the failure.");
+                var failure = $"root {root}: failed with {exception.GetType().FullName}; {nodes.Count - before} nodes captured before the failure.";
+                warnings.Add(failure);
+                failures.Add(failure);
                 continue;
             }
 
-            warnings.Add($"root {root}: {nodes.Count - before} nodes.");
+            var count = nodes.Count - before;
+            warnings.Add($"root {root}: {count} nodes.");
+            if (count == 0 && !root.Optional)
+                failures.Add($"root {root}: 0 nodes, and the root is not optional.");
         }
 
         AddStubs(nodes, areas, context, warnings);
         AddPolicyWarnings(manifest, omitted, nodes, context, warnings);
+        if (failures.Count > 0)
+            warnings.Add($"root failures: {failures.Count}; the capture is incomplete.");
 
         nodeAreas = areas;
+        rootFailures = failures;
         return new DocumentCapture
         {
-            Source = document.Title,
+            Source = StableSource(document),
             RevitVersion = document.Application.VersionNumber,
             CapturedUtc = DateTime.SpecifyKind(capturedUtc, DateTimeKind.Utc),
             ScopeManifestHash = manifest.ComputeHash(),
             Nodes = nodes,
             Warnings = warnings
         };
+    }
+
+    /// <summary>
+    /// The document's name, without a path or a <c>.rvt</c>/<c>.rte</c> extension: <c>Title</c>
+    /// carries the extension or not depending on the Explorer "hide extensions" setting. A
+    /// workshared document is named by its central model, so every user's local copy (whose file
+    /// name usually carries the user's name) gives the same source.
+    /// </summary>
+    internal static string StableSource(Document document)
+    {
+        string? name = null;
+        try
+        {
+            if (document.IsWorkshared && document.GetWorksharingCentralModelPath() is { } central)
+                name = System.IO.Path.GetFileName(ModelPathUtils.ConvertModelPathToUserVisiblePath(central));
+        }
+        catch (Exception)
+        {
+            // A detached or otherwise central-less document is named by its title.
+        }
+
+        if (string.IsNullOrEmpty(name))
+            name = document.Title;
+
+        return StripExtension(name!);
+    }
+
+    internal static string StripExtension(string name)
+    {
+        foreach (var extension in new[] { ".rvt", ".rte" })
+        {
+            if (name.Length > extension.Length && name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                return name.Substring(0, name.Length - extension.Length);
+        }
+
+        return name;
     }
 
     internal static WalkerOptions BuildOptions(ScopeManifest manifest, CaptureContext context)
@@ -156,11 +204,13 @@ public static class ProjectCapture
         }
     }
 
+    /// <summary>Compared by value, not name: the manifest may spell any alias of the category.</summary>
     private static bool HasParentCategory(Element element, string parent)
     {
         var category = element is GraphicsStyle style ? style.GraphicsStyleCategory : element.Category;
         var parentCategory = category?.Parent;
-        return parentCategory is not null && CaptureContext.BuiltInCategoryName(parentCategory.Id) == parent;
+        return parentCategory is not null &&
+               CaptureContext.IdValue(parentCategory.Id) == Convert.ToInt64(Enum.Parse(typeof(BuiltInCategory), parent), CultureInfo.InvariantCulture);
     }
 
     private static void AddNode(Dictionary<string, Node> nodes, Dictionary<string, string> areas, string key, string area, Func<Node> build)
@@ -252,7 +302,7 @@ public static class ProjectCapture
 
             var element = pair.Value;
             var className = element.GetType().FullName!;
-            nodes[pair.Key] = new Node { Class = className, Category = ElementCategory(element), Name = SafeName(() => element.Name) };
+            nodes[pair.Key] = new Node { Class = className, Category = ElementCategory(element), Name = SafeName(() => element.Name), Stub = true };
             areas[pair.Key] = "stub";
             byClass[className] = byClass.TryGetValue(className, out var n) ? n + 1 : 1;
             elementStubs++;
@@ -268,7 +318,8 @@ public static class ProjectCapture
             {
                 Class = typeof(Category).FullName,
                 Category = CaptureContext.BuiltInCategoryName(category.Id),
-                Name = SafeName(() => category.Name)
+                Name = SafeName(() => category.Name),
+                Stub = true
             };
             areas[pair.Key] = "stub";
             categoryStubs++;
@@ -277,7 +328,7 @@ public static class ProjectCapture
         if (elementStubs + categoryStubs == 0)
             return;
 
-        warnings.Add($"stub nodes: {elementStubs + categoryStubs} ({elementStubs} elements, {categoryStubs} categories) reached by reference outside the roots; they carry class, category and name only.");
+        warnings.Add($"stub nodes: {elementStubs + categoryStubs} ({elementStubs} elements, {categoryStubs} categories) reached by reference outside the roots; they are marked stub: true and carry class, category and name only.");
         foreach (var pair in byClass)
             warnings.Add($"stub nodes of class {pair.Key}: {pair.Value}.");
     }
@@ -286,6 +337,7 @@ public static class ProjectCapture
         CaptureContext context, List<string> warnings)
     {
         warnings.Add($"determinism overlay: {manifest.DeterminismDenyList.Count} entries ({string.Join(", ", manifest.DeterminismDenyList)}); matching members are recorded as denied/determinism.");
+        warnings.Add($"determinism overlay, asset properties: {string.Join(", ", AssetPropertiesDescriptor.DeniedPropertyNames)} recorded as denied/determinism (a machine-local temp path of the material preview).");
 
         var scan = new ValueScan();
         foreach (var pair in nodes.OrderBy(p => p.Key, StringComparer.Ordinal))

@@ -29,6 +29,12 @@ public sealed class ProjectCaptureRun
     public bool Identical { get; private set; }
     public string? FirstDifference { get; private set; }
     public List<string> Problems { get; private set; } = new();
+
+    /// <summary>Roots that threw, or yielded no nodes without being optional. Non-empty fails the run.</summary>
+    public List<string> RootFailures { get; private set; } = new();
+
+    /// <summary>The run's verdict: byte-identical, valid, and every root captured.</summary>
+    public bool Passed => Identical && Problems.Count == 0 && RootFailures.Count == 0;
     public int WarningCount { get; private set; }
     public int NodeCount { get; private set; }
     public SortedDictionary<string, int> NodesByClass { get; } = new(StringComparer.Ordinal);
@@ -53,12 +59,13 @@ public sealed class ProjectCaptureRun
         run.SecondPath = Path.Combine(outputDirectory, SecondFileName);
 
         var watch = Stopwatch.StartNew();
-        var first = ProjectCapture.Capture(document, manifest, capturedUtc, out var areas);
+        var first = ProjectCapture.Capture(document, manifest, capturedUtc, out var areas, out var rootFailures);
+        run.RootFailures = rootFailures;
         run.FirstCaptureMs = watch.ElapsedMilliseconds;
         DocumentCaptureFile.Write(first, run.FirstPath);
 
         watch.Restart();
-        var second = ProjectCapture.Capture(document, manifest, capturedUtc, out _);
+        var second = ProjectCapture.Capture(document, manifest, capturedUtc, out _, out _);
         run.SecondCaptureMs = watch.ElapsedMilliseconds;
         DocumentCaptureFile.Write(second, run.SecondPath);
 
@@ -90,6 +97,7 @@ public sealed class ProjectCaptureRun
     {
         var report = new StringBuilder();
         report.AppendLine("=== PROJECT CAPTURE (double) ===");
+        report.AppendLine("result        : " + (Passed ? "PASS" : "FAIL"));
         report.AppendLine("file          : " + FirstPath + " (" + FirstBytes.ToString(CultureInfo.InvariantCulture) + " bytes)");
         report.AppendLine("second        : " + SecondPath);
         report.AppendLine("byte-identical: " + (Identical ? "yes" : "no"));
@@ -98,6 +106,9 @@ public sealed class ProjectCaptureRun
         report.AppendLine("validator     : " + Problems.Count.ToString(CultureInfo.InvariantCulture) + " problems");
         foreach (var problem in Problems.Take(20))
             report.AppendLine("  " + problem);
+        report.AppendLine("root failures : " + RootFailures.Count.ToString(CultureInfo.InvariantCulture));
+        foreach (var failure in RootFailures)
+            report.AppendLine("  " + failure);
         report.AppendLine("warnings      : " + WarningCount.ToString(CultureInfo.InvariantCulture));
         report.AppendLine("elapsed ms    : first " + FirstCaptureMs + ", second " + SecondCaptureMs + ", total " + TotalMs);
         report.AppendLine("nodes         : " + NodeCount.ToString(CultureInfo.InvariantCulture));
