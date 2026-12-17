@@ -347,12 +347,12 @@ commands in `source/sRfa.Addin/Dev/`. Spike 2 was repeated on Revit 2025 (the ne
      the order for those depended on read order. **Step 7 needs a stronger face key**, e.g. adding
      the surface frame and the sorted loop-vertex list as tie-breakers, and the gate must fail on
      any remaining tie instead of passing by luck.
-4. **Native SAT: allowed inside a rolled-back transaction; body stable within a session.**
+4. **Native SAT: allowed inside a rolled-back transaction; body stable within and across sessions.**
    `Document.Export(…, SATExportOptions)` returned true inside an open transaction that was then
    rolled back, and `doc.IsModified` stayed false. Two exports of one isolated flex duct (22 KB)
    had byte-identical bodies (lines 3 on). Line 2 carries a ctime-style timestamp
-   (`… NT 24 Thu Dec 17 16:17:50 2026`), so hash from line 3. **Not yet shown: stability across a
-   Revit restart.** One fix is needed: the `sat-spike` command's isolation (hide all but one
+   (`… NT 24 Thu Dec 17 16:17:50 2026`), so hash from line 3. **Stable across a Revit restart:** a third export after restarting
+   Revit 2024 (new process) had the same body SHA-256, `764a4e37…`. Only line 2 differed. One fix is needed: the `sat-spike` command's isolation (hide all but one
    instance) exported an empty 201-byte SAT. `IsolateElementTemporary` +
    `ConvertTemporaryHideIsolateToPermanent` with `DetailLevel = Fine` produced real geometry.
    Layer 3 stays optional; it is not dropped.
