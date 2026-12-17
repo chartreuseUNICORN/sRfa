@@ -310,7 +310,7 @@ part waits on 4.
 #### Step 0 results (2026-12-17)
 
 Run on Revit 2024 against *Snowdon Towers Sample HVAC*, through `revit_eval`, which invoked the dev
-commands in `source/sRfa.Addin/Dev/`. Spike 2 on Revit 2025 (the net8 build) is still to run.
+commands in `source/sRfa.Addin/Dev/`. Spike 2 was repeated on Revit 2025 (the net8 build).
 
 1. **Vendored engine builds: pass.** Built from LookupEngine `355590b` as `sRfa.Reflection`
    (`net48;net8.0`). All ten add-in configurations build at 0 warnings. No runtime package is
@@ -322,6 +322,9 @@ commands in `source/sRfa.Addin/Dev/`. Spike 2 on Revit 2025 (the net8 build) is 
    lazily, so it was not in the AppDomain at first. A second run loaded RevitLookup's
    `LookupEngine` 2024.2.0.0 explicitly, and both engines then ran side by side with no binding
    conflict. That is expected, since the simple names differ.
+   **Pass on 2025 too** (.NET 8.0.34): the same 52 members, `sRfa.Reflection` 0.4.0.0 from
+   `Addins\2025\sRfa.Addin\`, and RevitLookup's `LookupEngine` 2025.1.0.0 loaded beside it. All of
+   these assemblies sit in the default `AssemblyLoadContext`, with no conflict.
 3. **B-rep round trip: works for most solids; three fixes needed before step 7.**
    - Scale: 2,987 non-empty solids (1,620 empty ones skipped). 2,948 (98.7%) rebuilt through
      `BRepBuilder`, and 2,847 (95.3%) matched volume and area within a relative 1e-6.
