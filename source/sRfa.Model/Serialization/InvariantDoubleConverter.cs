@@ -30,8 +30,16 @@ internal sealed class InvariantDoubleConverter : JsonConverter<double?>
             return;
         }
 
-        writer.WriteRawValue(value.Value.ToString("G17", CultureInfo.InvariantCulture));
+        writer.WriteRawValue(Text(value.Value));
     }
+
+    /// <summary>
+    /// G17, invariant, with <c>-0.0</c> written as <c>0</c>. Not cosmetic: net48 formats -0.0 as
+    /// "0" and net8 as "-0", so without the fold the same model serializes to different bytes in
+    /// Revit 2024 (net48) and Revit 2025 (net8). The fold makes both write what net48 always did.
+    /// </summary>
+    internal static string Text(double value) =>
+        (value == 0 ? 0.0 : value).ToString("G17", CultureInfo.InvariantCulture);
 }
 
 /// <summary>
@@ -55,6 +63,6 @@ internal sealed class InvariantNonNullableDoubleConverter : JsonConverter<double
 
     public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
     {
-        writer.WriteRawValue(value.ToString("G17", CultureInfo.InvariantCulture));
+        writer.WriteRawValue(InvariantDoubleConverter.Text(value));
     }
 }

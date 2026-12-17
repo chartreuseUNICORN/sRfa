@@ -29,8 +29,9 @@ namespace sRfa;
 /// only, never its message (messages carry ids and locale text);
 /// <c>denied</c> / <c>truncated</c> — <see cref="Reason"/>, and for a truncated collection
 /// <see cref="Count"/>, the number of items it really had; <c>null</c> — nothing.
-/// <c>geometry</c> is provisional until plan step 6: <see cref="TypeName"/> plus a summary in
-/// <see cref="Members"/>.
+/// <c>geometry</c> — <see cref="Ref"/> holds the lowercase hex sha256 key of the envelope's
+/// <see cref="DocumentCapture.Geometry"/> entry; the blob itself is never inlined, because it is
+/// deduplicated across every element that shares it.
 /// </para>
 /// <para>
 /// <b>Dictionaries, not sorted dictionaries.</b> Key order is imposed by <c>CanonicalJson</c> on
@@ -53,7 +54,11 @@ public sealed class ValueNode
 
     public string? AsString { get; set; }
 
-    /// <summary>A target node key (a <c>UniqueId</c>) or a built-in name.</summary>
+    /// <summary>
+    /// For <c>ref</c>: a target node key (a <c>UniqueId</c>) or a built-in name in the
+    /// <see cref="BuiltInRefs"/> form. For <c>geometry</c>: the sha256 key of a
+    /// <see cref="DocumentCapture.Geometry"/> entry.
+    /// </summary>
     public string? Ref { get; set; }
 
     /// <summary>Runtime type name of an <c>object</c>, or exception type name of an <c>error</c>.</summary>
@@ -107,6 +112,8 @@ public sealed class ValueNode
     public static ValueNode FromTypeId(string typeId) => new() { Kind = ValueKinds.TypeId, AsString = typeId };
 
     public static ValueNode FromRef(string target) => new() { Kind = ValueKinds.Ref, Ref = target };
+
+    public static ValueNode FromGeometry(string sha256) => new() { Kind = ValueKinds.Geometry, Ref = sha256 };
 
     public static ValueNode FromObject(string typeName, Dictionary<string, ValueNode> members) =>
         new() { Kind = ValueKinds.Object, TypeName = typeName, Members = members };

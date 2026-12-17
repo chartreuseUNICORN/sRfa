@@ -14,6 +14,10 @@
         <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
         <PackageReference Include="FluentAssertions" Version="7.*" />
         <ProjectReference Include="..\..\source\sRfa.Model\sRfa.Model.csproj" />
+        <!-- The CLI, for CliTests: show/validate are exercised in-process through the exe's entry
+             point, so family-vs-capture dispatch is tested headlessly. Brings sRfa.Compare along
+             transitively; nothing in this project uses it directly. -->
+        <ProjectReference Include="..\..\source\sRfa.Cli\sRfa.Cli.csproj" />
     </ItemGroup>
 
     <ItemGroup>

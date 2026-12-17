@@ -20,7 +20,7 @@ namespace sRfa;
 /// <b>This is deliberately strict, not lenient.</b> It is a round-trip oracle for a format whose
 /// contract is byte-identity, so it answers "would these serialize to the same bytes", not "are
 /// these about the same family". Concretely: strings compare ordinally, doubles compare by their
-/// bit pattern (so <c>-0.0</c> differs from <c>0.0</c>, exactly as their JSON text does),
+/// bit pattern (so <c>-0.0</c> differs from <c>0.0</c>, although the writer now prints both as "0"),
 /// <see cref="DateTime"/> compares on <see cref="DateTime.Kind"/> as well as ticks (a local-kind
 /// timestamp writes an offset where a UTC one writes "Z"), and list order is significant because
 /// the canonical format preserves array order. Dictionaries are the one exception: they compare
@@ -220,10 +220,11 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
     private static bool Str(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal);
 
     /// <summary>
-    /// Bit-pattern comparison, not <c>==</c>. The canonical writer emits G17 text, which
-    /// distinguishes <c>-0.0</c> from <c>0.0</c> even though the two compare equal numerically —
-    /// so treating them as equal here would let a genuine byte difference pass the round-trip
-    /// assertion.
+    /// Bit-pattern comparison, not <c>==</c>, so no two doubles with different G17 text can
+    /// compare equal. Since the writer folds <c>-0.0</c> into "0" (cross-runtime determinism, see
+    /// <c>InvariantDoubleConverter.Text</c>) this is stricter than the bytes for that one value:
+    /// <c>-0.0</c> and <c>0.0</c> compare unequal here yet serialize identically. Strict-but-safe
+    /// was kept over loosening the oracle.
     /// </summary>
     private static bool Dbl(double? a, double? b)
     {
