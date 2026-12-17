@@ -19,8 +19,10 @@
         <ImplicitUsings>enable</ImplicitUsings>
     </PropertyGroup>
 
-    <!-- DEPENDENCY BUDGET: no runtime package at all. This assembly loads into Revit's shared
-         net48 AppDomain, where binds unify by simple name with whichever copy loaded first.
+    <!-- DEPENDENCY BUDGET: no runtime package of its own. This assembly loads into Revit's shared
+         net48 AppDomain, where binds unify by simple name with whichever copy loaded first. The
+         one runtime dependency is sRfa.Model (below), and through it the pinned
+         System.Text.Json 8.0.5 that every sRfa add-in already carries.
          Upstream's System.Text.Json reference existed only for three [JsonIgnore] attributes, which
          were removed. Upstream's Polyfill and JetBrains.Annotations.Sources are replaced by
          PolySharp (below) and Properties/JetBrainsAnnotations.cs. -->
@@ -29,6 +31,12 @@
              generator that emits internal IsExternalInit / RequiredMember / nullable-analysis
              attributes into this assembly for net48. Ships no runtime assembly. -->
         <PackageReference Include="PolySharp" Version="1.14.*" PrivateAssets="all" />
+    </ItemGroup>
+
+    <!-- The walker's output contract, ValueNode, and the canonical serializer it sorts unordered
+         collections with, both live in sRfa.Model (docs/PROJECT-CAPTURE-PLAN.md, step 1). -->
+    <ItemGroup>
+        <ProjectReference Include="..\sRfa.Model\sRfa.Model.csproj" />
     </ItemGroup>
 
     <ItemGroup>
