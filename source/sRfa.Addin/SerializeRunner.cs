@@ -41,19 +41,6 @@ internal static class SerializeRunner
         FamilyDocumentReader.TryRead(doc, out error);
 
     /// <summary>
-    /// Captures <paramref name="doc"/> to <paramref name="outputPath"/> and returns a human-readable
-    /// report. Never throws: every failure is reported through the returned outcome, because the
-    /// caller's job is to display the result, not to interpret an exception.
-    /// </summary>
-    public static RunOutcome Run(Document doc, string outputPath)
-    {
-        FamilyReference? captured = TryCapture(doc, out string? error);
-        return captured is null
-            ? RunOutcome.Failed("Capture failed", error ?? "The family document could not be read.")
-            : WriteAndReport(captured, outputPath);
-    }
-
-    /// <summary>
     /// Writes <paramref name="captured"/> to <paramref name="outputPath"/> as canonical JSON, then
     /// reads it back and diffs it. Never throws.
     /// </summary>
@@ -389,7 +376,7 @@ internal static class SerializeRunner
 }
 
 /// <summary>
-/// The result of one <see cref="SerializeRunner.Run"/>: whether it succeeded, a short instruction
+/// The result of one <see cref="SerializeRunner.WriteAndReport"/>: whether it succeeded, a short instruction
 /// suitable for a dialog heading, and the full report body.
 /// </summary>
 internal sealed class RunOutcome
