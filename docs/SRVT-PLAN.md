@@ -1,6 +1,6 @@
 # Document-agnostic add-in, and the rename to sRvt
 
-**Status: proposed (2026-12-17).** Nothing here is implemented yet.
+**Status: approved (2026-12-17).** Nothing here is implemented yet.
 
 The project started as a family serializer, so the add-in and part of the CLI assume a family
 document. With project capture (PROJECT-CAPTURE-PLAN.md) the tool now covers any Revit document,
@@ -38,7 +38,8 @@ The document decides the path; the user sees one set of commands.
    commands' UI code does not fork.
 3. **"Create From Serialized"** stays family-only (rebuilding a project is out of scope). It gets
    an availability class so the button greys out when a project is active, and its text stops
-   implying it can take a project capture.
+   implying it can take a project capture. Its general, reflection-driven successor, which handles
+   any document and dependent components, is designed in RECONSTRUCTION-PLAN.md.
 4. **CLI.** `show` and `validate` need nothing. `diff` on two project captures arrives with step 8
    (graph diff) of the project plan; until then it keeps its clear refusal. `migrate` has nothing to
    migrate for captures (schema 1) and keeps refusing them.
