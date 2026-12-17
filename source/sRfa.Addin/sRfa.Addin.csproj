@@ -75,6 +75,10 @@
              spike 0.2 of docs/PROJECT-CAPTURE-PLAN.md. net48 configs bind its net48 build,
              net8.0-windows configs its net8.0 build. -->
         <ProjectReference Include="..\sRfa.Reflection\sRfa.Reflection.csproj" />
+
+        <!-- The project-capture adapter (step 3 of docs/PROJECT-CAPTURE-PLAN.md), driven by the
+             dev command Dev/ProjectCaptureCommand. -->
+        <ProjectReference Include="..\sRfa.Capture.Project\sRfa.Capture.Project.csproj" />
     </ItemGroup>
 
     <!-- NO logging package. On net48 every add-in shares one AppDomain and binds unify by simple

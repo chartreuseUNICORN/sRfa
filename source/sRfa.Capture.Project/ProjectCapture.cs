@@ -1,0 +1,368 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Autodesk.Revit.DB;
+using sRfa.Capture.Project.Descriptors;
+using sRfa.Reflection.Walker;
+
+namespace sRfa.Capture.Project;
+
+/// <summary>
+/// Captures a project document into a <see cref="DocumentCapture"/>, driven by a
+/// <see cref="ScopeManifest"/> (docs/PROJECT-CAPTURE-PLAN.md, step 3). Pure read: opens no
+/// transaction and changes nothing.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Nodes.</b> Every element a root collector yields is one node keyed by its UniqueId; every
+/// category (and subcategory) is one node keyed by <see cref="CaptureContext.CategoryKey"/>; the
+/// document's <see cref="Units"/> is one node keyed <see cref="UnitsKey"/>. An element or category
+/// reached only by reference gets a <b>stub</b> node (class, category, name; no members or
+/// parameters) so that every <c>ref</c> resolves without the capture growing into the whole model.
+/// Stubs are counted in the warnings.
+/// </para>
+/// <para>
+/// <b>Determinism.</b> Nothing in the envelope depends on time except <see cref="DocumentCapture.CapturedUtc"/>,
+/// which the caller supplies. Warnings carry counts and member names, never timings.
+/// </para>
+/// </remarks>
+public static class ProjectCapture
+{
+    /// <summary>Node key of the document's <see cref="Units"/> (not an element, so it has no UniqueId).</summary>
+    public const string UnitsKey = "Document:Units";
+
+    /// <summary>How many example paths a budget or error warning lists.</summary>
+    private const int ExamplePaths = 20;
+
+    /// <summary>Capture <paramref name="document"/> with the checked-in manifest.</summary>
+    public static DocumentCapture Capture(Document document, DateTime capturedUtc) =>
+        Capture(document, ScopeManifest.LoadDefault(), capturedUtc, out _);
+
+    /// <summary>
+    /// Capture <paramref name="document"/> under <paramref name="manifest"/>.
+    /// <paramref name="nodeAreas"/> receives each node key's scope-table area (<c>stub</c> for stubs).
+    /// </summary>
+    public static DocumentCapture Capture(Document document, ScopeManifest manifest, DateTime capturedUtc,
+        out Dictionary<string, string> nodeAreas)
+    {
+        if (document is null) throw new ArgumentNullException(nameof(document));
+        if (manifest is null) throw new ArgumentNullException(nameof(manifest));
+
+        var context = new CaptureContext(document);
+        var walker = new ObjectWalker(BuildOptions(manifest, context));
+        var omitted = new SortedSet<string>(StringComparer.Ordinal);
+        var nodes = new Dictionary<string, Node>(StringComparer.Ordinal);
+        var areas = new Dictionary<string, string>(StringComparer.Ordinal);
+        var warnings = new List<string>();
+
+        foreach (var root in manifest.Roots)
+        {
+            var area = root.Area ?? "unassigned";
+            var before = nodes.Count;
+            try
+            {
+                if (root.Source == ScopeSources.Units)
+                {
+                    AddNode(nodes, areas, UnitsKey, area, () => Walked(walker, document.GetUnits(), omitted,
+                        typeof(Units).FullName!, null, "Units", warnings, UnitsKey));
+                }
+                else if (root.Source == ScopeSources.Categories)
+                {
+                    foreach (Category category in document.Settings.Categories)
+                    {
+                        AddCategory(nodes, areas, walker, category, area, omitted, warnings);
+                        foreach (Category sub in category.SubCategories)
+                            AddCategory(nodes, areas, walker, sub, area, omitted, warnings);
+                    }
+                }
+                else
+                {
+                    foreach (var element in Collect(document, root))
+                        AddElement(nodes, areas, walker, context, element, area, omitted, warnings);
+                }
+            }
+            catch (Exception exception)
+            {
+                warnings.Add($"root {root}: failed with {exception.GetType().FullName}; {nodes.Count - before} nodes captured before the failure.");
+                continue;
+            }
+
+            warnings.Add($"root {root}: {nodes.Count - before} nodes.");
+        }
+
+        AddStubs(nodes, areas, context, warnings);
+        AddPolicyWarnings(manifest, omitted, nodes, context, warnings);
+
+        nodeAreas = areas;
+        return new DocumentCapture
+        {
+            Source = document.Title,
+            RevitVersion = document.Application.VersionNumber,
+            CapturedUtc = DateTime.SpecifyKind(capturedUtc, DateTimeKind.Utc),
+            ScopeManifestHash = manifest.ComputeHash(),
+            Nodes = nodes,
+            Warnings = warnings
+        };
+    }
+
+    internal static WalkerOptions BuildOptions(ScopeManifest manifest, CaptureContext context)
+    {
+        var unorderedMembers = new HashSet<string>(manifest.UnorderedMembers, StringComparer.Ordinal);
+        var unorderedTypes = new HashSet<string>(manifest.UnorderedCollectionTypes, StringComparer.Ordinal);
+
+        var options = new WalkerOptions
+        {
+            MaxDepth = manifest.Budget.MaxDepth,
+            MaxCollectionSize = manifest.Budget.MaxCollectionSize,
+            TypeResolver = RevitDescriptorResolver.Resolve,
+            DeterminismDenyList = new HashSet<string>(manifest.DeterminismDenyList, StringComparer.Ordinal),
+            IsUnorderedMember = (type, member) => unorderedMembers.Contains(type.Name + "." + member),
+            IsUnorderedCollection = type => unorderedTypes.Contains(type.Name),
+            NodeKey = context.NodeKey
+        };
+        options.Converters.Add(new RevitValueConverter(context));
+        return options;
+    }
+
+    private static IEnumerable<Element> Collect(Document document, ScopeRoot root)
+    {
+        FilteredElementCollector collector;
+        if (root.Class is not null)
+        {
+            var name = root.Class.Contains(".") ? root.Class : "Autodesk.Revit.DB." + root.Class;
+            var type = typeof(Element).Assembly.GetType(name, throwOnError: false)
+                       ?? throw new ArgumentException($"class '{root.Class}' is not a type in RevitAPI.");
+            collector = new FilteredElementCollector(document).OfClass(type);
+        }
+        else if (root.Category is not null)
+        {
+            var category = (BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), root.Category);
+            collector = new FilteredElementCollector(document).OfCategory(category);
+        }
+        else
+        {
+            throw new ArgumentException($"root has no class, category or known source ('{root.Source}').");
+        }
+
+        // Collector order is ascending ElementId, which is stable for an unchanged document; node
+        // order in the output is the canonical key sort anyway.
+        foreach (var element in collector)
+        {
+            if (root.CategoryParent is not null && !HasParentCategory(element, root.CategoryParent))
+                continue;
+
+            yield return element;
+        }
+    }
+
+    private static bool HasParentCategory(Element element, string parent)
+    {
+        var category = element is GraphicsStyle style ? style.GraphicsStyleCategory : element.Category;
+        var parentCategory = category?.Parent;
+        return parentCategory is not null && CaptureContext.BuiltInCategoryName(parentCategory.Id) == parent;
+    }
+
+    private static void AddNode(Dictionary<string, Node> nodes, Dictionary<string, string> areas, string key, string area, Func<Node> build)
+    {
+        if (nodes.ContainsKey(key))
+            return;
+
+        nodes[key] = build();
+        areas[key] = area;
+    }
+
+    private static void AddCategory(Dictionary<string, Node> nodes, Dictionary<string, string> areas, ObjectWalker walker,
+        Category category, string area, ISet<string> omitted, List<string> warnings)
+    {
+        var key = CaptureContext.CategoryKey(category);
+        AddNode(nodes, areas, key, area, () => Walked(walker, category, omitted, typeof(Category).FullName!,
+            CaptureContext.BuiltInCategoryName(category.Id), SafeName(() => category.Name), warnings, key));
+    }
+
+    private static void AddElement(Dictionary<string, Node> nodes, Dictionary<string, string> areas, ObjectWalker walker,
+        CaptureContext context, Element element, string area, ISet<string> omitted, List<string> warnings)
+    {
+        var key = element.UniqueId;
+        AddNode(nodes, areas, key, area, () =>
+        {
+            var node = Walked(walker, element, omitted, element.GetType().FullName!, ElementCategory(element),
+                SafeName(() => element.Name), warnings, key);
+            node.Parameters = ParameterReader.Read(element, context, warnings, key);
+            return node;
+        });
+    }
+
+    private static Node Walked(ObjectWalker walker, object root, ISet<string> omitted, string className, string? category,
+        string? name, List<string> warnings, string key)
+    {
+        var value = walker.Walk(root, omitted);
+        if (value.Kind != ValueKinds.Object)
+            warnings.Add($"node {key}: the root walk produced '{value.Kind}' ({value.TypeName ?? value.Reason}), not an object; members are empty.");
+
+        return new Node
+        {
+            Class = className,
+            Category = category,
+            Name = name,
+            Members = value.Members ?? new Dictionary<string, ValueNode>(StringComparer.Ordinal)
+        };
+    }
+
+    private static string? ElementCategory(Element element)
+    {
+        try
+        {
+            var category = element.Category;
+            return category is null ? null : CaptureContext.BuiltInCategoryName(category.Id);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static string? SafeName(Func<string?> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A stub node for every element and category reached by reference but not captured as a root.
+    /// Stubs are not walked, so they reach nothing new and the loop is one pass.
+    /// </summary>
+    private static void AddStubs(Dictionary<string, Node> nodes, Dictionary<string, string> areas, CaptureContext context,
+        List<string> warnings)
+    {
+        var elementStubs = 0;
+        var categoryStubs = 0;
+        var byClass = new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+        foreach (var pair in context.ReachedElements.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            if (nodes.ContainsKey(pair.Key))
+                continue;
+
+            var element = pair.Value;
+            var className = element.GetType().FullName!;
+            nodes[pair.Key] = new Node { Class = className, Category = ElementCategory(element), Name = SafeName(() => element.Name) };
+            areas[pair.Key] = "stub";
+            byClass[className] = byClass.TryGetValue(className, out var n) ? n + 1 : 1;
+            elementStubs++;
+        }
+
+        foreach (var pair in context.ReachedCategories.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            if (nodes.ContainsKey(pair.Key))
+                continue;
+
+            var category = pair.Value;
+            nodes[pair.Key] = new Node
+            {
+                Class = typeof(Category).FullName,
+                Category = CaptureContext.BuiltInCategoryName(category.Id),
+                Name = SafeName(() => category.Name)
+            };
+            areas[pair.Key] = "stub";
+            categoryStubs++;
+        }
+
+        if (elementStubs + categoryStubs == 0)
+            return;
+
+        warnings.Add($"stub nodes: {elementStubs + categoryStubs} ({elementStubs} elements, {categoryStubs} categories) reached by reference outside the roots; they carry class, category and name only.");
+        foreach (var pair in byClass)
+            warnings.Add($"stub nodes of class {pair.Key}: {pair.Value}.");
+    }
+
+    private static void AddPolicyWarnings(ScopeManifest manifest, SortedSet<string> omitted, Dictionary<string, Node> nodes,
+        CaptureContext context, List<string> warnings)
+    {
+        warnings.Add($"determinism overlay: {manifest.DeterminismDenyList.Count} entries ({string.Join(", ", manifest.DeterminismDenyList)}); matching members are recorded as denied/determinism.");
+
+        var scan = new ValueScan();
+        foreach (var pair in nodes.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            foreach (var member in pair.Value.Members.OrderBy(m => m.Key, StringComparer.Ordinal))
+                scan.Visit(member.Value, $"nodes['{pair.Key}'].members['{member.Key}']");
+
+            for (var i = 0; i < pair.Value.Parameters.Count; i++)
+                scan.Visit(pair.Value.Parameters[i].Value, $"nodes['{pair.Key}'].parameters[{i}].value");
+        }
+
+        warnings.Add($"budget: maxDepth {manifest.Budget.MaxDepth}, maxCollectionSize {manifest.Budget.MaxCollectionSize}; {scan.Truncated.Values.Sum()} values truncated{Counts(scan.Truncated)}.");
+        foreach (var path in scan.TruncatedPaths)
+            warnings.Add("truncated: " + path);
+
+        warnings.Add($"errors: {scan.Errors.Values.Sum()} values read as error{Counts(scan.Errors)}.");
+        foreach (var path in scan.ErrorPaths)
+            warnings.Add("error: " + path);
+
+        warnings.Add($"denied: {scan.Denied.Values.Sum()} values{Counts(scan.Denied)}.");
+
+        if (context.UnresolvedIds > 0)
+            warnings.Add($"element ids: {context.UnresolvedIds} positive ids resolved to neither an element nor a category; written as ElementId objects with their raw value.");
+        if (context.UnnamedNegativeIds > 0)
+            warnings.Add($"element ids: {context.UnnamedNegativeIds} negative ids are neither a BuiltInCategory nor a BuiltInParameter; written as ElementId objects with their raw value.");
+
+        warnings.Add($"omitted members: {omitted.Count} (global denies, and parameterless methods without a read prefix); none of them was invoked.");
+        foreach (var member in omitted)
+            warnings.Add("omitted: " + member);
+    }
+
+    private static string Counts(SortedDictionary<string, int> counts) =>
+        counts.Count == 0 ? "" : " (" + string.Join(", ", counts.Select(c => c.Key + " " + c.Value.ToString(CultureInfo.InvariantCulture))) + ")";
+
+    /// <summary>Counts truncated, error and denied values over a capture, in a fixed traversal order.</summary>
+    private sealed class ValueScan
+    {
+        public SortedDictionary<string, int> Truncated { get; } = new(StringComparer.Ordinal);
+        public SortedDictionary<string, int> Errors { get; } = new(StringComparer.Ordinal);
+        public SortedDictionary<string, int> Denied { get; } = new(StringComparer.Ordinal);
+        public List<string> TruncatedPaths { get; } = new();
+        public List<string> ErrorPaths { get; } = new();
+
+        public void Visit(ValueNode? value, string path)
+        {
+            if (value is null)
+                return;
+
+            switch (value.Kind)
+            {
+                case ValueKinds.Truncated:
+                    Bump(Truncated, value.Reason ?? "");
+                    if (TruncatedPaths.Count < ExamplePaths) TruncatedPaths.Add(path + " (" + value.Reason + ")");
+                    break;
+                case ValueKinds.Error:
+                    Bump(Errors, value.TypeName ?? "");
+                    if (ErrorPaths.Count < ExamplePaths) ErrorPaths.Add(path + " (" + value.TypeName + ")");
+                    break;
+                case ValueKinds.Denied:
+                    Bump(Denied, value.Reason ?? "");
+                    break;
+            }
+
+            if (value.Members is not null)
+                foreach (var member in value.Members.OrderBy(m => m.Key, StringComparer.Ordinal))
+                    Visit(member.Value, path + ".members['" + member.Key + "']");
+
+            if (value.Items is not null)
+                for (var i = 0; i < value.Items.Count; i++)
+                    Visit(value.Items[i], path + ".items[" + i.ToString(CultureInfo.InvariantCulture) + "]");
+
+            if (value.Entries is not null)
+                foreach (var entry in value.Entries.OrderBy(e => e.Key, StringComparer.Ordinal))
+                    Visit(entry.Value, path + ".entries['" + entry.Key + "']");
+        }
+
+        private static void Bump(SortedDictionary<string, int> counts, string key) =>
+            counts[key] = counts.TryGetValue(key, out var n) ? n + 1 : 1;
+    }
+}
