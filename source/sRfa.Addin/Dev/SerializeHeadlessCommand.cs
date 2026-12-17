@@ -8,11 +8,11 @@ using Nice3point.Revit.Toolkit.External;
 namespace sRfa.Addin.Dev;
 
 /// <summary>
-/// Serialize Family with no user interface, for the RvtDevHarness hot-reload loop.
+/// The family half of Capture Document with no user interface, for the RvtDevHarness hot-reload loop.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Identical work to <see cref="Commands.SerializeFamilyCommand"/> — both call
+/// Identical work to the family path of <see cref="Commands.CaptureDocumentCommand"/> — both call
 /// <see cref="SerializeRunner"/> — minus every dialog. That is the entire reason it exists: a modal
 /// save dialog inside a hot-loaded command blocks Revit's UI thread until a human answers it, which
 /// defeats unattended iteration and can trip the harness's ExternalEvent timeout.

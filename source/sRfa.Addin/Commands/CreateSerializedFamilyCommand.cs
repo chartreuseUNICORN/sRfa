@@ -5,6 +5,7 @@ using Autodesk.Revit.Attributes;
 using Autodesk.Revit.UI;
 using Nice3point.Revit.Toolkit.External;
 using sRfa.Legacy;
+using sRfa.Serialization;
 using WinForms = System.Windows.Forms;
 // System.Windows.Forms.TaskDialog exists on net8.0-windows (R25/R26) but not on net48
 // (R22-R24), so the bare name is ambiguous on the newer runtime only. Alias it explicitly
@@ -14,8 +15,11 @@ using TaskDialog = Autodesk.Revit.UI.TaskDialog;
 namespace sRfa.Addin.Commands;
 
 /// <summary>
-/// The inverse of <see cref="SerializeFamilyCommand"/>: construct a family document from a
-/// canonical JSON file. <b>Deliberately a stub.</b>
+/// The inverse of the family half of <see cref="CaptureDocumentCommand"/>: construct a family
+/// document from a canonical family JSON file. <b>Deliberately a stub.</b> Families only: the
+/// ribbon button is disabled unless a family document is active
+/// (<see cref="FamilyDocumentAvailability"/>), and a project capture is refused by its
+/// <c>kind</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -48,7 +52,20 @@ public class CreateSerializedFamilyCommand : ExternalCommand
         FamilyReference family;
         try
         {
-            family = FamRefReader.ReadFile(path);
+            string json = CanonicalJson.ReadText(path);
+
+            // A project capture carries a top-level kind; a family file has none. Without this
+            // check the family reader would accept a project capture as an empty family.
+            string? kind = DocumentCaptureFile.DetectKind(json);
+            if (kind is not null)
+            {
+                Show("Not a family file",
+                    "The file is a \"" + kind + "\" capture, not canonical family JSON. "
+                    + "Create From Serialized reads family files (.family.json) only.");
+                return;
+            }
+
+            family = FamRefReader.Read(json);
         }
         catch (Exception ex)
         {
@@ -93,7 +110,7 @@ public class CreateSerializedFamilyCommand : ExternalCommand
         using var dialog = new WinForms.OpenFileDialog
         {
             Title = "Select canonical family JSON",
-            Filter = "Family JSON (*.json)|*.json|All files (*.*)|*.*",
+            Filter = "Canonical family JSON (*.family.json)|*.family.json|JSON (*.json)|*.json|All files (*.*)|*.*",
             CheckFileExists = true,
         };
 
