@@ -11,8 +11,9 @@ and each one that matters has a spike step that settles it before code depends o
 
 Extend serialization from family documents (`.rfa`) to **project documents** (`.rvt`), using a
 reflection-based engine that inspects and records what the API exposes instead of hand-written
-extraction paths. Geometry gets special handling and may be carried as ACIS, which Dynamo can
-produce from Revit geometry. A limited first scope is fine. The essentials are:
+extraction paths. Geometry gets special handling: a stable serialized representation of the kind
+ACIS provides, **without going through Dynamo** (revised 2026-12-17 after the first draft proposed a
+Dynamo route). A limited first scope is fine. The essentials are:
 
 - schedules (structure and representation)
 - families, their types, and their instances
@@ -87,7 +88,7 @@ before anything depends on it.
   encoder and the policy model. It walks *any* object graph, so it is unit-tested against POCO
   fixture graphs with `dotnet test`, exactly as `Model` and `Compare` are today.
 - **`sRfa.Capture.Project` (Revit adapter).** The ported descriptors, the Revit value converters
-  (`ElementId`, `ForgeTypeId`, `XYZ`, `Color` …), the root collectors and the geometry hook. This is
+  (`ElementId`, `ForgeTypeId`, `XYZ`, `Color` …), the root collectors and the B-rep reader. This is
   the only part that needs a live session.
 
 ### Roots are declared by type, not by path
@@ -187,49 +188,76 @@ far better in git than one multi-megabyte file. Single-file stays the default fo
 
 ## Geometry
 
-Two layers, so that geometry is always diffable and optionally reproducible.
+**No Dynamo.** The requirement is a stable, serialized, open representation of the kind ACIS
+provides. That means an exact boundary representation (B-rep): faces carrying analytic or NURBS
+surfaces, bounded by loops of edges carrying exact curves. A mesh does not count, and neither does
+a summary. The Revit API exposes that structure directly, and it has a matching *writer*, so the
+plan serialises Revit's own B-rep rather than routing it through another kernel.
 
-### Layer 1 — a canonical summary, always, Revit-native
+Three layers, cheapest first.
+
+### Layer 1 — a canonical summary, always
 
 Per `GeometryElement`: solid count, volume, surface area, bounding box, centroid, face and edge
-counts, and a histogram of face surface types. Curves reuse PHASE-4's `PointDef`/`CurveDef`.
-Nothing here needs Dynamo, and it is what `diff` reads. Doubles are rounded to a stated tolerance
-so that kernel noise does not show up as a change.
+counts, and a histogram of face surface types. It is cheap, it never fails, and it is what `diff`
+reads first. Doubles are rounded to a stated tolerance so that kernel noise does not show up as a
+change.
 
-### Layer 2 — ACIS (SAT), nested in the capture
+### Layer 2 — exact B-rep in canonical JSON (the stable representation)
 
-**The Dynamo route, read from DynamoRevit's source:**
-`Revit.GeometryConversion.RevitToProtoSolid.ToProtoType(Solid, performHostUnitConversion)`
-converts each Revit face to Dynamo surfaces and rejoins them with `Solid.ByJoinedSurfaces`.
-`Autodesk.DesignScript.Geometry.Geometry.ExportToSAT(geometries, path)` then writes SAT. DynamoRevit
-itself uses exactly this pair to push Dynamo solids into Revit (`ProtoToRevitSolid.cs`,
-`ImportInstance.CreateSATFile`).
+**Read side.** `Solid.Faces` → `Face.GetSurface()` (Plane, CylindricalSurface, ConicalSurface,
+RevolvedSurface, RuledSurface, HermiteSurface) plus `Face.OrientationMatchesSurfaceOrientation`
+→ `Face.EdgeLoops` → `Edge.AsCurveFollowingFace(face)` and the edge's curve. Curves reuse PHASE-4's
+`CurveDef`/`PointDef` unchanged, so one curve encoding serves sketches, sweeps and solids.
 
-Known costs to plan around:
+**Write side, which is what makes it more than a description.** `BRepBuilder` (Revit 2018+) takes
+exactly this shape: `AddFace(BRepBuilderSurfaceGeometry, bool)`, `AddLoop`, `AddEdge(BRepBuilderEdgeGeometry)`,
+`AddCoEdge`, with surfaces built from the same Plane/Cylindrical/Conical/Revolved/Ruled types or as
+NURBS. The schema is therefore derived backwards from `BRepBuilder`'s arguments, the method PARITY.md
+and PHASE-4 already use: if `BRepBuilder` can take it, the capture must carry it.
 
-- **Lossy and fallible.** The conversion rebuilds solids from faces, so `ByJoinedSurfaces` can fail
-  (DynamoRevit returns `null` when it does). On failure, record a Layer-1-only entry plus a
-  triangulated mesh from `Solid`/`Face.Triangulate`, and a warning. It never fails the capture.
-- **Units.** Pass `performHostUnitConversion: false` to stay in feet, and record the unit in the
-  blob. The one place a unit conversion could slip in is the one place it silently corrupts geometry
-  (PHASE-4's rule).
-- **Runtime dependency.** ProtoGeometry needs Dynamo's geometry kernel loaded in the session. Keep it
-  in a separate optional assembly, `sRfa.Capture.Acis`, late-bound to `RevitNodes.dll` and
-  `ProtoGeometry.dll` from the Revit install. If Dynamo is absent the capture still runs and says so
-  in its warnings. `sRfa.Capture.Project` must compile without any Dynamo reference.
-- **Determinism.** The SAT header carries a product string and a **timestamp**. Normalise the header
-  before hashing; then the spike must show whether the body is byte-stable across sessions. If it
-  is not, the content hash cannot be the identity, and Layer 1 carries `diff` alone.
+New types, following PHASE-4's flat-discrimination rule:
 
-**A native alternative to spike alongside it:** `Document.Export(folder, name, viewIds,
-SATExportOptions)` exports a 3D view to SAT with Revit's own kernel, no Dynamo and no face rejoin.
-Isolating one element means a temporary 3D view in a rolled-back transaction, and whether export is
-allowed inside an open transaction is unverified. If it works, it is the better source; if not, the
-Dynamo route stands.
+| Type | Carries |
+|---|---|
+| `SurfaceDef` | `Kind` + per-kind slots: frame (origin, basis X/Y/Z), radius, half-angle, profile `CurveDef` + axis (revolved), two `CurveDef` rails (ruled), or NURBS degree/knots/control points/weights |
+| `EdgeDef` | `Id` (index within the solid), `CurveDef` |
+| `CoEdgeDef` | `EdgeId`, `Reversed` |
+| `LoopDef` | ordered `List<CoEdgeDef>` |
+| `FaceDef` | `SurfaceDef`, `OrientationMatchesSurface`, `List<LoopDef>`, material ref |
+| `BRepDef` | `Kind` (`Solid`\|`OpenShell`), `List<EdgeDef>`, `List<FaceDef>` |
 
-**Encoding.** As asked, nested: a `geometry` value is `{ format: "acis-sat", unit: "ft", sha256 }`
-and the blob table at the envelope root carries `data` as base64. In the split layout the blob is a
-`.sat` file named by its hash instead. Either way the JSON body stays readable.
+**Determinism is ours to enforce, because Revit's face and edge order is not a contract.** Faces are
+sorted by a geometric key (surface kind, then rounded centroid and area); edges are numbered in
+first-use order over the sorted faces; each loop starts at its lowest-keyed co-edge. Doubles are
+written at full precision (this layer is a rebuild source; only Layer 1 rounds). The determinism
+gate is: capture twice, and the B-rep bytes match.
+
+**Where it is lossy, said up front.** `HermiteFace` exposes points and tangents but not always a
+clean NURBS form; some faces may only be readable as tessellation. Those faces take
+`Kind = "Unsupported"` and carry `Face.Triangulate()` output, with a warning naming the element.
+The step-6 report counts them per surface type rather than asserting zero, as PHASE-4 does for
+curves.
+
+**Why this rather than ACIS itself.** ACIS SAT is a proprietary format with a published but
+versioned text grammar, and Revit has no API that writes SAT for an arbitrary solid; its only SAT
+writer is view-based export (below). A JSON B-rep is open by construction, diffs face by face in
+git, uses the same canonical serializer as everything else, and rebuilds through a supported API.
+
+### Layer 3 — native ACIS interchange, optional and spiked
+
+For consumers that want an actual `.sat`: `Document.Export(folder, name, viewIds, SATExportOptions)`
+is Revit's own ACIS writer, no Dynamo involved. It exports *views*, so isolating one type's
+geometry needs a temporary 3D view inside a rolled-back transaction, and whether export is allowed
+inside an open transaction is unverified. The SAT header carries a timestamp, so the blob is
+normalised before hashing, and its body's byte-stability across sessions is also unverified.
+If the spike fails either test, Layer 3 is dropped and nothing else changes, because Layer 2 is the
+stable representation.
+
+**Encoding.** A `geometry` value is `{ brep: <BRepDef>, summary: <Layer 1> }` deduplicated into
+the envelope's blob table by the sha256 of the canonical `BRepDef` bytes. A Layer 3 SAT, when
+present, sits beside it as `{ format: "acis-sat", sha256, data: <base64> }`. In the split layout
+each blob is its own file named by its hash.
 
 **What geometry to capture.** Per **type**, not per instance: `FamilySymbol` geometry in symbol
 coordinates, captured once and deduplicated by hash, with each instance carrying only its transform.
@@ -266,12 +294,16 @@ Settle the four unknowns that can change the plan:
 1. Vendored LookupEngine compiles for all ten add-in configurations at 0 warnings.
 2. It runs in Revit **alongside an installed RevitLookup** with no binding conflict (the run report
    names which folder served each assembly).
-3. Dynamo-route SAT: convert one solid from the golden family, export twice in two sessions, compare
-   bytes after header normalisation.
-4. Native-route SAT: is `Document.Export` with `SATExportOptions` allowed inside a rolled-back
-   transaction?
+3. B-rep round trip: read every solid in the golden family to `BRepDef`, rebuild each through
+   `BRepBuilder` into a scratch family, and compare volume and area. Add `Face.GetSurface`,
+   `BRepBuilder.AddFace/AddEdge/AddCoEdge` and `BRepBuilderSurfaceGeometry.Create*` to
+   `ApiSurfaceProbe` so the read and write sides are compile-verified on R22–R26. Count faces that
+   only tessellate, by surface type.
+4. Native SAT (Layer 3): is `Document.Export` with `SATExportOptions` allowed inside a rolled-back
+   transaction, and is the body byte-stable across sessions after header normalisation?
 
-**Verify:** a short written result for each, added to this file. Steps 6–7 wait on 3 and 4 only.
+**Verify:** a short written result for each, added to this file. Step 7 waits on 3; step 7's Layer 3
+part waits on 4.
 
 ### Step 1 — `sRfa.Reflection`, Revit-free
 
@@ -312,12 +344,14 @@ Including the opt-in `EditFamily` path into `FamilyDocumentReader`.
 **Verify:** two captures agree within tolerance; moving one instance changes only its transform,
 not its symbol's summary.
 
-### Step 7 — geometry Layer 2 (ACIS)
+### Step 7 — geometry Layer 2 (exact B-rep), then Layer 3 if the spike allows
 
-The route chosen in step 0, in `sRfa.Capture.Acis`.
-**Verify:** with Dynamo absent the capture still completes and warns; with it present every blob
-hash resolves, and a SAT round-trips through `SATImportOptions` into a scratch family to a solid
-whose volume matches Layer 1.
+`SurfaceDef`, `EdgeDef`, `CoEdgeDef`, `LoopDef`, `FaceDef`, `BRepDef` in `sRfa.Model` (restart
+Revit after), the reader in the adapter, and the canonical face/edge ordering.
+**Verify:** two captures are byte-identical; every captured B-rep rebuilds through `BRepBuilder`
+to a solid whose volume and area match Layer 1 within tolerance; the tessellation-only count is
+reported. Negative controls: perturb one control point and confirm the hash changes; shuffle face
+order before canonicalisation and confirm it does not.
 
 ### Step 8 — graph diff
 
@@ -352,9 +386,11 @@ committing them.
 
 1. **Vendor LookupEngine instead of forking RevitLookup** — recommended for the three reasons
    above. This differs from your starting idea, so flagging it.
-2. **ACIS inline (base64) vs sidecar files** — the plan does inline as you described, with the
+2. **Geometry as our own exact B-rep in JSON, built to `BRepBuilder`'s shape**, instead of ACIS
+   itself. Revit cannot write SAT for an arbitrary solid; its native SAT export is view-based and
+   kept as an optional Layer 3 behind a spike. No Dynamo anywhere.
+3. **Blobs inline (base64/JSON) vs sidecar files** — inline by default as you described, with the
    split layout as an option for large projects.
-3. **Dynamo as an optional runtime dependency** — capture works without it and records the gap.
 4. **Generic body vs typed schema** — this plan keeps the project body reflection-shaped and
    schema-light, and keeps `FamilyReference` typed. The alternative is to type every project facet
    the way families are typed, which is far more work per facet and defeats the purpose of
@@ -362,8 +398,8 @@ committing them.
 
 ## Bounds
 
-- Nothing here ran in Revit. The RevitLookup, LookupEngine and DynamoRevit claims come from reading
-  their current `main` branches on 2026-12-17; API claims are from those sources and the existing
+- Nothing here ran in Revit. The RevitLookup and LookupEngine claims come from reading their
+  current `main` branches on 2026-12-17; API claims are from those sources and the existing
   2024 references, and are unverified on R22, R23, R25 and R26.
 - Reflection captures **what the API exposes**, not what the model contains. Anything Revit keeps
   internal (some schedule formatting, browser organisation, certain view settings) is absent, and
