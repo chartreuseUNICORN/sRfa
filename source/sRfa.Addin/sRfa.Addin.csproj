@@ -68,6 +68,13 @@
              above applies to it now that it is a third shared assembly: project reference, and the
              provenance table in SerializeRunner reports it alongside the other two. -->
         <ProjectReference Include="..\sRfa.Capture\sRfa.Capture.csproj" />
+
+        <!-- The vendored LookupEngine (renamed so it cannot collide with RevitLookup's own
+             LookupEngine.dll in the shared AppDomain). Referenced here before anything calls it so
+             every deploy carries sRfa.Reflection.dll and it can be loaded beside RevitLookup -
+             spike 0.2 of docs/PROJECT-CAPTURE-PLAN.md. net48 configs bind its net48 build,
+             net8.0-windows configs its net8.0 build. -->
+        <ProjectReference Include="..\sRfa.Reflection\sRfa.Reflection.csproj" />
     </ItemGroup>
 
     <!-- NO logging package. On net48 every add-in shares one AppDomain and binds unify by simple

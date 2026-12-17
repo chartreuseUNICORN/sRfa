@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The reflection engine behind the project capture: a vendored, renamed copy of
+         LookupEngine (lookup-foundation/LookupEngine, MIT). See THIRD-PARTY.md for the upstream
+         commit and the per-file changes, and docs/PROJECT-CAPTURE-PLAN.md for why it is vendored
+         rather than referenced as a package (first-loaded-wins on the simple name LookupEngine,
+         and its net48 System.Text.Json 10.x dependency).
+
+         Revit-free, so it unit-tests headlessly like sRfa.Model. The two TFMs are exactly the two
+         runtimes Revit hosts add-ins on: net48 (R22-R24) and net8.0 (R25-R26, consumed by the
+         add-in's net8.0-windows). These are also upstream's own TFMs minus net10.0, so upstream
+         fixes diff in without retargeting. Not netstandard2.0 (sRfa.Model's choice): upstream
+         already carries NETFRAMEWORK-conditional code, and a net8.0 build keeps the newer
+         reflection surface available to the walker on R25+. -->
+    <PropertyGroup>
+        <TargetFrameworks>net48;net8.0</TargetFrameworks>
+        <RootNamespace>sRfa.Reflection</RootNamespace>
+        <AssemblyName>sRfa.Reflection</AssemblyName>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <!-- DEPENDENCY BUDGET: no runtime package at all. This assembly loads into Revit's shared
+         net48 AppDomain, where binds unify by simple name with whichever copy loaded first.
+         Upstream's System.Text.Json reference existed only for three [JsonIgnore] attributes, which
+         were removed. Upstream's Polyfill and JetBrains.Annotations.Sources are replaced by
+         PolySharp (below) and Properties/JetBrainsAnnotations.cs. -->
+    <ItemGroup>
+        <!-- Compile-time only (PrivateAssets=all), the same reference sRfa.Model carries: a source
+             generator that emits internal IsExternalInit / RequiredMember / nullable-analysis
+             attributes into this assembly for net48. Ships no runtime assembly. -->
+        <PackageReference Include="PolySharp" Version="1.14.*" PrivateAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="JetBrains.Annotations" />
+    </ItemGroup>
+
+</Project>
