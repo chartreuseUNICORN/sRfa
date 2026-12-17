@@ -94,7 +94,7 @@ public class ObjectWalkerTests
     }
 
     [Fact]
-    public void Collection_size_limit_truncates_and_records_the_real_count()
+    public void Collection_size_limit_truncates_and_says_so()
     {
         var bag = new Bag { Numbers = Enumerable.Range(0, 10).ToList() };
 
@@ -106,7 +106,7 @@ public class ObjectWalkerTests
         list.Items!.Take(4).Select(i => i.AsInteger).Should().Equal(0L, 1L, 2L, 3L);
         list.Items[4].Kind.Should().Be(ValueKinds.Truncated);
         list.Items[4].Reason.Should().Be(ValueReasons.MaxCollectionSize);
-        list.Items[4].Count.Should().Be(10);
+        list.Items[4].Count.Should().BeNull("the walker stops reading at the budget, so the real size is unknown");
     }
 
     [Fact]
@@ -167,16 +167,15 @@ public class ObjectWalkerTests
     }
 
     [Fact]
-    public void Unordered_set_over_budget_keeps_the_same_items_regardless_of_order()
+    public void Unordered_set_over_budget_is_truncated_whole()
     {
         var options = new WalkerOptions { MaxCollectionSize = 3 };
         var forward = new Tags { Members = new HashSet<string>(Words) };
         var shuffled = new Tags { Members = new HashSet<string>(Words.Reverse()) };
 
-        var capture = Capture(forward, options);
-
-        Capture(shuffled, options).Should().Be(capture);
-        Walk(forward, options).Members!["Members"].Items!.Last().Count.Should().Be(Words.Length);
+        Capture(shuffled, options).Should().Be(Capture(forward, options));
+        Walk(forward, options).Members!["Members"].Should().BeEquivalentTo(
+            new { Kind = ValueKinds.Truncated, Reason = ValueReasons.MaxCollectionSize, Count = (int?)null });
     }
 
     // ---- errors ----------------------------------------------------------------------------
@@ -226,7 +225,7 @@ public class ObjectWalkerTests
         public void Touch() => Calls++;
         public int GetWith(Transaction transaction) => ++Calls;
 
-        public int Settings() => 3;
+        public int Settings => 3;
         public int Address => 4;
     }
 
@@ -313,6 +312,7 @@ public class ObjectWalkerTests
     {
         var node = Walk(new Hashy());
 
+        // The deny-list outranks the method default, so ToString is recorded rather than omitted.
         node.Members!["GetHashCode"].Reason.Should().Be(ValueReasons.Determinism);
         node.Members["ToString"].Reason.Should().Be(ValueReasons.Determinism);
         node.Members["Value"].AsInteger.Should().Be(5);

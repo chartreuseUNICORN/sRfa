@@ -15,15 +15,18 @@ public sealed class WalkerOptions
     /// <summary>
     /// Budget: composites (objects, lists, maps) nested deeper than this are not expanded and are
     /// recorded as <c>truncated</c> / <c>max-depth</c>. The root is at depth 0, so 1 expands the
-    /// root's members and truncates any composite among them.
+    /// root's members and truncates any composite among them. Zero or more; validated by
+    /// <see cref="ObjectWalker"/>.
     /// </summary>
     public int MaxDepth { get; set; } = 8;
 
     /// <summary>
-    /// Budget: a list keeps at most this many items and then ends with one <c>truncated</c> /
-    /// <c>max-collection-size</c> item whose <c>count</c> is the real size. An unordered list is
-    /// sorted first, so the kept items do not depend on enumeration order. A map over budget is
-    /// replaced by one <c>truncated</c> node.
+    /// Budget: no enumeration reads more than this many items plus one, so an endless enumerable
+    /// cannot hang the walk. An ordered list over budget keeps this many items and ends with one
+    /// <c>truncated</c> / <c>max-collection-size</c> item with no <c>count</c> (the real size is
+    /// unknown, by design). An unordered list or a map over budget has no deterministic subset, so
+    /// it is replaced by one <c>truncated</c> node. Zero or more; validated by
+    /// <see cref="ObjectWalker"/>.
     /// </summary>
     public int MaxCollectionSize { get; set; } = 1000;
 

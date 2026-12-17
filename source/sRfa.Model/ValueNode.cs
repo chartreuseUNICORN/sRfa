@@ -88,6 +88,11 @@ public sealed class ValueNode
         if (double.IsNegativeInfinity(value))
             return new ValueNode { Kind = ValueKinds.Double, AsString = "-Infinity" };
 
+        // -0.0 becomes 0.0: the canonical G17 text of -0.0 is "0" on net48 and "-0" on net8,
+        // so keeping the sign would make the same capture differ between Revit 2024 and 2025.
+        if (value == 0)
+            value = 0.0;
+
         return new ValueNode { Kind = ValueKinds.Double, AsDouble = value };
     }
 
