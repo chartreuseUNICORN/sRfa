@@ -76,10 +76,11 @@ The only fixture here that **sRfa produced itself**. Everything else was copied 
 consumer repo; this one came out of `sRfa.Addin` running inside a live **Revit 2024** session,
 reading `res\ME_SingleDuctTerminalUnit_R24.rfa` — the same `.rfa` behind the famref golden.
 
-> **Recaptured 2026-07-29 03:58 UTC**, from the run that added element ids and the identity built-in
-> parameters. Every earlier capture is superseded and must not be restored: the first recorded
-> Revit's raw enumeration order (see below) and is not reproducible at all, and the ones after it
-> carry no ids, so an id-aware diff against them reports the whole family as changed.
+> **Recaptured 2026-08-06 03:57 UTC**, from the run that reached `ConnectorElement.Domain` and
+> `ConnectorElement.SystemClassification` through a typed cast. Every earlier capture is superseded
+> and must not be restored: the first recorded Revit's raw enumeration order (see below) and is not
+> reproducible at all, the ones after it carry no element ids, so an id-aware diff against them
+> reports the whole family as changed, and the 2026-07-29 one has no connector `Domain` at all.
 
 | File | Schema | Category | Params | Types | Elements | Dimensions | Nested | Shared | Warnings |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|
@@ -99,19 +100,38 @@ No column above is zero any more, but the capture is still partial and says so i
 >   `System Classification`) recovered by explicit `get_Parameter` lookups, because
 >   `GetOrderedParameters` omits parameters with no UI slot. Where these apply, an empty slot is a
 >   fact about the family.
-> - **Partial-capture refusals (5)** — materials and images unread; forms and filled regions recorded
->   without their geometry; the built-ins whose display names each map to more than one
+> - **Partial-capture refusals (4)** — materials and images unread; forms and filled regions recorded
+>   without their geometry; and the built-ins whose display names each map to more than one
 >   `BuiltInParameter` member (`Category`, `Design Option`, `Family Name`, `Type Name`, `Type`,
->   `Area`) left unread rather than guessed at; and `System Classification` unread for *electrical*
->   connectors, which no `BuiltInParameter` reaches at all. For these an absent key means
->   **unknown**, not "the element has none".
-> - **A caveat on something fully read (1)** — every element, dimension and dimension endpoint
->   records its Revit `ElementId`. Read in full, but document-scoped: not stable across a reload into
->   a project, a version upgrade, or a rebuild from this record.
+>   `Area`) left unread rather than guessed at. For these an absent key means **unknown**, not "the
+>   element has none".
+> - **Caveats on things fully read (2)** — every element, dimension and dimension endpoint records
+>   its Revit `ElementId`: read in full, but document-scoped, so not stable across a reload into a
+>   project, a version upgrade, or a rebuild from this record. And every connector records `Domain`
+>   and `System Classification`, with the caveat that the latter is *not encoded the same way on
+>   every connector* — see below.
 
 The middle group is why guessing was refused. A wrong `BuiltInParameter` member returns null, and a
 null is indistinguishable from an absent parameter — so a wrong guess would look exactly like
 success. Declaring the refusal is what keeps those keys honestly unknown.
+
+### The connectors carry one key with two encodings
+
+Electrical `System Classification` used to be in that middle group. It is read now, and the route is
+what changed rather than the lookup table: `ReadConnectors` binds `ConnectorElement` instead of
+`Element`, so the typed members are in scope. There is no `BuiltInParameter` for it in the
+electrical domain and never was.
+
+The consequence is visible in this fixture and is deliberate. `System Classification` on the two
+duct connectors is `{"asInteger": 29, "display": "Global"}` — Revit's own built-in, left exactly as
+it was — while on the two electrical connectors it is `{"asString": "PowerUnBalanced"}` and
+`{"asString": "Controls"}`, the enum member names. The pseudo-value is written only where the
+parameter passes left the key empty, so nothing that was already captured changed value. **Compare
+this key as a display string, not as a storage slot.** `Domain` has no built-in on any connector, so
+it is an enum member name on all four.
+
+The values were checked against the famref golden of the same family, captured by FamilyDiff's
+independently written extractor: all eight cells agree.
 
 The producer string inside the warnings now reads **`sRfa.Capture`**. Earlier revisions of this
 fixture said `RevitFamily.Addin`, transcribed verbatim from a capture taken before the rename and

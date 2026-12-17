@@ -176,6 +176,45 @@ public class CanonicalCaptureTests
     }
 
     /// <summary>
+    /// Domain and System Classification on every connector — the two facts that exist only as typed
+    /// <c>ConnectorElement</c> members and that the parameter API cannot reach.
+    /// </summary>
+    /// <remarks>
+    /// The split encoding is the assertion, not an accident of it. Duct and pipe connectors answer
+    /// to <c>RBS_DUCT_</c>/<c>RBS_PIPE_CONNECTOR_SYSTEM_CLASSIFICATION_PARAM</c>, so the reader
+    /// leaves their integer alone and fills only what the parameter passes left empty; no
+    /// BuiltInParameter reaches the electrical domain at all, so those two come from the typed
+    /// property as a locale-stable enum member name. Pinning the storage slots is what stops a
+    /// later change from quietly converting the duct rows to strings — which is a real option that
+    /// was considered and deliberately not taken, and which nothing else here would catch.
+    /// </remarks>
+    [Fact]
+    public void Every_connector_records_its_domain_and_system_classification()
+    {
+        var connectors = Read().Elements.Where(e => e.Category == "Connector").ToList();
+
+        connectors.Should().HaveCount(4);
+        connectors.Should().OnlyContain(c => c.Values.ContainsKey("Domain"))
+                  .And.OnlyContain(c => c.Values.ContainsKey("System Classification"));
+
+        connectors.Select(c => c.Values["Domain"].AsString).Should().BeEquivalentTo(
+            new[] { "DomainHvac", "DomainHvac", "DomainElectrical", "DomainElectrical" },
+            "Domain is recorded as the enum member name, which is stable across locales");
+
+        connectors.Where(c => c.Values["Domain"].AsString == "DomainHvac")
+                  .Should().HaveCount(2)
+                  .And.OnlyContain(c => c.Values["System Classification"].AsInteger != null,
+                      "the duct built-in already answers here, so the typed read must not displace "
+                      + "it - the pseudo-value is written only where the key is absent");
+
+        connectors.Where(c => c.Values["Domain"].AsString == "DomainElectrical")
+                  .Select(c => c.Values["System Classification"].AsString)
+                  .Should().BeEquivalentTo(new[] { "PowerUnBalanced", "Controls" },
+                      "no BuiltInParameter exposes System Classification in the electrical domain, "
+                      + "so only ConnectorElement.SystemClassification reaches these two");
+    }
+
+    /// <summary>
     /// The capture states its coverage in <b>both</b> directions, which is what phase 1 made
     /// necessary.
     /// </summary>
@@ -201,6 +240,15 @@ public class CanonicalCaptureTests
     /// A caveat on something fully read is its own category, and the count here is what stops a
     /// future warning from being dropped into the file without a matching claim about what it means.
     /// </para>
+    /// <para>
+    /// The connector warning is now in that third kind too, and it moved there from the refusal
+    /// side: Domain and the electrical System Classification used to be declared unread, and are
+    /// read now. What it has to caveat is the encoding rather than the coverage — the same key
+    /// carries an integer on duct and pipe connectors and an enum member name on the rest — because
+    /// a consumer comparing storage slots instead of display strings would read that as a
+    /// difference where there is none. The count going 5-refusals-to-4 with the total held at 8 is
+    /// the record of the move.
+    /// </para>
     /// </remarks>
     [Fact]
     public void Capture_declares_its_coverage_in_both_directions()
@@ -209,7 +257,7 @@ public class CanonicalCaptureTests
 
         captured.Warnings.Should().HaveCount(8);
 
-        // Two warnings now claim coverage rather than one, so neither can be selected by being the
+        // Three warnings now claim coverage rather than one, so none can be selected by being the
         // only "ARE read" any more. Each is picked by what it actually declares - which is stricter
         // than ContainSingle was, because a warning that stopped naming its subject would now fail
         // here instead of quietly satisfying the count.
@@ -225,21 +273,28 @@ public class CanonicalCaptureTests
             "an ElementId is document-scoped, so the capture has to say it is not portable rather "
             + "than leave a reader to assume a number that looks stable actually is");
 
-        captured.Warnings.Where(w => w.Contains("Partial capture")).Should().HaveCount(5);
+        captured.Warnings.Where(w => w.Contains("Partial capture")).Should().HaveCount(4);
         captured.Warnings.Should().Contain(w => w.Contains("materials and images were not read"));
         captured.Warnings.Should().Contain(
             w => w.Contains("geometry forms are recorded by identity, subcategory"));
         captured.Warnings.Should().Contain(
             w => w.Contains("filled regions are recorded by identity, type and boundary counts"));
 
-        // The two refusals. Both name a parameter the reader could have guessed an enum member for
-        // and deliberately did not, because a wrong guess returns null - and a null is
-        // indistinguishable from an absent parameter, which would turn a silent miss into apparent
-        // success. Declaring them is what keeps those keys "unknown" rather than "none".
+        // The refusal. It names parameters the reader could have guessed an enum member for and
+        // deliberately did not, because a wrong guess returns null - and a null is indistinguishable
+        // from an absent parameter, which would turn a silent miss into apparent success. Declaring
+        // it is what keeps those keys "unknown" rather than "none".
         captured.Warnings.Should().Contain(
             w => w.Contains("Category, Design Option, Family Name, Type Name, Type and Area are NOT read"));
-        captured.Warnings.Should().Contain(
-            w => w.Contains("System Classification is NOT read for electrical connectors"));
+
+        // This one used to be the second refusal, and is now a coverage claim: the electrical
+        // System Classification gap was closed by reading the typed ConnectorElement members
+        // instead of hunting for a BuiltInParameter that does not exist. It still has to declare
+        // the shape it produces, because the key is not encoded the same way on every connector.
+        captured.Warnings.Should()
+            .ContainSingle(w => w.Contains("ARE read on every connector"))
+            .Which.Should().Contain("locale-stable enum member name")
+            .And.Contain("compare it as a display string");
 
         // The populated collections are now facts about the family, and the coverage warning is
         // what licenses reading them that way.
