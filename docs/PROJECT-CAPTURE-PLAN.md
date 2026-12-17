@@ -3,7 +3,9 @@
 _Companion to [VISION.md](VISION.md), [CAPTURE-PLAN.md](CAPTURE-PLAN.md) and
 [PHASE-4-GEOMETRY.md](PHASE-4-GEOMETRY.md). Written 2026-12-17._
 
-**Status: planned, not started, not approved.** Nothing below has been written or run. Revit was
+**Status: in progress.** Step 0 results are recorded under Step 0; steps 1 and 2 are on branch `claude/project-thread-lkbqwf` (PR 9). The original status line follows.
+
+~~**Status: planned, not started, not approved.**~~ Nothing below has been written or run. Revit was
 not running when this was drafted, so every Revit-side claim is reference- or source-verified only,
 and each one that matters has a spike step that settles it before code depends on it.
 
@@ -304,6 +306,53 @@ Settle the four unknowns that can change the plan:
 
 **Verify:** a short written result for each, added to this file. Step 7 waits on 3; step 7's Layer 3
 part waits on 4.
+
+#### Step 0 results (2026-12-17)
+
+Run on Revit 2024 against *Snowdon Towers Sample HVAC*, through `revit_eval`, which invoked the dev
+commands in `source/sRfa.Addin/Dev/`. Spike 2 on Revit 2025 (the net8 build) is still to run.
+
+1. **Vendored engine builds: pass.** Built from LookupEngine `355590b` as `sRfa.Reflection`
+   (`net48;net8.0`). All ten add-in configurations build at 0 warnings. No runtime package is
+   added; PolySharp is compile-time only. Changes from upstream are recorded per file in
+   `THIRD-PARTY.md`: the C# 14 `field` keyword at 4 sites, one `AsSpan`, the diagnosers, and
+   4 `[JsonIgnore]` attributes (so the engine did use STJ, but only for those attributes).
+2. **Runs beside RevitLookup: pass on 2024.** `ProjectInfo` decomposed to 52 members.
+   `sRfa.Reflection` was served from `Addins\2024\sRfa.Addin\`. RevitLookup loads its engine
+   lazily, so it was not in the AppDomain at first. A second run loaded RevitLookup's
+   `LookupEngine` 2024.2.0.0 explicitly, and both engines then ran side by side with no binding
+   conflict. That is expected, since the simple names differ.
+3. **B-rep round trip: works for most solids; three fixes needed before step 7.**
+   - Scale: 2,987 non-empty solids (1,620 empty ones skipped). 2,948 (98.7%) rebuilt through
+     `BRepBuilder`, and 2,847 (95.3%) matched volume and area within a relative 1e-6.
+   - Faces read: Plane 11,619, Cylindrical 7,786, Revolved 3,128, Ruled 132, Conical 18. No
+     Hermite faces, and **0 tessellation-only faces**. Every face had an analytic rebuild route.
+   - Edges read: Line 22,772, Arc 22,738, HermiteSpline 1,832 (rebuilt as `NurbSpline`).
+   - **Out of tolerance (~100 solids, deltas 1e-5 to 2e-4):** these cluster on flex ducts, whose
+     edges are `HermiteSpline`. `NurbSpline.Create(HermiteSpline)` is an approximation, so step 7
+     must carry Hermite edges as Hermite data (points, tangents, parameters), not convert them.
+   - **Failures (39):**
+     - 29 `Finish` outcomes of `Failure`.
+     - "Gap between last and first edges" (loop orientation) on 10-face flex fittings.
+     - "BRep doesn't have enough faces" on 1-face solids. These are open shells, so they need
+       `BRepType.OpenShell`, which the plan's `BRepDef.Kind` already allows for.
+     - One edge referenced by more than two co-edges (non-manifold, 126 faces).
+     - Two reads threw `ArgumentsInconsistentException` (a curve shorter than
+       `ShortCurveTolerance`).
+   - **Determinism:** two reads gave identical canonical bytes for every solid except the two that
+     threw on read. But 190 faces tied on the plan's sort key (kind, rounded centroid, area), so
+     the order for those depended on read order. **Step 7 needs a stronger face key**, e.g. adding
+     the surface frame and the sorted loop-vertex list as tie-breakers, and the gate must fail on
+     any remaining tie instead of passing by luck.
+4. **Native SAT: allowed inside a rolled-back transaction; body stable within a session.**
+   `Document.Export(…, SATExportOptions)` returned true inside an open transaction that was then
+   rolled back, and `doc.IsModified` stayed false. Two exports of one isolated flex duct (22 KB)
+   had byte-identical bodies (lines 3 on). Line 2 carries a ctime-style timestamp
+   (`… NT 24 Thu Dec 17 16:17:50 2026`), so hash from line 3. **Not yet shown: stability across a
+   Revit restart.** One fix is needed: the `sat-spike` command's isolation (hide all but one
+   instance) exported an empty 201-byte SAT. `IsolateElementTemporary` +
+   `ConvertTemporaryHideIsolateToPermanent` with `DetailLevel = Fine` produced real geometry.
+   Layer 3 stays optional; it is not dropped.
 
 ### Step 1 — `sRfa.Reflection`, Revit-free
 
