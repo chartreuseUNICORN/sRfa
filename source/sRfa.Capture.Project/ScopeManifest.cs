@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using sRfa.Serialization;
 
 namespace sRfa.Capture.Project;
@@ -40,7 +42,68 @@ public sealed class ScopeManifest
         using var stream = assembly.GetManifestResourceStream("sRfa.Capture.Project.ScopeManifest.json")
                            ?? throw new InvalidOperationException("ScopeManifest.json is not embedded.");
         using var reader = new StreamReader(stream, Encoding.UTF8);
-        return CanonicalJson.Deserialize<ScopeManifest>(reader.ReadToEnd());
+        return Parse(reader.ReadToEnd());
+    }
+
+    /// <summary>
+    /// Strict: matching is case-insensitive, as in <see cref="CanonicalJson.Deserialize{T}"/>,
+    /// but a property that maps to no member fails the load instead of being skipped. A
+    /// misspelled <c>categoryParent</c> would otherwise widen its root without a word.
+    /// </summary>
+    private static readonly JsonSerializerOptions ParseOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    /// <summary>
+    /// Read a manifest, rejecting unknown properties and roots that do not name exactly one of
+    /// <c>class</c>, <c>category</c> or <c>source</c>. Throws <see cref="FormatException"/>.
+    /// </summary>
+    public static ScopeManifest Parse(string json)
+    {
+        if (json is null) throw new ArgumentNullException(nameof(json));
+
+        ScopeManifest? manifest;
+        try
+        {
+            manifest = JsonSerializer.Deserialize<ScopeManifest>(json, ParseOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new FormatException("Scope manifest is invalid: " + ex.Message, ex);
+        }
+
+        if (manifest is null)
+            throw new FormatException("Scope manifest is invalid: the JSON is null.");
+
+        var problems = new List<string>();
+        for (var i = 0; i < manifest.Roots.Count; i++)
+        {
+            var root = manifest.Roots[i];
+            if (root is null)
+            {
+                problems.Add($"roots[{i}] is null.");
+                continue;
+            }
+
+            var selectors = new List<string>();
+            if (root.Class is not null) selectors.Add("class");
+            if (root.Category is not null) selectors.Add("category");
+            if (root.Source is not null) selectors.Add("source");
+
+            if (selectors.Count != 1)
+                problems.Add($"roots[{i}] names {(selectors.Count == 0 ? "none" : string.Join(", ", selectors))} of class, category and source; exactly one is required.");
+            else if (root.Source is not null && root.Source != ScopeSources.Units && root.Source != ScopeSources.Categories)
+                problems.Add($"roots[{i}] has source '{root.Source}'; the sources are '{ScopeSources.Units}' and '{ScopeSources.Categories}'.");
+            else if (root.Source is not null && root.CategoryParent is not null)
+                problems.Add($"roots[{i}] has categoryParent on a source root, which does not use it.");
+        }
+
+        if (problems.Count > 0)
+            throw new FormatException("Scope manifest is invalid: " + string.Join(" ", problems));
+
+        return manifest;
     }
 
     /// <summary>Lowercase hex sha256 of this manifest's canonical JSON.</summary>

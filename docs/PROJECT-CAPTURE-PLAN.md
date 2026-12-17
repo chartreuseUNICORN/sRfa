@@ -403,13 +403,19 @@ add-in.
   - `GetHashCode`, `ToString`, `Document.PathName`, `Document.IsModified`, `Element.VersionGuid`,
     as before.
 - **Renumbering-safe values.**
-  - Built-in line patterns were raw negative ids. They are now `BuiltInLinePattern.<name>` refs
-    (`Solid` from `GetSolidPatternId`, the rest from `LinePatternElement.GetLinePattern(doc, id).Name`).
+  - Built-in line patterns were raw negative ids. They are now `BuiltInLinePattern.<member>` refs:
+    `Solid` for `GetSolidPatternId`, and `Id<negated id>` (`Id3000012`) for every other id that
+    `LinePatternElement.GetLinePattern(doc, id)` resolves. The pattern's name is not used: it is the
+    UI's, so it changes with the UI language.
   - Id-valued parameters no longer carry a `display` string.
   - `ElementType.GetSimilarTypes` is unordered.
-  - Aliased enum values (24 on `BuiltInParameter` in 2024) are written as the ordinal-smallest
-    alias. For example, the type-name parameter is now `ALL_MODEL_TYPE_NAME`, not
-    `SYMBOL_NAME_PARAM`.
+  - Aliased enum values (24 on `BuiltInParameter`, 7 more on other enums, 2023 to 2026) are
+    written with the name pinned in `sRfa.EnumNames`. `Enum.ToString` was measured to pick a
+    different alias by runtime and by release (22 of the 24 groups disagree somewhere; the same
+    2024 RevitAPI.dll gives `WINDOW_THICKNESS` on .NET Framework 4.8 and `FURNITURE_THICKNESS` on
+    .NET 8). Each pin is Revit 2024's net48 `ToString` choice, which the family goldens already
+    carry (`SYMBOL_NAME_PARAM`, `ALL_MODEL_COST`). An aliased value missing from the table gets
+    the ordinal-smallest name. The family reader still writes `ToString`.
   - `Source` is the document name without `.rvt`. A workshared model is named by its central file.
 - **Failures fail.** A root that throws, or a required root that yields no nodes, now fails
   `ProjectCaptureRun` and the dev command. `GlobalParameter` and `SelectionFilterElement` are

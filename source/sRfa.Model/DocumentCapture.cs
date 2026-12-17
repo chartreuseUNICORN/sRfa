@@ -264,9 +264,10 @@ public static class BuiltInRefs
     /// <summary>
     /// A built-in line pattern: a negative id with no element behind it (Revit 2024 reports
     /// <c>-3000010</c> for <c>LinePatternElement.GetSolidPatternId()</c>, and <c>-3000011</c> to
-    /// <c>-3000020</c> for the rest). There is no Revit enum for these, so the member is the
-    /// adapter's identifier form of the pattern's name (<c>Solid</c>, <c>Dash</c>,
-    /// <c>Aligning_Line</c>), not an enum member.
+    /// <c>-3000020</c> for the rest). There is no Revit enum for these, so the member is
+    /// <c>Solid</c> for the solid pattern and <c>Id</c> plus the negated id for the rest
+    /// (<c>Id3000012</c>), not an enum member. The pattern's name is not used: it is the UI's,
+    /// so it changes with the UI language.
     /// </summary>
     public const string LinePatternPrefix = "BuiltInLinePattern.";
 

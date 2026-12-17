@@ -124,7 +124,7 @@ public class DocumentCaptureValidatorTests
     [InlineData("BuiltInCategory.OST_Walls")]
     [InlineData("BuiltInParameter.WALL_ATTR_WIDTH_PARAM")]
     [InlineData("BuiltInLinePattern.Solid")]
-    [InlineData("BuiltInLinePattern.Aligning_Line")]
+    [InlineData("BuiltInLinePattern.Id3000012")]
     public void A_built_in_ref_resolves_without_a_node(string target)
     {
         var capture = SampleCapture.Populated();
@@ -138,6 +138,7 @@ public class DocumentCaptureValidatorTests
     [InlineData("builtincategory.OST_Walls")]
     [InlineData("BuiltInFoo.Bar")]
     [InlineData("BuiltInLinePattern.Aligning Line")]
+    [InlineData("BuiltInLinePattern.3000012")]
     [InlineData("BuiltInLinePattern.")]
     [InlineData("OST_Walls")]
     public void A_malformed_built_in_ref_is_dangling(string target)

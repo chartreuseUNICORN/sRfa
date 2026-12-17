@@ -22,4 +22,13 @@
         <ProjectReference Include="..\..\source\sRfa.Model\sRfa.Model.csproj" />
     </ItemGroup>
 
+    <!-- ScopeManifestTests: the manifest type is Revit-free but lives in the Revit adapter
+         (sRfa.Capture.Project), which no headless project can reference. Its source and the
+         checked-in manifest are compiled in here, under the same resource name, so the strict
+         loader and the embedded file are checked on both runtimes. -->
+    <ItemGroup>
+        <Compile Include="..\..\source\sRfa.Capture.Project\ScopeManifest.cs" Link="Linked\ScopeManifest.cs" />
+        <EmbeddedResource Include="..\..\source\sRfa.Capture.Project\ScopeManifest.json" LogicalName="sRfa.Capture.Project.ScopeManifest.json" Link="Linked\ScopeManifest.json" />
+    </ItemGroup>
+
 </Project>
