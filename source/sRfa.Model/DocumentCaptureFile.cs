@@ -21,7 +21,10 @@ public static class DocumentCaptureFile
     /// when the root is not an object, so the family readers report that in their own words.
     /// The property name matches case-insensitively, as the deserializer does.
     /// </summary>
-    /// <exception cref="JsonException">The text is not JSON, or <c>kind</c> is not a string.</exception>
+    /// <exception cref="JsonException">
+    /// The text is not JSON, <c>kind</c> is not a string, or <c>kind</c> appears more than once
+    /// under case-folding.
+    /// </exception>
     public static string? DetectKind(string json)
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
@@ -30,18 +33,26 @@ public static class DocumentCaptureFile
         if (document.RootElement.ValueKind != JsonValueKind.Object)
             return null;
 
+        string? kind = null;
+        var found = false;
         foreach (var property in document.RootElement.EnumerateObject())
         {
             if (!string.Equals(property.Name, "kind", StringComparison.OrdinalIgnoreCase))
                 continue;
 
+            // The deserializer would bind one of them and drop the rest; which one is not
+            // something detection should guess at.
+            if (found)
+                throw new JsonException("kind appears more than once (property names match regardless of case).");
+
             if (property.Value.ValueKind != JsonValueKind.String)
                 throw new JsonException($"kind is {property.Value.ValueKind}; a document's kind must be a string.");
 
-            return property.Value.GetString();
+            kind = property.Value.GetString();
+            found = true;
         }
 
-        return null;
+        return kind;
     }
 
     /// <summary>Deserialize capture JSON. Does not validate; see <see cref="DocumentCaptureValidator"/>.</summary>

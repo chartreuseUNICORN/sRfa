@@ -136,6 +136,48 @@ public class CliTests
         migrateErr.Should().Contain("nothing to migrate");
     }
 
+    /// <summary>Verifier B1 through the CLI: a case-variant envelope key no longer validates "ok".</summary>
+    [Fact]
+    public void Validate_fails_a_case_variant_duplicate_envelope_key()
+    {
+        var path = TempFile(
+            "{\"kind\":\"project\",\"schemaVersion\":1," +
+            "\"nodes\":{\"a\":{\"members\":{\"m\":{\"kind\":\"ref\",\"ref\":\"zzz\"}}}}," +
+            "\"Nodes\":{\"b\":{}}}");
+        try
+        {
+            var (exit, stdout, _) = Run("validate", path);
+
+            exit.Should().Be(1);
+            stdout.Should().Contain("duplicate key 'Nodes' in $.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// Verifier N2: as at 346ed48, the first file's error is reported before the second file is
+    /// looked at.
+    /// </summary>
+    [Fact]
+    public void Diff_reports_the_first_files_error_first()
+    {
+        var path = TempFile("[1]");
+        try
+        {
+            var (exit, _, stderr) = Run("diff", path, "no-such-file.json");
+
+            exit.Should().Be(3);
+            stderr.Should().Be($"error: A family document must be a JSON object.{Environment.NewLine}");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     // ---- family files: unchanged ----
 
     [Fact]

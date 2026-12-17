@@ -7,6 +7,8 @@
 // the value equality that choice gives up.
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
+using sRfa.Serialization;
 
 namespace sRfa;
 
@@ -148,14 +150,17 @@ public class GeometryBlob
 /// <summary>
 /// Layer 1 geometry summary for one <c>GeometryElement</c>. Doubles are in internal units and are
 /// rounded by the adapter to a stated tolerance before they get here, so kernel noise does not
-/// read as a change.
+/// read as a change. A non-finite double is written as a string (<c>"NaN"</c>, <c>"Infinity"</c>,
+/// <c>"-Infinity"</c>), as <see cref="ValueNode"/> writes one, rather than making the writer throw.
 /// </summary>
 public class GeometrySummary
 {
     public int SolidCount { get; set; }
 
+    [JsonConverter(typeof(NonFiniteAsStringDoubleConverter))]
     public double Volume { get; set; }
 
+    [JsonConverter(typeof(NonFiniteAsStringDoubleConverter))]
     public double SurfaceArea { get; set; }
 
     /// <summary>Null when the geometry has no extent.</summary>
@@ -175,13 +180,20 @@ public class GeometrySummary
     public Dictionary<string, int> FaceSurfaceTypes { get; set; } = new Dictionary<string, int>();
 }
 
-/// <summary>A point in internal units. The shape docs/PHASE-4-GEOMETRY.md specifies for every <c>XYZ</c>.</summary>
+/// <summary>
+/// A point in internal units. The shape docs/PHASE-4-GEOMETRY.md specifies for every <c>XYZ</c>.
+/// A non-finite coordinate is written as a string (<c>"NaN"</c>, <c>"Infinity"</c>,
+/// <c>"-Infinity"</c>), as <see cref="ValueNode"/> writes one.
+/// </summary>
 public class PointDef
 {
+    [JsonConverter(typeof(NonFiniteAsStringDoubleConverter))]
     public double X { get; set; }
 
+    [JsonConverter(typeof(NonFiniteAsStringDoubleConverter))]
     public double Y { get; set; }
 
+    [JsonConverter(typeof(NonFiniteAsStringDoubleConverter))]
     public double Z { get; set; }
 }
 
@@ -226,8 +238,9 @@ public static class ParameterKinds
 /// <remarks>
 /// A built-in target is written <c>&lt;EnumType&gt;.&lt;Member&gt;</c> —
 /// <c>BuiltInCategory.OST_Walls</c>, <c>BuiltInParameter.WALL_ATTR_WIDTH_PARAM</c> — and the
-/// validator accepts a <c>ref</c> that starts with one of <see cref="Prefixes"/> and has a
-/// non-empty member after it, without checking the member against any Revit version's enum
+/// validator accepts a <c>ref</c> that starts with one of <see cref="Prefixes"/> followed by a
+/// member that is an identifier (<c>[A-Za-z_][A-Za-z0-9_]*</c>), without checking the member
+/// against any Revit version's enum
 /// (this assembly is Revit-free). Every other <c>ref</c> must be a key of
 /// <see cref="DocumentCapture.Nodes"/>. No <c>UniqueId</c> can collide with a prefix: Revit's are
 /// lowercase hex and hyphens. A new built-in family of targets is added here, nowhere else.
@@ -252,10 +265,26 @@ public static class BuiltInRefs
 
         foreach (var prefix in Prefixes)
         {
-            if (target.Length > prefix.Length && target.StartsWith(prefix, StringComparison.Ordinal))
-                return true;
+            if (target.StartsWith(prefix, StringComparison.Ordinal))
+                return IsIdentifier(target, prefix.Length);
         }
 
         return false;
+    }
+
+    /// <summary><c>[A-Za-z_][A-Za-z0-9_]*</c> from <paramref name="start"/> to the end — the shape of every enum member name.</summary>
+    private static bool IsIdentifier(string text, int start)
+    {
+        if (start >= text.Length) return false;
+
+        for (var i = start; i < text.Length; i++)
+        {
+            var c = text[i];
+            var letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+            if (!letter && (i == start || c < '0' || c > '9'))
+                return false;
+        }
+
+        return true;
     }
 }

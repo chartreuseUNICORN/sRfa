@@ -267,10 +267,11 @@ static int Diff(string[] args)
 
     if (referencePath is null || currentPath is null) return Fail("diff takes exactly two files.", ExitUsage);
 
-    if (IsCapture(referencePath) || IsCapture(currentPath))
-        return Fail("diff compares family files; project captures are not supported yet.", ExitInput);
-
+    // Interleaved, file by file, so the first file's error is reported first (as before captures).
+    const string CaptureDiff = "diff compares family files; project captures are not supported yet.";
+    if (IsCapture(referencePath)) return Fail(CaptureDiff, ExitInput);
     var (reference, _) = FamilyFile.Read(referencePath);
+    if (IsCapture(currentPath)) return Fail(CaptureDiff, ExitInput);
     var (current, _) = FamilyFile.Read(currentPath);
 
     FamilyDiffResult result = FamilyDiffEngine.Compare(reference, current, mode ?? DiffMode.Literal);

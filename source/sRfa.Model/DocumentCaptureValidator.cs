@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text.Json;
 
 namespace sRfa;
@@ -110,9 +111,20 @@ public static class DocumentCaptureValidator
     }
 
     /// <summary>
-    /// Every JSON object anywhere in <paramref name="json"/> that repeats a property name
-    /// (ordinal, so case-sensitive), as one problem each.
+    /// Every JSON object in capture text <paramref name="json"/> that repeats a key the way the
+    /// deserializer would collapse, as one problem each.
     /// </summary>
+    /// <remarks>
+    /// The comparison follows what the key binds to, found by walking the
+    /// <see cref="DocumentCapture"/> type alongside the JSON. An object that binds to a typed
+    /// property set (the envelope, <see cref="Node"/>, <see cref="ValueNode"/>, ...) compares keys
+    /// <b>ignoring case</b>, because the deserializer matches property names case-insensitively, so
+    /// <c>"nodes"</c> and <c>"Nodes"</c> are one property and one copy would be silently dropped. An
+    /// object that binds to a dictionary (<see cref="DocumentCapture.Nodes"/>,
+    /// <see cref="Node.Members"/>, <see cref="ValueNode.Entries"/>, ...) compares keys
+    /// <b>ordinally</b>, because dictionary keys are data: two members differing only by case are
+    /// two members. Content under a property the model does not have is never bound and is skipped.
+    /// </remarks>
     /// <exception cref="JsonException">The text is not JSON.</exception>
     public static List<string> FindDuplicateKeys(string json)
     {
@@ -120,33 +132,67 @@ public static class DocumentCaptureValidator
 
         var problems = new List<string>();
         using var document = JsonDocument.Parse(json);
-        FindDuplicateKeys(document.RootElement, "$", problems);
+        FindDuplicateKeys(document.RootElement, typeof(DocumentCapture), "$", problems);
         return problems;
     }
 
-    private static void FindDuplicateKeys(JsonElement element, string path, List<string> problems)
+    private static void FindDuplicateKeys(JsonElement element, Type type, string path, List<string> problems)
     {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Object:
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var property in element.EnumerateObject())
-                {
-                    if (!seen.Add(property.Name))
-                        problems.Add($"duplicate key '{property.Name}' in {path}.");
-                    FindDuplicateKeys(property.Value, $"{path}['{property.Name}']", problems);
-                }
-                break;
+        type = Nullable.GetUnderlyingType(type) ?? type;
 
-            case JsonValueKind.Array:
-                var index = 0;
-                foreach (var item in element.EnumerateArray())
-                {
-                    FindDuplicateKeys(item, $"{path}[{index}]", problems);
-                    index++;
-                }
-                break;
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            if (!TryGetGeneric(type, typeof(List<>), out var itemType)) return;
+
+            var index = 0;
+            foreach (var item in element.EnumerateArray())
+            {
+                FindDuplicateKeys(item, itemType[0], $"{path}[{index}]", problems);
+                index++;
+            }
+            return;
         }
+
+        if (element.ValueKind != JsonValueKind.Object) return;
+
+        if (TryGetGeneric(type, typeof(Dictionary<,>), out var keyValue))
+        {
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!keys.Add(property.Name))
+                    problems.Add($"duplicate key '{property.Name}' in {path}.");
+                FindDuplicateKeys(property.Value, keyValue[1], $"{path}['{property.Name}']", problems);
+            }
+            return;
+        }
+
+        if (type.Namespace != typeof(DocumentCapture).Namespace || !type.IsClass) return;
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!names.Add(property.Name))
+                problems.Add($"duplicate key '{property.Name}' in {path}.");
+
+            var bound = type.GetProperty(
+                property.Name,
+                BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (bound is not null)
+                FindDuplicateKeys(property.Value, bound.PropertyType, $"{path}['{property.Name}']", problems);
+        }
+    }
+
+    private static bool TryGetGeneric(Type type, Type definition, out Type[] arguments)
+    {
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == definition)
+        {
+            arguments = type.GetGenericArguments();
+            return true;
+        }
+
+        arguments = Type.EmptyTypes;
+        return false;
     }
 
     /// <summary>

@@ -10,7 +10,8 @@ namespace sRfa;
 /// <remarks>
 /// Same contract as <see cref="FamilyReferenceComparer"/>, deliberately: a round-trip oracle for
 /// a byte-identity format, so strict rather than lenient. Strings compare ordinally, doubles by
-/// bit pattern, <see cref="DateTime"/> on ticks <i>and</i> kind, list order is significant, and
+/// the text the writer emits for them (bit pattern, with <c>-0.0</c> = <c>0.0</c> and NaN = NaN),
+/// <see cref="DateTime"/> on ticks <i>and</i> kind, list order is significant, and
 /// dictionaries compare by key ignoring insertion order (the canonical writer sorts keys).
 /// <see cref="DocumentCapture.CapturedUtc"/> is compared, not ignored, because
 /// <see cref="FamilyReferenceComparer"/> compares its <see cref="FamilyReference.CapturedUtc"/>:
@@ -147,13 +148,20 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
                && Str(a.Data, b.Data);
     }
 
-    // ---- primitives (FamilyReferenceComparer's, for the same reasons) ----
+    // ---- primitives (FamilyReferenceComparer's, for the same reasons, except Dbl) ----
 
     private static bool Str(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Equal exactly when the writer emits the same text. Bit patterns, except that
+    /// <c>-0.0</c> equals <c>0.0</c> (both are written "0") and every NaN equals every other
+    /// (all are written "NaN"). Unlike <see cref="FamilyReferenceComparer"/>, which stays strict.
+    /// </summary>
     private static bool Dbl(double? a, double? b)
     {
         if (a is null || b is null) return a is null && b is null;
+        if (a.Value == 0 && b.Value == 0) return true;
+        if (double.IsNaN(a.Value) && double.IsNaN(b.Value)) return true;
         return BitConverter.DoubleToInt64Bits(a.Value) == BitConverter.DoubleToInt64Bits(b.Value);
     }
 

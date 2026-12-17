@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 
 namespace sRfa.Model.Tests;
 
@@ -235,16 +237,46 @@ internal static class SampleCapture
             ["SatBlob.Data"] = c => c.Geometry[GeometryHash].Sat!.Data = "ZGlmZmVyZW50"
         };
 
-    /// <summary>The types the capture envelope is made of. Used to check the mutation set is complete.</summary>
-    internal static readonly Type[] ModelTypes =
-    [
-        typeof(DocumentCapture),
-        typeof(Node),
-        typeof(ParameterEntry),
-        typeof(ValueNode),
-        typeof(GeometryBlob),
-        typeof(GeometrySummary),
-        typeof(PointDef),
-        typeof(SatBlob)
-    ];
+    /// <summary>
+    /// The types the capture envelope is made of, discovered by walking <see cref="DocumentCapture"/>'s
+    /// property types — through <c>Nullable</c>, lists and dictionary values — and keeping every
+    /// class in the <c>sRfa</c> namespace. Derived rather than listed so that a type added to the
+    /// envelope later is covered by the mutation-completeness check without anyone remembering to
+    /// add it here.
+    /// </summary>
+    internal static readonly Type[] ModelTypes = DiscoverModelTypes(typeof(DocumentCapture));
+
+    private static Type[] DiscoverModelTypes(Type root)
+    {
+        var found = new List<Type>();
+        var pending = new Queue<Type>();
+        pending.Enqueue(root);
+
+        while (pending.Count > 0)
+        {
+            var type = pending.Dequeue();
+            if (found.Contains(type)) continue;
+            found.Add(type);
+
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                foreach (var candidate in Unwrap(property.PropertyType))
+                {
+                    if (candidate.IsClass && candidate.Namespace == root.Namespace && !found.Contains(candidate))
+                        pending.Enqueue(candidate);
+                }
+            }
+        }
+
+        return found.ToArray();
+    }
+
+    private static IEnumerable<Type> Unwrap(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (!type.IsGenericType)
+            return [type];
+
+        return type.GetGenericArguments().SelectMany(Unwrap);
+    }
 }
