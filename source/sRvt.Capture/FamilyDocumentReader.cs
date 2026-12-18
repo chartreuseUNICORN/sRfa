@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 
 namespace sRvt.Capture;
 
@@ -84,10 +85,10 @@ public static class FamilyDocumentReader
             SchemaVersion = SchemaVersions.Current,
             FamilyName = SafeFamilyName(doc),
             SourcePath = string.IsNullOrEmpty(doc.PathName) ? doc.Title : doc.PathName,
-            RevitVersion = doc.Application.VersionNumber,
+            RevitVersion = Held.Call(doc.Application, a => a.VersionNumber),
             // OwnerFamily / FamilyCategory null-returns are undocumented; null means "unknown",
             // which the model defines as distinct from "absent".
-            Category = doc.OwnerFamily?.FamilyCategory?.Name,
+            Category = doc.OwnerFamily.Then(f => f.FamilyCategory).Then(c => c.Name),
             CapturedUtc = DateTime.UtcNow,
         };
 
@@ -120,8 +121,32 @@ public static class FamilyDocumentReader
         reference.Elements.Sort(CompareElements);
 
         RecordCoverage(reference);
+
+        // For every call made on them by the readers above. See Held.
+        GC.KeepAlive(manager);
+        GC.KeepAlive(doc);
         return reference;
     }
+
+    /// <summary>Every element of one class, ordered by UniqueId for the reason given on <see cref="ReadConnectors"/>.</summary>
+    private static List<T> Collect<T>(Document doc) where T : Element
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector
+            .OfClass(typeof(T))
+            .ToElements()
+            .Cast<T>()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// <c>?.</c> for a Revit object that nothing else holds: <see cref="Held.Call"/>, or null for a null target.
+    /// </summary>
+    private static TResult? Then<T, TResult>(this T? target, Func<T, TResult?> call)
+        where T : class
+        where TResult : class =>
+        target is null ? null : Held.Call(target, call);
 
     private static int CompareElements(ElementSnapshot a, ElementSnapshot b)
     {
@@ -172,6 +197,7 @@ public static class FamilyDocumentReader
                     IsReporting = GetIsReporting(parameter),
                     Order = order,
                 }));
+                GC.KeepAlive(definition);
             }
             catch (Exception ex)
             {
@@ -206,8 +232,7 @@ public static class FamilyDocumentReader
     private static void ReadTypes(
         FamilyManager manager, List<MappedParameter> parameters, FamilyReference reference)
     {
-        foreach (FamilyType type in manager.Types
-                     .Cast<FamilyType>()
+        foreach (FamilyType type in Held.Items<FamilyType>(manager.Types)
                      .OrderBy(t => t.Name, StringComparer.Ordinal))
         {
             try
@@ -292,12 +317,7 @@ public static class FamilyDocumentReader
         // Bound as ConnectorElement rather than Element. The collector already guarantees the type;
         // binding it loosely was the whole reason Domain and the electrical System Classification
         // were unreachable, since every read then went through the parameter API.
-        List<ConnectorElement> connectors = new FilteredElementCollector(doc)
-            .OfClass(typeof(ConnectorElement))
-            .ToElements()
-            .Cast<ConnectorElement>()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<ConnectorElement> connectors = Collect<ConnectorElement>(doc);
 
         int index = 0;
         foreach (ConnectorElement connector in connectors)
@@ -461,14 +481,15 @@ public static class FamilyDocumentReader
             // The key is Revit's own definition name, never a display string assumed here. If a
             // built-in in the list above turns out to be named something other than expected, the
             // capture records the truth rather than a guess.
-            string? name = parameter.Definition?.Name;
+            string? name = parameter.Definition.Then(d => d.Name);
             if (string.IsNullOrEmpty(name)) return;
             if (!overwrite && snapshot.Values.ContainsKey(name!)) return;
 
             snapshot.Values[name!] = ReadElementValue(parameter);
 
-            FamilyParameter? associated = manager.GetAssociatedFamilyParameter(parameter);
-            string? associatedName = associated?.Definition?.Name;
+            string? associatedName = manager.GetAssociatedFamilyParameter(parameter)
+                .Then(p => p.Definition).Then(d => d.Name);
+            GC.KeepAlive(parameter);
             if (!string.IsNullOrEmpty(associatedName))
                 snapshot.Associations[name!] = associatedName!;
         }
@@ -500,11 +521,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadReferencePlanes(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> planes = new FilteredElementCollector(doc)
-            .OfClass(typeof(ReferencePlane))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<ReferencePlane> planes = Collect<ReferencePlane>(doc);
 
         int index = 0;
         foreach (Element element in planes)
@@ -556,10 +573,10 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadNestedFamilies(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        ElementId? ownerId = SafeRead(() => doc.OwnerFamily?.Id);
+        ElementId? ownerId = SafeRead(() => doc.OwnerFamily.Then(f => f.Id));
 
         var definitions = new List<NestedFamilyRef>();
-        foreach (Element element in new FilteredElementCollector(doc).OfClass(typeof(Family)).ToElements())
+        foreach (Element element in Collect<Family>(doc))
         {
             try
             {
@@ -571,7 +588,7 @@ public static class FamilyDocumentReader
                 definitions.Add(new NestedFamilyRef
                 {
                     Name = SafeRead(() => family.Name),
-                    Category = SafeRead(() => family.FamilyCategory?.Name),
+                    Category = SafeRead(() => family.FamilyCategory.Then(c => c.Name)),
                 });
             }
             catch (Exception ex)
@@ -589,19 +606,15 @@ public static class FamilyDocumentReader
         });
         reference.NestedFamilies.AddRange(definitions);
 
-        List<Element> instances = new FilteredElementCollector(doc)
-            .OfClass(typeof(FamilyInstance))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<FamilyInstance> instances = Collect<FamilyInstance>(doc);
 
         foreach (Element element in instances)
         {
             try
             {
                 var instance = (FamilyInstance)element;
-                string? familyName = SafeRead(() => instance.Symbol?.Family?.Name);
-                string? typeName = SafeRead(() => instance.Symbol?.Name);
+                string? familyName = SafeRead(() => instance.Symbol.Then(s => s.Family).Then(f => f.Name));
+                string? typeName = SafeRead(() => instance.Symbol.Then(s => s.Name));
 
                 var snapshot = new ElementSnapshot
                 {
@@ -656,11 +669,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadCurves(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> curves = new FilteredElementCollector(doc)
-            .OfClass(typeof(CurveElement))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<CurveElement> curves = Collect<CurveElement>(doc);
 
         foreach (Element element in curves)
         {
@@ -686,7 +695,7 @@ public static class FamilyDocumentReader
                     ElementId = SafeRead(() => ElementIdToString(element.Id)),
                 };
 
-                AddString(snapshot, "Line Style", SafeRead(() => curveElement.LineStyle?.Name));
+                AddString(snapshot, "Line Style", SafeRead(() => curveElement.LineStyle.Then(s => s.Name)));
                 ReadCurveGeometry(curveElement, snapshot, reference);
 
                 ReadElementParameters(element, manager, snapshot, reference);
@@ -743,13 +752,16 @@ public static class FamilyDocumentReader
                 + "not captured, so it cannot be rebuilt from this record.");
         }
 
-        Plane? plane = SafeRead(() => curveElement.SketchPlane?.GetPlane());
+        GC.KeepAlive(curve);
+
+        Plane? plane = SafeRead(() => curveElement.SketchPlane.Then(s => s.GetPlane()));
         if (plane is null) return;
 
         // NewModelCurve and NewSymbolicCurve both take a SketchPlane, so a curve without its plane
         // is not placeable no matter how exactly its geometry was recorded.
         AddPoint(snapshot, "Plane Origin", SafeRead(() => plane.Origin));
         AddPoint(snapshot, "Plane Normal", SafeRead(() => plane.Normal));
+        GC.KeepAlive(plane);
     }
 
     /// <summary>
@@ -765,14 +777,14 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadSubcategories(Document doc, FamilyReference reference)
     {
-        Category? parent = SafeRead(() => doc.OwnerFamily?.FamilyCategory);
+        Category? parent = SafeRead(() => doc.OwnerFamily.Then(f => f.FamilyCategory));
         if (parent is null) return;
 
-        var children = new List<Category>();
+        List<Category> children;
         try
         {
-            foreach (Category child in parent.SubCategories)
-                children.Add(child);
+            children = Held.Items<Category>(parent.SubCategories);
+            GC.KeepAlive(parent);
         }
         catch (Exception ex)
         {
@@ -804,7 +816,7 @@ public static class FamilyDocumentReader
                     SafeLineWeight(child, GraphicsStyleType.Projection));
                 AddDouble(snapshot, "Line Weight Cut",
                     SafeLineWeight(child, GraphicsStyleType.Cut));
-                AddString(snapshot, "Material", SafeRead(() => child.Material?.Name));
+                AddString(snapshot, "Material", SafeRead(() => child.Material.Then(m => m.Name)));
                 AddString(snapshot, "Line Pattern Projection", SafeRead(() =>
                     ElementIdToLong(child.GetLinePatternId(GraphicsStyleType.Projection))
                         .ToString(CultureInfo.InvariantCulture)));
@@ -888,11 +900,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadForms(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> forms = new FilteredElementCollector(doc)
-            .OfClass(typeof(GenericForm))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<GenericForm> forms = Collect<GenericForm>(doc);
 
         foreach (Element element in forms)
         {
@@ -915,7 +923,7 @@ public static class FamilyDocumentReader
                 AddString(snapshot, "Form Type", element.GetType().Name);
                 AddString(snapshot, "Is Solid", BoolString(SafeBool(() => form.IsSolid)));
                 AddString(snapshot, "Form Visible", BoolString(SafeBool(() => form.Visible)));
-                AddString(snapshot, "Form Subcategory", SafeRead(() => form.Subcategory?.Name));
+                AddString(snapshot, "Form Subcategory", SafeRead(() => form.Subcategory.Then(c => c.Name)));
 
                 try
                 {
@@ -927,6 +935,7 @@ public static class FamilyDocumentReader
                     AddString(snapshot, "Shown In Top Bottom", BoolString(visibility.IsShownInTopBottom));
                     AddString(snapshot, "Shown In Front Back", BoolString(visibility.IsShownInFrontBack));
                     AddString(snapshot, "Shown In Left Right", BoolString(visibility.IsShownInLeftRight));
+                    GC.KeepAlive(visibility);
                 }
                 catch (Exception ex)
                 {
@@ -955,11 +964,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadFilledRegions(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> regions = new FilteredElementCollector(doc)
-            .OfClass(typeof(FilledRegion))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<FilledRegion> regions = Collect<FilledRegion>(doc);
 
         foreach (Element element in regions)
         {
@@ -980,6 +985,7 @@ public static class FamilyDocumentReader
                 IList<CurveLoop>? boundaries = SafeRead(() => region.GetBoundaries());
                 AddDouble(snapshot, "Loop Count", boundaries?.Count);
                 AddDouble(snapshot, "Curve Count", boundaries?.Sum(loop => loop.NumberOfCurves()));
+                GC.KeepAlive(boundaries);
 
                 ReadElementParameters(element, manager, snapshot, reference);
                 reference.Elements.Add(snapshot);
@@ -1001,11 +1007,7 @@ public static class FamilyDocumentReader
     /// </summary>
     private static void ReadTextNotes(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> notes = new FilteredElementCollector(doc)
-            .OfClass(typeof(TextNote))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<TextNote> notes = Collect<TextNote>(doc);
 
         foreach (Element element in notes)
         {
@@ -1041,7 +1043,7 @@ public static class FamilyDocumentReader
                 AddString(snapshot, "Vertical Alignment", SafeRead(() => note.VerticalAlignment.ToString()));
                 AddString(snapshot, "Keep Rotated Text Readable",
                     SafeRead(() => note.KeepRotatedTextReadable.ToString()));
-                AddString(snapshot, "Text Note Type", SafeRead(() => note.TextNoteType?.Name));
+                AddString(snapshot, "Text Note Type", SafeRead(() => note.TextNoteType.Then(t => t.Name)));
 
                 ReadElementParameters(element, manager, snapshot, reference);
                 reference.Elements.Add(snapshot);
@@ -1070,11 +1072,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadDimensions(Document doc, FamilyReference reference)
     {
-        List<Element> dimensions = new FilteredElementCollector(doc)
-            .OfClass(typeof(Dimension))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<Dimension> dimensions = Collect<Dimension>(doc);
 
         foreach (Element element in dimensions)
         {
@@ -1100,8 +1098,8 @@ public static class FamilyDocumentReader
                     // single-segment carrying a value, 3 multi-segment). A confirmed rule, not a
                     // guess.
                     Kind = (segmentCount ?? 0) == 0 && value is null ? "Alignment" : "Dimension",
-                    StyleType = SafeRead(() => dimension.DimensionType?.StyleType.ToString()),
-                    Label = SafeRead(() => dimension.FamilyLabel?.Definition?.Name),
+                    StyleType = SafeRead(() => dimension.DimensionType.Then(t => t.StyleType.ToString())),
+                    Label = SafeRead(() => dimension.FamilyLabel.Then(p => p.Definition).Then(d => d.Name)),
                     IsLocked = SafeBool(() => dimension.IsLocked) ?? false,
                     // The model slot is bool?; the Revit property is plain bool, so null here means
                     // the read itself failed, not that the dimension has no equality state.
@@ -1143,7 +1141,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadDimensionEndpoints(Document doc, Dimension dimension, DimensionSnapshot snapshot)
     {
-        foreach (Reference dimensionReference in dimension.References)
+        foreach (Reference dimensionReference in Held.Items<Reference>(dimension.References))
         {
             Element? target = SafeRead(() => doc.GetElement(dimensionReference.ElementId));
 
@@ -1154,7 +1152,7 @@ public static class FamilyDocumentReader
                 ElementUniqueId = SafeRead(() => target?.UniqueId),
                 ElementId = SafeRead(() => ElementIdToString(target?.Id)),
                 ElementName = SafeRead(() => target?.Name),
-                ElementCategory = SafeRead(() => target?.Category?.Name),
+                ElementCategory = SafeRead(() => target?.Category.Then(c => c.Name)),
                 Anchor = target switch
                 {
                     null => "Unresolved",
@@ -1164,6 +1162,7 @@ public static class FamilyDocumentReader
                     _ => "Geometry",
                 },
             });
+            GC.KeepAlive(target);
         }
     }
 
@@ -1177,7 +1176,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadSizeTables(Document doc, FamilyReference reference)
     {
-        ElementId? familyId = SafeRead(() => doc.OwnerFamily?.Id);
+        ElementId? familyId = SafeRead(() => doc.OwnerFamily.Then(f => f.Id));
         if (familyId is null) return;
 
         FamilySizeTableManager? manager;
@@ -1220,9 +1219,10 @@ public static class FamilyDocumentReader
                     snapshot.Columns.Add(new SizeTableColumnDef
                     {
                         Name = SafeRead(() => header.Name),
-                        SpecTypeId = SafeRead(() => header.GetSpecTypeId()?.TypeId),
-                        UnitTypeId = SafeRead(() => header.GetUnitTypeId()?.TypeId),
+                        SpecTypeId = SafeRead(() => header.GetSpecTypeId().Then(t => t.TypeId)),
+                        UnitTypeId = SafeRead(() => header.GetUnitTypeId().Then(t => t.TypeId)),
                     });
+                    GC.KeepAlive(header);
                 }
 
                 int rowCount = table.NumberOfRows;
@@ -1244,6 +1244,7 @@ public static class FamilyDocumentReader
                 }
 
                 tables.Add(snapshot);
+                GC.KeepAlive(table);
             }
             catch (Exception ex)
             {
@@ -1251,6 +1252,7 @@ public static class FamilyDocumentReader
             }
         }
 
+        GC.KeepAlive(manager);
         tables.Sort((a, b) => string.CompareOrdinal(a.Name ?? string.Empty, b.Name ?? string.Empty));
         reference.SizeTables.AddRange(tables);
     }
@@ -1341,6 +1343,7 @@ public static class FamilyDocumentReader
                     DataType = GetDataTypeId(definition),
                     ParameterGroup = GetGroupTypeId(definition),
                 });
+                GC.KeepAlive(definition);
             }
             catch (Exception ex)
             {
@@ -1581,7 +1584,7 @@ public static class FamilyDocumentReader
     {
         try
         {
-            ElementId? id = doc.OwnerFamily?.FamilyCategory?.Id;
+            ElementId? id = doc.OwnerFamily.Then(f => f.FamilyCategory).Then(c => c.Id);
             if (id is null) return null;
 
             long raw = ElementIdToLong(id);
@@ -1630,15 +1633,13 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static string? GetDataTypeId(Definition definition)
     {
-        ForgeTypeId dataType = definition.GetDataType();
-        return dataType?.TypeId;
+        return definition.GetDataType().Then(t => t.TypeId);
     }
 
     private static string? GetGroupTypeId(Definition definition)
     {
 #if REVIT2024_OR_GREATER
-        ForgeTypeId group = definition.GetGroupTypeId();
-        return group?.TypeId;
+        return definition.GetGroupTypeId().Then(t => t.TypeId);
 #else
         // 2022/2023: GetGroupTypeId() is unavailable; the BuiltInParameterGroup enum name is the
         // stable identifier. Note this makes DataTypeId/GroupTypeId encodings differ by release -

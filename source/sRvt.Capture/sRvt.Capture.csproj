@@ -64,11 +64,12 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- sRvt.Model and nothing else. Compare is deliberately absent: the round-trip diff is
-             a verification concern that stays in sRvt.Addin, and keeping Capture on Model alone
+        <!-- sRvt.Model, and sRvt.Reflection for Held only. Compare is deliberately absent: the
+             round-trip diff is a verification concern that stays in sRvt.Addin, and a short list
              preserves the dependency budget in docs/PLAN.md - every package referenced here
              reaches every add-in that loads this assembly in Revit's shared AppDomain. -->
         <ProjectReference Include="..\sRvt.Model\sRvt.Model.csproj" />
+        <ProjectReference Include="..\sRvt.Reflection\sRvt.Reflection.csproj" />
     </ItemGroup>
 
     <!-- NO logging package. On net48 every add-in shares one AppDomain and binds unify by simple
