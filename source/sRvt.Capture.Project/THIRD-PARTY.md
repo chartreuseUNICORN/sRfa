@@ -14,7 +14,7 @@ RevitLookup's UI variants and display strings, and a capture needs stable keys.
 | sRvt class | Upstream file | What was taken | What changed and why |
 |---|---|---|---|
 | `CategoryDescriptor` | `source/RevitLookup/Decomposition/Descriptors/CategoryDescriptor.cs` | `GetLineWeight`, `GetLinePatternId`, `GetGraphicsStyle` expanded over `GraphicsStyleType.Projection` and `Cut` | Keyed by the enum member name, not display text. The active-view members (`Visible`, `AllowsVisibilityControl`) are not ported: they read UI state, not the document. |
-| `UnitsDescriptor` | `source/RevitLookup/Decomposition/Descriptors/UnitsDescriptor.cs` | `GetFormatOptions` expanded over specs | Upstream enumerates the static properties of `SpecTypeId`; this uses `UnitUtils.GetAllMeasurableSpecs()`. Keyed by `ForgeTypeId.TypeId`. |
+| `UnitsDescriptor` | `source/RevitLookup/Decomposition/Descriptors/UnitsDescriptor.cs` | `GetFormatOptions` expanded over specs | Upstream enumerates the static properties of `SpecTypeId`; this uses `UnitUtils.GetAllMeasurableSpecs()`. Keyed by `ForgeTypeId.TypeId` without its version. |
 | `AssetPropertiesDescriptor` | `source/RevitLookup/Decomposition/Descriptors/AssetPropertiesDescriptor.cs` | `Get(int)` expanded over `Size` | Keyed by `AssetProperty.Name` instead of index, so reordering is not a change. Upstream's `FindByName` expansion is dropped: it repeats the same properties. |
 
 `ElementDescriptor` and `AssetPropertyDescriptor` are sRvt's own. Upstream's `ElementDescriptor`

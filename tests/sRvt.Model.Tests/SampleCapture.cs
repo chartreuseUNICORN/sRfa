@@ -24,7 +24,12 @@ internal static class SampleCapture
     internal const string TypeId = "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b";
     internal const string LevelId = "a1b2c3d4-0000-4000-8000-000000000001-00000137";
 
-    internal const string GeometryHash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    /// <summary>The real shape hash of the sample's blob: the validator recomputes it.</summary>
+    internal const string GeometryHash = "b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98";
+
+    /// <summary>The real hash of the sample's placement.</summary>
+    internal const string PlacementHash = "0784c0a1beecf24043345e480f8b563e3949faab595f0b6b4001a4811e336d19";
+
     internal const string SatHash = "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752";
 
     internal const string SharedGuid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
@@ -100,6 +105,32 @@ internal static class SampleCapture
                         StorageType = "String",
                         Value = ValueNode.FromString("1 hr")
                     }
+                },
+                Geometry = new NodeGeometry
+                {
+                    Shapes =
+                    {
+                        new PlacedShape
+                        {
+                            Shape = GeometryHash,
+                            Placement = new TransformDef
+                            {
+                                Origin = GeometrySamples.P(10, -20, SampleFamily.DiscriminatingDouble),
+                                BasisX = GeometrySamples.P(0, 1, 0),
+                                BasisY = GeometrySamples.P(-1, 0, 0),
+                                BasisZ = GeometrySamples.P(0, 0, 1),
+                                Scale = 1
+                            },
+                            PlacementHash = PlacementHash,
+                            // Six faces and a mesh; the second face has no material.
+                            FaceMaterials =
+                            [
+                                BuiltInRefs.Category("OST_Walls"), null,
+                                .. Enumerable.Repeat(BuiltInRefs.Category("OST_Doors"), 5)
+                            ]
+                        }
+                    },
+                    Box = new BoxDef { Min = GeometrySamples.P(9.75, -21.5, 0), Max = GeometrySamples.P(10.25, -11.5, 10) }
                 }
             },
 
@@ -140,10 +171,9 @@ internal static class SampleCapture
                     EdgeCount = 12,
                     FaceSurfaceTypes = { ["Plane"] = 6 }
                 },
-                Brep = ValueNode.FromObject("BRepDef (placeholder until step 7)", new Dictionary<string, ValueNode>
-                {
-                    ["FaceCount"] = ValueNode.FromInteger(6)
-                }),
+                Solids = { Shape() },
+                Meshes = { GeometrySamples.Triangle() },
+                Primitives = { GeometrySamples.Line(GeometrySamples.P(0, 0, 0), GeometrySamples.P(0, 0, 4)) },
                 Sat = new SatBlob
                 {
                     Format = "acis-sat",
@@ -158,6 +188,19 @@ internal static class SampleCapture
             "Wall 60f91daf-...-0001fd0c: member Secret was disabled by a descriptor."
         }
     };
+
+    /// <summary>A curve or surface with each kind of value, plus a fallback.</summary>
+    private static BRepDef Shape()
+    {
+        var brep = BRepCanonicalizer.Canonicalize(GeometrySamples.EveryKind());
+        brep.BuildOrder = Enumerable.Range(0, brep.Faces.Count).Reverse().ToList();
+        brep.Fallback = GeometrySamples.Triangle();
+        return brep;
+    }
+
+    private static BRepDef Solid(DocumentCapture c) => c.Geometry[GeometryHash].Solids[0];
+
+    private static PlacedShape Placed(DocumentCapture c) => Wall(c).Geometry!.Shapes[0];
 
     private static Node Wall(DocumentCapture c) => c.Nodes[WallId];
 
@@ -189,6 +232,7 @@ internal static class SampleCapture
             ["Node.Stub"] = c => Wall(c).Stub = true,
             ["Node.Members"] = c => Wall(c).Members["Extra"] = ValueNode.Null(),
             ["Node.Parameters"] = c => Wall(c).Parameters.Add(new ParameterEntry()),
+            ["Node.Geometry"] = c => Wall(c).Geometry = null,
 
             // ParameterEntry
             ["ParameterEntry.Kind"] = c => Wall(c).Parameters[0].Kind = ParameterKinds.Project,
@@ -214,7 +258,9 @@ internal static class SampleCapture
 
             // GeometryBlob
             ["GeometryBlob.Summary"] = c => c.Geometry[GeometryHash].Summary = null,
-            ["GeometryBlob.Brep"] = c => c.Geometry[GeometryHash].Brep = null,
+            ["GeometryBlob.Solids"] = c => c.Geometry[GeometryHash].Solids.Clear(),
+            ["GeometryBlob.Meshes"] = c => c.Geometry[GeometryHash].Meshes.Clear(),
+            ["GeometryBlob.Primitives"] = c => c.Geometry[GeometryHash].Primitives.Clear(),
             ["GeometryBlob.Sat"] = c => c.Geometry[GeometryHash].Sat = null,
 
             // GeometrySummary
@@ -236,7 +282,60 @@ internal static class SampleCapture
             // SatBlob
             ["SatBlob.Format"] = c => c.Geometry[GeometryHash].Sat!.Format = "acis-sab",
             ["SatBlob.Sha256"] = c => c.Geometry[GeometryHash].Sat!.Sha256 = "different",
-            ["SatBlob.Data"] = c => c.Geometry[GeometryHash].Sat!.Data = "ZGlmZmVyZW50"
+            ["SatBlob.Data"] = c => c.Geometry[GeometryHash].Sat!.Data = "ZGlmZmVyZW50",
+
+            // NodeGeometry
+            ["NodeGeometry.Shapes"] = c => Wall(c).Geometry!.Shapes.Add(new PlacedShape()),
+            ["NodeGeometry.Box"] = c => Wall(c).Geometry!.Box = null,
+
+            // PlacedShape
+            ["PlacedShape.Shape"] = c => Placed(c).Shape = "different",
+            ["PlacedShape.Placement"] = c => Placed(c).Placement = null,
+            ["PlacedShape.PlacementHash"] = c => Placed(c).PlacementHash = "different",
+            ["PlacedShape.FaceMaterials"] = c => Placed(c).FaceMaterials![1] = BuiltInRefs.Category("OST_Walls"),
+
+            // TransformDef
+            ["TransformDef.Origin"] = c => Placed(c).Placement!.Origin = GeometrySamples.P(7, 7, 7),
+            ["TransformDef.BasisX"] = c => Placed(c).Placement!.BasisX = GeometrySamples.P(7, 7, 7),
+            ["TransformDef.BasisY"] = c => Placed(c).Placement!.BasisY = GeometrySamples.P(7, 7, 7),
+            ["TransformDef.BasisZ"] = c => Placed(c).Placement!.BasisZ = GeometrySamples.P(7, 7, 7),
+            ["TransformDef.Scale"] = c => Placed(c).Placement!.Scale = 2,
+
+            // BoxDef
+            ["BoxDef.Min"] = c => Wall(c).Geometry!.Box!.Min = null,
+            ["BoxDef.Max"] = c => Wall(c).Geometry!.Box!.Max = null,
+
+            // BRepDef
+            ["BRepDef.Kind"] = c => Solid(c).Kind = BRepKinds.Solid,
+            ["BRepDef.Edges"] = c => Solid(c).Edges.Add(new EdgeDef()),
+            ["BRepDef.Faces"] = c => Solid(c).Faces.Reverse(),
+            ["BRepDef.BuildOrder"] = c => Solid(c).BuildOrder!.Reverse(),
+            ["BRepDef.Fallback"] = c => Solid(c).Fallback = null,
+
+            // EdgeDef
+            ["EdgeDef.Id"] = c => Solid(c).Edges[0].Id = 99,
+            ["EdgeDef.Curve"] = c => Solid(c).Edges[0].Curve = null,
+
+            // FaceDef
+            ["FaceDef.Surface"] = c => Solid(c).Faces.First(f => f.Surface is not null).Surface = null,
+            ["FaceDef.OrientationMatchesSurface"] = c => Solid(c).Faces[0].OrientationMatchesSurface ^= true,
+            ["FaceDef.Loops"] = c => Solid(c).Faces[0].Loops.Add(new LoopDef()),
+            ["FaceDef.Mesh"] = c => Solid(c).Faces.Single(f => f.Mesh is not null).Mesh = null,
+
+            // LoopDef
+            ["LoopDef.CoEdges"] = c => Solid(c).Faces[0].Loops[0].CoEdges.Add(new CoEdgeDef()),
+
+            // CoEdgeDef
+            ["CoEdgeDef.EdgeId"] = c => Solid(c).Faces[0].Loops[0].CoEdges[0].EdgeId = 99,
+            ["CoEdgeDef.Reversed"] = c => Solid(c).Faces[0].Loops[0].CoEdges[0].Reversed ^= true,
+
+            // MeshDef
+            ["MeshDef.Vertices"] = c => c.Geometry[GeometryHash].Meshes[0].Vertices.Add(new PointDef()),
+            ["MeshDef.Triangles"] = c => c.Geometry[GeometryHash].Meshes[0].Triangles[0] = 1,
+
+            // PrimitiveDef
+            ["PrimitiveDef.Type"] = c => c.Geometry[GeometryHash].Primitives[0].Type = "Autodesk.Revit.DB.Arc",
+            ["PrimitiveDef.Members"] = c => c.Geometry[GeometryHash].Primitives[0].Members["IsBound"] = ValueNode.FromBool(true)
         };
 
     /// <summary>
