@@ -236,7 +236,8 @@ public static class CaptureRedactor
             _ownPattern = null;
             var dropped = DropUnused(shapes, nodes);
             RedactShapes(shapes, nodes);
-            foreach (var key in dropped)
+            // Unless another shape has become the same one, which puts the key back in the file.
+            foreach (var key in dropped.Where(key => !shapes.ContainsKey(key)))
                 _renamed[key] = Redacted;
 
             RedactSource(capture);
@@ -721,13 +722,36 @@ public static class CaptureRedactor
                 .ToList();
         }
 
+        /// <summary>In one pass, because what one shape becomes can be the old key of another.</summary>
+        private string WithNewKeys(string warning)
+        {
+            const int length = 64;
+            if (_renamed.Count == 0 || warning.Length < length) return warning;
+
+            var text = new StringBuilder();
+            var i = 0;
+            while (i < warning.Length)
+            {
+                if (i + length <= warning.Length
+                    && _renamed.TryGetValue(warning.Substring(i, length).ToLowerInvariant(), out var renamed))
+                {
+                    text.Append(renamed);
+                    i += length;
+                }
+                else
+                {
+                    text.Append(warning[i++]);
+                }
+            }
+            return text.ToString();
+        }
+
         private string RedactWarning(string warning)
         {
             // A path has no reliable end in prose, so it takes the whole entry with it.
             if (IsPath(warning)) return Redacted;
 
-            foreach (var shape in _renamed)
-                warning = warning.Replace(shape.Key, shape.Value);
+            warning = WithNewKeys(warning);
 
             // "Contoso: person" must not come out as an entry that claims person was redacted, and a
             // cut must not leave something the next run would take for a path.

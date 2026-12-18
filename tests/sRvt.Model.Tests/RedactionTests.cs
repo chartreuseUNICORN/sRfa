@@ -857,6 +857,38 @@ public class RedactionTests
         CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(text);
     }
 
+    /// <summary>The unused twin goes with the base point, but what the wall's shape becomes has the same key.</summary>
+    [Fact]
+    public void A_warning_keeps_the_key_of_a_shape_that_another_one_becomes()
+    {
+        var shape = Shape(@"C:\Users\ada\a.png", "Contoso", @"C:\Users\ada\b.png");
+        var key = GeometryHasher.Shape(shape);
+        DocumentCapture Capture() => new DocumentCapture
+        {
+            Geometry = { [key] = shape },
+            Nodes =
+            {
+                ["wall"] = new Node
+                {
+                    Class = "Autodesk.Revit.DB.Wall",
+                    Geometry = new NodeGeometry { Shapes = { Placed(key, GeometrySamples.P(0, 0, 0)) } }
+                }
+            }
+        };
+        var twin = CaptureRedactor.Redact(Capture()).Geometry.Single();
+        var capture = Capture();
+        capture.Geometry[twin.Key] = twin.Value;
+        capture.Nodes["base"] = new Node { Class = "Autodesk.Revit.DB.BasePoint", Geometry = new NodeGeometry() };
+        capture.Warnings.Add($"geometry: shape {key} and shape {twin.Key}");
+        capture.Warnings.Add($"shape{key}, {key.ToUpperInvariant()}");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        redacted.Geometry.Keys.Should().Equal(twin.Key);
+        redacted.Warnings[0].Should().Be($"geometry: shape {twin.Key} and shape {twin.Key}");
+        redacted.Warnings[1].Should().Be($"shape{twin.Key}, {twin.Key}");
+    }
+
     private static GeometryBlob Naming(params string[] keys) => new GeometryBlob
     {
         Primitives =
