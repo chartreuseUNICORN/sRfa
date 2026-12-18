@@ -1,6 +1,7 @@
 // sRvt: not part of upstream LookupEngine. The recursive walker of docs/PROJECT-CAPTURE-PLAN.md,
 // step 1.
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -80,7 +81,11 @@ namespace sRvt.Reflection.Walker;
 /// No enumeration reads more than <see cref="WalkerOptions.MaxCollectionSize"/> + 1 items.
 /// There is no per-member timeout.
 /// </para>
-/// <para>Not thread-safe per call; a walker instance holds no state between calls.</para>
+/// <para>
+/// Not thread-safe per call; a walker instance holds no state between calls. What reflection says
+/// about a type is cached per type for the life of the process: without that, an object costs about
+/// 150 microseconds on net48.
+/// </para>
 /// </remarks>
 public sealed class ObjectWalker
 {
@@ -367,29 +372,29 @@ public sealed class ObjectWalker
                     configurator.Configure(registrations);
                 }
 
-                levels.Add(new Level(type, registrations));
+                levels.Add(new Level(TypeShape.Of(type), registrations));
             }
 
             for (var i = 0; i < levels.Count; i++)
             {
                 var level = levels[i];
 
-                foreach (var property in level.Type.GetProperties(MemberFlags).OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => Signature(p.GetIndexParameters()), StringComparer.Ordinal))
+                foreach (var property in level.Shape.Properties)
                 {
-                    if (members.ContainsKey(property.Name) || property.GetGetMethod(nonPublic: false) is not { } getter)
+                    if (members.ContainsKey(property.Name))
                         continue;
 
-                    ReadMember(levels, i, property.Name, getter.GetParameters(), property.PropertyType, isMethod: false,
-                        () => property.GetValue(value), members, depth);
+                    ReadMember(levels, i, property.Name, property.Parameters, property.Type, isMethod: false,
+                        () => property.Info.GetValue(value), members, depth);
                 }
 
-                foreach (var method in level.Type.GetMethods(MemberFlags).OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => Signature(m.GetParameters()), StringComparer.Ordinal))
+                foreach (var method in level.Shape.Methods)
                 {
-                    if (method.IsSpecialName || method.ContainsGenericParameters || members.ContainsKey(method.Name))
+                    if (members.ContainsKey(method.Name))
                         continue;
 
-                    ReadMember(levels, i, method.Name, method.GetParameters(), method.ReturnType, isMethod: true,
-                        () => method.Invoke(value, null), members, depth);
+                    ReadMember(levels, i, method.Name, method.Parameters, method.Type, isMethod: true,
+                        () => method.Info.Invoke(value, null), members, depth);
                 }
 
                 foreach (var extension in level.Registrations.Extensions)
@@ -407,7 +412,7 @@ public sealed class ObjectWalker
                     {
                         MemberEvaluationPolicy.Disabled or MemberEvaluationPolicy.Unsupported => ValueNode.Denied(ValueReasons.Disabled),
                         MemberEvaluationPolicy.Deferred => ValueNode.Denied(ValueReasons.Deferred),
-                        _ when IsDeterminismDenied(level.Type, extension.Name) => ValueNode.Denied(ValueReasons.Determinism),
+                        _ when IsDeterminismDenied(level.Shape, extension.Name) => ValueNode.Denied(ValueReasons.Determinism),
                         _ => Evaluate(extension.Handler!, level.Type, extension.Name, depth)
                     };
                 }
@@ -435,7 +440,7 @@ public sealed class ObjectWalker
                 var chain = new List<Level>();
                 for (var i = index; i < levels.Count; i++)
                 {
-                    if (i == index || levels[i].Type.GetMember(name, MemberFlags).Length > 0)
+                    if (i == index || levels[i].Shape.QualifiedNames.ContainsKey(name))
                         chain.Add(levels[i]);
                 }
 
@@ -455,7 +460,7 @@ public sealed class ObjectWalker
                     decision ??= registration;
                 }
 
-                if (chain.Exists(level => IsDeterminismDenied(level.Type, name)))
+                if (chain.Exists(level => IsDeterminismDenied(level.Shape, name)))
                 {
                     members[name] = ValueNode.Denied(ValueReasons.Determinism);
                     return;
@@ -535,16 +540,66 @@ public sealed class ObjectWalker
                 Encode(v.Value, depth + 1, isRoot: false, unordered: false))));
         }
 
-        private bool IsDeterminismDenied(Type level, string name)
+        private bool IsDeterminismDenied(TypeShape level, string name)
         {
             var list = options.DeterminismDenyList;
-            return list.Contains(name) ||
-                   list.Contains(level.Name + "." + name) ||
-                   (level.FullName is { } fullName && list.Contains(fullName + "." + name));
+            if (list.Contains(name))
+                return true;
+
+            // An extension's name is not among the type's own.
+            if (!level.QualifiedNames.TryGetValue(name, out var qualified))
+                qualified = TypeShape.Qualify(level.Type, name);
+            return list.Contains(qualified.Short) || (qualified.Full is not null && list.Contains(qualified.Full));
         }
     }
 
-    private readonly record struct Level(Type Type, Registrations Registrations);
+    private readonly record struct Level(TypeShape Shape, Registrations Registrations)
+    {
+        public Type Type => Shape.Type;
+    }
+
+    private readonly record struct Member<T>(string Name, T Info, ParameterInfo[] Parameters, Type Type);
+
+    /// <summary>
+    /// What one type declares, in the order the walker reads it. Reflection metadata only: no
+    /// policy, which belongs to the options.
+    /// </summary>
+    private sealed class TypeShape
+    {
+        private static readonly ConcurrentDictionary<Type, TypeShape> Known = new();
+
+        private TypeShape(Type type)
+        {
+            Type = type;
+            Properties = type.GetProperties(MemberFlags)
+                .Where(p => p.GetGetMethod(nonPublic: false) is not null)
+                .OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => Signature(p.GetIndexParameters()), StringComparer.Ordinal)
+                .Select(p => new Member<PropertyInfo>(p.Name, p, p.GetIndexParameters(), p.PropertyType))
+                .ToArray();
+            Methods = type.GetMethods(MemberFlags)
+                .Where(m => !m.IsSpecialName && !m.ContainsGenericParameters)
+                .OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => Signature(m.GetParameters()), StringComparer.Ordinal)
+                .Select(m => new Member<MethodInfo>(m.Name, m, m.GetParameters(), m.ReturnType))
+                .ToArray();
+            foreach (var member in type.GetMembers(MemberFlags))
+                QualifiedNames[member.Name] = Qualify(type, member.Name);
+        }
+
+        public Type Type { get; }
+
+        /// <summary>Those with a public getter.</summary>
+        public Member<PropertyInfo>[] Properties { get; }
+
+        public Member<MethodInfo>[] Methods { get; }
+
+        /// <summary>Every public instance member the type declares, with the names a deny list may use for it.</summary>
+        public Dictionary<string, (string Short, string? Full)> QualifiedNames { get; } = new(StringComparer.Ordinal);
+
+        public static TypeShape Of(Type type) => Known.GetOrAdd(type, static t => new TypeShape(t));
+
+        public static (string Short, string? Full) Qualify(Type type, string name) =>
+            (type.Name + "." + name, type.FullName is { } fullName ? fullName + "." + name : null);
+    }
 
     private readonly record struct MapEntry(string Key, string KeyType, ValueNode Value);
 
@@ -556,7 +611,20 @@ public sealed class ObjectWalker
     /// </summary>
     private static ValueNode BuildMap(IEnumerable<MapEntry> source)
     {
-        var ordered = source
+        var unordered = source.ToList();
+        var realKeys = new HashSet<string>(unordered.Select(e => e.Key), StringComparer.Ordinal);
+        var entries = new Dictionary<string, ValueNode>(StringComparer.Ordinal);
+
+        // The usual case. The order only decides which of several equal keys is suffixed, and
+        // finding it out costs a serialization of every value.
+        if (realKeys.Count == unordered.Count)
+        {
+            foreach (var entry in unordered)
+                entries[entry.Key] = entry.Value;
+            return ValueNode.FromMap(entries);
+        }
+
+        var ordered = unordered
             .Select(e => (Entry: e, Canonical: CanonicalJson.Serialize(e.Value)))
             .OrderBy(e => e.Entry.Key, StringComparer.Ordinal)
             .ThenBy(e => e.Entry.KeyType, StringComparer.Ordinal)
@@ -564,8 +632,6 @@ public sealed class ObjectWalker
             .Select(e => e.Entry)
             .ToList();
 
-        var realKeys = new HashSet<string>(ordered.Select(e => e.Key), StringComparer.Ordinal);
-        var entries = new Dictionary<string, ValueNode>(StringComparer.Ordinal);
         foreach (var entry in ordered)
         {
             var key = entry.Key;
@@ -617,12 +683,11 @@ public sealed class ObjectWalker
     /// <c>Configure</c> from a base descriptor does not re-apply the base's configuration at its
     /// own level.
     /// </summary>
-    private static bool DeclaresOwnConfigure(IDescriptorConfigurator configurator)
-    {
-        var type = configurator.GetType();
-        var map = type.GetInterfaceMap(typeof(IDescriptorConfigurator));
-        return map.TargetMethods[0].DeclaringType == type;
-    }
+    private static bool DeclaresOwnConfigure(IDescriptorConfigurator configurator) =>
+        OwnConfigure.GetOrAdd(configurator.GetType(), static type =>
+            type.GetInterfaceMap(typeof(IDescriptorConfigurator)).TargetMethods[0].DeclaringType == type);
+
+    private static readonly ConcurrentDictionary<Type, bool> OwnConfigure = new();
 
     private static List<ValueNode> SortByCanonicalText(List<ValueNode> items)
     {
@@ -756,6 +821,12 @@ internal static class TypeNames
     {
         if (type.IsArray)
             return Format(type.GetElementType()!) + "[" + new string(',', type.GetArrayRank() - 1) + "]";
+
+        // An out parameter of a generic type is named "IList`1&", which the code below cannot split.
+        if (type.IsByRef)
+            return Format(type.GetElementType()!) + "&";
+        if (type.IsPointer)
+            return Format(type.GetElementType()!) + "*";
 
         if (type.IsGenericParameter)
             return type.Name;

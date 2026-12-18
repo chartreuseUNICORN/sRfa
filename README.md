@@ -10,8 +10,8 @@ project was called sRfa, and the GitHub repository still is.
 
 | | What it does | Status |
 |---|---|---|
-| **Serialize** | Read a live document into a capture file | Families: working. Projects: settings, object styles, line styles, text styles, materials and filters. Geometry and views are next. |
-| **Compose** | Create chosen objects in a document from a capture | Not implemented. The design is in [RECONSTRUCTION-PLAN.md](docs/RECONSTRUCTION-PLAN.md) and [issue 21](https://github.com/chartreuseUNICORN/sRfa/issues/21). |
+| **Serialize** | Read a live document into a capture file | Families: working. Projects: settings, object styles, line styles, text styles, materials, filters and geometry. Views are next. |
+| **Compose** | Create chosen objects in a document from a capture | Recorded geometry can be rebuilt with `sRvt.Geometry`. The rest is not implemented. The design is in [RECONSTRUCTION-PLAN.md](docs/RECONSTRUCTION-PLAN.md) and [issue 21](https://github.com/chartreuseUNICORN/sRfa/issues/21). |
 
 Capturing the same unchanged document twice gives the same bytes, apart from the capture time.
 That makes a capture safe to commit, compare and review as text. Comparing project captures is left
@@ -27,6 +27,7 @@ to the applications that use sRvt.
 | `source/sRvt.Reflection` | no | Reads an object graph by reflection; contains vendored [LookupEngine](https://github.com/lookup-foundation/LookupEngine) code |
 | `source/sRvt.Capture` | yes | Reads a family document |
 | `source/sRvt.Capture.Project` | yes | Reads a project document, guided by `ScopeManifest.json` |
+| `source/sRvt.Geometry` | yes | Reads Revit geometry as exact boundary representations, and rebuilds it |
 | `source/sRvt.Addin` | yes | The add-in, with a **Capture Document** button |
 
 The projects that need Revit build for 2022 to 2026. Most live testing has been on Revit 2024.
@@ -90,8 +91,8 @@ model.
 - [AGENTS.md](AGENTS.md): instructions for coding agents
 - [Lessons learned](docs/LESSONS-LEARNED.md): mistakes already made here, and how to avoid them
 - [Licensing](docs/LICENSING.md): this project's licence and what Autodesk's terms say
-- [Vision](docs/VISION.md), [project capture plan](docs/PROJECT-CAPTURE-PLAN.md) and
-  [in-Revit development loop](docs/DEVLOOP.md). Some plan documents are older than the current
+- [Vision](docs/VISION.md), [project capture plan](docs/PROJECT-CAPTURE-PLAN.md),
+  [geometry plan](docs/GEOMETRY-PLAN.md) and [in-Revit development loop](docs/DEVLOOP.md). Some plan documents are older than the current
   scope. Where they plan a project diff inside sRvt, this README is right.
 - [Open issues](https://github.com/chartreuseUNICORN/sRfa/issues): the planned work
 

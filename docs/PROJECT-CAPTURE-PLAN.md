@@ -266,12 +266,13 @@ coordinates, captured once and deduplicated by hash, with each instance carrying
 Instance geometry is captured separately only when it differs from the symbol's — joins, cuts,
 `FamilyInstance.HasModifiedGeometry()`. Project-wide geometry for system families (walls, floors) is
 **out of the first scope**: their types are captured, their instances' geometry is not.
+_Superseded by [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md): every element that has geometry is captured._
 
 ## Scope — the first manifest
 
 | Area | Roots | Members that need a descriptor (parametric or non-obvious) |
 |---|---|---|
-| Project settings | `ProjectInfo`, `doc.GetUnits()`, `ProjectLocation`/`SiteLocation`, `Phase`, `GlobalParameter`, base points | `Units.GetFormatOptions(ForgeTypeId)` expanded over `UnitUtils.GetAllMeasurableSpecs()` |
+| Project settings | `ProjectInfo`, `doc.GetUnits()`, `ProjectLocation`/`SiteLocation`, `Phase`, `GlobalParameter`, base points | `Units.GetFormatOptions(ForgeTypeId)` expanded over `UnitUtils.GetAllMeasurableSpecs()`, keyed by the spec's `TypeId` without its version: one session gives the same spec different versions. Two specs that differ only in version are both kept, and a warning names them |
 | Object styles | `doc.Settings.Categories` and subcategories (not elements — keyed by `BuiltInCategory` or parent/name) | `Category.GetLineWeight(GraphicsStyleType)`, `GetLinePatternId(GraphicsStyleType)` for projection and cut |
 | Line styles | `OST_Lines` subcategories, their `GraphicsStyle`s, `LinePatternElement` | `LinePattern.GetSegments()` |
 | Text styles | `TextNoteType`, plus dimension and tag types later | Mostly parameters; generic path suffices |

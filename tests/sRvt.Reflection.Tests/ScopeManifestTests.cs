@@ -63,4 +63,15 @@ public class ScopeManifestTests
 
         act.Should().Throw<FormatException>().WithMessage("*categoryParent on a source root*");
     }
+
+    [Fact]
+    public void Geometry_is_on_unless_the_manifest_turns_it_off()
+    {
+        ScopeManifest.LoadDefault().Geometry.Should().BeTrue();
+        ScopeManifest.Parse("""{ "roots": [] }""").Geometry.Should().BeTrue();
+
+        var off = ScopeManifest.Parse("""{ "roots": [], "geometry": false }""");
+        off.Geometry.Should().BeFalse();
+        off.ComputeHash().Should().NotBe(ScopeManifest.Parse("""{ "roots": [] }""").ComputeHash());
+    }
 }

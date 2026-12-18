@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using sRvt.Serialization;
 
 namespace sRvt.Model.Tests;
@@ -77,8 +78,9 @@ public class DocumentCaptureValidatorTests
         var capture = SampleCapture.Populated();
         capture.Geometry.Remove(SampleCapture.GeometryHash);
 
-        DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Be(
-            $"nodes['{SampleCapture.WallId}'].members['Geometry'] names geometry '{SampleCapture.GeometryHash}', which has no geometry entry.");
+        DocumentCaptureValidator.Validate(capture).Should().BeEquivalentTo(
+            $"nodes['{SampleCapture.WallId}'].members['Geometry'] names geometry '{SampleCapture.GeometryHash}', which has no geometry entry.",
+            $"nodes['{SampleCapture.WallId}'].geometry.shapes[0] names shape '{SampleCapture.GeometryHash}', which has no geometry entry.");
     }
 
     [Fact]
@@ -158,14 +160,127 @@ public class DocumentCaptureValidatorTests
         DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Contain("ref with no target");
     }
 
-    [Fact]
-    public void A_ref_inside_a_geometry_brep_is_checked_too()
+    // ---- geometry ----
+
+    private static GeometryBlob Blob(DocumentCapture c) => c.Geometry[SampleCapture.GeometryHash];
+
+    private static FaceDef Face(DocumentCapture c) => Blob(c).Solids[0].Faces[0];
+
+    private static FaceDef Surfaced(DocumentCapture c) => Blob(c).Solids[0].Faces.First(f => f.Surface is not null);
+
+    private static PlacedShape Placed(DocumentCapture c) => Wall(c).Geometry!.Shapes[0];
+
+    private static void Extra(DocumentCapture c, ValueNode value) => Blob(c).Solids[0].Edges[0].Curve!.Members["Extra"] = value;
+
+    private static void UseThrice(BRepDef brep)
+    {
+        var loop = brep.Faces[0].Loops[0];
+        loop.CoEdges = [GeometrySamples.Use(0), GeometrySamples.Use(0), GeometrySamples.Use(0)];
+        foreach (var other in brep.Faces.Skip(1).SelectMany(f => f.Loops).SelectMany(l => l.CoEdges).Where(e => e.EdgeId == 0))
+            other.EdgeId = 1;
+    }
+
+    /// <summary>Each case is one mistake, and the one problem it must produce.</summary>
+    public static IReadOnlyDictionary<string, Action<DocumentCapture>> GeometryMistakes { get; } =
+        new Dictionary<string, Action<DocumentCapture>>
+        {
+            [".geometry.shapes[0] has placementHash 'different', but its placement hashes to"] = c => Placed(c).PlacementHash = "different",
+            [".geometry.shapes[0] has placementHash '', but its placement hashes to"] = c => Placed(c).PlacementHash = null,
+            [".geometry.shapes[0] has no placement"] = c => Placed(c).Placement = null,
+            [".geometry.shapes[0] names no shape"] = c => Placed(c).Shape = null,
+            [".geometry.shapes[1] is null"] = c => Wall(c).Geometry!.Shapes.Add(null!),
+            [".geometry.box has no min"] = c => Wall(c).Geometry!.Box!.Min = null,
+            [".geometry.box has no max"] = c => Wall(c).Geometry!.Box!.Max = null,
+            ["is a stub but has geometry"] = c => c.Nodes[SampleCapture.LevelId].Geometry = new NodeGeometry(),
+            ["holds a shape that hashes to"] = c =>
+                GeometrySamples.At(Blob(c).Primitives[0], "GetEndPoint", "1", "X").AsDouble += 1e-6,
+            [".geometry.shapes[0].faceMaterials[2] refers to"] = c => Placed(c).FaceMaterials![2] = Missing,
+            [".geometry.shapes[0] has 6 faceMaterials, but its shape has 7 faces and meshes"] = c => Placed(c).FaceMaterials!.RemoveAt(6),
+            [".geometry.shapes[0] has 0 faceMaterials"] = c => Placed(c).FaceMaterials!.Clear(),
+            [".solids[0].faces[0].loops[0].coEdges[0] uses edge 99"] = c => Face(c).Loops[0].CoEdges[0].EdgeId = 99,
+            [".solids[0].edges[1] repeats edge id 0"] = c => Repeat(Blob(c).Solids[0]),
+            [".solids[0] has unknown kind 'Void'"] = c => Blob(c).Solids[0].Kind = "Void",
+            [".surface has no type"] = c => Surfaced(c).Surface!.Type = null,
+            [" has neither a surface nor a mesh"] = c => Surfaced(c).Surface = null,
+            [" has both a surface and a mesh"] = c => Surfaced(c).Mesh = GeometrySamples.Triangle(),
+            [".solids[0].edges[0].curve is missing"] = c => Blob(c).Solids[0].Edges[0].Curve = null,
+            [".solids[0].edges[0].curve has no type"] = c => Blob(c).Solids[0].Edges[0].Curve!.Type = "",
+            [".solids[0].edges[0].curve.members is null"] = c => Blob(c).Solids[0].Edges[0].Curve!.Members = null!,
+            [".members['Extra'] has unknown kind 'Spiral'"] = c => Extra(c, new ValueNode { Kind = "Spiral" }),
+            [".members['Extra'] has kind 'int' but no value"] = c => Extra(c, new ValueNode { Kind = ValueKinds.Int, AsDouble = 1 }),
+            [".members['Extra'].items[1] is null"] = c =>
+                Extra(c, ValueNode.FromList([ValueNode.Null(), null!], ordered: true)),
+            [".members['Extra'] refers to"] = c => Extra(c, ValueNode.FromRef(Missing)),
+            [".solids[0] uses edge 0 3 times; an edge has at most two uses"] = c => UseThrice(Blob(c).Solids[0]),
+            [".solids[0].buildOrder does not name each of the 6 faces once"] = c => Blob(c).Solids[0].BuildOrder![0] = 0,
+            [".solids[0].fallback.triangles[1] is 3, but there are 3 vertices"] = c => Blob(c).Solids[0].Fallback!.Triangles[1] = 3,
+            [".meshes[0].triangles[0] is -1"] = c => Blob(c).Meshes[0].Triangles[0] = -1,
+            [".meshes[0].triangles has 2 indices"] = c => Blob(c).Meshes[0].Triangles.RemoveAt(2),
+            [".solids[1] is null"] = c => Blob(c).Solids.Add(null!),
+            [".meshes is null"] = c => Blob(c).Meshes = null!,
+            [".primitives[1] is null"] = c => Blob(c).Primitives.Add(null!)
+        };
+
+    /// <summary>Moves every use of edge 1 to edge 0 as well, so the repeated id is the only mistake.</summary>
+    private static void Repeat(BRepDef brep)
+    {
+        brep.Edges[1].Id = 0;
+        foreach (var coEdge in brep.Faces.SelectMany(f => f.Loops).SelectMany(l => l.CoEdges).Where(c => c.EdgeId == 1))
+            coEdge.EdgeId = 0;
+    }
+
+    public static TheoryData<string> GeometryProblems
+    {
+        get
+        {
+            var data = new TheoryData<string>();
+            foreach (var problem in GeometryMistakes.Keys)
+                data.Add(problem);
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(GeometryProblems))]
+    public void A_geometry_mistake_is_one_problem(string problem)
     {
         var capture = SampleCapture.Populated();
-        capture.Geometry[SampleCapture.GeometryHash].Brep!.Members!["Material"] = ValueNode.FromRef(Missing);
+        GeometryMistakes[problem](capture);
+
+        DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Contain(problem);
+    }
+
+    [Fact]
+    public void A_blob_under_the_wrong_key_fails()
+    {
+        var capture = new DocumentCapture { Geometry = { ["h"] = new GeometryBlob { Solids = { GeometrySamples.Cube() } } } };
 
         DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().StartWith(
-            $"geometry['{SampleCapture.GeometryHash}'].brep.members['Material']");
+            "geometry['h'] holds a shape that hashes to '");
+    }
+
+    [Fact]
+    public void A_blob_with_no_shape_may_have_any_key()
+    {
+        var capture = new DocumentCapture { Geometry = { ["h"] = new GeometryBlob { Summary = new GeometrySummary() } } };
+
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_node_may_have_a_box_and_no_shape()
+    {
+        var capture = SampleCapture.Populated();
+        Wall(capture).Geometry!.Shapes.Clear();
+
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
+    }
+
+    /// <summary>The rule "a fallback mesh only on a whole B-rep" is held by the types, so there is nothing to validate.</summary>
+    [Fact]
+    public void Only_a_brep_can_carry_a_fallback()
+    {
+        SampleCapture.ModelTypes.Where(t => t.GetProperty("Fallback") is not null).Should().Equal(typeof(BRepDef));
     }
 
     // ---- keys and parameter identity ----

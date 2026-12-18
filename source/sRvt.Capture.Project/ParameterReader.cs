@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 using sRvt.Serialization;
 
 namespace sRvt.Capture.Project;
@@ -22,7 +23,7 @@ internal static class ParameterReader
     public static List<ParameterEntry> Read(Element element, CaptureContext context, List<string> warnings, string nodeKey)
     {
         var entries = new List<(ParameterEntry Entry, string Canonical)>();
-        foreach (Parameter parameter in element.Parameters)
+        foreach (var parameter in Held.Items<Parameter>(Held.Call(element, e => e.Parameters)))
         {
             var entry = ReadOne(parameter, context);
             if (entry is null)
@@ -120,6 +121,8 @@ internal static class ParameterReader
             }
         }
 
+        GC.KeepAlive(definition);
+        GC.KeepAlive(parameter);
         return new ParameterEntry
         {
             Kind = kind,

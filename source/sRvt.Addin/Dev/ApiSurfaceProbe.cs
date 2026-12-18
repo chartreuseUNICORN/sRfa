@@ -584,6 +584,56 @@ internal static class ApiSurfaceProbe
         Sink(exported);
     }
 
+    /// <summary>
+    /// The calls sRvt.Geometry adds (docs\GEOMETRY-PLAN.md, step G2), and its public methods that the
+    /// round trip does not reach because they need a transaction.
+    /// </summary>
+    public static void GeometryLibrary(Document doc, Element element, GeometryInstance instance, Solid solid, Mesh mesh, PolyLine polyline, Curve curve)
+    {
+        // (a) Reading.
+        GeometryElement symbol = instance.GetSymbolGeometry();
+        Transform placement = instance.Transform;
+        GeometryElement moved = symbol.GetTransformed(placement);
+        BoundingBoxXYZ box = symbol.GetBoundingBox();
+        Sink(moved, box.Transform, mesh.MaterialElementId, mesh.Vertices, mesh.get_Triangle(0).get_Index(0), placement.IsConformal);
+
+        // (b) Building what is not an exact solid.
+        using var tessellated = new TessellatedShapeBuilder();
+        tessellated.Target = TessellatedShapeBuilderTarget.AnyGeometry;
+        tessellated.Fallback = TessellatedShapeBuilderFallback.Mesh;
+        tessellated.OpenConnectedFaceSet(true);
+        var triangle = new TessellatedFace(new System.Collections.Generic.List<XYZ>(), ElementId.InvalidElementId);
+        bool enough = tessellated.DoesFaceHaveEnoughLoopsAndVertices(triangle);
+        tessellated.CloseConnectedFaceSet();
+        tessellated.Build();
+        var built = tessellated.GetBuildResult().GetGeometricalObjects();
+        var builder = new BRepBuilder(BRepType.OpenShell);
+        builder.SetAllowShortEdges();
+        Sink(enough, built);
+
+        // (c) Placing.
+        Sink(SolidUtils.CreateTransformed(solid, placement), mesh.get_Transformed(placement),
+            curve.CreateTransformed(placement), polyline.GetTransformed(placement));
+
+        // (d) The library itself.
+        var reader = new sRvt.Geometry.GeometryReader(new sRvt.Geometry.GeometryReadOptions { DetailLevel = ViewDetailLevel.Medium, ExceptionMessages = true });
+        var problems = new System.Collections.Generic.List<string>();
+        GeometryBlob flattened = reader.Read(symbol, problems);
+        BRepDef brep = reader.Read(solid, problems);
+        TransformDef recorded = sRvt.Geometry.GeometryReader.ToDef(placement);
+        Transform restored = sRvt.Geometry.GeometryReader.ToTransform(recorded);
+        sRvt.Geometry.ElementGeometry read = reader.Read(element);
+        PlacedShape shape = read.Node!.Shapes[0];
+        var materials = sRvt.Geometry.GeometryImporter.FaceMaterialIds(doc, shape);
+        var rebuilder = new sRvt.Geometry.GeometryRebuilder();
+        Sink(rebuilder.Rebuild(brep, materials), rebuilder.Rebuild(flattened, recorded, materials), rebuilder.Bindings, restored);
+
+        var direct = sRvt.Geometry.GeometryImporter.CreateDirectShape(
+            doc, flattened, shape.Placement, new ElementId(BuiltInCategory.OST_GenericModel), "name", materials);
+        var freeForm = sRvt.Geometry.GeometryImporter.CreateFreeForm(doc, flattened, shape.Placement, materials);
+        Sink(direct, freeForm);
+    }
+
     /// <summary>Consumes probe results so nothing reads as an unused local. Never called.</summary>
     private static void Sink(params object[] values)
     {
