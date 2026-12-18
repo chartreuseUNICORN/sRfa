@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Text.Json;
+
+namespace sRfa;
+
+/// <summary>
+/// Structural checks over a loaded <see cref="DocumentCapture"/>, reported as a list of
+/// human-readable problems — the same shape the CLI's family validator returns, so
+/// <c>srfa validate</c> prints both the same way.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>What "valid" means here</b> (docs/PROJECT-CAPTURE-PLAN.md, "Schema"): the envelope declares
+/// a kind and schema this library knows, every <c>ref</c> anywhere resolves to a node key or a
+/// built-in (<see cref="BuiltInRefs"/>), every <c>geometry</c> value's hash resolves to a
+/// <see cref="DocumentCapture.Geometry"/> entry, and no key is duplicated.
+/// </para>
+/// <para>
+/// <b>Duplicate keys need the source text.</b> Once deserialized into a dictionary a repeated
+/// JSON key is already gone — one value silently won. So the exact-duplicate check runs over the
+/// raw JSON when it is supplied (<see cref="Validate(DocumentCapture, string)"/>); the
+/// case-folding check (two node or geometry keys differing only by case) runs on the model.
+/// </para>
+/// <para>
+/// Like the family validator, nothing here is a completeness requirement: an empty capture is
+/// valid. Absent data means "not captured".
+/// </para>
+/// </remarks>
+public static class DocumentCaptureValidator
+{
+    /// <summary>Validate the model alone. Exact duplicate JSON keys cannot be seen this way; see the overload.</summary>
+    public static List<string> Validate(DocumentCapture capture) => Validate(capture, null);
+
+    /// <summary>
+    /// Validate the model and, when <paramref name="sourceJson"/> is given, the text it was read
+    /// from for duplicate keys.
+    /// </summary>
+    public static List<string> Validate(DocumentCapture capture, string? sourceJson)
+    {
+        if (capture is null) throw new ArgumentNullException(nameof(capture));
+
+        var problems = new List<string>();
+
+        if (capture.Kind != DocumentKinds.Project)
+        {
+            problems.Add(capture.Kind is null
+                ? $"kind is missing, expected '{DocumentKinds.Project}'."
+                : $"kind is '{capture.Kind}', which this library does not know; expected '{DocumentKinds.Project}'.");
+        }
+
+        if (capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent)
+        {
+            problems.Add(
+                $"schemaVersion is {capture.SchemaVersion}, expected {SchemaVersions.DocumentCaptureCurrent}.");
+        }
+
+        if (capture.CapturedUtc.HasValue && capture.CapturedUtc.Value.Kind != DateTimeKind.Utc)
+        {
+            problems.Add(
+                $"capturedUtc has Kind={capture.CapturedUtc.Value.Kind}, expected Utc. A local-kind "
+                + "value serializes with an offset instead of 'Z'.");
+        }
+
+        if (sourceJson is not null)
+            problems.AddRange(FindDuplicateKeys(sourceJson));
+
+        var nodes = capture.Nodes ?? new Dictionary<string, Node>();
+        var geometry = capture.Geometry ?? new Dictionary<string, GeometryBlob>();
+
+        CheckKeys(nodes.Keys, "node", problems);
+        CheckKeys(geometry.Keys, "geometry", problems);
+
+        var context = new Context(nodes, geometry, problems);
+
+        foreach (var pair in nodes)
+        {
+            var where = $"nodes['{pair.Key}']";
+            var node = pair.Value;
+            if (node is null)
+            {
+                problems.Add($"{where} is null.");
+                continue;
+            }
+
+            if (node.Stub == false)
+                problems.Add($"{where} has stub false; a walked node omits stub.");
+            else if (node.Stub == true && (node.Members?.Count > 0 || node.Parameters?.Count > 0))
+                problems.Add($"{where} is a stub but has members or parameters; a stub carries class, category and name only.");
+
+            if (node.Members is not null)
+            {
+                foreach (var member in node.Members)
+                    CheckValue(member.Value, $"{where}.members['{member.Key}']", context);
+            }
+
+            if (node.Parameters is not null)
+                CheckParameters(node.Parameters, where, context);
+        }
+
+        foreach (var pair in geometry)
+        {
+            var where = $"geometry['{pair.Key}']";
+            if (pair.Value is null)
+            {
+                problems.Add($"{where} is null.");
+                continue;
+            }
+
+            if (pair.Value.Brep is not null)
+                CheckValue(pair.Value.Brep, $"{where}.brep", context);
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// Every JSON object in capture text <paramref name="json"/> that repeats a key the way the
+    /// deserializer would collapse, as one problem each.
+    /// </summary>
+    /// <remarks>
+    /// The comparison follows what the key binds to, found by walking the
+    /// <see cref="DocumentCapture"/> type alongside the JSON. An object that binds to a typed
+    /// property set (the envelope, <see cref="Node"/>, <see cref="ValueNode"/>, ...) compares keys
+    /// <b>ignoring case</b>, because the deserializer matches property names case-insensitively, so
+    /// <c>"nodes"</c> and <c>"Nodes"</c> are one property and one copy would be silently dropped. An
+    /// object that binds to a dictionary (<see cref="DocumentCapture.Nodes"/>,
+    /// <see cref="Node.Members"/>, <see cref="ValueNode.Entries"/>, ...) compares keys
+    /// <b>ordinally</b>, because dictionary keys are data: two members differing only by case are
+    /// two members. Content under a property the model does not have is never bound and is skipped.
+    /// </remarks>
+    /// <exception cref="JsonException">The text is not JSON.</exception>
+    public static List<string> FindDuplicateKeys(string json)
+    {
+        if (json is null) throw new ArgumentNullException(nameof(json));
+
+        var problems = new List<string>();
+        using var document = JsonDocument.Parse(json);
+        FindDuplicateKeys(document.RootElement, typeof(DocumentCapture), "$", problems);
+        return problems;
+    }
+
+    private static void FindDuplicateKeys(JsonElement element, Type type, string path, List<string> problems)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            if (!TryGetGeneric(type, typeof(List<>), out var itemType)) return;
+
+            var index = 0;
+            foreach (var item in element.EnumerateArray())
+            {
+                FindDuplicateKeys(item, itemType[0], $"{path}[{index}]", problems);
+                index++;
+            }
+            return;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object) return;
+
+        if (TryGetGeneric(type, typeof(Dictionary<,>), out var keyValue))
+        {
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!keys.Add(property.Name))
+                    problems.Add($"duplicate key '{property.Name}' in {path}.");
+                FindDuplicateKeys(property.Value, keyValue[1], $"{path}['{property.Name}']", problems);
+            }
+            return;
+        }
+
+        if (type.Namespace != typeof(DocumentCapture).Namespace || !type.IsClass) return;
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!names.Add(property.Name))
+                problems.Add($"duplicate key '{property.Name}' in {path}.");
+
+            var bound = type.GetProperty(
+                property.Name,
+                BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (bound is not null)
+                FindDuplicateKeys(property.Value, bound.PropertyType, $"{path}['{property.Name}']", problems);
+        }
+    }
+
+    private static bool TryGetGeneric(Type type, Type definition, out Type[] arguments)
+    {
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == definition)
+        {
+            arguments = type.GetGenericArguments();
+            return true;
+        }
+
+        arguments = Type.EmptyTypes;
+        return false;
+    }
+
+    /// <summary>
+    /// Keys are matched ordinally, but two that differ only by case are rejected: the planned
+    /// split layout writes one file per key, and Windows and macOS filesystems fold case.
+    /// </summary>
+    private static void CheckKeys(IEnumerable<string> keys, string what, List<string> problems)
+    {
+        var folded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in keys)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                problems.Add($"a {what} key is empty.");
+                continue;
+            }
+
+            if (folded.TryGetValue(key, out var first))
+                problems.Add($"{what} keys '{first}' and '{key}' differ only by case.");
+            else
+                folded[key] = key;
+        }
+    }
+
+    private static void CheckParameters(List<ParameterEntry> parameters, string where, Context context)
+    {
+        var identities = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            var parameter = parameters[i];
+            var at = $"{where}.parameters[{i}]";
+            if (parameter is null)
+            {
+                context.Problems.Add($"{at} is null.");
+                continue;
+            }
+
+            if (!ParameterKinds.IsKnown(parameter.Kind))
+            {
+                context.Problems.Add(
+                    $"{at} has kind '{parameter.Kind}'; expected '{ParameterKinds.BuiltIn}', "
+                    + $"'{ParameterKinds.Shared}' or '{ParameterKinds.Project}'.");
+            }
+
+            if (string.IsNullOrEmpty(parameter.Key))
+                context.Problems.Add($"{at} has no key.");
+            else if (!identities.Add(parameter.Kind + "\n" + parameter.Key))
+                context.Problems.Add($"{where} has parameter {parameter.Kind} '{parameter.Key}' more than once.");
+
+            if (parameter.Value is null)
+                context.Problems.Add($"{at} ({parameter.Kind} '{parameter.Key}') has no value.");
+            else
+                CheckValue(parameter.Value, $"{at}.value", context);
+        }
+    }
+
+    private static void CheckValue(ValueNode? value, string where, Context context)
+    {
+        if (value is null) return;
+
+        switch (value.Kind)
+        {
+            case ValueKinds.Ref:
+                if (string.IsNullOrEmpty(value.Ref))
+                    context.Problems.Add($"{where} is a ref with no target.");
+                else if (!BuiltInRefs.IsBuiltIn(value.Ref) && !context.Nodes.ContainsKey(value.Ref!))
+                    context.Problems.Add($"{where} refers to '{value.Ref}', which is neither a node nor a built-in.");
+                break;
+
+            case ValueKinds.Geometry:
+                if (string.IsNullOrEmpty(value.Ref))
+                    context.Problems.Add($"{where} is a geometry value with no hash.");
+                else if (!context.Geometry.ContainsKey(value.Ref!))
+                    context.Problems.Add($"{where} names geometry '{value.Ref}', which has no geometry entry.");
+                break;
+        }
+
+        if (value.Members is not null)
+        {
+            foreach (var member in value.Members)
+                CheckValue(member.Value, $"{where}.members['{member.Key}']", context);
+        }
+
+        if (value.Items is not null)
+        {
+            for (var i = 0; i < value.Items.Count; i++)
+                CheckValue(value.Items[i], $"{where}.items[{i}]", context);
+        }
+
+        if (value.Entries is not null)
+        {
+            foreach (var entry in value.Entries)
+                CheckValue(entry.Value, $"{where}.entries['{entry.Key}']", context);
+        }
+    }
+
+    private sealed class Context
+    {
+        public Context(Dictionary<string, Node> nodes, Dictionary<string, GeometryBlob> geometry, List<string> problems)
+        {
+            Nodes = nodes;
+            Geometry = geometry;
+            Problems = problems;
+        }
+
+        public Dictionary<string, Node> Nodes { get; }
+
+        public Dictionary<string, GeometryBlob> Geometry { get; }
+
+        public List<string> Problems { get; }
+    }
+}

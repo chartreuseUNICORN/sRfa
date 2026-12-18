@@ -1,0 +1,485 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using sRfa.Reflection.Abstractions.Configuration;
+using sRfa.Reflection.Abstractions.Decomposition;
+using sRfa.Reflection.Walker;
+using sRfa.Serialization;
+
+namespace sRfa.Reflection.Tests;
+
+/// <summary>
+/// The step 1 gate of docs/PROJECT-CAPTURE-PLAN.md: the walker over POCO graphs. Every
+/// "it is deterministic" test has a negative control beside it that proves the same assertion
+/// can fail, per the plan's "Gates on every step".
+/// </summary>
+public class ObjectWalkerTests
+{
+    private static ValueNode Walk(object? root, WalkerOptions? options = null) => new ObjectWalker(options).Walk(root);
+
+    private static string Capture(object? root, WalkerOptions? options = null) => CanonicalJson.Serialize(Walk(root, options));
+
+    // ---- cycles ----------------------------------------------------------------------------
+
+    public sealed class Link
+    {
+        public string Name { get; set; } = "";
+        public Link? Next { get; set; }
+    }
+
+    [Fact]
+    public void Two_object_cycle_terminates_with_a_cycle_marker()
+    {
+        var a = new Link { Name = "a" };
+        var b = new Link { Name = "b", Next = a };
+        a.Next = b;
+
+        var node = Walk(a);
+
+        var bNode = node.Members!["Next"];
+        bNode.Kind.Should().Be(ValueKinds.Object);
+        bNode.Members!["Name"].AsString.Should().Be("b");
+        bNode.Members["Next"].Kind.Should().Be(ValueKinds.Denied);
+        bNode.Members["Next"].Reason.Should().Be(ValueReasons.Cycle);
+    }
+
+    [Fact]
+    public void Self_reference_terminates()
+    {
+        var a = new Link { Name = "self" };
+        a.Next = a;
+
+        Walk(a).Members!["Next"].Reason.Should().Be(ValueReasons.Cycle);
+    }
+
+    [Fact]
+    public void Shared_but_acyclic_reference_is_inlined_on_both_branches()
+    {
+        var shared = new Link { Name = "shared" };
+        var root = new Pair { Left = shared, Right = shared };
+
+        var node = Walk(root);
+
+        node.Members!["Left"].Kind.Should().Be(ValueKinds.Object);
+        node.Members["Right"].Kind.Should().Be(ValueKinds.Object);
+    }
+
+    public sealed class Pair
+    {
+        public Link? Left { get; set; }
+        public Link? Right { get; set; }
+    }
+
+    // ---- budget ----------------------------------------------------------------------------
+
+    [Fact]
+    public void Depth_limit_truncates_and_says_so()
+    {
+        var root = new Link { Name = "0", Next = new Link { Name = "1", Next = new Link { Name = "2", Next = new Link { Name = "3" } } } };
+
+        var node = Walk(root, new WalkerOptions { MaxDepth = 2 });
+
+        var level1 = node.Members!["Next"];
+        level1.Kind.Should().Be(ValueKinds.Object);
+        level1.Members!["Name"].AsString.Should().Be("1");
+        var level2 = level1.Members["Next"];
+        level2.Kind.Should().Be(ValueKinds.Truncated);
+        level2.Reason.Should().Be(ValueReasons.MaxDepth);
+    }
+
+    public sealed class Bag
+    {
+        public List<int> Numbers { get; set; } = [];
+    }
+
+    [Fact]
+    public void Collection_size_limit_truncates_and_says_so()
+    {
+        var bag = new Bag { Numbers = Enumerable.Range(0, 10).ToList() };
+
+        var list = Walk(bag, new WalkerOptions { MaxCollectionSize = 4 }).Members!["Numbers"];
+
+        list.Kind.Should().Be(ValueKinds.List);
+        list.Ordered.Should().BeTrue();
+        list.Items.Should().HaveCount(5);
+        list.Items!.Take(4).Select(i => i.AsInteger).Should().Equal(0L, 1L, 2L, 3L);
+        list.Items[4].Kind.Should().Be(ValueKinds.Truncated);
+        list.Items[4].Reason.Should().Be(ValueReasons.MaxCollectionSize);
+        list.Items[4].Count.Should().BeNull("the walker stops reading at the budget, so the real size is unknown");
+    }
+
+    [Fact]
+    public void Collection_at_the_limit_is_not_marked_truncated()
+    {
+        var bag = new Bag { Numbers = [1, 2, 3, 4] };
+
+        var list = Walk(bag, new WalkerOptions { MaxCollectionSize = 4 }).Members!["Numbers"];
+
+        list.Items.Should().HaveCount(4);
+        list.Items!.Should().NotContain(i => i.Kind == ValueKinds.Truncated);
+    }
+
+    // ---- collection order ------------------------------------------------------------------
+
+    public sealed class Tags
+    {
+        public HashSet<string> Members { get; set; } = [];
+        public List<string> Sequence { get; set; } = [];
+    }
+
+    private static readonly string[] Words =
+        ["walls", "doors", "floors", "roofs", "ceilings", "stairs", "ramps", "windows", "columns", "beams", "rooms", "areas"];
+
+    [Fact]
+    public void Unordered_set_serialises_identically_under_shuffled_input()
+    {
+        var forward = new Tags { Members = new HashSet<string>(Words) };
+        var shuffled = new Tags { Members = new HashSet<string>(Words.Skip(5).Concat(Words.Take(5)).Reverse()) };
+
+        // Preconditions: same items, enumerated in a different order, or the test proves nothing.
+        shuffled.Members.SetEquals(forward.Members).Should().BeTrue();
+        shuffled.Members.ToList().Should().NotEqual(forward.Members.ToList());
+
+        Capture(shuffled).Should().Be(Capture(forward));
+        Walk(forward).Members!["Members"].Ordered.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Ordered_list_reversed_produces_different_bytes()
+    {
+        // Negative control for the set test: the same comparison must fail when order is meaningful.
+        var forward = new Tags { Sequence = Words.ToList() };
+        var reversed = new Tags { Sequence = Words.Reverse().ToList() };
+
+        Capture(reversed).Should().NotBe(Capture(forward));
+        Walk(forward).Members!["Sequence"].Ordered.Should().BeTrue();
+    }
+
+    [Fact]
+    public void List_marked_unordered_by_policy_is_sorted()
+    {
+        var options = new WalkerOptions { IsUnorderedMember = (type, name) => type == typeof(Tags) && name == nameof(Tags.Sequence) };
+        var forward = new Tags { Sequence = Words.ToList() };
+        var reversed = new Tags { Sequence = Words.Reverse().ToList() };
+
+        Capture(reversed, options).Should().Be(Capture(forward, options));
+    }
+
+    [Fact]
+    public void Unordered_set_over_budget_is_truncated_whole()
+    {
+        var options = new WalkerOptions { MaxCollectionSize = 3 };
+        var forward = new Tags { Members = new HashSet<string>(Words) };
+        var shuffled = new Tags { Members = new HashSet<string>(Words.Reverse()) };
+
+        Capture(shuffled, options).Should().Be(Capture(forward, options));
+        Walk(forward, options).Members!["Members"].Should().BeEquivalentTo(
+            new { Kind = ValueKinds.Truncated, Reason = ValueReasons.MaxCollectionSize, Count = (int?)null });
+    }
+
+    // ---- errors ----------------------------------------------------------------------------
+
+    public sealed class Faulty
+    {
+        public const string Secret = "secret-message-4711";
+
+        public int Before => 1;
+        public int Boom => throw new InvalidOperationException(Secret);
+        public int GetBoom() => throw new ArgumentException(Secret);
+        public int Zafter => 2;
+    }
+
+    [Fact]
+    public void Throwing_getter_yields_error_and_the_walk_continues()
+    {
+        var node = Walk(new Faulty());
+
+        node.Members!["Boom"].Kind.Should().Be(ValueKinds.Error);
+        node.Members["Boom"].TypeName.Should().Be("System.InvalidOperationException");
+        node.Members["GetBoom"].TypeName.Should().Be("System.ArgumentException");
+        node.Members["Before"].AsInteger.Should().Be(1);
+        node.Members["Zafter"].AsInteger.Should().Be(2);
+    }
+
+    [Fact]
+    public void Exception_message_is_absent_from_the_output()
+    {
+        Capture(new Faulty()).Should().NotContain(Faulty.Secret);
+    }
+
+    // ---- policy layer 1: global denies -----------------------------------------------------
+
+    /// <summary>Stands in for Autodesk.Revit.DB.Transaction: the rule matches the type's name.</summary>
+    public sealed class Transaction;
+
+    public sealed class Dangerous : IDisposable
+    {
+        public int Calls;
+
+        public int SetFoo() => ++Calls;
+        public int DeleteAll() => ++Calls;
+        public int NewThing() => ++Calls;
+        public int Save() => ++Calls;
+        public void Dispose() => Calls++;
+        public void Touch() => Calls++;
+        public int GetWith(Transaction transaction) => ++Calls;
+
+        public int Settings => 3;
+        public int Address => 4;
+    }
+
+    private sealed class DangerousDescriptor : Descriptor, IDescriptorConfigurator
+    {
+        public void Configure(IMemberConfigurator configuration)
+        {
+            // Layer 1 decides before descriptors: even an explicit Evaluate cannot reach these.
+            configuration.Member(nameof(Dangerous.SetFoo)).Evaluate();
+            configuration.Member(nameof(Dangerous.GetWith)).Resolve(() => -1);
+        }
+    }
+
+    [Fact]
+    public void Denied_by_name_members_are_never_invoked()
+    {
+        var target = new Dangerous();
+        var options = new WalkerOptions { TypeResolver = (_, type) => type == typeof(Dangerous) ? new DangerousDescriptor() : null! };
+
+        var node = Walk(target, options);
+
+        target.Calls.Should().Be(0);
+        node.Members!.Keys.Should().NotContain(["SetFoo", "DeleteAll", "NewThing", "Save", "Dispose", "Touch", "GetWith"]);
+    }
+
+    [Fact]
+    public void Prefix_rule_stops_at_a_word_boundary()
+    {
+        var node = Walk(new Dangerous());
+
+        node.Members!["Settings"].AsInteger.Should().Be(3);
+        node.Members["Address"].AsInteger.Should().Be(4);
+    }
+
+    // ---- policy layer 3: determinism deny-list ---------------------------------------------
+
+    public sealed class Volatile
+    {
+        private int _reads;
+
+        public string Name => "stable";
+        public int ReadCount => ++_reads;
+    }
+
+    [Fact]
+    public void Determinism_deny_list_makes_a_volatile_member_capture_stable()
+    {
+        var options = new WalkerOptions();
+        options.DeterminismDenyList.Add("Volatile.ReadCount");
+        var target = new Volatile();
+
+        var first = Capture(target, options);
+        var second = Capture(target, options);
+
+        second.Should().Be(first);
+        Walk(target, options).Members!["ReadCount"].Reason.Should().Be(ValueReasons.Determinism);
+    }
+
+    [Fact]
+    public void Removing_the_deny_list_entry_makes_the_double_capture_differ()
+    {
+        // Negative control: the same double capture, with the entry removed, must fail.
+        var options = new WalkerOptions();
+        options.DeterminismDenyList.Add("Volatile.ReadCount");
+        options.DeterminismDenyList.Remove("Volatile.ReadCount");
+        var target = new Volatile();
+
+        var first = Capture(target, options);
+        var second = Capture(target, options);
+
+        second.Should().NotBe(first);
+    }
+
+    public sealed class Hashy
+    {
+        public int Value => 5;
+        public override int GetHashCode() => base.GetHashCode();
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        public override string ToString() => DateTime.Now.Ticks.ToString();
+    }
+
+    [Fact]
+    public void GetHashCode_and_ToString_are_denied_by_default()
+    {
+        var node = Walk(new Hashy());
+
+        // The deny-list outranks the method default, so ToString is recorded rather than omitted.
+        node.Members!["GetHashCode"].Reason.Should().Be(ValueReasons.Determinism);
+        node.Members["ToString"].Reason.Should().Be(ValueReasons.Determinism);
+        node.Members["Value"].AsInteger.Should().Be(5);
+    }
+
+    // ---- node boundary ---------------------------------------------------------------------
+
+    public sealed class Entity
+    {
+        public string Key { get; set; } = "";
+        public Entity? Type { get; set; }
+        public List<Entity> Hosted { get; set; } = [];
+    }
+
+    [Fact]
+    public void Node_boundary_emits_refs_not_inline_objects()
+    {
+        var type = new Entity { Key = "type-1" };
+        var root = new Entity { Key = "inst-1", Type = type, Hosted = [new Entity { Key = "h-2" }, new Entity { Key = "h-1" }] };
+        var options = new WalkerOptions { NodeKey = o => o is Entity e ? e.Key : null };
+
+        var node = Walk(root, options);
+
+        node.Kind.Should().Be(ValueKinds.Object, "the root is the node being captured, never a ref to itself");
+        node.Members!["Type"].Should().BeEquivalentTo(new { Kind = ValueKinds.Ref, Ref = "type-1" });
+        node.Members["Hosted"].Items!.Select(i => (i.Kind, i.Ref)).Should().Equal((ValueKinds.Ref, "h-2"), (ValueKinds.Ref, "h-1"));
+    }
+
+    // ---- converters ------------------------------------------------------------------------
+
+    private sealed class GuidAsTypeId : IValueConverter
+    {
+        public bool TryConvert(object value, [NotNullWhen(true)] out ValueNode? node)
+        {
+            node = value is Guid g ? ValueNode.FromTypeId("guid:" + g.ToString("N")) : null;
+            return node is not null;
+        }
+    }
+
+    public sealed class WithGuid
+    {
+        public Guid Id { get; set; } = new("0f8fad5b-d9cb-469f-a165-70867728950e");
+    }
+
+    [Fact]
+    public void Converter_is_consulted_before_generic_handling()
+    {
+        var node = Walk(new WithGuid(), new WalkerOptions { Converters = [new GuidAsTypeId()] });
+
+        node.Members!["Id"].Kind.Should().Be(ValueKinds.TypeId);
+        node.Members["Id"].AsString.Should().Be("guid:0f8fad5bd9cb469fa16570867728950e");
+    }
+
+    // ---- policy layer 2: descriptors -------------------------------------------------------
+
+    public sealed class Grid
+    {
+        public int Evaluations;
+
+        public double GetCell(int index)
+        {
+            Evaluations++;
+            return index * 1.5;
+        }
+
+        public int Hidden => 42;
+    }
+
+    private sealed class GridDescriptor(Grid grid) : Descriptor, IDescriptorConfigurator
+    {
+        public void Configure(IMemberConfigurator configuration)
+        {
+            // Added out of key order on purpose: the map must come out in ordinal key order.
+            configuration.Member(nameof(Grid.GetCell)).Resolve(() => Variants.Values<double>(3)
+                .Add(grid.GetCell(2), "c")
+                .Add(grid.GetCell(0), "a")
+                .Add(grid.GetCell(1), "b")
+                .Consume());
+            configuration.Member(nameof(Grid.Hidden)).Disable();
+            configuration.Extension("CellCount").Register(() => 3);
+        }
+    }
+
+    private static WalkerOptions GridOptions() => new()
+    {
+        TypeResolver = (obj, type) => obj is Grid grid && type == typeof(Grid) ? new GridDescriptor(grid) : null!
+    };
+
+    [Fact]
+    public void Descriptor_resolved_parametric_method_emits_a_keyed_map_in_stable_key_order()
+    {
+        var node = Walk(new Grid(), GridOptions());
+
+        var cells = node.Members!["GetCell"];
+        cells.Kind.Should().Be(ValueKinds.Map);
+        cells.Entries!.Keys.Should().BeEquivalentTo(["a", "b", "c"]);
+        cells.Entries["a"].AsDouble.Should().Be(0);
+        cells.Entries["c"].AsDouble.Should().Be(3);
+
+        var json = Capture(new Grid(), GridOptions());
+        json.IndexOf("\"a\"", StringComparison.Ordinal).Should().BeLessThan(json.IndexOf("\"b\"", StringComparison.Ordinal));
+        json.IndexOf("\"b\"", StringComparison.Ordinal).Should().BeLessThan(json.IndexOf("\"c\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Parametric_method_without_a_descriptor_is_not_invoked()
+    {
+        var grid = new Grid();
+
+        var node = Walk(grid);
+
+        grid.Evaluations.Should().Be(0);
+        node.Members!.Should().NotContainKey("GetCell");
+    }
+
+    [Fact]
+    public void Descriptor_disable_and_extension_are_honoured()
+    {
+        var node = Walk(new Grid(), GridOptions());
+
+        node.Members!["Hidden"].Should().BeEquivalentTo(new { Kind = ValueKinds.Denied, Reason = ValueReasons.Disabled });
+        node.Members["CellCount"].AsInteger.Should().Be(3);
+    }
+
+    // ---- encoding --------------------------------------------------------------------------
+
+    public enum Shade { Light, Dark }
+
+    public sealed class Scalars
+    {
+        public double Pi => Math.PI;
+        public double NotANumber => double.NaN;
+        public double Infinite => double.NegativeInfinity;
+        public float Single => 0.5f;
+        public long Big => long.MaxValue;
+        public Shade Shade => Shade.Dark;
+        public string? Nothing => null;
+        public bool Flag => true;
+        public Dictionary<string, int> Lookup => new() { ["b"] = 2, ["a"] = 1 };
+    }
+
+    [Fact]
+    public void Scalars_are_encoded_by_kind_with_invariant_doubles()
+    {
+        var node = Walk(new Scalars());
+
+        node.TypeName.Should().Be("sRfa.Reflection.Tests.ObjectWalkerTests+Scalars");
+        node.Members!["Pi"].AsDouble.Should().Be(Math.PI);
+        node.Members["NotANumber"].Should().BeEquivalentTo(new { Kind = ValueKinds.Double, AsString = "NaN" });
+        node.Members["Infinite"].AsString.Should().Be("-Infinity");
+        node.Members["Single"].AsDouble.Should().Be(0.5);
+        node.Members["Big"].AsInteger.Should().Be(long.MaxValue);
+        node.Members["Shade"].Should().BeEquivalentTo(new { Kind = ValueKinds.Enum, AsString = "Dark" });
+        node.Members["Nothing"].Kind.Should().Be(ValueKinds.Null);
+        node.Members["Flag"].AsBool.Should().BeTrue();
+        node.Members["Lookup"].Kind.Should().Be(ValueKinds.Map);
+        node.Members["Lookup"].Entries!["a"].AsInteger.Should().Be(1);
+        Capture(new Scalars()).Should().Contain("\"asDouble\": 3.1415926535897931");
+    }
+
+    [Fact]
+    public void Capture_round_trips_through_the_canonical_serializer()
+    {
+        var json = Capture(new Scalars());
+
+        var reread = CanonicalJson.Deserialize<ValueNode>(json);
+
+        CanonicalJson.Serialize(reread).Should().Be(json);
+    }
+}

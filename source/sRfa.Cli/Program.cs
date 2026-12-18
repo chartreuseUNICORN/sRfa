@@ -71,7 +71,7 @@ static void PrintUsage()
         srfa - canonical Revit family JSON
 
         USAGE
-          srfa show <file>              summarise a family file
+          srfa show <file>              summarise a family file or project capture
           srfa validate <file>          check structure and cross-references
           srfa diff [--s|--l] <a> <b>   compare two family files
           srfa migrate <file> [-o out]  rewrite as canonical schema v1
@@ -91,7 +91,9 @@ static void PrintUsage()
 
         Both supported formats are read automatically: FamilyDiff .famref.json sidecars
         (schema v1-v4) and FamilyForge family.json manifests (0.1.0). The format is
-        detected from the document, not the file name.
+        detected from the document, not the file name. show and validate also read
+        project captures: a document whose top-level "kind" is set is a capture, one
+        without "kind" is a family file. diff and migrate are family-only.
 
         EXIT CODES (identical in both diff modes)
           0  success; for diff, no differences were found
@@ -109,6 +111,9 @@ static void PrintUsage()
 static int Show(string[] args)
 {
     if (args.Length != 1) return Fail("show takes exactly one file.", ExitUsage);
+
+    if (CaptureFile.TryRead(args[0], out var capture, out _))
+        return ShowCapture(capture);
 
     var (family, format) = FamilyFile.Read(args[0]);
 
@@ -141,6 +146,50 @@ static int Show(string[] args)
     return ExitOk;
 }
 
+// Guards the family-only verbs: a capture's numeric schemaVersion would otherwise get it read as a
+// famref and summarised as an empty family.
+static bool IsCapture(string path) => CaptureFile.TryRead(path, out _, out _);
+
+static int ShowCapture(DocumentCapture capture)
+{
+    // validate reports an unknown kind as a problem; show has nothing meaningful to summarise.
+    if (capture.Kind != DocumentKinds.Project)
+        return Fail($"document kind '{capture.Kind}' is not supported; expected '{DocumentKinds.Project}'.", ExitInput);
+
+    Console.WriteLine($"{capture.Source ?? "<unnamed>"}");
+    Console.WriteLine($"  kind            {capture.Kind}");
+    Console.WriteLine($"  schema          v{capture.SchemaVersion.ToString(CultureInfo.InvariantCulture)} (document capture)");
+    Console.WriteLine($"  revit version   {capture.RevitVersion ?? "<not recorded>"}");
+    Console.WriteLine($"  captured        {(capture.CapturedUtc.HasValue ? capture.CapturedUtc.Value.ToString("O", CultureInfo.InvariantCulture) : "<not recorded>")}");
+    Console.WriteLine($"  scope manifest  {capture.ScopeManifestHash ?? "<not recorded>"}");
+    Console.WriteLine();
+    Console.WriteLine($"  nodes           {capture.Nodes.Count}{ByClass(capture)}");
+    Console.WriteLine($"  parameters      {capture.Nodes.Values.Sum(n => n?.Parameters?.Count ?? 0)}");
+    Console.WriteLine($"  geometry blobs  {capture.Geometry.Count}");
+
+    if (capture.Warnings.Count > 0)
+    {
+        Console.WriteLine();
+        Console.WriteLine($"  {capture.Warnings.Count} capture warning(s):");
+        foreach (string warning in capture.Warnings)
+            Console.WriteLine("    - " + warning);
+    }
+
+    return ExitOk;
+}
+
+static string ByClass(DocumentCapture capture)
+{
+    if (capture.Nodes.Count == 0) return string.Empty;
+
+    var groups = capture.Nodes.Values
+        .GroupBy(n => n?.Class ?? "<unknown class>", StringComparer.Ordinal)
+        .OrderBy(g => g.Key, StringComparer.Ordinal)
+        .Select(g => $"{g.Key} {g.Count().ToString(CultureInfo.InvariantCulture)}");
+
+    return "  (" + string.Join(", ", groups) + ")";
+}
+
 static string Describe(FamilyFileFormat format) => format switch
 {
     FamilyFileFormat.ForgeManifest => "FamilyForge manifest 0.1.0 (promoted)",
@@ -163,8 +212,16 @@ static int ValidateCommand(string[] args)
 {
     if (args.Length != 1) return Fail("validate takes exactly one file.", ExitUsage);
 
-    var (family, _) = FamilyFile.Read(args[0]);
-    List<string> problems = Validator.Validate(family);
+    List<string> problems;
+    if (CaptureFile.TryRead(args[0], out var capture, out var json))
+    {
+        problems = DocumentCaptureValidator.Validate(capture, json);
+    }
+    else
+    {
+        var (family, _) = FamilyFile.Read(args[0]);
+        problems = Validator.Validate(family);
+    }
 
     if (problems.Count == 0)
     {
@@ -210,7 +267,11 @@ static int Diff(string[] args)
 
     if (referencePath is null || currentPath is null) return Fail("diff takes exactly two files.", ExitUsage);
 
+    // Interleaved, file by file, so the first file's error is reported first (as before captures).
+    const string CaptureDiff = "diff compares family files; project captures are not supported yet.";
+    if (IsCapture(referencePath)) return Fail(CaptureDiff, ExitInput);
     var (reference, _) = FamilyFile.Read(referencePath);
+    if (IsCapture(currentPath)) return Fail(CaptureDiff, ExitInput);
     var (current, _) = FamilyFile.Read(currentPath);
 
     FamilyDiffResult result = FamilyDiffEngine.Compare(reference, current, mode ?? DiffMode.Literal);
@@ -244,6 +305,9 @@ static int Migrate(string[] args)
     }
 
     if (input is null) return Fail("migrate needs an input file.", ExitUsage);
+
+    if (IsCapture(input))
+        return Fail("migrate rewrites family files; a project capture has nothing to migrate.", ExitInput);
 
     var (family, _) = FamilyFile.Read(input);
 

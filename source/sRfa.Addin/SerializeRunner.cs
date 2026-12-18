@@ -13,13 +13,14 @@ using sRfa.Serialization;
 namespace sRfa.Addin;
 
 /// <summary>
-/// The whole Serialize Family operation with no user interface: capture the document, write canonical
+/// The whole family capture operation with no user interface: capture the document, write canonical
 /// JSON, read it back, diff it, and report what happened — including which assemblies actually served
 /// the run.
 /// </summary>
 /// <remarks>
-/// Split out of <see cref="Commands.SerializeFamilyCommand"/> so the same work has two entry points
-/// that cannot drift: the ribbon button, which wraps this in a save dialog and a TaskDialog, and
+/// Split out of the ribbon command (now <see cref="Commands.CaptureDocumentCommand"/>, through
+/// <see cref="CaptureRunner"/>) so the same work has two entry points that cannot drift: the ribbon
+/// button, which wraps this in a save dialog and a TaskDialog, and
 /// <see cref="Dev.SerializeHeadlessCommand"/>, which the hot-reload harness drives unattended. A
 /// dialog-free path is what lets an agent iterate against a live Revit session; a shared runner is
 /// what stops the two paths measuring different things.
@@ -237,7 +238,7 @@ internal static class SerializeRunner
                 "This cannot be corrected within this session. net48 never unloads, so the copies "
                 + "the harness supplied stay bound until Revit exits — pressing the ribbon button "
                 + "now does NOT displace them (measured: it does not). To measure the deployment: "
-                + "restart Revit, press Serialize Family on the ribbon BEFORE any reload-run, and "
+                + "restart Revit, press Capture Document (on a family) on the ribbon BEFORE any reload-run, and "
                 + "only then use the harness. Order is the whole of it.");
             return;
         }

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "roots": [
+    { "area": "projectSettings", "class": "ProjectInfo" },
+    { "area": "projectSettings", "source": "units" },
+    { "area": "projectSettings", "class": "ProjectLocation" },
+    { "area": "projectSettings", "class": "SiteLocation" },
+    { "area": "projectSettings", "class": "Phase" },
+    { "area": "projectSettings", "class": "GlobalParameter", "optional": true },
+    { "area": "projectSettings", "category": "OST_ProjectBasePoint" },
+    { "area": "projectSettings", "category": "OST_SharedBasePoint" },
+    { "area": "objectStyles", "source": "categories" },
+    { "area": "lineStyles", "class": "GraphicsStyle", "categoryParent": "OST_Lines" },
+    { "area": "lineStyles", "class": "LinePatternElement" },
+    { "area": "textStyles", "class": "TextNoteType" },
+    { "area": "materials", "class": "Material" },
+    { "area": "materials", "class": "AppearanceAssetElement" },
+    { "area": "materials", "class": "PropertySetElement" },
+    { "area": "materials", "class": "FillPatternElement" },
+    { "area": "filters", "class": "ParameterFilterElement" },
+    { "area": "filters", "class": "SelectionFilterElement", "optional": true }
+  ],
+  "determinismDenyList": [
+    "GetHashCode",
+    "ToString",
+    "Document.PathName",
+    "Document.IsModified",
+    "Element.VersionGuid",
+    "Element.IsModifiable"
+  ],
+  "unorderedMembers": [
+    "Category.SubCategories",
+    "ElementType.GetSimilarTypes",
+    "ParameterFilterElement.GetCategories",
+    "SelectionFilterElement.GetElementIds"
+  ],
+  "unorderedCollectionTypes": [
+    "CategoryNameMap",
+    "CategorySet",
+    "ElementSet",
+    "ParameterSet"
+  ],
+  "budget": {
+    "maxDepth": 10,
+    "maxCollectionSize": 1000
+  }
+}

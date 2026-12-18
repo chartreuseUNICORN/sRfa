@@ -1652,7 +1652,8 @@ public static class FamilyDocumentReader
         if (definition is InternalDefinition internalDefinition &&
             internalDefinition.BuiltInParameter != BuiltInParameter.INVALID)
         {
-            return internalDefinition.BuiltInParameter.ToString();
+            // Pinned name: Enum.ToString picks among aliased values differently by runtime and Revit release.
+            return EnumNames.Canonical(internalDefinition.BuiltInParameter);
         }
 
         return null;

@@ -24,8 +24,15 @@ public class sRfaApplication : ExternalApplication
         try
         {
             var panel = Application.CreatePanel("sRfa", "sRfa");
-            panel.AddItem(CreatePushButton<SerializeFamilyCommand>("Serialize\nFamily"));
-            panel.AddItem(CreatePushButton<CreateSerializedFamilyCommand>("Create From\nSerialized"));
+            PushButtonData capture = CreatePushButton<CaptureDocumentCommand>("Capture\nDocument");
+            capture.ToolTip = "Capture the active family or project document to canonical JSON.";
+            panel.AddItem(capture);
+
+            // Family-only: greyed out while a project (or no document) is active.
+            PushButtonData create = CreatePushButton<CreateSerializedFamilyCommand>("Create From\nSerialized");
+            create.AvailabilityClassName = typeof(FamilyDocumentAvailability).FullName;
+            create.ToolTip = "Read a canonical family JSON file (.family.json). Family documents only.";
+            panel.AddItem(create);
         }
         catch (Exception ex)
         {

@@ -3,7 +3,9 @@
 _Companion to [VISION.md](VISION.md), [CAPTURE-PLAN.md](CAPTURE-PLAN.md) and
 [PHASE-4-GEOMETRY.md](PHASE-4-GEOMETRY.md). Written 2026-12-17._
 
-**Status: planned, not started, not approved.** Nothing below has been written or run. Revit was
+**Status: in progress.** Step 0 results are recorded under Step 0; steps 1 and 2 are on branch `claude/project-thread-lkbqwf` (PR 9). The original status line follows.
+
+~~**Status: planned, not started, not approved.**~~ Nothing below has been written or run. Revit was
 not running when this was drafted, so every Revit-side claim is reference- or source-verified only,
 and each one that matters has a spike step that settles it before code depends on it.
 
@@ -305,6 +307,56 @@ Settle the four unknowns that can change the plan:
 **Verify:** a short written result for each, added to this file. Step 7 waits on 3; step 7's Layer 3
 part waits on 4.
 
+#### Step 0 results (2026-12-17)
+
+Run on Revit 2024 against *Snowdon Towers Sample HVAC*, through `revit_eval`, which invoked the dev
+commands in `source/sRfa.Addin/Dev/`. Spike 2 was repeated on Revit 2025 (the net8 build).
+
+1. **Vendored engine builds: pass.** Built from LookupEngine `355590b` as `sRfa.Reflection`
+   (`net48;net8.0`). All ten add-in configurations build at 0 warnings. No runtime package is
+   added; PolySharp is compile-time only. Changes from upstream are recorded per file in
+   `THIRD-PARTY.md`: the C# 14 `field` keyword at 4 sites, one `AsSpan`, the diagnosers, and
+   4 `[JsonIgnore]` attributes (so the engine did use STJ, but only for those attributes).
+2. **Runs beside RevitLookup: pass on 2024.** `ProjectInfo` decomposed to 52 members.
+   `sRfa.Reflection` was served from `Addins\2024\sRfa.Addin\`. RevitLookup loads its engine
+   lazily, so it was not in the AppDomain at first. A second run loaded RevitLookup's
+   `LookupEngine` 2024.2.0.0 explicitly, and both engines then ran side by side with no binding
+   conflict. That is expected, since the simple names differ.
+   **Pass on 2025 too** (.NET 8.0.34): the same 52 members, `sRfa.Reflection` 0.4.0.0 from
+   `Addins\2025\sRfa.Addin\`, and RevitLookup's `LookupEngine` 2025.1.0.0 loaded beside it. All of
+   these assemblies sit in the default `AssemblyLoadContext`, with no conflict.
+3. **B-rep round trip: works for most solids; three fixes needed before step 7.**
+   - Scale: 2,987 non-empty solids (1,620 empty ones skipped). 2,948 (98.7%) rebuilt through
+     `BRepBuilder`, and 2,847 (95.3%) matched volume and area within a relative 1e-6.
+   - Faces read: Plane 11,619, Cylindrical 7,786, Revolved 3,128, Ruled 132, Conical 18. No
+     Hermite faces, and **0 tessellation-only faces**. Every face had an analytic rebuild route.
+   - Edges read: Line 22,772, Arc 22,738, HermiteSpline 1,832 (rebuilt as `NurbSpline`).
+   - **Out of tolerance (~100 solids, deltas 1e-5 to 2e-4):** these cluster on flex ducts, whose
+     edges are `HermiteSpline`. `NurbSpline.Create(HermiteSpline)` is an approximation, so step 7
+     must carry Hermite edges as Hermite data (points, tangents, parameters), not convert them.
+   - **Failures (39):**
+     - 29 `Finish` outcomes of `Failure`.
+     - "Gap between last and first edges" (loop orientation) on 10-face flex fittings.
+     - "BRep doesn't have enough faces" on 1-face solids. These are open shells, so they need
+       `BRepType.OpenShell`, which the plan's `BRepDef.Kind` already allows for.
+     - One edge referenced by more than two co-edges (non-manifold, 126 faces).
+     - Two reads threw `ArgumentsInconsistentException` (a curve shorter than
+       `ShortCurveTolerance`).
+   - **Determinism:** two reads gave identical canonical bytes for every solid except the two that
+     threw on read. But 190 faces tied on the plan's sort key (kind, rounded centroid, area), so
+     the order for those depended on read order. **Step 7 needs a stronger face key**, e.g. adding
+     the surface frame and the sorted loop-vertex list as tie-breakers, and the gate must fail on
+     any remaining tie instead of passing by luck.
+4. **Native SAT: allowed inside a rolled-back transaction; body stable within and across sessions.**
+   `Document.Export(…, SATExportOptions)` returned true inside an open transaction that was then
+   rolled back, and `doc.IsModified` stayed false. Two exports of one isolated flex duct (22 KB)
+   had byte-identical bodies (lines 3 on). Line 2 carries a ctime-style timestamp
+   (`… NT 24 Thu Dec 17 16:17:50 2026`), so hash from line 3. **Stable across a Revit restart:** a third export after restarting
+   Revit 2024 (new process) had the same body SHA-256, `764a4e37…`. Only line 2 differed. One fix is needed: the `sat-spike` command's isolation (hide all but one
+   instance) exported an empty 201-byte SAT. `IsolateElementTemporary` +
+   `ConvertTemporaryHideIsolateToPermanent` with `DetailLevel = Fine` produced real geometry.
+   Layer 3 stays optional; it is not dropped.
+
 ### Step 1 — `sRfa.Reflection`, Revit-free
 
 Vendor the engine under the new namespace, drop the diagnosers and STJ reference, add the recursive
@@ -327,6 +379,67 @@ Root collectors driven by the manifest; Revit value converters; ported or new de
 project settings, object styles, line styles, text styles, materials and filters.
 **Verify:** capture a purpose-built small project twice → **byte-identical**. Every `ref` resolves.
 The determinism overlay is seeded from whatever differs between those two captures.
+
+#### Step 3 results (2026-12-17)
+
+Run on Revit 2024 against *Snowdon Towers Sample HVAC*, through `revit_eval`. The capture code was
+compiled into one uniquely named scratch assembly, so it shared no identity with the deployed
+add-in.
+
+- **Counts.** 2,129 nodes and 4,341 parameters, 11.7 MB. By area: project settings 10, object
+  styles 777, line styles 87, text styles 7, materials 179, filters 13. Another 1,056 nodes are
+  stubs: elements and categories reached by reference outside the roots. They now carry
+  `"stub": true` (a new optional `Node.Stub`; the validator rejects a stub with members or
+  parameters, and an explicit `false`).
+- **Double capture: byte-identical, 0 validator problems, 0 root failures.** `srfa validate`
+  passes on the result.
+- **Across sessions.** The unchanged step-3 code captured the model in two Revit processes, before
+  and after a restart. The files differed only in `capturedUtc`, which the caller sets. Thumbnail
+  paths, `IsModifiable`, `VersionGuid` and every other value were stable.
+- **The overlay therefore rests on meaning, not on movement.** Denied for determinism:
+  - `Element.IsModifiable`: worksharing ownership and read-only state, not design data.
+  - The appearance-asset `thumbnail` property: a PNG path in the temp folder of whoever last
+    rendered the preview, with their user name and a process id in it.
+  - `GetHashCode`, `ToString`, `Document.PathName`, `Document.IsModified`, `Element.VersionGuid`,
+    as before.
+- **Renumbering-safe values.**
+  - Built-in line patterns were raw negative ids. They are now `BuiltInLinePattern.<member>` refs:
+    `Solid` for `GetSolidPatternId`, and `Id<negated id>` (`Id3000012`) for every other id that
+    `LinePatternElement.GetLinePattern(doc, id)` resolves. The pattern's name is not used: it is the
+    UI's, so it changes with the UI language.
+  - Id-valued parameters no longer carry a `display` string.
+  - `ElementType.GetSimilarTypes` is unordered.
+  - Aliased enum values (24 on `BuiltInParameter`, 7 more on other enums, 2023 to 2026) are
+    written with the name pinned in `sRfa.EnumNames`. `Enum.ToString` was measured to pick a
+    different alias by runtime and by release (22 of the 24 groups disagree somewhere; the same
+    2024 RevitAPI.dll gives `WINDOW_THICKNESS` on .NET Framework 4.8 and `FURNITURE_THICKNESS` on
+    .NET 8). Each pin is Revit 2024's net48 `ToString` choice, which the family goldens already
+    carry (`SYMBOL_NAME_PARAM`, `ALL_MODEL_COST`). An aliased value missing from the table gets
+    the ordinal-smallest name. The family reader still writes `ToString`.
+  - `Source` is the document name without `.rvt`. A workshared model is named by its central file.
+- **Failures fail.** A root that throws, or a required root that yields no nodes, now fails
+  `ProjectCaptureRun` and the dev command. `GlobalParameter` and `SelectionFilterElement` are
+  marked optional.
+- **F4: the two empty roots.** Snowdon Towers has no global parameters and no selection filters.
+  One of each was created inside a transaction, captured, and then rolled back
+  (`doc.IsModified` stayed false). The global parameter's node holds its definition and
+  `GetValue` (a `DoubleParameterValue` of 3.5). The selection filter's `GetElementIds` holds
+  three refs to node keys in an unordered list. Both roots reported 1 node.
+- **Errors left.** 4 values: `Material.GetThermalAsset` threw `InternalException` on 4
+  materials. The 885 `InvalidOperationException` values from the external-reference getters are
+  gone: those getters are now skipped on elements that are not external file references.
+- **Known gaps.**
+  - Not run on R22, R23, R25 or R26. Those builds compile at 0 warnings, and that is all.
+  - The purpose-built corpus project from "Test corpus" does not exist yet. Snowdon Towers
+    stands in for it, so the "purpose-built small project" in Verify is still open.
+  - Category names, subcategory keys, built-in line pattern names and `display` strings come
+    from the UI, so they may differ by UI language. Only one language was tested.
+  - The overlay negative control from "Gates on every step" cannot pass yet. The control removes
+    one overlay entry and expects the double capture to fail. Removing `GetHashCode` or
+    `Element.IsModifiable` still gave byte-identical captures, in one process and across a
+    restart. No overlay entry is needed for determinism on this model; each one is there by
+    policy. The control needs a model that has a value which really moves, such as a workshared
+    model or one with a value that changes over time.
 
 ### Step 4 — view templates and schedules
 

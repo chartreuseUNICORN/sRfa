@@ -94,8 +94,9 @@ public class FamilyReferenceComparerTests
     }
 
     /// <summary>
-    /// <c>-0.0 == 0.0</c> is true in IEEE arithmetic and false in the canonical format, which
-    /// writes "-0" and "0". The comparer answers the format's question, not arithmetic's.
+    /// <c>-0.0 == 0.0</c> is true in IEEE arithmetic; the comparer still tells them apart by bit
+    /// pattern. The writer now prints both as "0" (cross-runtime determinism), so this is the one
+    /// place the comparer is deliberately stricter than the bytes — strict-but-safe for an oracle.
     /// </summary>
     [Fact]
     public void Negative_zero_differs_from_positive_zero()
@@ -107,7 +108,7 @@ public class FamilyReferenceComparerTests
         b.Types[0].Values["Width"].AsDouble = -0.0;
 
         (0.0 == -0.0).Should().BeTrue("this test is only interesting because IEEE says they are equal");
-        Comparer.Equals(a, b).Should().BeFalse("they serialize to different bytes");
+        Comparer.Equals(a, b).Should().BeFalse("the comparer compares bit patterns");
     }
 
     /// <summary>

@@ -464,6 +464,126 @@ internal static class ApiSurfaceProbe
         }
     }
 
+    /// <summary>
+    /// Project-capture spike 0.3 and 0.4 (docs\PROJECT-CAPTURE-PLAN.md, Geometry Layers 2 and 3):
+    /// the exact B-rep read side, the <c>BRepBuilder</c> write side, and the SAT exporter. Every
+    /// member named in the plan's Layer 2 table is written out with an explicitly typed local, so a
+    /// wrong return type is a compile error naming it, on each of R22-R26.
+    /// </summary>
+    public static void BRepReadWriteSurface(
+        Document doc, Solid solid, Face face, Edge edge, Surface surface, Plane plane,
+        CylindricalSurface cylinder, ConicalSurface cone, RevolvedSurface revolved, RuledSurface ruled,
+        HermiteSurface hermite, Curve curve, XYZ point, ElementId viewId)
+    {
+        // (a) Read side: solid -> faces -> surface + orientation -> loops -> edges.
+        double volume = solid.Volume;
+        double area = solid.SurfaceArea;
+        FaceArray faces = solid.Faces;
+        EdgeArray solidEdges = solid.Edges;
+        Surface faceSurface = face.GetSurface();
+        bool matches = face.OrientationMatchesSurfaceOrientation;
+        EdgeArrayArray loops = face.EdgeLoops;
+        double faceArea = face.Area;
+        Mesh mesh = face.Triangulate();
+        Curve parametric = edge.AsCurve();
+        Curve following = edge.AsCurveFollowingFace(face);
+        bool flipped = edge.IsFlippedOnFace(face);
+        bool surfaceOrientation = surface.OrientationMatchesParametricOrientation;
+        Sink(volume, area, faces, solidEdges, faceSurface, matches, loops, faceArea, mesh, parametric,
+            following, flipped, surfaceOrientation);
+
+        // (b) Surface accessors, one block per kind the plan names.
+        XYZ planeOrigin = plane.Origin;
+        XYZ planeX = plane.XVec;
+        XYZ planeY = plane.YVec;
+        XYZ planeNormal = plane.Normal;
+        Sink(planeOrigin, planeX, planeY, planeNormal);
+
+        XYZ cylOrigin = cylinder.Origin;
+        XYZ cylAxis = cylinder.Axis;
+        XYZ cylX = cylinder.XDir;
+        XYZ cylY = cylinder.YDir;
+        double cylRadius = cylinder.Radius;
+        Frame cylFrame = cylinder.GetFrameOfReference();
+        Sink(cylOrigin, cylAxis, cylX, cylY, cylRadius, cylFrame);
+
+        XYZ coneOrigin = cone.Origin;
+        XYZ coneAxis = cone.Axis;
+        XYZ coneX = cone.XDir;
+        XYZ coneY = cone.YDir;
+        double halfAngle = cone.HalfAngle;
+        Frame coneFrame = cone.GetFrameOfReference();
+        Sink(coneOrigin, coneAxis, coneX, coneY, halfAngle, coneFrame);
+
+        XYZ revOrigin = revolved.Origin;
+        XYZ revAxis = revolved.Axis;
+        XYZ revX = revolved.XDir;
+        XYZ revY = revolved.YDir;
+        Curve profileLocal = revolved.GetProfileCurve();
+        Curve profileWorld = revolved.GetProfileCurveInWorldCoordinates();
+        Sink(revOrigin, revAxis, revX, revY, profileLocal, profileWorld);
+
+        bool firstIsPoint = ruled.HasFirstProfilePoint();
+        bool secondIsPoint = ruled.HasSecondProfilePoint();
+        Curve firstCurve = ruled.GetFirstProfileCurve();
+        Curve secondCurve = ruled.GetSecondProfileCurve();
+        XYZ firstPoint = ruled.GetFirstProfilePoint();
+        XYZ secondPoint = ruled.GetSecondProfilePoint();
+        Sink(firstIsPoint, secondIsPoint, firstCurve, secondCurve, firstPoint, secondPoint);
+
+        // HermiteSurface exposes no point/tangent accessors in the reference; its only exact read
+        // path is the NURBS conversion (since 2021, so present on every configuration here).
+        NurbsSurfaceData nurbs = ExportUtils.GetNurbsSurfaceDataForSurface(hermite);
+        int degreeU = nurbs.DegreeU;
+        int degreeV = nurbs.DegreeV;
+        bool rational = nurbs.IsRational;
+        bool reverse = nurbs.ReverseOrientation;
+        System.Collections.Generic.IList<double> knotsU = nurbs.GetKnotsU();
+        System.Collections.Generic.IList<double> knotsV = nurbs.GetKnotsV();
+        System.Collections.Generic.IList<XYZ> controlPoints = nurbs.GetControlPoints();
+        System.Collections.Generic.IList<double> weights = nurbs.GetWeights();
+        Sink(degreeU, degreeV, rational, reverse, knotsU, knotsV, controlPoints, weights);
+
+        // (c) Surface creation from captured data.
+        Frame frame = new Frame(point, XYZ.BasisX, XYZ.BasisY, XYZ.BasisZ);
+        Plane newPlane = Plane.Create(frame);
+        CylindricalSurface newCylinder = CylindricalSurface.Create(frame, 1.0);
+        ConicalSurface newCone = ConicalSurface.Create(frame, 0.5);
+        Surface newRevolved = RevolvedSurface.Create(frame, curve);
+        Surface newRuled = RuledSurface.Create(curve, curve);
+        Surface newRuledToPoint = RuledSurface.Create(curve, point);
+        Sink(newPlane, newCylinder, newCone, newRevolved, newRuled, newRuledToPoint);
+
+        // (d) Write side.
+        var builder = new BRepBuilder(BRepType.Solid);
+        bool permitted = BRepBuilder.IsPermittedSurfaceType(surface); // static, per the compiler
+        BRepBuilderSurfaceGeometry surfaceGeometry = BRepBuilderSurfaceGeometry.Create(surface, null);
+        BRepBuilderSurfaceGeometry nurbsGeometry = BRepBuilderSurfaceGeometry.CreateNURBSSurface(
+            degreeU, degreeV, knotsU, knotsV, controlPoints, weights, reverse, null);
+        BRepBuilderSurfaceGeometry polyGeometry = BRepBuilderSurfaceGeometry.CreateNURBSSurface(
+            degreeU, degreeV, knotsU, knotsV, controlPoints, reverse, null);
+        BRepBuilderEdgeGeometry edgeGeometry = BRepBuilderEdgeGeometry.Create(curve);
+        BRepBuilderEdgeGeometry lineGeometry = BRepBuilderEdgeGeometry.Create(point, XYZ.Zero);
+        BRepBuilderGeometryId faceId = builder.AddFace(surfaceGeometry, false);
+        BRepBuilderGeometryId loopId = builder.AddLoop(faceId);
+        BRepBuilderGeometryId edgeId = builder.AddEdge(edgeGeometry);
+        BRepBuilderGeometryId coEdgeId = builder.AddCoEdge(loopId, edgeId, false);
+        builder.FinishLoop(loopId);
+        builder.FinishFace(faceId);
+        BRepBuilderOutcome outcome = builder.Finish();
+        bool available = builder.IsResultAvailable();
+        bool removed = builder.RemovedSomeFaces();
+        GeometryObject result = builder.GetResult();
+        Sink(permitted, nurbsGeometry, polyGeometry, lineGeometry, coEdgeId, outcome, available,
+            removed, result);
+
+        // (e) Layer 3: the SAT exporter. Returns bool per the XML docs.
+        var satOptions = new SATExportOptions();
+        bool exported = doc.Export("C:\\folder", "name",
+            new System.Collections.Generic.List<ElementId> { viewId }, satOptions);
+        Sink(exported);
+    }
+
     /// <summary>Consumes probe results so nothing reads as an unused local. Never called.</summary>
     private static void Sink(params object[] values)
     {

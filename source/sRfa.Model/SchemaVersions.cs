@@ -51,4 +51,13 @@ public static class SchemaVersions
     /// The FamilyForge <c>family.json</c> manifest version this library reads.
     /// </summary>
     public const string LegacyForgeManifest = "0.1.0";
+
+    /// <summary>
+    /// The project-capture envelope's schema (<see cref="DocumentCapture"/>,
+    /// docs/PROJECT-CAPTURE-PLAN.md, "Schema"). Versioned independently of <see cref="Current"/>:
+    /// the two documents share a serializer and nothing else, and a family-schema bump says
+    /// nothing about the envelope. A document says which one it is by its top-level <c>kind</c>
+    /// (see <see cref="DocumentKinds"/>); a document with no <c>kind</c> is a family document.
+    /// </summary>
+    public const int DocumentCaptureCurrent = 1;
 }
