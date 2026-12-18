@@ -115,6 +115,7 @@ public class GeometryHasherTests
         blob.Sat = new SatBlob { Format = "acis-sat" };
         blob.Solids[0].Fallback = Triangle();
         blob.Solids[0].BuildOrder = new List<int> { 5, 4, 3, 2, 1, 0 };
+        blob.Solids[0].IsVoid = true;
 
         GeometryHasher.Shape(blob).Should().Be(CubeHash);
     }

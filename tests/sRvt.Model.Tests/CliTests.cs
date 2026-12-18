@@ -223,6 +223,48 @@ public class CliTests
     }
 
     [Fact]
+    public void Validate_checks_the_members_of_a_combination()
+    {
+        var family = SampleFamily.Populated();
+        var combination = family.Elements[1];
+        combination.Members!.AddRange([combination.Members[0], "missing", combination.UniqueId!]);
+        var path = TempFile(CanonicalJson.Serialize(family));
+        try
+        {
+            var (exit, stdout, stderr) = Run("validate", path);
+
+            exit.Should().NotBe(0);
+            (stdout + stderr).Should()
+                .Contain($"element '{combination.UniqueId}' lists member '{combination.Members[0]}' twice.")
+                .And.Contain($"element '{combination.UniqueId}' lists member 'missing', which is not among the elements.")
+                .And.Contain($"element '{combination.UniqueId}' lists itself as a member.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Validate_checks_the_geometry_of_a_family_file()
+    {
+        var family = SampleFamily.Populated();
+        family.Geometry!.Clear();
+        var path = TempFile(CanonicalJson.Serialize(family));
+        try
+        {
+            var (exit, stdout, stderr) = Run("validate", path);
+
+            exit.Should().NotBe(0);
+            (stdout + stderr).Should().Contain($"names shape '{SampleCapture.GeometryHash}', which has no geometry entry.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void A_missing_file_keeps_its_message_and_exit_code()
     {
         var (exit, _, stderr) = Run("show", "no-such-file.json");

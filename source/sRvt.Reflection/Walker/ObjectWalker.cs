@@ -736,15 +736,11 @@ public sealed class ObjectWalker
         Enum e => e.ToString(),
         char c => c.ToString(),
         Guid g => g.ToString("D"),
-        float f => DoubleText(f),
-        double d => DoubleText(d),
+        float f => CanonicalJson.NumberText(f),
+        double d => CanonicalJson.NumberText(d),
         IFormattable f when key.GetType().IsPrimitive || key is decimal => f.ToString(null, CultureInfo.InvariantCulture),
         _ => null
     };
-
-    /// <summary>G17, with -0 folded into 0: net48 prints -0.0 as "0" and net8 as "-0".</summary>
-    private static string DoubleText(double value) =>
-        (value == 0 ? 0.0 : value).ToString("G17", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// The descriptor registrations of one hierarchy level: an <see cref="IMemberConfigurator"/>

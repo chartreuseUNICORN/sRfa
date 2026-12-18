@@ -100,7 +100,16 @@ internal static class SampleFamily
                 Associations =
                 {
                     ["Duct Width"] = "Width"
-                }
+                },
+                Geometry = SampleCapture.Populated().Nodes[SampleCapture.WallId].Geometry
+            },
+            new ElementSnapshot
+            {
+                Category = "Geometry Combination",
+                Name = "GeomCombination",
+                UniqueId = "8a5f0b1c-0000-0000-0000-000000000004-0014a3f5",
+                ElementId = "324771",
+                Members = ["8a5f0b1c-0000-0000-0000-000000000001-0014a3f2"]
             }
         },
 
@@ -149,6 +158,9 @@ internal static class SampleFamily
             }
         },
 
+        // The project sample's, as the two kinds of capture record geometry alike.
+        Geometry = SampleCapture.Populated().Geometry,
+
         Warnings =
         {
             "Connector 2 has no description; named by domain and index."
@@ -178,6 +190,7 @@ internal static class SampleFamily
             ["FamilyReference.NestedFamilies"] = r => r.NestedFamilies.Add(new NestedFamilyRef()),
             ["FamilyReference.SharedParameters"] = r => r.SharedParameters.Add(new SharedParameterRef()),
             ["FamilyReference.SizeTables"] = r => r.SizeTables.Add(new SizeTableSnapshot()),
+            ["FamilyReference.Geometry"] = r => r.Geometry![SampleCapture.GeometryHash].Solids[0].BuildOrder![0] = 99,
             ["FamilyReference.Warnings"] = r => r.Warnings.Add("another warning"),
 
             // ParameterDef
@@ -211,6 +224,8 @@ internal static class SampleFamily
             ["ElementSnapshot.ElementId"] = r => r.Elements[0].ElementId = "998211",
             ["ElementSnapshot.Values"] = r => r.Elements[0].Values["Domain"].AsString = "Piping",
             ["ElementSnapshot.Associations"] = r => r.Elements[0].Associations["Duct Width"] = "Height",
+            ["ElementSnapshot.Members"] = r => r.Elements[1].Members![0] = "different-unique-id",
+            ["ElementSnapshot.Geometry"] = r => r.Elements[0].Geometry!.Shapes[0].PlacementHash = "different",
 
             // DimensionSnapshot
             ["DimensionSnapshot.UniqueId"] = r => r.Dimensions[0].UniqueId = "different-unique-id",

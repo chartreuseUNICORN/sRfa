@@ -453,6 +453,7 @@ public class ObjectBinderTests
 
         Drifting(0.5e-7).Create(record).Value.Should().NotBeNull();
         Drifting(2e-7).Create(record).Problem.Should().Contain("reads back as");
+        Drifting(0.1).Create(record).Problem.Should().Contain("reads back as 1.1000000000000001 instead of 1");
     }
 
     [Fact]

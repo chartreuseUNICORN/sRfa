@@ -79,6 +79,13 @@ public class BRepDef
     /// <summary>One of <see cref="BRepKinds"/>.</summary>
     public string? Kind { get; set; }
 
+    /// <summary>
+    /// True for a solid turned inside out, as Revit gives a void form: its volume is negative, and
+    /// <c>BRepBuilder</c> takes it only as a void. Null (absent from the JSON) for any other. Not
+    /// hashed, because the faces and edges already run the other way.
+    /// </summary>
+    public bool? IsVoid { get; set; }
+
     public List<EdgeDef> Edges { get; set; } = new List<EdgeDef>();
 
     public List<FaceDef> Faces { get; set; } = new List<FaceDef>();
@@ -154,7 +161,7 @@ public class NodeGeometry
 /// <summary>One shape and where it is.</summary>
 public class PlacedShape
 {
-    /// <summary>A <see cref="DocumentCapture.Geometry"/> key.</summary>
+    /// <summary>A <see cref="DocumentCapture.Geometry"/> or <see cref="FamilyReference.Geometry"/> key.</summary>
     public string? Shape { get; set; }
 
     /// <summary>From the shape's coordinates to the model's.</summary>
@@ -172,7 +179,8 @@ public class PlacedShape
     /// </summary>
     /// <remarks>
     /// Here and not on the face, because the blob table is keyed by the shape's hash: elements with
-    /// one shape and different materials share a blob.
+    /// one shape and different materials share a blob. A family capture has no nodes, so there a ref is
+    /// a UniqueId that the file does not resolve.
     /// </remarks>
     public List<string?>? FaceMaterials { get; set; }
 }

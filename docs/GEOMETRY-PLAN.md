@@ -53,7 +53,7 @@ radians.
 |---|---|
 | `PrimitiveDef` | `Type` (runtime type name) and `Members` (name to `ValueNode`), for every curve and every surface. Replaces the typed `CurveDef` and `SurfaceDef` of the first G1 commit. |
 | `EdgeDef`, `CoEdgeDef`, `LoopDef`, `FaceDef` | as in the project plan. A face whose surface cannot be read carries its triangles. |
-| `BRepDef` | `Kind` (`Solid`, `OpenShell`), edges, faces, an optional `BuildOrder`, and an optional `Fallback` mesh |
+| `BRepDef` | `Kind` (`Solid`, `OpenShell`), `IsVoid` for a solid turned inside out, edges, faces, an optional `BuildOrder`, and an optional `Fallback` mesh |
 | `MeshDef` | vertices and triangle indices |
 | `TransformDef` | origin, basis X/Y/Z, scale |
 | `GeometryBlob` | `Summary`, `Solids` (a list, because one type often has several), `Meshes`, `Sat`. `Solids` replaces the `Brep` placeholder, which nothing ever wrote. |
@@ -71,6 +71,7 @@ normalised. The stored numbers keep full precision. `PlacementHash` is the same 
 | different | either | shape changed |
 
 The `Fallback` mesh and the summary are not hashed, because triangulation is not a stable identity.
+Nor is `IsVoid`, because the faces and edges of a void already run the other way.
 
 **Order.** Revit's face and edge order is not a contract. Each face gets a key from its full rounded
 content (surface, then loops with their curves). Faces sort by that key, loops rotate to their
@@ -94,7 +95,8 @@ It is not hashed, so two captures of one shape can store different build orders.
   relative is always reported, as a warning that names the element and both differences. It does not
   decide which form is used, because Revit's own numbers are approximate for solids with curved edges.
   The distance decides: points inside the faces and along the edges of each solid, measured to the
-  nearest face or edge of the other.
+  nearest face or edge of the other. It cannot tell a solid from its inverse, so a rebuild whose volume
+  has the other sign is never used.
 - A `Fallback` mesh is recorded only where it will be used: the B-rep does not build, or it builds
   with another size and is more than 1e-5 ft (3 micrometres) from its original. So a capture never
   claims to be rebuildable when it is not.
@@ -122,6 +124,26 @@ It is not hashed, so two captures of one shape can store different build orders.
   | indented, gzip | 5.7 |
   | without indentation, gzip | 3.9 |
 
+## In the family capture (`sRvt.Capture`)
+
+- Every element in `Elements` is read the same way, with the same reader and options. The shapes are in
+  `FamilyReference.Geometry` and the placements in `ElementSnapshot.Geometry`, as in a project capture.
+  Both are additions: a file without them still reads, and rewrites to the same bytes. No table means
+  that geometry was not read; an empty one, that no element has any.
+- It is the geometry of the family type that is current at capture. A warning names the type.
+- A form is recorded whether or not it is visible. A void is a solid turned inside out: its volume is
+  negative, its `BRepDef` has `IsVoid`, and `BRepBuilder` builds it as a void. Nothing else is built as
+  one, so a solid that does not build cannot come back as its own inverse. From triangles a void comes
+  back as an ordinary solid, with a positive volume, and the rebuild's reason says so.
+- A form that is joined to another, cut by a void, or the void that cuts, has no geometry. Revit gives the
+  result to the `GeomCombination`, which is an element of the capture with the category `Geometry Combination`.
+  Its `members` are the UniqueIds of those forms, so a form listed there is drawn by the combination.
+  A change to one member shows as a shape change of the combination. A warning names a combination that
+  has no geometry itself.
+- Face materials are UniqueIds that nothing in the file resolves, as materials are not captured.
+- The comparer adds the rows `Geometry Shape` and `Geometry Placement` to a matched element, by the same
+  rules as for a project. They do not cover a change of face material only.
+
 ## Rebuilding (`sRvt.Geometry`)
 
 - `BRepDef` to a solid through `BRepBuilder`. If it has a `Fallback` mesh, that is used instead,
@@ -142,7 +164,10 @@ It is not hashed, so two captures of one shape can store different build orders.
   _Done 2026-12-18. `GeometryCaptureCheckCommand` passes on Snowdon Towers HVAC: 2,737 elements, 769 distinct
   shapes, 124.7 MB as written (4.5 MB zipped), about 84 s a capture._
 - **G4.** Family form solids in `FamilyReference`, in the same `GeometryBlob` shape. This changes
-  what a family capture contains, so the golden is recaptured on purpose, in its own change.
+  what a family capture contains, so the golden is recaptured on purpose.
+  _Done 2026-12-18. The golden family: 6 solids, all rebuilt exactly; 570 kB instead of 196 (24 kB
+  instead of 14 zipped), about 0.17 s a capture instead of 0.05.
+  Geometry combinations were added the same day, as their members have no shape of their own._
 
 ## Bounds
 

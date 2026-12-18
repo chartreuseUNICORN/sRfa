@@ -190,6 +190,8 @@ public sealed class GeometryRebuilder
             : null);
         if (triangles is null)
             return Failed(reason + " There are no triangles to fall back on.");
+        if (brep.IsVoid == true)
+            reason += " It is a void, which triangles give as an ordinary solid.";
 
         var mesh = Attempt(() => FromTriangles(triangles, brep.Kind == BRepKinds.Solid, faceMaterials, reason));
         return mesh.Route == RebuildRoute.Failed ? Failed(reason + " " + mesh.Reason) : mesh;
@@ -204,7 +206,9 @@ public sealed class GeometryRebuilder
         if (brep.Kind is not (BRepKinds.Solid or BRepKinds.OpenShell))
             return Failed($"'{brep.Kind}' is not a kind of B-rep.");
 
-        using var builder = new BRepBuilder(brep.Kind == BRepKinds.Solid ? BRepType.Solid : BRepType.OpenShell);
+        // The builder takes a solid turned inside out only as a void.
+        using var builder = new BRepBuilder(brep.Kind == BRepKinds.OpenShell ? BRepType.OpenShell
+            : brep.IsVoid == true ? BRepType.Void : BRepType.Solid);
         // Family content has edges below Revit's short-curve tolerance. Must come before any geometry.
         builder.SetAllowShortEdges();
 
@@ -271,9 +275,14 @@ public sealed class GeometryRebuilder
         var outcome = builder.Finish();
         GC.KeepAlive(given);
         GC.KeepAlive(edges);
-        return outcome == BRepBuilderOutcome.Success && builder.IsResultAvailable()
-            ? new RebuiltShape(RebuildRoute.Exact, null, new[] { builder.GetResult() }, converted, doubts.Count == 0 ? null : string.Join("; ", doubts.Take(3)))
-            : Failed($"BRepBuilder finished with {outcome}.");
+        if (outcome != BRepBuilderOutcome.Success || !builder.IsResultAvailable())
+            return Failed($"BRepBuilder finished with {outcome}.");
+
+        // The type asked for does not settle which side is the inside, so the result is checked.
+        var result = builder.GetResult();
+        return RebuildCheck.IsInsideOut(brep, Held.Call(result, s => s.Volume))
+            ? Failed("It comes out inside out.")
+            : new RebuiltShape(RebuildRoute.Exact, null, new[] { result }, converted, doubts.Count == 0 ? null : string.Join("; ", doubts.Take(3)));
     }
 
     /// <param name="recorded">The surface to recreate.</param>

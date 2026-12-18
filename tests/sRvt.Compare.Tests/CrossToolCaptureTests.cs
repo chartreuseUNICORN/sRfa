@@ -125,7 +125,7 @@ public class CrossToolCaptureTests
         capture.Warnings.Should().Contain(
             w => w.Contains("geometry forms are recorded by identity, subcategory"));
         capture.Warnings.Should().Contain(
-            w => w.Contains("filled regions are recorded by identity, type and boundary counts"));
+            w => w.Contains("filled regions are recorded by identity, type, boundary counts and resulting geometry"));
     }
 
     /// <summary>

@@ -27,13 +27,14 @@
         <Compile Include="..\sRvt.Model.Tests\Geometry\*.cs" Link="Linked\Geometry\%(Filename)%(Extension)" />
     </ItemGroup>
 
-    <!-- HermiteConversionTests, RuledConversionTests, RebuildCheckTests, ReadDifferenceTests: the Revit-free part of
+    <!-- GeometryTableTests, HermiteConversionTests, RuledConversionTests, RebuildCheckTests, ReadDifferenceTests: the Revit-free part of
          sRvt.Geometry, which no headless project can reference either. Boundary.cs,
          SolidDistance.cs and FaceMaterials.cs compile against RevitStubs.cs. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Geometry\HermiteConversion.cs" Link="Linked\HermiteConversion.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\RuledConversion.cs" Link="Linked\RuledConversion.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\RebuildCheck.cs" Link="Linked\RebuildCheck.cs" />
+        <Compile Include="..\..\source\sRvt.Geometry\GeometryTable.cs" Link="Linked\GeometryTable.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\ReadProblems.cs" Link="Linked\ReadProblems.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\ReadDifference.cs" Link="Linked\ReadDifference.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\Boundary.cs" Link="Linked\Boundary.cs" />

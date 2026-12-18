@@ -88,7 +88,7 @@ public class GeometryTallyTests
     [Fact]
     public void Failed_elements_and_geometry_reported_missing_are_faults()
     {
-        Tally(Capture(null), Revit(), $"node x: geometry: {GeometryNodes.Failed}E.", $"geometry: an element whose UniqueId cannot be read: {GeometryNodes.Failed}E.")
+        Tally(Capture(null), Revit(), $"node x: geometry: {GeometryTable.Failed}E.", $"geometry: an element whose UniqueId cannot be read: {GeometryTable.Failed}E.")
             .Failed.Should().HaveCount(2);
         Tally(Capture(null), Revit(), $"node x: geometry: A Solid {ReadProblems.Missing}: E", $"node x: geometry: {ReadProblems.NoTriangles}: E")
             .Absent.Should().HaveCount(2);

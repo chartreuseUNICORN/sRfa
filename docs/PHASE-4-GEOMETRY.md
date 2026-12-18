@@ -5,7 +5,9 @@ _Companion to [CAPTURE-PLAN.md](CAPTURE-PLAN.md), which ranks the facets, and
 file is the plan for the phase those two identified as the keystone._
 
 **Status: planned, not started, not approved.** Phases 1–3 shipped at `e1573fd` (packages 0.4.0).
-Nothing below has been written.
+Nothing below has been written. The resulting solids of forms are captured by another plan,
+[GEOMETRY-PLAN.md](GEOMETRY-PLAN.md), G4, and so are geometry combinations, with their members and the
+shape that results. This plan is about the sketches behind the forms.
 
 ## What the reference sweep changed before a line was planned
 
@@ -94,7 +96,7 @@ Every row verified against `references/2024/`. "Probed" means a compiling call e
 | Extrusion | 74.8% | **reproducible** | every `NewExtrusion` argument has a reader; cleanest of the set |
 | Sweep | 38.8% | **reproducible** | probed; residual loss below |
 | Symbolic curve | 32.5% | **reproducible** | `CurveElement.GeometryCurve` + `.SketchPlane`, probed |
-| Geometry combination | 51.0% | **reproducible**, reference-only | `CombineElements`; not probed |
+| Geometry combination | 51.0% | **reproducible**, reference-only | `CombineElements`, run in Revit 2024; members captured |
 | Blend | 12.5% | **reproducible** | `Top`/`BottomProfile` read directly as `CurveArray` |
 | Flip control | 12.9% | **reproducible** | `Control.Origin`/`.Shape`/`.View` cover all three `NewControl` args |
 | Revolution | 8.7% | **reproducible** | `Axis`, `StartAngle`, `EndAngle`, `Sketch` — complete |
@@ -236,7 +238,7 @@ creation signature has a non-null captured value. That is the phase's real DONE 
 ### Step 4b — paths, combinations, and the rest
 
 Sweeps and swept blends (discriminate `ProfileSketch` vs `ProfileSymbol` to pick the
-`SweepProfileDef` kind), geometry combinations as a member list, openings, symbolic curves, flip
+`SweepProfileDef` kind), geometry combinations as a member list (done, with G4), openings, symbolic curves, flip
 controls. Massing forms captured by identity only, with the coverage warning saying outright that a
 `Form` listed cannot be rebuilt.
 **Verify:** argument-coverage test extended; coverage warnings updated to name what is read and
