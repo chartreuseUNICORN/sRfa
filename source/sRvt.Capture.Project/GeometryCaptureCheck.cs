@@ -21,6 +21,7 @@ public sealed class GeometryCaptureCheck
     private readonly Document _document;
     private readonly StringBuilder _details = new();
     private readonly List<string> _failures = new();
+    private string _counts = "";
 
     private GeometryCaptureCheck(Document document)
     {
@@ -39,7 +40,7 @@ public sealed class GeometryCaptureCheck
         var check = new GeometryCaptureCheck(document);
         var watch = Stopwatch.StartNew();
         check.Execute(outputDirectory, instance);
-        var verdict = check._failures.Count == 0 ? "PASS" : "FAIL: " + string.Join(" | ", check._failures);
+        var verdict = (check._failures.Count == 0 ? "PASS: " : "FAIL: " + string.Join(" | ", check._failures) + ". Counts: ") + check._counts;
         return "GEOMETRY IN THE PROJECT CAPTURE" + Environment.NewLine
             + verdict + Environment.NewLine
             + "document: " + document.Title + " (Revit " + document.Application.VersionNumber + "), "
@@ -73,40 +74,34 @@ public sealed class GeometryCaptureCheck
 
     // ---------------------------------------------------------------- behaviours 1, 2 and 4
 
-    /// <summary>Asks Revit itself which elements have geometry, without the reader.</summary>
+    /// <summary>Compares each element with what Revit itself returns, without the reader.</summary>
     private void CheckElements(DocumentCapture capture)
     {
-        int with = 0, reported = 0;
-        List<string> missing = new(), extra = new(), wrongType = new();
+        var tally = new GeometryTally(capture);
+        List<string> unreadable = new(), wrongType = new();
         var classes = new SortedDictionary<string, int>(StringComparer.Ordinal);
         using var collector = new FilteredElementCollector(_document).WhereElementIsNotElementType();
         foreach (var element in collector)
         {
-            var key = element.UniqueId;
-            capture.Nodes.TryGetValue(key, out var node);
-            if (!HasGeometry(element))
-            {
-                if (node?.Geometry is not null)
-                    extra.Add(key);
-                continue;
-            }
-
-            with++;
-            if (node?.Geometry is null)
-            {
-                if (capture.Warnings.Exists(w => w.StartsWith("node " + key + ": geometry:", StringComparison.Ordinal)))
-                    reported++;
-                else
-                    missing.Add(element.GetType().Name + " " + key);
-                continue;
-            }
-
             var name = element.GetType().Name;
-            classes[name] = classes.TryGetValue(name, out var n) ? n + 1 : 1;
+            string key;
+            try
+            {
+                key = element.UniqueId;
+            }
+            catch (Exception exception)
+            {
+                unreadable.Add(name + ": " + exception.GetType().Name);
+                continue;
+            }
 
+            if (!tally.Add(key, name, Count(element)))
+                continue;
+
+            classes[name] = classes.TryGetValue(name, out var n) ? n + 1 : 1;
             var type = _document.GetElement(element.GetTypeId());
             ValueNode? recorded = null;
-            node.Members?.TryGetValue(nameof(Element.GetTypeId), out recorded);
+            capture.Nodes[key].Members?.TryGetValue(nameof(Element.GetTypeId), out recorded);
             var right = type is null
                 ? recorded?.Kind == ValueKinds.Null
                 : recorded?.Kind == ValueKinds.Ref && recorded.Ref == type.UniqueId && capture.Nodes.ContainsKey(type.UniqueId);
@@ -114,42 +109,101 @@ public sealed class GeometryCaptureCheck
                 wrongType.Add(name + " " + key);
         }
 
-        Line($"elements with geometry: {with}, of them {reported} without a node but named in a warning");
+        _counts = tally.Counts();
+        Line(_counts);
+        Line("captured, by class:");
         foreach (var pair in classes)
             Line($"  {pair.Key}: {pair.Value}");
-        Expect(with > 0, "the document has elements with geometry");
-        Expect(missing.Count == 0, "every element with geometry has it in the capture or is named in a warning", Some(missing));
-        Expect(extra.Count == 0, "no other element has geometry in the capture", Some(extra));
+        Line($"only reported: {tally.OnlyReported.Count}");
+        foreach (var element in tally.OnlyReported)
+            Line("  " + element);
+
+        Expect(classes.Count > 0, "the document has elements with geometry");
+        Expect(unreadable.Count == 0, "every element has a UniqueId", Some(unreadable));
+        Expect(tally.Failed.Count == 0, "no element failed", Some(tally.Failed));
+        Expect(tally.Absent.Count == 0, "no geometry is reported missing", Some(tally.Absent));
+        Expect(tally.OnlyReported.Count == 0, "no element with geometry is only named in a warning", "listed above");
+        Expect(tally.Unreported.Count == 0, "no element with geometry is left out without a warning", Some(tally.Unreported));
+        Expect(tally.Extra.Count == 0, "no other element has geometry in the capture", Some(tally.Extra));
+        Expect(tally.OtherCounts.Count == 0, "each has the solids, meshes and curves that Revit returns", Some(tally.OtherCounts));
+        Expect(tally.OtherMaterials.Count == 0, "each has the face materials that Revit shows", Some(tally.OtherMaterials));
         Expect(wrongType.Count == 0, "each of them refers to its type, and the type is in the capture", Some(wrongType));
 
         var warnings = capture.Warnings.Where(w => w.Contains(": geometry: ")).ToList();
         Line($"geometry warnings that name an element: {warnings.Count}");
-        foreach (var warning in warnings.Take(5))
-            Line("  " + warning);
+        foreach (var kind in warnings.GroupBy(w => w.Substring(w.IndexOf(": geometry: ", StringComparison.Ordinal) + 12)).OrderByDescending(g => g.Count()).Take(20))
+            Line($"  {kind.Count()} x {kind.Key}");
         foreach (var summary in capture.Warnings.Where(w => w.StartsWith("geometry: ", StringComparison.Ordinal)))
             Line(summary);
     }
 
-    private static bool HasGeometry(Element element)
+    private RevitGeometry Count(Element element)
     {
+        var found = new RevitGeometry();
         using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
         try
         {
-            return element.get_Geometry(options) is { } geometry && Any(geometry);
+            if (element.get_Geometry(options) is { } geometry)
+                Count(geometry, ours: true, found);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             // The capture has to say something about this element.
-            return true;
+            found.Failure = exception.GetType().Name;
         }
 
-        static bool Any(GeometryElement container) => container.Any(o => o switch
+        return found;
+    }
+
+    private void Count(GeometryElement container, bool ours, RevitGeometry found)
+    {
+        foreach (var item in container)
         {
-            null => false,
-            GeometryInstance instance => instance.GetSymbolGeometry() is { } symbol && Any(symbol),
-            Solid solid => solid.Faces.Size > 0,
-            _ => true
-        });
+            switch (item)
+            {
+                case null:
+                    break;
+                case GeometryInstance instance:
+                    if (instance.GetSymbolGeometry() is { } symbol)
+                        Count(symbol, ours && IsOurs(instance), found);
+                    break;
+                case Solid solid:
+                    if (solid.Faces.Size == 0)
+                        break;
+                    found.Solids++;
+                    foreach (Face face in solid.Faces)
+                        AddMaterial(face.MaterialElementId, ours, found);
+                    break;
+                case Mesh mesh:
+                    found.Meshes++;
+                    AddMaterial(mesh.MaterialElementId, ours, found);
+                    break;
+                default:
+                    found.Curves++;
+                    break;
+            }
+        }
+    }
+
+    private void AddMaterial(ElementId id, bool ours, RevitGeometry found)
+    {
+        var none = id is null || id == ElementId.InvalidElementId;
+        if (!none && !ours)
+            found.OthersMaterials++;
+        found.Materials.Add(none || !ours ? null : _document.GetElement(id)?.UniqueId);
+    }
+
+    /// <summary>Whether the ids in an instance's geometry are this document's. Those behind a link are the linked document's.</summary>
+    private bool IsOurs(GeometryInstance instance)
+    {
+#if REVIT2023_OR_GREATER
+        var owner = instance.GetDocument();
+        var symbol = owner?.GetElement(instance.GetSymbolGeometryId().SymbolId);
+#else
+        var symbol = instance.Symbol;
+        var owner = symbol?.Document;
+#endif
+        return symbol is not null && _document.Equals(owner) && !symbol.IsExternalFileReference() && !symbol.RefersToExternalResourceReferences();
     }
 
     // ---------------------------------------------------------------- behaviour 3
@@ -197,29 +251,37 @@ public sealed class GeometryCaptureCheck
     private void CheckMove(DocumentCapture before, ScopeManifest manifest, string? chosen)
     {
         const string What = "moving one instance changes only its placement";
-        var instance = chosen is null ? Candidate(before) : _document.GetElement(chosen) as FamilyInstance;
-        if (instance is null)
-        {
-            Expect(false, What, chosen is null
-                ? "no instance was found that nothing depends on; select one and run again"
-                : "the chosen element is not a family instance");
-            return;
-        }
-
-        var key = instance.UniqueId;
-        Line($"moved: {instance.Name} {key}");
-        if (!before.Nodes.TryGetValue(key, out var old) || old.Geometry is null)
-        {
-            Expect(false, What, "the instance has no geometry in the capture");
-            return;
-        }
-
+        string key;
+        Node old;
         DocumentCapture after;
         using (var transaction = new Transaction(_document, "sRvt geometry check, rolled back"))
         {
             transaction.Start();
             try
             {
+                var instance = chosen is null ? Candidate(before) : _document.GetElement(chosen) as FamilyInstance;
+                if (instance is null && chosen is null && (instance = FreeCopy()) is not null)
+                {
+                    Line("nothing in the model stands alone, so a copy of an instance is moved");
+                    before = Capture(before, manifest);
+                }
+
+                if (instance is null)
+                {
+                    Expect(false, What, chosen is null
+                        ? "no instance was found that nothing depends on, and none could be copied; select one and run again"
+                        : "the chosen element is not a family instance");
+                    return;
+                }
+
+                key = instance.UniqueId;
+                Line($"moved: {instance.Name} {key}");
+                if (!before.Nodes.TryGetValue(key, out old!) || old.Geometry is null)
+                {
+                    Expect(false, What, "the instance has no geometry in the capture");
+                    return;
+                }
+
                 ElementTransformUtils.MoveElement(_document, instance.Id, new XYZ(Foot, Foot / 2, 0));
                 _document.Regenerate();
                 after = Capture(before, manifest);
@@ -234,6 +296,8 @@ public sealed class GeometryCaptureCheck
         var shapes = CaptureDifference.Shapes(before, after);
         Expect(changed.Count == 1 && changed[0] == key, "only the moved instance's node differs", $"{changed.Count} differ: {Some(changed)}");
         Expect(shapes.Count == 0, "no shape differs", Some(shapes));
+        var warnings = CaptureDifference.Warnings(before, after);
+        Expect(warnings.Count == 0, "no warning differs", Some(warnings));
         var besides = after.Nodes.TryGetValue(key, out var moved) ? CaptureDifference.BesidesPlacement(old, moved) : "its node is gone";
         Expect(besides is null, What, besides);
     }
@@ -246,6 +310,34 @@ public sealed class GeometryCaptureCheck
             .Where(i => capture.Nodes.TryGetValue(i.UniqueId, out var node) && node.Geometry is not null)
             .OrderBy(i => i.UniqueId, StringComparer.Ordinal)
             .FirstOrDefault(StandsAlone);
+    }
+
+    /// <summary>
+    /// A copy that stands alone, as it has none of its original's connections. It exists only in the
+    /// caller's transaction.
+    /// </summary>
+    private FamilyInstance? FreeCopy()
+    {
+        using var collector = new FilteredElementCollector(_document).OfClass(typeof(FamilyInstance));
+        foreach (var original in collector.Cast<FamilyInstance>()
+                     .Where(i => i.Location is LocationPoint && Count(i).Any)
+                     .OrderBy(i => i.UniqueId, StringComparer.Ordinal).Take(20).ToList())
+        {
+            try
+            {
+                var copies = ElementTransformUtils.CopyElement(_document, original.Id, new XYZ(0, 0, 100 * Foot));
+                _document.Regenerate();
+                if (copies.Count == 1 && _document.GetElement(copies.First()) is FamilyInstance copy && StandsAlone(copy))
+                    return copy;
+                _document.Delete(copies);
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                // Not every instance can be copied; the next may be.
+            }
+        }
+
+        return null;
     }
 
     private static bool StandsAlone(FamilyInstance instance) =>

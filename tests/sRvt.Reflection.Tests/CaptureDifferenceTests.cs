@@ -94,4 +94,14 @@ public class CaptureDifferenceTests
         size.IndentedZipped.Should().BeInRange(1, size.Indented - 1);
         size.CompactZipped.Should().BeInRange(1, size.Compact - 1);
     }
+
+    [Fact]
+    public void Warnings_that_only_one_capture_has_are_given_with_repeats()
+    {
+        var before = new DocumentCapture { Warnings = { "a", "b", "b" } };
+        var after = new DocumentCapture { Warnings = { "b", "c", "a" } };
+
+        CaptureDifference.Warnings(before, after).Should().Equal("b", "c");
+        CaptureDifference.Warnings(before, before).Should().BeEmpty();
+    }
 }

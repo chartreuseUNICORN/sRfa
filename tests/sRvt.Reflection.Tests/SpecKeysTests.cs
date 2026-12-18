@@ -66,4 +66,32 @@ public class SpecKeysTests
         DocumentCaptureComparer.Instance.Equals(older, newer).Should().BeFalse();
         CaptureDifference.Nodes(older, newer).Should().Equal("Document:Units");
     }
+
+    /// <summary>Equal ids are one spec. Keeping each of them would give a key twice, which a map cannot hold.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void One_spec_listed_more_than_once_is_kept_once_and_reported_as_such(int times)
+    {
+        var problems = new List<string>();
+
+        Assign(problems, Enumerable.Repeat("a:power-2.0.1", times).ToArray())
+            .Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, string>("a:power", "a:power-2.0.1"));
+
+        problems.Should().ContainSingle().Which.Should().Be($"spec 'a:power-2.0.1' is listed {times} times; it is kept once.");
+    }
+
+    [Fact]
+    public void Keys_are_unique_whatever_the_ids()
+    {
+        var ids = new[]
+        {
+            "a:p", "a:p-1.0.0", "a:p-1.0.0", "a:p-0.9.0", "a:p-1.0.0-2.0.0", "a:p-1.0.0-2.0.1", "b:p-1.0.0", "a:p-1.0.0"
+        };
+
+        var keyed = Assign(new List<string>(), ids);
+
+        keyed.Select(k => k.Key).Should().OnlyHaveUniqueItems();
+        keyed.Select(k => k.Value).Should().BeEquivalentTo(ids.Distinct());
+    }
 }

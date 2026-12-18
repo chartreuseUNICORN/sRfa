@@ -285,9 +285,9 @@ public static class ProjectCapture
         using var collector = new FilteredElementCollector(context.Document).WhereElementIsNotElementType();
         foreach (var element in collector)
         {
-            var key = element.UniqueId;
-            if (geometry.Add(key, () => ReadGeometry(reader, element, context), () => GeometryNode(element, context)))
-                areas[key] = GeometryArea;
+            string? key = null;
+            if (geometry.Add(() => key = element.UniqueId, () => ReadGeometry(reader, element, context), () => GeometryNode(element, context)))
+                areas[key!] = GeometryArea;
         }
 
         warnings.Add(geometry.Summary());

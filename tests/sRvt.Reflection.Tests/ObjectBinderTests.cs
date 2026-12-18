@@ -368,6 +368,62 @@ public class ObjectBinderTests
         Binder().Create(record).Problem.Should().Contain("ArgumentException: The radius must be positive");
     }
 
+    /// <summary>A capture stores the text. A message is in the language of Revit's interface and can carry ids.</summary>
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("de-DE")]
+    public void Without_messages_a_problem_gives_the_type_of_an_exception_and_our_own_text(string culture)
+    {
+        var old = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
+        try
+        {
+            ObjectBinder Silent() => new(new BinderOptions(Walker.Walk, name => typeof(ObjectBinderTests).Assembly.GetType(name))
+            {
+                Catalog = Catalog(), ExceptionMessages = false
+            });
+            var record = Record(Round.Make(new Vec(1, 2), 3, 0.25, 1.5));
+
+            record.Members!["Radius"] = ValueNode.FromDouble(-1);
+            Silent().Create(record).Problem.Should().Contain("): ArgumentException").And.NotContain("must be positive");
+
+            record.Members["Radius"] = ValueNode.FromDouble(1.5);
+            record.Members["Extra"] = ValueNode.FromDouble(2.5);
+            Silent().Create(record).Problem.Should().Contain("Extra is missing when read back");
+
+            record.Members["Radius"] = new ValueNode { Kind = ValueKinds.Double };
+            Silent().Create(record).Problem.Should().Contain("a recorded double cannot become a Double", "that is our own text");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = old;
+        }
+    }
+
+    /// <summary>Numbers in a problem text have to be the same whatever the language of the computer.</summary>
+    [Fact]
+    public void Numbers_in_a_problem_are_written_the_same_in_every_language()
+    {
+        string Problem(string culture)
+        {
+            var old = System.Globalization.CultureInfo.CurrentCulture;
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
+            try
+            {
+                var record = Record(Bounded(Ray.Through(new Vec(1, 1), new Vec(0, 1)), 0, 1));
+                return new ObjectBinder(new BinderOptions(
+                    value => value is Vec vec ? Record(new Vec(vec.X + 0.25, vec.Y)) : Walker.Walk(value),
+                    name => typeof(ObjectBinderTests).Assembly.GetType(name)) { Catalog = Catalog() }).Create(record).Problem!;
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = old;
+            }
+        }
+
+        Problem("de-DE").Should().Be(Problem("en-US")).And.Contain("1.25");
+    }
+
     [Fact]
     public void A_malformed_value_is_reported_not_thrown()
     {

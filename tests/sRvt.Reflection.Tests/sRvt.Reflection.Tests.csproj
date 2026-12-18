@@ -33,15 +33,17 @@
         <Compile Include="..\..\source\sRvt.Geometry\HermiteConversion.cs" Link="Linked\HermiteConversion.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\RuledConversion.cs" Link="Linked\RuledConversion.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\RebuildCheck.cs" Link="Linked\RebuildCheck.cs" />
+        <Compile Include="..\..\source\sRvt.Geometry\ReadProblems.cs" Link="Linked\ReadProblems.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\ReadDifference.cs" Link="Linked\ReadDifference.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\SolidDistance.cs" Link="Linked\SolidDistance.cs" />
     </ItemGroup>
 
-    <!-- SpecKeysTests, GeometryNodesTests, CaptureDifferenceTests: the Revit-free part of the project
+    <!-- SpecKeysTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests: the Revit-free part of the project
          capture, linked for the same reason as the manifest below. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Capture.Project\SpecKeys.cs" Link="Linked\SpecKeys.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryNodes.cs" Link="Linked\GeometryNodes.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\GeometryTally.cs" Link="Linked\GeometryTally.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureDifference.cs" Link="Linked\CaptureDifference.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureSize.cs" Link="Linked\CaptureSize.cs" />
     </ItemGroup>

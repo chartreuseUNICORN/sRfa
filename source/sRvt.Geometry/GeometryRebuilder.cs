@@ -79,15 +79,18 @@ public sealed class RebuiltGeometry
 public sealed class GeometryRebuilder
 {
     private readonly PrimitiveCodec _codec;
+    private readonly bool _exceptionMessages;
 
     /// <summary>One can rebuild any number of shapes. What it makes of one does not depend on the others.</summary>
-    public GeometryRebuilder() : this(new PrimitiveCodec())
+    public GeometryRebuilder() : this(exceptionMessages: true)
     {
     }
 
-    internal GeometryRebuilder(PrimitiveCodec codec)
+    /// <param name="exceptionMessages">See <see cref="GeometryReadOptions.ExceptionMessages"/>.</param>
+    internal GeometryRebuilder(bool exceptionMessages)
     {
-        _codec = codec;
+        _codec = new PrimitiveCodec(exceptionMessages);
+        _exceptionMessages = exceptionMessages;
     }
 
     /// <summary>
@@ -403,7 +406,7 @@ public sealed class GeometryRebuilder
         _ => GeometryCatalog.Points(item) is { } form ? form.Place(item, transform) : throw new NotSupportedException($"A {item.GetType().Name} cannot be placed.")
     };
 
-    private static RebuiltShape Attempt(Func<RebuiltShape> build)
+    private RebuiltShape Attempt(Func<RebuiltShape> build)
     {
         try
         {
@@ -411,7 +414,7 @@ public sealed class GeometryRebuilder
         }
         catch (Exception exception)
         {
-            return Failed(GeometryReader.Describe(exception));
+            return Failed(ExceptionText.Describe(exception, _exceptionMessages));
         }
     }
 

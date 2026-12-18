@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -16,24 +17,32 @@ namespace sRvt.Capture.Project;
 /// </remarks>
 internal static class SpecKeys
 {
-    private static readonly Regex Version = new(@"-[0-9]+\.[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant);
+    private static readonly Regex Version = new(@"(-[0-9]+\.[0-9]+\.[0-9]+)+\z", RegexOptions.CultureInvariant);
 
     /// <summary>The id without a trailing <c>-major.minor.patch</c>.</summary>
     public static string WithoutVersion(string typeId) => Version.Replace(typeId, "");
 
     /// <summary>
     /// Each spec with its key. Where several differ only in version, the one whose id sorts first has
-    /// the key and the others keep their whole id, so that none is lost.
+    /// the key and the others keep their whole id, so that none is lost. One that is listed again under
+    /// the same id is the same spec, and is dropped.
     /// </summary>
     /// <param name="specs">In any order; it does not affect which key a spec gets.</param>
     /// <param name="typeId">The spec's whole id.</param>
-    /// <param name="problems">Receives one text per key that several specs share.</param>
+    /// <param name="problems">Receives one text per key that several specs share, and one per spec listed more than once.</param>
     public static List<KeyValuePair<string, T>> Assign<T>(IEnumerable<T> specs, Func<T, string> typeId, ICollection<string> problems)
     {
         var keyed = new List<KeyValuePair<string, T>>();
         foreach (var group in specs.GroupBy(s => WithoutVersion(typeId(s)), StringComparer.Ordinal))
         {
-            var ordered = group.OrderBy(typeId, StringComparer.Ordinal).ToList();
+            var ordered = new List<T>();
+            foreach (var same in group.GroupBy(typeId, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                ordered.Add(same.First());
+                if (same.Count() is > 1 and var count)
+                    problems.Add($"spec '{same.Key}' is listed {count.ToString(CultureInfo.InvariantCulture)} times; it is kept once.");
+            }
+
             keyed.Add(new KeyValuePair<string, T>(group.Key, ordered[0]));
             if (ordered.Count == 1)
                 continue;

@@ -678,15 +678,9 @@ public sealed class ObjectBinder
 
     private static BindingResult Failure(string problem) => new(null, null, problem);
 
-    private static string Describe(Exception exception)
-    {
-        while (exception is TargetInvocationException { InnerException: { } inner })
-            exception = inner;
+    private string Describe(Exception exception) =>
+        ExceptionText.Unwrap(exception) is BindingException own ? own.Message.TrimEnd('.', ' ') : ExceptionText.Describe(exception, _options.ExceptionMessages);
 
-        // On one line: net48 adds "Parameter name: x" on a line of its own.
-        var message = exception.Message.Replace("\r", "").Replace('\n', ' ').TrimEnd('.', ' ');
-        return exception is BindingException ? message : $"{exception.GetType().Name}: {message}";
-    }
-
+    /// <summary>Its message is this class's own text, so it is always given.</summary>
     private sealed class BindingException(string message) : Exception(message);
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Reflection.Binding;
 
 namespace sRvt.Geometry;
 
@@ -118,7 +119,7 @@ public static class GeometryImporter
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException exception)
             {
-                result.Problems.Add("Revit refused a solid as a free-form element: " + GeometryReader.Describe(exception));
+                result.Problems.Add("Revit refused a solid as a free-form element: " + ExceptionText.Describe(exception, message: true));
             }
         }
 

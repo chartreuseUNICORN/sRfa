@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Reflection.Binding;
 using sRvt.Serialization;
 
 namespace sRvt.Geometry;
@@ -31,6 +32,12 @@ public sealed class GeometryReadOptions
     /// many decimals, in feet (and square and cubic feet).
     /// </summary>
     public int SummaryDecimals { get; set; } = 6;
+
+    /// <summary>
+    /// Whether <see cref="ElementGeometry.Problems"/> give the messages of exceptions, for a person to
+    /// read. Off, they give the type alone, so that they can be stored: see <see cref="ExceptionText.Describe"/>.
+    /// </summary>
+    public bool ExceptionMessages { get; set; }
 }
 
 /// <summary>What <see cref="GeometryReader.Read(Element)"/> found.</summary>
@@ -67,8 +74,8 @@ public sealed class GeometryReader
     private const double MeetingTolerance = 1e-6;
 
     private readonly GeometryReadOptions _options;
-    private readonly PrimitiveCodec _codec = new();
-    private readonly GeometryRebuilder _tester = new();
+    private readonly PrimitiveCodec _codec;
+    private readonly GeometryRebuilder _tester;
     private readonly Dictionary<string, (GeometryBlob Blob, List<string> Problems, List<SolidTest> Tests)> _tested = new(StringComparer.Ordinal);
 
     /// <summary>The records of <see cref="_tested"/> before their tests, kept only for <see cref="Reused"/>.</summary>
@@ -84,6 +91,8 @@ public sealed class GeometryReader
     public GeometryReader(GeometryReadOptions? options = null)
     {
         _options = options ?? new GeometryReadOptions();
+        _codec = new PrimitiveCodec(_options.ExceptionMessages);
+        _tester = new GeometryRebuilder(_options.ExceptionMessages);
     }
 
     // ---------------------------------------------------------------- elements
@@ -144,7 +153,7 @@ public sealed class GeometryReader
         }
         catch (Exception exception)
         {
-            result.Problems.Add("The geometry could not be read: " + Describe(exception));
+            result.Problems.Add($"The geometry {ReadProblems.Missing}: " + Describe(exception));
         }
 
         GC.KeepAlive(alive);
@@ -155,9 +164,8 @@ public sealed class GeometryReader
         // name whichever element has that id here, and the other document's ref would name nothing.
         string? LeaveOut(ElementId id)
         {
-            const string problem = "The materials of geometry that is not known to belong to this document are left out.";
-            if (!result.Problems.Contains(problem))
-                result.Problems.Add(problem);
+            if (!result.Problems.Contains(ReadProblems.OthersMaterials))
+                result.Problems.Add(ReadProblems.OthersMaterials);
             return null;
         }
     }
@@ -189,7 +197,7 @@ public sealed class GeometryReader
     /// Receives every container and instance on the way, also those without objects of their own. What
     /// Revit hands out may depend on what it came from, so the caller keeps them until it is done.
     /// </param>
-    private static List<(GeometryElement Container, Transform Transform, bool Ours)> Parts(
+    private List<(GeometryElement Container, Transform Transform, bool Ours)> Parts(
         GeometryElement root, Document? document, ICollection<string> problems, List<GeometryObject> alive)
     {
         var parts = new List<(GeometryElement, Transform, bool)>();
@@ -213,7 +221,7 @@ public sealed class GeometryReader
                 }
                 catch (Exception exception)
                 {
-                    problems.Add("A geometry instance could not be read and is missing: " + Describe(exception));
+                    problems.Add($"A geometry instance {ReadProblems.Missing}: " + Describe(exception));
                 }
             }
         }
@@ -280,7 +288,7 @@ public sealed class GeometryReader
             }
             catch (Exception exception)
             {
-                problems.Add($"A {item.GetType().Name} could not be read and is missing: {Describe(exception)}");
+                problems.Add($"A {item.GetType().Name} {ReadProblems.Missing}: {Describe(exception)}");
             }
         }
 
@@ -379,7 +387,7 @@ public sealed class GeometryReader
             }
             catch (Exception exception)
             {
-                problems.Add("Nor could it be triangulated: " + Describe(exception));
+                problems.Add(ReadProblems.NoTriangles + ": " + Describe(exception));
             }
         }
     }
@@ -500,11 +508,23 @@ public sealed class GeometryReader
         if (edge is null)
         {
             known.Add(edge = new EdgeUse { Id = brep.Edges.Count, FirstReversed = reversed });
-            brep.Edges.Add(new EdgeDef { Id = edge.Id, Curve = _codec.Read(curve) });
+            brep.Edges.Add(new EdgeDef { Id = edge.Id, Curve = ReadEdge(curve) });
         }
 
         edge.Count++;
         return new CoEdgeDef { EdgeId = edge.Id, Reversed = reversed };
+    }
+
+    /// <summary>
+    /// An edge's curve. One whose members do not recreate it gets its points as well: without them the
+    /// record, and so the key, would be equal for different curves.
+    /// </summary>
+    private PrimitiveDef ReadEdge(Curve curve)
+    {
+        var recorded = _codec.Read(curve);
+        if (!Suffices(_codec.Create(recorded)))
+            AddPoints(recorded, curve);
+        return recorded;
     }
 
     /// <summary>To 1e-9, with no negative zero.</summary>
@@ -552,56 +572,60 @@ public sealed class GeometryReader
 
     private FaceDef ReadFace(Face face, ICollection<string> problems)
     {
-        try
-        {
-            return new FaceDef
-            {
-                Surface = ReadSurface(face.GetSurface()),
-                OrientationMatchesSurface = face.OrientationMatchesSurfaceOrientation
-            };
-        }
-        catch (Exception exception)
-        {
-            problems.Add($"The surface of a {face.GetType().Name} could not be read: {Describe(exception)}");
-            return new FaceDef { OrientationMatchesSurface = true, Mesh = ToDef(face.Triangulate()) };
-        }
-    }
-
-    // ---------------------------------------------------------------- primitives
-
-    /// <summary>A surface, with its NURBS form added when its own members cannot recreate it for a face.</summary>
-    /// <exception cref="InvalidOperationException">
-    /// Neither describes it. A record that left this out would be equal for different surfaces, so the
-    /// face is recorded as triangles instead.
-    /// </exception>
-    private PrimitiveDef ReadSurface(Surface surface)
-    {
-        var recorded = _codec.Read(surface);
-        var created = _codec.Create(recorded);
-        var complete = created.Value is not null && !created.Incomplete;
-        if (complete && BRepBuilder.IsPermittedSurfaceType((Surface)created.Value!))
-            return recorded;
-
         string? problem;
         try
         {
-            var node = _codec.ReadNode(ExportUtils.GetNurbsSurfaceDataForSurface(surface));
-            var form = _codec.Create(node);
-            if (form.Value is not null && !form.Incomplete)
-            {
-                recorded.Members[GeometryCatalog.NurbsMember] = node;
-                return recorded;
-            }
-
-            problem = form.Problem ?? form.Unproven;
+            if (ReadSurface(face.GetSurface(), out problem) is { } surface)
+                return new FaceDef { Surface = surface, OrientationMatchesSurface = face.OrientationMatchesSurfaceOrientation };
         }
         catch (Exception exception)
         {
             problem = Describe(exception);
         }
 
+        problems.Add($"The surface of a {face.GetType().Name} could not be read: {problem}");
+        return new FaceDef { OrientationMatchesSurface = true, Mesh = ToDef(face.Triangulate()) };
+    }
+
+    // ---------------------------------------------------------------- primitives
+
+    /// <summary>A surface, with its NURBS form added when its own members cannot recreate it for a face.</summary>
+    /// <returns>
+    /// Null when neither describes it. A record that left this out would be equal for different surfaces,
+    /// so the face is recorded as triangles instead.
+    /// </returns>
+    private PrimitiveDef? ReadSurface(Surface surface, out string? problem)
+    {
+        problem = null;
+        var recorded = _codec.Read(surface);
+        var created = _codec.Create(recorded);
+        var complete = Suffices(created);
+        if (complete && BRepBuilder.IsPermittedSurfaceType((Surface)created.Value!))
+            return recorded;
+
+        string? second;
+        try
+        {
+            var node = _codec.ReadNode(ExportUtils.GetNurbsSurfaceDataForSurface(surface));
+            var form = _codec.Create(node);
+            if (Suffices(form))
+            {
+                recorded.Members[GeometryCatalog.NurbsMember] = node;
+                return recorded;
+            }
+
+            second = form.Problem ?? form.Unproven;
+        }
+        catch (Exception exception)
+        {
+            second = Describe(exception);
+        }
+
         // Revit has no NURBS form of most types. Where the members suffice, the test rebuild reports the solid.
-        return complete ? recorded : throw new InvalidOperationException($"{created.Problem ?? created.Unproven} Its NURBS form: {problem}");
+        if (complete)
+            return recorded;
+        problem = $"{created.Problem ?? created.Unproven} Its NURBS form: {second}";
+        return null;
     }
 
     /// <summary>A curve, point or anything else that bounds nothing.</summary>
@@ -611,18 +635,21 @@ public sealed class GeometryReader
         var created = _codec.Create(recorded);
         if (created.Unproven is not null && !created.Incomplete)
             problems.Add($"A {item.GetType().Name} could not be fully checked: {created.Unproven}");
-        if (created.Value is not null && !created.Incomplete)
+        if (Suffices(created))
             return recorded;
 
         problems.Add($"A {item.GetType().Name} does not rebuild exactly: {created.Problem ?? created.Unproven}");
         if (item is Curve curve)
-        {
-            recorded.Members[GeometryCatalog.TessellationMember] =
-                ValueNode.FromList(curve.Tessellate().Select(p => _codec.ReadNode(p)).ToList(), ordered: true);
-        }
-
+            AddPoints(recorded, curve);
         return recorded;
     }
+
+    /// <summary>Whether the record alone gives the object.</summary>
+    private static bool Suffices(BindingResult created) => created.Value is not null && !created.Incomplete;
+
+    private void AddPoints(PrimitiveDef recorded, Curve curve) =>
+        recorded.Members[GeometryCatalog.TessellationMember] =
+            ValueNode.FromList(curve.Tessellate().Select(p => _codec.ReadNode(p)).ToList(), ordered: true);
 
     // ---------------------------------------------------------------- summary and boxes
 
@@ -765,7 +792,5 @@ public sealed class GeometryReader
         return result;
     }
 
-    /// <summary>An exception on one line; net48 puts "Parameter name" on a line of its own.</summary>
-    internal static string Describe(Exception exception) =>
-        exception.GetType().Name + ": " + exception.Message.Replace("\r", "").Replace('\n', ' ');
+    private string Describe(Exception exception) => ExceptionText.Describe(exception, _options.ExceptionMessages);
 }

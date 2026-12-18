@@ -139,7 +139,8 @@ It is not hashed, so two captures of one shape can store different build orders.
   *Verify:* at least the spike's 98.7% rebuild and better than its 95.3% match; every solid that does not build, or lies more than 1e-5 ft from its original, has a fallback.
 - **G3.** Geometry for every model element in the project capture, with its type `ref`. *Verify:* two captures are byte-identical;
   moving one instance changes only its placement (inside a rolled-back transaction).
-  _Code written 2026-12-18; the live check, `GeometryCaptureCheckCommand`, has not been run._
+  _Done 2026-12-18. `GeometryCaptureCheckCommand` passes on Snowdon Towers HVAC: 2,737 elements, 769 distinct
+  shapes, 124.7 MB as written (4.5 MB zipped), about 84 s a capture._
 - **G4.** Family form solids in `FamilyReference`, in the same `GeometryBlob` shape. This changes
   what a family capture contains, so the golden is recaptured on purpose, in its own change.
 

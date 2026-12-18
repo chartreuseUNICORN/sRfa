@@ -19,7 +19,8 @@ internal sealed class PrimitiveCodec
     private readonly ObjectWalker _walker;
     private readonly ObjectBinder _binder;
 
-    public PrimitiveCodec()
+    /// <param name="exceptionMessages">See <see cref="GeometryReadOptions.ExceptionMessages"/>.</param>
+    public PrimitiveCodec(bool exceptionMessages = true)
     {
         var options = new WalkerOptions
         {
@@ -31,7 +32,11 @@ internal sealed class PrimitiveCodec
         // No id is part of a shape.
         options.Converters.Add(new RevitValueConverter(_ => ValueNode.Denied(ValueReasons.Unsupported)));
         _walker = new ObjectWalker(options);
-        _binder = new ObjectBinder(new BinderOptions(ReadNode, ResolveType) { Catalog = GeometryCatalog.Create() });
+        _binder = new ObjectBinder(new BinderOptions(ReadNode, ResolveType)
+        {
+            Catalog = GeometryCatalog.Create(),
+            ExceptionMessages = exceptionMessages
+        });
     }
 
     /// <summary>What became of every primitive recreated so far, by recorded type name.</summary>

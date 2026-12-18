@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using sRvt.Serialization;
 
 namespace sRvt.Capture.Project;
 
@@ -29,9 +31,13 @@ internal sealed class GeometryReading
 /// </summary>
 internal sealed class GeometryNodes
 {
+    /// <summary>In the warning of every element that is not in the capture because it failed.</summary>
+    public const string Failed = "not captured, it failed with ";
+
     private readonly Dictionary<string, Node> _nodes;
     private readonly Dictionary<string, GeometryBlob> _shapes;
     private readonly List<string> _warnings;
+    private readonly HashSet<string> _conflicts = new(StringComparer.Ordinal);
     private int _elements, _added, _placed, _problems, _failed;
 
     public GeometryNodes(Dictionary<string, Node> nodes, Dictionary<string, GeometryBlob> shapes, List<string> warnings)
@@ -45,14 +51,16 @@ internal sealed class GeometryNodes
     /// Add one element. Nothing is thrown for one that fails: a warning names it, and the capture has
     /// neither its geometry nor a new node for it.
     /// </summary>
-    /// <param name="key">The element's node key.</param>
+    /// <param name="readKey">Reads the element's node key.</param>
     /// <param name="read">Reads its geometry.</param>
     /// <param name="create">Makes its node. Called only when it has geometry and no node yet.</param>
     /// <returns>Whether a node was added.</returns>
-    public bool Add(string key, Func<GeometryReading> read, Func<Node> create)
+    public bool Add(Func<string> readKey, Func<GeometryReading> read, Func<Node> create)
     {
+        string? key = null;
         try
         {
+            key = readKey();
             var reading = read();
             foreach (var problem in reading.Problems)
             {
@@ -65,14 +73,12 @@ internal sealed class GeometryNodes
 
             var isNew = !_nodes.TryGetValue(key, out var node);
             node ??= create();
+            var blobs = reading.Blobs.Select(b => new KeyValuePair<string, GeometryBlob>(b.Key, Choose(b.Key, b.Value))).ToList();
 
             // Nothing below can fail, so an element is recorded whole or not at all.
             node.Geometry = reading.Node;
-            foreach (var blob in reading.Blobs)
-            {
-                if (!_shapes.ContainsKey(blob.Key))
-                    _shapes.Add(blob.Key, blob.Value);
-            }
+            foreach (var blob in blobs)
+                _shapes[blob.Key] = blob.Value;
 
             _elements++;
             _placed += reading.Node.Shapes.Count;
@@ -87,10 +93,36 @@ internal sealed class GeometryNodes
         {
             // The type only, as everywhere in a capture: messages carry ids and text in the UI's language.
             _failed++;
-            Warn(key, "not captured, it failed with " + exception.GetType().FullName + ".");
+            var failure = Failed + exception.GetType().FullName + ".";
+            if (key is null)
+                _warnings.Add("geometry: an element whose UniqueId cannot be read: " + failure);
+            else
+                Warn(key, failure);
             return false;
         }
     }
+
+    /// <summary>
+    /// The blob to store for a key. The key leaves out the triangles a solid falls back on, so two blobs
+    /// with one key can differ in them. That is a warning, as one of the two elements gets the other's.
+    /// Which it is does not depend on the order of the elements.
+    /// </summary>
+    private GeometryBlob Choose(string key, GeometryBlob blob)
+    {
+        if (!_shapes.TryGetValue(key, out var stored))
+            return blob;
+        if (ReferenceEquals(stored, blob) || stored.Solids.Zip(blob.Solids, (a, b) => SameTriangles(a.Fallback, b.Fallback)).All(same => same))
+            return stored;
+
+        if (_conflicts.Add(key))
+            _warnings.Add($"geometry: shape {key} has other triangles in some elements than in others, though its key is the same; one set is stored for all.");
+        return string.CompareOrdinal(CanonicalJson.Serialize(blob), CanonicalJson.Serialize(stored)) < 0 ? blob : stored;
+    }
+
+    /// <summary>By their corners: noise decides which triangles share a vertex.</summary>
+    private static bool SameTriangles(MeshDef? a, MeshDef? b) => a is null || b is null
+        ? ReferenceEquals(a, b)
+        : GeometryChanges.SameShape(new GeometryBlob { Meshes = { a } }, new GeometryBlob { Meshes = { b } });
 
     /// <summary>One line of counts for the warnings.</summary>
     public string Summary() =>

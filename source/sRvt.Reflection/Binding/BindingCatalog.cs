@@ -82,6 +82,12 @@ public sealed class BinderOptions
     /// </summary>
     public double Tolerance { get; set; } = 1e-7;
 
+    /// <summary>
+    /// Whether problem texts give the message of an exception, or only its type. See
+    /// <see cref="ExceptionText.Describe"/>.
+    /// </summary>
+    public bool ExceptionMessages { get; set; } = true;
+
     /// <summary>What calculating with doubles may lose, relative. Exceeds the default tolerance above 1e5 only.</summary>
     internal const double RoundOff = 1e-12;
 }

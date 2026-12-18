@@ -20,6 +20,10 @@ internal static class CaptureDifference
         Keys(before.Geometry, after.Geometry, (a, b) => DocumentCaptureComparer.Instance.Equals(
             new DocumentCapture { Geometry = { ["x"] = a } }, new DocumentCapture { Geometry = { ["x"] = b } }));
 
+    /// <summary>The warnings only one capture has, counting repeats, in ordinal order.</summary>
+    public static List<string> Warnings(DocumentCapture before, DocumentCapture after) =>
+        Only(before.Warnings, after.Warnings).Concat(Only(after.Warnings, before.Warnings)).OrderBy(w => w, StringComparer.Ordinal).ToList();
+
     /// <summary>
     /// Null when the node's geometry moved and nothing else about the node changed; otherwise what
     /// else is different.
@@ -54,6 +58,12 @@ internal static class CaptureDifference
     private static IEnumerable<string> Contents(NodeGeometry geometry) => geometry.Shapes
         .Select(s => s.Shape + "\n" + (s.FaceMaterials is null ? "" : string.Join("\n", s.FaceMaterials)))
         .OrderBy(s => s, StringComparer.Ordinal);
+
+    private static IEnumerable<string> Only(List<string> these, List<string> others)
+    {
+        var left = others.GroupBy(w => w, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        return these.Where(w => !left.TryGetValue(w, out var count) || (left[w] = count - 1) < 0).ToList();
+    }
 
     private static List<string> Keys<T>(Dictionary<string, T> before, Dictionary<string, T> after, Func<T, T, bool> same) =>
         before.Keys.Union(after.Keys)
