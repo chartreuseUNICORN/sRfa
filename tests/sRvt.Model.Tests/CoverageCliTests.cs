@@ -91,6 +91,26 @@ public class CoverageCliTests
     }
 
     [Fact]
+    public void Show_reads_a_capture_whose_parts_are_null()
+    {
+        // As text, because writing a capture leaves a null out.
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, """{"kind":"project","schemaVersion":1,"nodes":null,"geometry":null,"warnings":null}""");
+
+            var (exit, stdout, stderr) = CliTests.Run("show", file);
+
+            exit.Should().Be(0, stderr);
+            stdout.Should().Contain("nodes           0");
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void Help_names_the_command()
     {
         CliTests.Run("help").Stdout.Should().Contain("srvt coverage <file>");

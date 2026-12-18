@@ -242,6 +242,11 @@ static int ShowCapture(DocumentCapture capture)
 {
     if (Unsupported(capture) is { } reason) return Fail(reason, ExitInput);
 
+    // A file can say null where the model has an empty collection.
+    capture.Nodes ??= new();
+    capture.Geometry ??= new();
+    capture.Warnings ??= new();
+
     Console.WriteLine($"{capture.Source ?? "<unnamed>"}");
     Console.WriteLine($"  kind            {capture.Kind}");
     Console.WriteLine($"  schema          v{capture.SchemaVersion.ToString(CultureInfo.InvariantCulture)} (document capture)");

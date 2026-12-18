@@ -40,8 +40,8 @@ without a slash (`D:Jobs`) and `%ProgramFiles(x86)%` are not recognized.
 
 This is checked in string values, display strings, node names, `source`, warnings, and the `reason`,
 `typeName`, type id and enum text of a value, in elements and in curves and surfaces. It is also checked
-in `types`, and in the areas and reasons of `coverage`. It is **not** checked in other dictionary keys,
-parameter keys, class names or category names.
+in the type names of `types`, and in the areas and reasons of `coverage`. It is **not** checked in other
+dictionary keys, parameter keys, class names or category names, also where `types` repeats them.
 
 ### Geometry
 
