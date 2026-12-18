@@ -15,7 +15,8 @@ namespace sRvt;
 /// <b>What "valid" means here</b> (docs/PROJECT-CAPTURE-PLAN.md, "Schema"): the envelope declares
 /// a kind and schema this library knows, every <c>ref</c> anywhere resolves to a node key or a
 /// built-in (<see cref="BuiltInRefs"/>), every <c>geometry</c> value's hash resolves to a
-/// <see cref="DocumentCapture.Geometry"/> entry, and no key is duplicated.
+/// <see cref="DocumentCapture.Geometry"/> entry, and no key is duplicated. Recorded geometry must
+/// be well formed, and every stored hash must equal the one recomputed from what it names.
 /// </para>
 /// <para>
 /// <b>Duplicate keys need the source text.</b> Once deserialized into a dictionary a repeated
@@ -97,6 +98,13 @@ public static class DocumentCaptureValidator
 
             if (node.Parameters is not null)
                 CheckParameters(node.Parameters, where, context);
+
+            if (node.Geometry is not null)
+            {
+                if (node.Stub == true)
+                    problems.Add($"{where} is a stub but has geometry; a stub carries class, category and name only.");
+                CheckNodeGeometry(node.Geometry, $"{where}.geometry", context);
+            }
         }
 
         foreach (var pair in geometry)
@@ -108,8 +116,7 @@ public static class DocumentCaptureValidator
                 continue;
             }
 
-            if (pair.Value.Brep is not null)
-                CheckValue(pair.Value.Brep, $"{where}.brep", context);
+            CheckBlob(pair.Key, pair.Value, where, context);
         }
 
         return problems;
@@ -252,6 +259,171 @@ public static class DocumentCaptureValidator
                 context.Problems.Add($"{at} ({parameter.Kind} '{parameter.Key}') has no value.");
             else
                 CheckValue(parameter.Value, $"{at}.value", context);
+        }
+    }
+
+    private static void CheckNodeGeometry(NodeGeometry geometry, string where, Context context)
+    {
+        if (geometry.Shape is not null && !context.Geometry.ContainsKey(geometry.Shape))
+            context.Problems.Add($"{where} names shape '{geometry.Shape}', which has no geometry entry.");
+
+        if (geometry.Placement is null)
+        {
+            if (geometry.PlacementHash is not null)
+                context.Problems.Add($"{where} has a placementHash but no placement.");
+        }
+        else
+        {
+            var expected = GeometryHasher.Placement(geometry.Placement);
+            if (!string.Equals(geometry.PlacementHash, expected, StringComparison.Ordinal))
+            {
+                context.Problems.Add(
+                    $"{where} has placementHash '{geometry.PlacementHash}', but its placement hashes to '{expected}'.");
+            }
+        }
+
+        if (geometry.Modified == false)
+            context.Problems.Add($"{where} has modified false; an unmodified instance omits modified.");
+    }
+
+    private static void CheckBlob(string key, GeometryBlob blob, string where, Context context)
+    {
+        var before = context.Problems.Count;
+
+        CheckItems(blob.Solids, $"{where}.solids", context, CheckBRep);
+        CheckItems(blob.Meshes, $"{where}.meshes", context, CheckMesh);
+
+        // A malformed shape has no defined hash, and its own problems already say why.
+        if (context.Problems.Count != before) return;
+        if (blob.Solids.Count == 0 && blob.Meshes.Count == 0) return;
+
+        var expected = GeometryHasher.Shape(blob);
+        if (!string.Equals(key, expected, StringComparison.Ordinal))
+            context.Problems.Add($"{where} holds a shape that hashes to '{expected}'.");
+    }
+
+    private static void CheckBRep(BRepDef brep, string where, Context context)
+    {
+        if (!BRepKinds.IsKnown(brep.Kind))
+            context.Problems.Add($"{where} has unknown kind '{brep.Kind}'.");
+
+        var edgeIds = new HashSet<int>();
+        CheckItems(brep.Edges, $"{where}.edges", context, (edge, at, _) =>
+        {
+            if (!edgeIds.Add(edge.Id))
+                context.Problems.Add($"{at} repeats edge id {edge.Id}.");
+            CheckCurve(edge.Curve, $"{at}.curve", context);
+        });
+
+        CheckItems(brep.Faces, $"{where}.faces", context, (face, at, _) => CheckFace(face, edgeIds, at, context));
+
+        if (brep.Fallback is not null)
+            CheckMesh(brep.Fallback, $"{where}.fallback", context);
+    }
+
+    private static void CheckFace(FaceDef face, HashSet<int> edgeIds, string where, Context context)
+    {
+        CheckSurface(face.Surface, $"{where}.surface", context);
+
+        var unsupported = face.Surface?.Kind == SurfaceKinds.Unsupported;
+        if (unsupported && face.Mesh is null)
+            context.Problems.Add($"{where} has an unsupported surface but no mesh.");
+        if (!unsupported && face.Mesh is not null)
+            context.Problems.Add($"{where} has a mesh; only a face with an unsupported surface carries one.");
+        if (face.Mesh is not null)
+            CheckMesh(face.Mesh, $"{where}.mesh", context);
+
+        if (face.Material is not null)
+            CheckValue(ValueNode.FromRef(face.Material), $"{where}.material", context);
+
+        CheckItems(face.Loops, $"{where}.loops", context, (loop, loopAt, _) =>
+            CheckItems(loop.CoEdges, $"{loopAt}.coEdges", context, (coEdge, at, _) =>
+            {
+                if (!edgeIds.Contains(coEdge.EdgeId))
+                    context.Problems.Add($"{at} uses edge {coEdge.EdgeId}, which the B-rep does not have.");
+            }));
+    }
+
+    private static void CheckSurface(SurfaceDef? surface, string where, Context context)
+    {
+        if (surface is null)
+        {
+            context.Problems.Add($"{where} is missing.");
+            return;
+        }
+
+        if (!SurfaceKinds.IsKnown(surface.Kind))
+            context.Problems.Add($"{where} has unknown kind '{surface.Kind}'.");
+
+        if (surface.Profile is not null) CheckCurve(surface.Profile, $"{where}.profile", context);
+        if (surface.Rail1 is not null) CheckCurve(surface.Rail1, $"{where}.rail1", context);
+        if (surface.Rail2 is not null) CheckCurve(surface.Rail2, $"{where}.rail2", context);
+        CheckPoints(surface.Points, $"{where}.points", context);
+        CheckPoints(surface.TangentsU, $"{where}.tangentsU", context);
+        CheckPoints(surface.TangentsV, $"{where}.tangentsV", context);
+        CheckPoints(surface.MixedDerivatives, $"{where}.mixedDerivatives", context);
+        CheckPoints(surface.ControlPoints, $"{where}.controlPoints", context);
+    }
+
+    private static void CheckCurve(CurveDef? curve, string where, Context context)
+    {
+        if (curve is null)
+        {
+            context.Problems.Add($"{where} is missing.");
+            return;
+        }
+
+        if (!CurveKinds.IsKnown(curve.Kind))
+            context.Problems.Add($"{where} has unknown kind '{curve.Kind}'.");
+
+        CheckPoints(curve.Points, $"{where}.points", context);
+        CheckPoints(curve.Tangents, $"{where}.tangents", context);
+    }
+
+    private static void CheckMesh(MeshDef mesh, string where, Context context)
+    {
+        CheckItems(mesh.Vertices, $"{where}.vertices", context, (_, _, _) => { });
+
+        if (mesh.Triangles is null)
+        {
+            context.Problems.Add($"{where}.triangles is null.");
+            return;
+        }
+
+        if (mesh.Triangles.Count % 3 != 0)
+            context.Problems.Add($"{where}.triangles has {mesh.Triangles.Count} indices, which is not a multiple of 3.");
+
+        var count = mesh.Vertices?.Count ?? 0;
+        for (var i = 0; i < mesh.Triangles.Count; i++)
+        {
+            if (mesh.Triangles[i] < 0 || mesh.Triangles[i] >= count)
+                context.Problems.Add($"{where}.triangles[{i}] is {mesh.Triangles[i]}, but there are {count} vertices.");
+        }
+    }
+
+    /// <summary>An optional point list may be absent, but not hold a null.</summary>
+    private static void CheckPoints(List<PointDef>? points, string where, Context context)
+    {
+        if (points is not null)
+            CheckItems(points, where, context, (_, _, _) => { });
+    }
+
+    /// <summary>Run <paramref name="check"/> on each item, reporting a null list or a null item instead.</summary>
+    private static void CheckItems<T>(List<T>? items, string where, Context context, Action<T, string, Context> check)
+        where T : class
+    {
+        if (items is null)
+        {
+            context.Problems.Add($"{where} is null.");
+            return;
+        }
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i] is null)
+                context.Problems.Add($"{where}[{i}] is null.");
+            else
+                check(items[i], $"{where}[{i}]", context);
         }
     }
 

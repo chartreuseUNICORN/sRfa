@@ -1,22 +1,770 @@
 {
   "capturedUtc": "2026-07-23T12:57:58.2860283Z",
   "geometry": {
-    "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08": {
-      "brep": {
-        "kind": "object",
-        "members": {
-          "FaceCount": {
-            "asInteger": 6,
-            "kind": "int"
-          }
-        },
-        "typeName": "BRepDef (placeholder until step 7)"
-      },
+    "9c271f05913561b34f49cd7c92ef983918a757aff906ebf71b4dc368af33dea7": {
+      "meshes": [
+        {
+          "triangles": [
+            0,
+            1,
+            2
+          ],
+          "vertices": [
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0.5
+            },
+            {
+              "x": 1.25,
+              "y": 0,
+              "z": 0.5
+            },
+            {
+              "x": 0,
+              "y": 1.75,
+              "z": 0.5
+            }
+          ]
+        }
+      ],
       "sat": {
         "data": "QUNJUyBTQVQ=",
         "format": "acis-sat",
         "sha256": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752"
       },
+      "solids": [
+        {
+          "edges": [
+            {
+              "curve": {
+                "basisX": {
+                  "x": 0,
+                  "y": 1,
+                  "z": 0
+                },
+                "basisY": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 1
+                },
+                "endParameter": 2,
+                "kind": "Ellipse",
+                "origin": {
+                  "x": 1,
+                  "y": 2,
+                  "z": 4
+                },
+                "radius": 0.75,
+                "radiusY": 0.5,
+                "startParameter": 0
+              },
+              "id": 0
+            },
+            {
+              "curve": {
+                "basisX": {
+                  "x": 1,
+                  "y": 0,
+                  "z": 0
+                },
+                "basisY": {
+                  "x": 0,
+                  "y": 1,
+                  "z": 0
+                },
+                "endParameter": 1.5,
+                "kind": "Arc",
+                "origin": {
+                  "x": 1,
+                  "y": 2,
+                  "z": 3
+                },
+                "radius": 0.10000000000000001,
+                "startParameter": 0.25
+              },
+              "id": 1
+            },
+            {
+              "curve": {
+                "kind": "Line",
+                "points": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 1.5,
+                    "y": 0,
+                    "z": 0
+                  }
+                ]
+              },
+              "id": 2
+            },
+            {
+              "curve": {
+                "degree": 2,
+                "kind": "NurbSpline",
+                "knots": [
+                  0,
+                  0,
+                  0,
+                  1,
+                  1,
+                  1
+                ],
+                "points": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 1.125,
+                    "z": 0
+                  },
+                  {
+                    "x": 2,
+                    "y": 0,
+                    "z": 0
+                  }
+                ],
+                "weights": [
+                  1,
+                  0.5,
+                  1
+                ]
+              },
+              "id": 3
+            },
+            {
+              "curve": {
+                "kind": "HermiteSpline",
+                "parameters": [
+                  0,
+                  1.25,
+                  2.5
+                ],
+                "periodic": false,
+                "points": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 1
+                  },
+                  {
+                    "x": 1,
+                    "y": 0.5,
+                    "z": 1
+                  },
+                  {
+                    "x": 2,
+                    "y": 0,
+                    "z": 1
+                  }
+                ],
+                "tangents": [
+                  {
+                    "x": 1,
+                    "y": 1,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": -1,
+                    "z": 0
+                  }
+                ]
+              },
+              "id": 4
+            },
+            {
+              "curve": {
+                "kind": "Unsupported",
+                "points": [
+                  {
+                    "x": 9,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 9,
+                    "y": 1,
+                    "z": 0.5
+                  },
+                  {
+                    "x": 9,
+                    "y": 2,
+                    "z": 0
+                  }
+                ]
+              },
+              "id": 5
+            },
+            {
+              "curve": {
+                "basisX": {
+                  "x": 1,
+                  "y": 0,
+                  "z": 0
+                },
+                "basisZ": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 1
+                },
+                "endParameter": 12.5,
+                "kind": "CylindricalHelix",
+                "origin": {
+                  "x": 5,
+                  "y": 5,
+                  "z": 0
+                },
+                "pitch": -0.5,
+                "radius": 2,
+                "startParameter": 0
+              },
+              "id": 6
+            }
+          ],
+          "faces": [
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 0,
+                      "reversed": false
+                    }
+                  ]
+                }
+              ],
+              "material": "BuiltInCategory.OST_Walls",
+              "orientationMatchesSurface": true,
+              "surface": {
+                "basisX": {
+                  "x": 1,
+                  "y": 0,
+                  "z": 0
+                },
+                "basisY": {
+                  "x": 0,
+                  "y": 1,
+                  "z": 0
+                },
+                "basisZ": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 1
+                },
+                "halfAngle": 0.375,
+                "kind": "Conical",
+                "origin": {
+                  "x": 1,
+                  "y": 2,
+                  "z": 3
+                }
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 1,
+                      "reversed": true
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": false,
+              "surface": {
+                "basisX": {
+                  "x": 1,
+                  "y": 0,
+                  "z": 0
+                },
+                "basisY": {
+                  "x": 0,
+                  "y": 1,
+                  "z": 0
+                },
+                "basisZ": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 1
+                },
+                "kind": "Cylindrical",
+                "origin": {
+                  "x": 1,
+                  "y": 2,
+                  "z": 3
+                },
+                "radius": 0.25
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 2,
+                      "reversed": true
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": false,
+              "surface": {
+                "countU": 2,
+                "countV": 2,
+                "kind": "Hermite",
+                "mixedDerivatives": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0.5
+                  }
+                ],
+                "parametersU": [
+                  0,
+                  1
+                ],
+                "parametersV": [
+                  0,
+                  1.5
+                ],
+                "periodicU": false,
+                "periodicV": false,
+                "points": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 0,
+                    "y": 1,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 1,
+                    "z": 0.5
+                  }
+                ],
+                "tangentsU": [
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "z": 0.5
+                  }
+                ],
+                "tangentsV": [
+                  {
+                    "x": 0,
+                    "y": 1,
+                    "z": 0
+                  },
+                  {
+                    "x": 0,
+                    "y": 1,
+                    "z": 0
+                  },
+                  {
+                    "x": 0,
+                    "y": 1,
+                    "z": 0.5
+                  },
+                  {
+                    "x": 0,
+                    "y": 1,
+                    "z": 0.5
+                  }
+                ]
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 1,
+                      "reversed": false
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": true,
+              "surface": {
+                "controlPoints": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 0,
+                    "y": 1,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "z": 0
+                  },
+                  {
+                    "x": 1,
+                    "y": 1,
+                    "z": 0.25
+                  }
+                ],
+                "degreeU": 1,
+                "degreeV": 1,
+                "kind": "Nurbs",
+                "knotsU": [
+                  0,
+                  0,
+                  1,
+                  1
+                ],
+                "knotsV": [
+                  0,
+                  0,
+                  2,
+                  2
+                ],
+                "reverseOrientation": true,
+                "weights": [
+                  1,
+                  1,
+                  1,
+                  0.5
+                ]
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 2,
+                      "reversed": false
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": true,
+              "surface": {
+                "basisX": {
+                  "x": 1,
+                  "y": 0,
+                  "z": 0
+                },
+                "basisY": {
+                  "x": 0,
+                  "y": 1,
+                  "z": 0
+                },
+                "basisZ": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 1
+                },
+                "envelope": {
+                  "maxU": 3,
+                  "maxV": 4,
+                  "minU": -1,
+                  "minV": -2
+                },
+                "kind": "Plane",
+                "origin": {
+                  "x": 1,
+                  "y": 2,
+                  "z": 3
+                }
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 3,
+                      "reversed": true
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": false,
+              "surface": {
+                "basisX": {
+                  "x": 1,
+                  "y": 0,
+                  "z": 0
+                },
+                "basisY": {
+                  "x": 0,
+                  "y": 1,
+                  "z": 0
+                },
+                "basisZ": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 1
+                },
+                "kind": "Revolved",
+                "origin": {
+                  "x": 1,
+                  "y": 2,
+                  "z": 3
+                },
+                "profile": {
+                  "kind": "Line",
+                  "points": [
+                    {
+                      "x": 1,
+                      "y": 0,
+                      "z": 0
+                    },
+                    {
+                      "x": 2,
+                      "y": 0,
+                      "z": 3
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 4,
+                      "reversed": false
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": true,
+              "surface": {
+                "kind": "Ruled",
+                "rail1": {
+                  "kind": "Line",
+                  "points": [
+                    {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0
+                    },
+                    {
+                      "x": 1,
+                      "y": 0,
+                      "z": 0
+                    }
+                  ]
+                },
+                "rail2": {
+                  "kind": "Line",
+                  "points": [
+                    {
+                      "x": 0,
+                      "y": 1,
+                      "z": 0
+                    },
+                    {
+                      "x": 1,
+                      "y": 1,
+                      "z": 1
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 5,
+                      "reversed": false
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": true,
+              "surface": {
+                "kind": "Ruled",
+                "rail1": {
+                  "kind": "Line",
+                  "points": [
+                    {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0
+                    },
+                    {
+                      "x": 1,
+                      "y": 0,
+                      "z": 0
+                    }
+                  ]
+                },
+                "railPoint2": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 8
+                }
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 6,
+                      "reversed": true
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": false,
+              "surface": {
+                "kind": "Ruled",
+                "rail2": {
+                  "kind": "Line",
+                  "points": [
+                    {
+                      "x": 0,
+                      "y": 1,
+                      "z": 0
+                    },
+                    {
+                      "x": 1,
+                      "y": 1,
+                      "z": 1
+                    }
+                  ]
+                },
+                "railPoint1": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 7
+                }
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 0,
+                      "reversed": true
+                    }
+                  ]
+                }
+              ],
+              "mesh": {
+                "triangles": [
+                  0,
+                  1,
+                  2
+                ],
+                "vertices": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0.5
+                  },
+                  {
+                    "x": 1.25,
+                    "y": 0,
+                    "z": 0.5
+                  },
+                  {
+                    "x": 0,
+                    "y": 1.75,
+                    "z": 0.5
+                  }
+                ]
+              },
+              "orientationMatchesSurface": false,
+              "surface": {
+                "kind": "Unsupported"
+              }
+            }
+          ],
+          "fallback": {
+            "triangles": [
+              0,
+              1,
+              2
+            ],
+            "vertices": [
+              {
+                "x": 0,
+                "y": 0,
+                "z": 0.5
+              },
+              {
+                "x": 1.25,
+                "y": 0,
+                "z": 0.5
+              },
+              {
+                "x": 0,
+                "y": 1.75,
+                "z": 0.5
+              }
+            ]
+          },
+          "kind": "OpenShell"
+        }
+      ],
       "summary": {
         "boundingBoxMax": {
           "x": 8.5,
@@ -65,6 +813,46 @@
     "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0c": {
       "category": "OST_Walls",
       "class": "Autodesk.Revit.DB.Wall",
+      "geometry": {
+        "box": {
+          "max": {
+            "x": 10.25,
+            "y": -11.5,
+            "z": 10
+          },
+          "min": {
+            "x": 9.75,
+            "y": -21.5,
+            "z": 0
+          }
+        },
+        "modified": true,
+        "placement": {
+          "basisX": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          },
+          "basisY": {
+            "x": -1,
+            "y": 0,
+            "z": 0
+          },
+          "basisZ": {
+            "x": 0,
+            "y": 0,
+            "z": 1
+          },
+          "origin": {
+            "x": 10,
+            "y": -20,
+            "z": 0.10000000000000001
+          },
+          "scale": 1
+        },
+        "placementHash": "0784c0a1beecf24043345e480f8b563e3949faab595f0b6b4001a4811e336d19",
+        "shape": "9c271f05913561b34f49cd7c92ef983918a757aff906ebf71b4dc368af33dea7"
+      },
       "members": {
         "Broken": {
           "kind": "error",
@@ -76,7 +864,7 @@
         },
         "Geometry": {
           "kind": "geometry",
-          "ref": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          "ref": "9c271f05913561b34f49cd7c92ef983918a757aff906ebf71b4dc368af33dea7"
         },
         "Layers": {
           "items": [

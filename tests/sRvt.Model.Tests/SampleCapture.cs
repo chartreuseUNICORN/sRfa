@@ -24,7 +24,12 @@ internal static class SampleCapture
     internal const string TypeId = "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b";
     internal const string LevelId = "a1b2c3d4-0000-4000-8000-000000000001-00000137";
 
-    internal const string GeometryHash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    /// <summary>The real shape hash of the sample's blob: the validator recomputes it.</summary>
+    internal const string GeometryHash = "9c271f05913561b34f49cd7c92ef983918a757aff906ebf71b4dc368af33dea7";
+
+    /// <summary>The real hash of the sample's placement.</summary>
+    internal const string PlacementHash = "0784c0a1beecf24043345e480f8b563e3949faab595f0b6b4001a4811e336d19";
+
     internal const string SatHash = "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752";
 
     internal const string SharedGuid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
@@ -100,6 +105,21 @@ internal static class SampleCapture
                         StorageType = "String",
                         Value = ValueNode.FromString("1 hr")
                     }
+                },
+                Geometry = new NodeGeometry
+                {
+                    Shape = GeometryHash,
+                    Placement = new TransformDef
+                    {
+                        Origin = GeometrySamples.P(10, -20, SampleFamily.DiscriminatingDouble),
+                        BasisX = GeometrySamples.P(0, 1, 0),
+                        BasisY = GeometrySamples.P(-1, 0, 0),
+                        BasisZ = GeometrySamples.P(0, 0, 1),
+                        Scale = 1
+                    },
+                    PlacementHash = PlacementHash,
+                    Modified = true,
+                    Box = new BoxDef { Min = GeometrySamples.P(9.75, -21.5, 0), Max = GeometrySamples.P(10.25, -11.5, 10) }
                 }
             },
 
@@ -140,10 +160,8 @@ internal static class SampleCapture
                     EdgeCount = 12,
                     FaceSurfaceTypes = { ["Plane"] = 6 }
                 },
-                Brep = ValueNode.FromObject("BRepDef (placeholder until step 7)", new Dictionary<string, ValueNode>
-                {
-                    ["FaceCount"] = ValueNode.FromInteger(6)
-                }),
+                Solids = { Shape() },
+                Meshes = { GeometrySamples.Triangle() },
                 Sat = new SatBlob
                 {
                     Format = "acis-sat",
@@ -158,6 +176,23 @@ internal static class SampleCapture
             "Wall 60f91daf-...-0001fd0c: member Secret was disabled by a descriptor."
         }
     };
+
+    /// <summary>One edge per curve kind and one face per surface kind, plus the members no kind implies.</summary>
+    private static BRepDef Shape()
+    {
+        var brep = BRepCanonicalizer.Canonicalize(GeometrySamples.EveryKind());
+        brep.Faces[0].Material = BuiltInRefs.Category("OST_Walls");
+        brep.Fallback = GeometrySamples.Triangle();
+        return brep;
+    }
+
+    private static BRepDef Solid(DocumentCapture c) => c.Geometry[GeometryHash].Solids[0];
+
+    private static CurveDef Curve(DocumentCapture c, string kind) => Solid(c).Edges.First(e => e.Curve!.Kind == kind).Curve!;
+
+    private static SurfaceDef Surface(DocumentCapture c, string kind) => Solid(c).Faces.First(f => f.Surface!.Kind == kind).Surface!;
+
+    private static NodeGeometry Placed(DocumentCapture c) => Wall(c).Geometry!;
 
     private static Node Wall(DocumentCapture c) => c.Nodes[WallId];
 
@@ -189,6 +224,7 @@ internal static class SampleCapture
             ["Node.Stub"] = c => Wall(c).Stub = true,
             ["Node.Members"] = c => Wall(c).Members["Extra"] = ValueNode.Null(),
             ["Node.Parameters"] = c => Wall(c).Parameters.Add(new ParameterEntry()),
+            ["Node.Geometry"] = c => Wall(c).Geometry = null,
 
             // ParameterEntry
             ["ParameterEntry.Kind"] = c => Wall(c).Parameters[0].Kind = ParameterKinds.Project,
@@ -214,7 +250,8 @@ internal static class SampleCapture
 
             // GeometryBlob
             ["GeometryBlob.Summary"] = c => c.Geometry[GeometryHash].Summary = null,
-            ["GeometryBlob.Brep"] = c => c.Geometry[GeometryHash].Brep = null,
+            ["GeometryBlob.Solids"] = c => c.Geometry[GeometryHash].Solids.Clear(),
+            ["GeometryBlob.Meshes"] = c => c.Geometry[GeometryHash].Meshes.Clear(),
             ["GeometryBlob.Sat"] = c => c.Geometry[GeometryHash].Sat = null,
 
             // GeometrySummary
@@ -236,7 +273,110 @@ internal static class SampleCapture
             // SatBlob
             ["SatBlob.Format"] = c => c.Geometry[GeometryHash].Sat!.Format = "acis-sab",
             ["SatBlob.Sha256"] = c => c.Geometry[GeometryHash].Sat!.Sha256 = "different",
-            ["SatBlob.Data"] = c => c.Geometry[GeometryHash].Sat!.Data = "ZGlmZmVyZW50"
+            ["SatBlob.Data"] = c => c.Geometry[GeometryHash].Sat!.Data = "ZGlmZmVyZW50",
+
+            // NodeGeometry
+            ["NodeGeometry.Shape"] = c => Placed(c).Shape = "different",
+            ["NodeGeometry.Placement"] = c => Placed(c).Placement = null,
+            ["NodeGeometry.PlacementHash"] = c => Placed(c).PlacementHash = "different",
+            ["NodeGeometry.Modified"] = c => Placed(c).Modified = null,
+            ["NodeGeometry.Box"] = c => Placed(c).Box = null,
+
+            // TransformDef
+            ["TransformDef.Origin"] = c => Placed(c).Placement!.Origin = GeometrySamples.P(7, 7, 7),
+            ["TransformDef.BasisX"] = c => Placed(c).Placement!.BasisX = GeometrySamples.P(7, 7, 7),
+            ["TransformDef.BasisY"] = c => Placed(c).Placement!.BasisY = GeometrySamples.P(7, 7, 7),
+            ["TransformDef.BasisZ"] = c => Placed(c).Placement!.BasisZ = GeometrySamples.P(7, 7, 7),
+            ["TransformDef.Scale"] = c => Placed(c).Placement!.Scale = 2,
+
+            // BoxDef
+            ["BoxDef.Min"] = c => Placed(c).Box!.Min = null,
+            ["BoxDef.Max"] = c => Placed(c).Box!.Max = null,
+
+            // BRepDef
+            ["BRepDef.Kind"] = c => Solid(c).Kind = BRepKinds.Solid,
+            ["BRepDef.Edges"] = c => Solid(c).Edges.Add(new EdgeDef()),
+            ["BRepDef.Faces"] = c => Solid(c).Faces.Reverse(),
+            ["BRepDef.Fallback"] = c => Solid(c).Fallback = null,
+
+            // EdgeDef
+            ["EdgeDef.Id"] = c => Solid(c).Edges[0].Id = 99,
+            ["EdgeDef.Curve"] = c => Solid(c).Edges[0].Curve = null,
+
+            // FaceDef
+            ["FaceDef.Surface"] = c => Solid(c).Faces[0].Surface = null,
+            ["FaceDef.OrientationMatchesSurface"] = c => Solid(c).Faces[0].OrientationMatchesSurface ^= true,
+            ["FaceDef.Loops"] = c => Solid(c).Faces[0].Loops.Add(new LoopDef()),
+            ["FaceDef.Material"] = c => Solid(c).Faces[0].Material = LevelId,
+            ["FaceDef.Mesh"] = c => Solid(c).Faces.Single(f => f.Mesh is not null).Mesh = null,
+
+            // LoopDef
+            ["LoopDef.CoEdges"] = c => Solid(c).Faces[0].Loops[0].CoEdges.Add(new CoEdgeDef()),
+
+            // CoEdgeDef
+            ["CoEdgeDef.EdgeId"] = c => Solid(c).Faces[0].Loops[0].CoEdges[0].EdgeId = 99,
+            ["CoEdgeDef.Reversed"] = c => Solid(c).Faces[0].Loops[0].CoEdges[0].Reversed ^= true,
+
+            // MeshDef
+            ["MeshDef.Vertices"] = c => c.Geometry[GeometryHash].Meshes[0].Vertices.Add(new PointDef()),
+            ["MeshDef.Triangles"] = c => c.Geometry[GeometryHash].Meshes[0].Triangles[0] = 1,
+
+            // CurveDef
+            ["CurveDef.Kind"] = c => Curve(c, CurveKinds.Line).Kind = CurveKinds.Unsupported,
+            ["CurveDef.Points"] = c => Curve(c, CurveKinds.Line).Points!.Reverse(),
+            ["CurveDef.Origin"] = c => Curve(c, CurveKinds.Arc).Origin = GeometrySamples.P(7, 7, 7),
+            ["CurveDef.BasisX"] = c => Curve(c, CurveKinds.Arc).BasisX = GeometrySamples.P(7, 7, 7),
+            ["CurveDef.BasisY"] = c => Curve(c, CurveKinds.Arc).BasisY = GeometrySamples.P(7, 7, 7),
+            ["CurveDef.BasisZ"] = c => Curve(c, CurveKinds.CylindricalHelix).BasisZ = GeometrySamples.P(7, 7, 7),
+            ["CurveDef.Radius"] = c => Curve(c, CurveKinds.Arc).Radius = 0.2,
+            ["CurveDef.RadiusY"] = c => Curve(c, CurveKinds.Ellipse).RadiusY = 0.2,
+            ["CurveDef.StartParameter"] = c => Curve(c, CurveKinds.Arc).StartParameter = 0.2,
+            ["CurveDef.EndParameter"] = c => Curve(c, CurveKinds.Arc).EndParameter = 0.3,
+            ["CurveDef.Pitch"] = c => Curve(c, CurveKinds.CylindricalHelix).Pitch = 0.5,
+            ["CurveDef.Degree"] = c => Curve(c, CurveKinds.NurbSpline).Degree = 3,
+            ["CurveDef.Knots"] = c => Curve(c, CurveKinds.NurbSpline).Knots![0] = -1,
+            ["CurveDef.Weights"] = c => Curve(c, CurveKinds.NurbSpline).Weights![0] = 2,
+            ["CurveDef.Tangents"] = c => Curve(c, CurveKinds.HermiteSpline).Tangents!.Reverse(),
+            ["CurveDef.Parameters"] = c => Curve(c, CurveKinds.HermiteSpline).Parameters!.Add(3),
+            ["CurveDef.Periodic"] = c => Curve(c, CurveKinds.HermiteSpline).Periodic = true,
+
+            // SurfaceDef
+            ["SurfaceDef.Kind"] = c => Surface(c, SurfaceKinds.Plane).Kind = SurfaceKinds.Ruled,
+            ["SurfaceDef.Origin"] = c => Surface(c, SurfaceKinds.Plane).Origin = GeometrySamples.P(7, 7, 7),
+            ["SurfaceDef.BasisX"] = c => Surface(c, SurfaceKinds.Plane).BasisX = GeometrySamples.P(7, 7, 7),
+            ["SurfaceDef.BasisY"] = c => Surface(c, SurfaceKinds.Plane).BasisY = GeometrySamples.P(7, 7, 7),
+            ["SurfaceDef.BasisZ"] = c => Surface(c, SurfaceKinds.Plane).BasisZ = GeometrySamples.P(7, 7, 7),
+            ["SurfaceDef.Radius"] = c => Surface(c, SurfaceKinds.Cylindrical).Radius = 0.5,
+            ["SurfaceDef.HalfAngle"] = c => Surface(c, SurfaceKinds.Conical).HalfAngle = 0.5,
+            ["SurfaceDef.Profile"] = c => Surface(c, SurfaceKinds.Revolved).Profile = null,
+            ["SurfaceDef.Rail1"] = c => Solid(c).Faces.First(f => f.Surface!.Rail1 is not null).Surface!.Rail1 = null,
+            ["SurfaceDef.Rail2"] = c => Solid(c).Faces.First(f => f.Surface!.Rail2 is not null).Surface!.Rail2 = null,
+            ["SurfaceDef.RailPoint1"] = c => Solid(c).Faces.First(f => f.Surface!.RailPoint1 is not null).Surface!.RailPoint1 = null,
+            ["SurfaceDef.RailPoint2"] = c => Solid(c).Faces.First(f => f.Surface!.RailPoint2 is not null).Surface!.RailPoint2 = null,
+            ["SurfaceDef.CountU"] = c => Surface(c, SurfaceKinds.Hermite).CountU = 3,
+            ["SurfaceDef.CountV"] = c => Surface(c, SurfaceKinds.Hermite).CountV = 3,
+            ["SurfaceDef.Points"] = c => Surface(c, SurfaceKinds.Hermite).Points!.Reverse(),
+            ["SurfaceDef.PeriodicU"] = c => Surface(c, SurfaceKinds.Hermite).PeriodicU = true,
+            ["SurfaceDef.PeriodicV"] = c => Surface(c, SurfaceKinds.Hermite).PeriodicV = true,
+            ["SurfaceDef.ParametersU"] = c => Surface(c, SurfaceKinds.Hermite).ParametersU!.Reverse(),
+            ["SurfaceDef.ParametersV"] = c => Surface(c, SurfaceKinds.Hermite).ParametersV!.Reverse(),
+            ["SurfaceDef.TangentsU"] = c => Surface(c, SurfaceKinds.Hermite).TangentsU!.Reverse(),
+            ["SurfaceDef.TangentsV"] = c => Surface(c, SurfaceKinds.Hermite).TangentsV!.Reverse(),
+            ["SurfaceDef.MixedDerivatives"] = c => Surface(c, SurfaceKinds.Hermite).MixedDerivatives!.Reverse(),
+            ["SurfaceDef.DegreeU"] = c => Surface(c, SurfaceKinds.Nurbs).DegreeU = 2,
+            ["SurfaceDef.DegreeV"] = c => Surface(c, SurfaceKinds.Nurbs).DegreeV = 2,
+            ["SurfaceDef.KnotsU"] = c => Surface(c, SurfaceKinds.Nurbs).KnotsU!.Reverse(),
+            ["SurfaceDef.KnotsV"] = c => Surface(c, SurfaceKinds.Nurbs).KnotsV!.Reverse(),
+            ["SurfaceDef.ControlPoints"] = c => Surface(c, SurfaceKinds.Nurbs).ControlPoints!.Reverse(),
+            ["SurfaceDef.Weights"] = c => Surface(c, SurfaceKinds.Nurbs).Weights!.Reverse(),
+            ["SurfaceDef.ReverseOrientation"] = c => Surface(c, SurfaceKinds.Nurbs).ReverseOrientation = false,
+            ["SurfaceDef.Envelope"] = c => Surface(c, SurfaceKinds.Plane).Envelope = null,
+
+            // UvBoundsDef
+            ["UvBoundsDef.MinU"] = c => Surface(c, SurfaceKinds.Plane).Envelope!.MinU = 9,
+            ["UvBoundsDef.MinV"] = c => Surface(c, SurfaceKinds.Plane).Envelope!.MinV = 9,
+            ["UvBoundsDef.MaxU"] = c => Surface(c, SurfaceKinds.Plane).Envelope!.MaxU = 9,
+            ["UvBoundsDef.MaxV"] = c => Surface(c, SurfaceKinds.Plane).Envelope!.MaxV = 9
         };
 
     /// <summary>

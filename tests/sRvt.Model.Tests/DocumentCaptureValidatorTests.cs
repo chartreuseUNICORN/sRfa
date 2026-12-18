@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using sRvt.Serialization;
 
 namespace sRvt.Model.Tests;
@@ -77,8 +78,9 @@ public class DocumentCaptureValidatorTests
         var capture = SampleCapture.Populated();
         capture.Geometry.Remove(SampleCapture.GeometryHash);
 
-        DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Be(
-            $"nodes['{SampleCapture.WallId}'].members['Geometry'] names geometry '{SampleCapture.GeometryHash}', which has no geometry entry.");
+        DocumentCaptureValidator.Validate(capture).Should().BeEquivalentTo(
+            $"nodes['{SampleCapture.WallId}'].members['Geometry'] names geometry '{SampleCapture.GeometryHash}', which has no geometry entry.",
+            $"nodes['{SampleCapture.WallId}'].geometry names shape '{SampleCapture.GeometryHash}', which has no geometry entry.");
     }
 
     [Fact]
@@ -158,14 +160,103 @@ public class DocumentCaptureValidatorTests
         DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Contain("ref with no target");
     }
 
-    [Fact]
-    public void A_ref_inside_a_geometry_brep_is_checked_too()
+    // ---- geometry ----
+
+    private static GeometryBlob Blob(DocumentCapture c) => c.Geometry[SampleCapture.GeometryHash];
+
+    private static FaceDef Face(DocumentCapture c) => Blob(c).Solids[0].Faces[0];
+
+    /// <summary>Each case is one mistake, and the one problem it must produce.</summary>
+    public static IReadOnlyDictionary<string, Action<DocumentCapture>> GeometryMistakes { get; } =
+        new Dictionary<string, Action<DocumentCapture>>
+        {
+            [".geometry has placementHash 'different', but its placement hashes to"] = c => Wall(c).Geometry!.PlacementHash = "different",
+            [".geometry has placementHash '', but its placement hashes to"] = c => Wall(c).Geometry!.PlacementHash = null,
+            [".geometry has a placementHash but no placement"] = c => Wall(c).Geometry!.Placement = null,
+            [".geometry has modified false"] = c => Wall(c).Geometry!.Modified = false,
+            ["is a stub but has geometry"] = c => c.Nodes[SampleCapture.LevelId].Geometry = new NodeGeometry(),
+            ["holds a shape that hashes to"] = c =>
+                Blob(c).Solids[0].Edges.First(e => e.Curve!.Kind == CurveKinds.Line).Curve!.Points![0].X += 1e-6,
+            [".solids[0].faces[0].material refers to"] = c => Face(c).Material = Missing,
+            [".solids[0].faces[0].loops[0].coEdges[0] uses edge 99"] = c => Face(c).Loops[0].CoEdges[0].EdgeId = 99,
+            [".solids[0].edges[1] repeats edge id 0"] = c => Repeat(Blob(c).Solids[0]),
+            [".solids[0] has unknown kind 'Void'"] = c => Blob(c).Solids[0].Kind = "Void",
+            [".solids[0].faces[0].surface has unknown kind 'Toroidal'"] = c => Face(c).Surface!.Kind = "Toroidal",
+            [".solids[0].faces[0].surface is missing"] = c => Face(c).Surface = null,
+            [".solids[0].edges[0].curve has unknown kind ''"] = c => Blob(c).Solids[0].Edges[0].Curve!.Kind = null,
+            [".solids[0].edges[0].curve is missing"] = c => Blob(c).Solids[0].Edges[0].Curve = null,
+            [".profile has unknown kind 'Spiral'"] = c =>
+                Blob(c).Solids[0].Faces.Single(f => f.Surface!.Profile is not null).Surface!.Profile!.Kind = "Spiral",
+            ["has a mesh; only a face with an unsupported surface"] = c => Face(c).Mesh = GeometrySamples.Triangle(),
+            ["has an unsupported surface but no mesh"] = c => Blob(c).Solids[0].Faces.Single(f => f.Mesh is not null).Mesh = null,
+            [".solids[0].fallback.triangles[1] is 3, but there are 3 vertices"] = c => Blob(c).Solids[0].Fallback!.Triangles[1] = 3,
+            [".meshes[0].triangles[0] is -1"] = c => Blob(c).Meshes[0].Triangles[0] = -1,
+            [".meshes[0].triangles has 2 indices"] = c => Blob(c).Meshes[0].Triangles.RemoveAt(2),
+            [".solids[1] is null"] = c => Blob(c).Solids.Add(null!),
+            [".meshes is null"] = c => Blob(c).Meshes = null!,
+            [".solids[0].edges[0].curve.points[0] is null"] = c => Blob(c).Solids[0].Edges[0].Curve!.Points = [null!]
+        };
+
+    /// <summary>Moves every use of edge 1 to edge 0 as well, so the repeated id is the only mistake.</summary>
+    private static void Repeat(BRepDef brep)
+    {
+        brep.Edges[1].Id = 0;
+        foreach (var coEdge in brep.Faces.SelectMany(f => f.Loops).SelectMany(l => l.CoEdges).Where(c => c.EdgeId == 1))
+            coEdge.EdgeId = 0;
+    }
+
+    public static TheoryData<string> GeometryProblems
+    {
+        get
+        {
+            var data = new TheoryData<string>();
+            foreach (var problem in GeometryMistakes.Keys)
+                data.Add(problem);
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(GeometryProblems))]
+    public void A_geometry_mistake_is_one_problem(string problem)
     {
         var capture = SampleCapture.Populated();
-        capture.Geometry[SampleCapture.GeometryHash].Brep!.Members!["Material"] = ValueNode.FromRef(Missing);
+        GeometryMistakes[problem](capture);
+
+        DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Contain(problem);
+    }
+
+    [Fact]
+    public void A_blob_under_the_wrong_key_fails()
+    {
+        var capture = new DocumentCapture { Geometry = { ["h"] = new GeometryBlob { Solids = { GeometrySamples.Cube() } } } };
 
         DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().StartWith(
-            $"geometry['{SampleCapture.GeometryHash}'].brep.members['Material']");
+            "geometry['h'] holds a shape that hashes to '");
+    }
+
+    [Fact]
+    public void A_blob_with_no_shape_may_have_any_key()
+    {
+        var capture = new DocumentCapture { Geometry = { ["h"] = new GeometryBlob { Summary = new GeometrySummary() } } };
+
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_placed_node_need_not_have_a_shape()
+    {
+        var capture = SampleCapture.Populated();
+        Wall(capture).Geometry!.Shape = null;
+
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
+    }
+
+    /// <summary>The rule "a fallback mesh only on a whole B-rep" is held by the types, so there is nothing to validate.</summary>
+    [Fact]
+    public void Only_a_brep_can_carry_a_fallback()
+    {
+        SampleCapture.ModelTypes.Where(t => t.GetProperty("Fallback") is not null).Should().Equal(typeof(BRepDef));
     }
 
     // ---- keys and parameter identity ----

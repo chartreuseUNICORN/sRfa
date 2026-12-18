@@ -22,6 +22,11 @@
         <ProjectReference Include="..\..\source\sRvt.Model\sRvt.Model.csproj" />
     </ItemGroup>
 
+    <!-- Geometry hashes must be identical on both runtimes, and sRvt.Model.Tests runs on net8.0 only. -->
+    <ItemGroup>
+        <Compile Include="..\sRvt.Model.Tests\Geometry\*.cs" Link="Linked\Geometry\%(Filename)%(Extension)" />
+    </ItemGroup>
+
     <!-- ScopeManifestTests: the manifest type is Revit-free but lives in the Revit adapter
          (sRvt.Capture.Project), which no headless project can reference. Its source and the
          checked-in manifest are compiled in here, under the same resource name, so the strict

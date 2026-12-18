@@ -54,6 +54,13 @@ public class DocumentCaptureRoundTripTests
             $"{member} must be serialized, or the round-trip test cannot be covering it");
     }
 
+    /// <summary>A capture written before nodes had geometry keeps its bytes.</summary>
+    [Fact]
+    public void A_node_without_geometry_does_not_mention_it()
+    {
+        CanonicalJson.Serialize(new Node()).Should().Be("{\n  \"members\": {},\n  \"parameters\": []\n}\n");
+    }
+
     [Fact]
     public void Serializing_an_unchanged_capture_twice_is_byte_identical()
     {
