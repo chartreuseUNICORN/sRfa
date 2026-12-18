@@ -86,6 +86,12 @@ public static class CanonicalJson
     }
 
     /// <summary>
+    /// The text canonical JSON gives a number, the same on every runtime, for a caller that puts
+    /// one inside a string or a key. NaN and the infinities are their names.
+    /// </summary>
+    public static string NumberText(double value) => InvariantDoubleConverter.Text(value);
+
+    /// <summary>
     /// Read canonical JSON — or either legacy encoding, which case-insensitive property
     /// matching makes possible.
     /// </summary>

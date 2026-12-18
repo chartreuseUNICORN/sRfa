@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
+using sRvt.Serialization;
 
 namespace sRvt.Reflection.Binding;
 
@@ -601,6 +602,9 @@ public sealed class ObjectBinder
             ? number
             : null);
 
+    /// <summary>A problem can become a warning in a capture, so its numbers read the same on every runtime.</summary>
+    private static string Text(double? number) => number is { } value ? CanonicalJson.NumberText(value) : "no number";
+
     // ---------------------------------------------------------------- proof
 
     /// <summary>The first recorded value the read-back one does not match, described; null when all do.</summary>
@@ -616,7 +620,7 @@ public sealed class ObjectBinder
                 var y = Number(actual);
                 return Nullable.Equals(x, y) || (x is { } a && y is { } b && Close(a, b))
                     ? null
-                    : string.Format(CultureInfo.InvariantCulture, "{0} reads back as {1:R} instead of {2:R}", At(path), y, x);
+                    : $"{At(path)} reads back as {Text(y)} instead of {Text(x)}";
 
             case ValueKinds.Object when expected.TypeName != actual.TypeName:
                 return $"{At(path)} reads back as a {actual.TypeName}";
