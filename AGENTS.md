@@ -1,0 +1,63 @@
+# Instructions for coding agents
+
+sRvt serializes Revit documents to deterministic JSON (**Serialize**) and will compose objects from it
+(**Compose**). [README.md](README.md) has the layout, and [CONTRIBUTING.md](CONTRIBUTING.md) has the
+rules of the format. Both apply to you. Read the entry in
+[docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md) for the area you are about to touch.
+
+## Commands
+
+```powershell
+dotnet test tests/sRvt.Model.Tests/sRvt.Model.Tests.csproj
+dotnet test tests/sRvt.Compare.Tests/sRvt.Compare.Tests.csproj
+dotnet test tests/sRvt.Reflection.Tests/sRvt.Reflection.Tests.csproj
+dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24 -p:SkipAddinDeploy=true
+```
+
+**Do not build `sRvt.sln` or `sRvt.Addin` in Debug without `-p:SkipAddinDeploy=true`**, unless you mean
+to replace the add-in in the user's Revit. Someone may be testing in it.
+
+## Scope
+
+- In: capture, the file format, validation, composing objects, and a browser for captured files.
+- Out: a diff of project captures, viewers and reports. Applications build those on sRvt.
+- `sRvt.Compare` handles family files only. Do not extend it to projects.
+
+## Working rules
+
+- **Read before you edit**, and find one existing example of what you are about to write.
+- **Do not write Revit API calls from memory.** Check the signature for each supported year. Mark what
+  you could not check as "unverified".
+- **Avoid `is SomeRevitType` branches.** Use the generic walker, a descriptor, or a data file.
+- **Write Revit enum names with `EnumNames.Canonical`**, never `ToString`.
+- **Do not add packages** to `sRvt.Model`, `sRvt.Compare` or `sRvt.Reflection`.
+- **Do not decompile Autodesk software.** See [docs/LICENSING.md](docs/LICENSING.md).
+- **Keep private data out of commits, issues and pull requests.** The repository is public, and
+  captures hold client names and paths.
+- Commit only when asked, on a branch named after the work. Stage files by name.
+
+## Working beside other agents
+
+- Give each agent its own git worktree and branch, and a list of files it owns.
+- The stash is shared between worktrees. Do not use `git stash`.
+- Only one agent at a time may use Revit or install the add-in.
+- Check another agent's result yourself. Run its tests and read its diff.
+
+## Done means
+
+1. It builds and the relevant tests pass.
+2. A new test fails without the change.
+3. You ran the real behaviour, or you said plainly what nobody has run. Headless tests do not cover
+   the Revit projects.
+
+When something surprises you, add it to [docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md).
+
+## More to read
+
+- [docs/DEVLOOP.md](docs/DEVLOOP.md): run changed code inside Revit, using
+  [RvtDevHarness](https://github.com/chartreuseUNICORN/RvtDevHarness)
+- [docs/PARITY.md](docs/PARITY.md): which family data the creation APIs need
+- [Revit API documentation](https://www.revitapidocs.com/)
+- [RevitLookup](https://github.com/lookup-foundation/RevitLookup): how others read the same objects
+- [Claude Code best practices](https://code.claude.com/docs/en/best-practices) and the
+  [AGENTS.md convention](https://agents.md/)
