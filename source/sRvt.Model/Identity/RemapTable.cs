@@ -75,7 +75,8 @@ public sealed class RemapTable
 
     /// <summary>
     /// A copy of <paramref name="node"/> with every <c>ref</c>, at any depth of its members and
-    /// parameters, pointing at its target. The source is not changed.
+    /// parameters and on the faces of its shapes, pointing at its target. The source is not
+    /// changed, and the copy shares nothing with it.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -94,6 +95,16 @@ public sealed class RemapTable
     /// <b>Unordered lists are sorted again.</b> The capture sorts them by canonical text, which
     /// includes the refs, so new targets would leave them out of order. Two refs that now share a
     /// target both stay.
+    /// </para>
+    /// <para>
+    /// <b>Shapes are ordered again</b> by <see cref="GeometryHasher.Order"/>, which ends with their
+    /// face materials. The shape and placement hashes are not references and stay.
+    /// </para>
+    /// <para>
+    /// <b>Geometry blobs are not rewritten</b>, so one can be copied to another document under the
+    /// same hash. The capture never puts a reference in one: it drops every id from a
+    /// <see cref="PrimitiveDef"/>, and materials are on the <see cref="PlacedShape"/>. The format
+    /// does not forbid a <c>ref</c> there, and one from another writer would go unreported.
     /// </para>
     /// <para>
     /// <b>Map keys are copied as text.</b> An element id cannot be one: the walker writes a
@@ -125,7 +136,8 @@ public sealed class RemapTable
             Name = node.Name,
             Stub = node.Stub,
             Members = Rewrite(node.Members, "members", report)!,
-            Parameters = node.Parameters?.Select((p, i) => Rewrite(p, $"parameters[{Text(i)}].value", report)).ToList()!
+            Parameters = node.Parameters?.Select((p, i) => Rewrite(p, $"parameters[{Text(i)}].value", report)).ToList()!,
+            Geometry = Rewrite(node.Geometry, report)
         };
 
         return new RewrittenNode(copy, report.Unresolved, report.Worksets);
@@ -146,6 +158,34 @@ public sealed class RemapTable
             Value = Rewrite(parameter.Value, path, report),
             Display = parameter.Display
         };
+    }
+
+    /// <summary>Copied through its own JSON, so a property added to any geometry type is carried without a change here.</summary>
+    private NodeGeometry? Rewrite(NodeGeometry? geometry, Report report)
+    {
+        if (geometry is null) return null;
+
+        var copy = CanonicalJson.Deserialize<NodeGeometry>(CanonicalJson.Serialize(geometry));
+        if (geometry.Shapes is null)
+        {
+            copy.Shapes = null!;
+            return copy;
+        }
+
+        for (var i = 0; i < copy.Shapes.Count; i++)
+        {
+            if (copy.Shapes[i]?.FaceMaterials is not { } materials) continue;
+
+            for (var face = 0; face < materials.Count; face++)
+            {
+                if (materials[face] is { } material)
+                    materials[face] = Translate(material, $"geometry.shapes[{Text(i)}].faceMaterials[{Text(face)}]", report);
+            }
+        }
+
+        if (copy.Shapes.All(s => s is not null))
+            copy.Shapes = GeometryHasher.Order(copy.Shapes);
+        return copy;
     }
 
     /// <param name="id">Null when the capture could not read the number.</param>

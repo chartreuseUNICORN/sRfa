@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using sRvt.Identity;
 using sRvt.Serialization;
 
@@ -92,6 +94,114 @@ public class RemapTableTests
 
         foreach (var property in properties)
             property.GetValue(copy).Should().BeEquivalentTo(property.GetValue(value), property.Name);
+    }
+
+    /// <summary>
+    /// Guards the copy against a property added later to any type a node is made of: every one is
+    /// filled in by reflection, so a property that <c>Rewrite</c> drops is missing from the copy.
+    /// </summary>
+    [Fact]
+    public void Every_property_of_everything_in_a_node_is_copied_and_nothing_is_shared()
+    {
+        var node = (Node)Filled(typeof(Node), 0)!;
+        node.Geometry!.Shapes.Single().Placement!.BasisX!.Y.Should().NotBe(0, "the filler must reach every level");
+
+        var copy = new RemapTable().Rewrite(node).Node;
+
+        CanonicalJson.Serialize(copy).Should().Be(CanonicalJson.Serialize(node));
+        Objects(copy).Intersect(Objects(node), ReferenceEqualityComparer.Instance).Should().BeEmpty();
+    }
+
+    /// <summary>A value that is not the default one, with every property set. Values nest twice, as they have no end.</summary>
+    private static object? Filled(Type type, int values)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type == typeof(string)) return "text";
+        if (type == typeof(bool)) return true;
+        if (type == typeof(int)) return 7;
+        if (type == typeof(long)) return 7L;
+        if (type == typeof(double)) return 7.5;
+
+        if (type == typeof(ValueNode) && ++values > 2) return null;
+        var made = Activator.CreateInstance(type) ?? throw new NotSupportedException($"Teach the filler to make a {type}.");
+        if (made is IDictionary map)
+        {
+            if (Filled(type.GetGenericArguments()[1], values) is { } value) map["key"] = value;
+        }
+        else if (made is IList list)
+        {
+            if (Filled(type.GetGenericArguments()[0], values) is { } item) list.Add(item);
+        }
+        else
+        {
+            type.Namespace.Should().Be(typeof(Node).Namespace, $"the filler must know how to make a {type}");
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanWrite))
+                property.SetValue(made, Filled(property.PropertyType, values));
+        }
+
+        return made;
+    }
+
+    /// <summary>Every mutable object reachable from <paramref name="root"/>, itself included.</summary>
+    private static IEnumerable<object> Objects(object? root)
+    {
+        if (root is null or string || root.GetType().IsValueType) return [];
+
+        var children = root switch
+        {
+            IDictionary map => map.Values.Cast<object?>(),
+            IList list => list.Cast<object?>(),
+            _ => root.GetType().GetProperties().Where(p => p.CanWrite).Select(p => p.GetValue(root))
+        };
+        return children.SelectMany(Objects).Prepend(root);
+    }
+
+    private static Node WithShapes(params List<string?>?[] faceMaterials) => new()
+    {
+        Geometry = new NodeGeometry
+        {
+            Shapes = faceMaterials.Select(m => new PlacedShape { Shape = "hash", PlacementHash = "place", FaceMaterials = m }).ToList()
+        }
+    };
+
+    [Fact]
+    public void Face_materials_are_rewritten_in_place_and_reported_like_any_ref()
+    {
+        var node = WithShapes(["steel", null, "glass", "BuiltInCategory.OST_Walls", "steel"]);
+
+        var rewritten = Table(("steel", "new steel"), ("hash", "x"), ("place", "x")).Rewrite(node);
+
+        var shape = rewritten.Node.Geometry!.Shapes.Single();
+        shape.FaceMaterials.Should().Equal("new steel", null, "glass", "BuiltInCategory.OST_Walls", "new steel");
+        shape.Shape.Should().Be("hash");
+        shape.PlacementHash.Should().Be("place");
+        rewritten.Unresolved.Select(u => (u.Path, u.Target)).Should().Equal(("geometry.shapes[0].faceMaterials[2]", "glass"));
+        node.Geometry!.Shapes[0].FaceMaterials![0].Should().Be("steel");
+    }
+
+    /// <summary>The order of shapes ends with their materials, so new targets can change it. Paths are the source's.</summary>
+    [Fact]
+    public void Shapes_are_put_in_the_order_a_capture_of_the_target_has()
+    {
+        var node = WithShapes(null, ["a"], ["b"], ["c"]);
+
+        var rewritten = Table(("a", "z"), ("b", "y")).Rewrite(node);
+
+        var shapes = rewritten.Node.Geometry!.Shapes;
+        shapes.Select(s => s.FaceMaterials?.Single()).Should().Equal(null, "c", "y", "z");
+        shapes.Should().Equal(GeometryHasher.Order(shapes));
+        rewritten.Unresolved.Single().Path.Should().Be("geometry.shapes[3].faceMaterials[0]");
+    }
+
+    /// <summary>The validator reports these; a rewrite must neither throw nor repair them.</summary>
+    [Fact]
+    public void Malformed_geometry_is_copied_as_it_is()
+    {
+        var node = new Node { Geometry = new NodeGeometry { Shapes = [null!, new PlacedShape()] } };
+        new RemapTable().Rewrite(node).Node.Geometry!.Shapes.Select(s => s is null).Should().Equal(true, false);
+
+        node.Geometry.Shapes = null!;
+        new RemapTable().Rewrite(node).Node.Geometry!.Shapes.Should().BeNull();
     }
 
     [Fact]

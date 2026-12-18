@@ -70,7 +70,8 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
                && Str(a.Name, b.Name)
                && a.Stub == b.Stub
                && DictEquals(a.Members, b.Members, ValueEquals)
-               && ListEquals(a.Parameters, b.Parameters, ParameterEquals);
+               && ListEquals(a.Parameters, b.Parameters, ParameterEquals)
+               && NodeGeometryEquals(a.Geometry, b.Geometry);
     }
 
     private static bool ParameterEquals(ParameterEntry? a, ParameterEntry? b)
@@ -111,7 +112,9 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (a is null || b is null) return false;
 
         return SummaryEquals(a.Summary, b.Summary)
-               && ValueEquals(a.Brep, b.Brep)
+               && ListEquals(a.Solids, b.Solids, BRepEquals)
+               && ListEquals(a.Meshes, b.Meshes, MeshEquals)
+               && ListEquals(a.Primitives, b.Primitives, PrimitiveEquals)
                && SatEquals(a.Sat, b.Sat);
     }
 
@@ -137,6 +140,114 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (a is null || b is null) return false;
 
         return Dbl(a.X, b.X) && Dbl(a.Y, b.Y) && Dbl(a.Z, b.Z);
+    }
+
+    private static bool NodeGeometryEquals(NodeGeometry? a, NodeGeometry? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return ListEquals(a.Shapes, b.Shapes, PlacedShapeEquals)
+               && BoxEquals(a.Box, b.Box);
+    }
+
+    private static bool PlacedShapeEquals(PlacedShape? a, PlacedShape? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Shape, b.Shape)
+               && TransformEquals(a.Placement, b.Placement)
+               && Str(a.PlacementHash, b.PlacementHash)
+               && ListEquals(a.FaceMaterials, b.FaceMaterials, Str);
+    }
+
+    private static bool TransformEquals(TransformDef? a, TransformDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return PointEquals(a.Origin, b.Origin)
+               && PointEquals(a.BasisX, b.BasisX)
+               && PointEquals(a.BasisY, b.BasisY)
+               && PointEquals(a.BasisZ, b.BasisZ)
+               && Dbl(a.Scale, b.Scale);
+    }
+
+    private static bool BoxEquals(BoxDef? a, BoxDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return PointEquals(a.Min, b.Min)
+               && PointEquals(a.Max, b.Max);
+    }
+
+    private static bool BRepEquals(BRepDef? a, BRepDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Kind, b.Kind)
+               && ListEquals(a.Edges, b.Edges, EdgeEquals)
+               && ListEquals(a.Faces, b.Faces, FaceEquals)
+               && ListEquals(a.BuildOrder, b.BuildOrder, (p, q) => p == q)
+               && MeshEquals(a.Fallback, b.Fallback);
+    }
+
+    private static bool EdgeEquals(EdgeDef? a, EdgeDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return a.Id == b.Id
+               && PrimitiveEquals(a.Curve, b.Curve);
+    }
+
+    private static bool FaceEquals(FaceDef? a, FaceDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return PrimitiveEquals(a.Surface, b.Surface)
+               && a.OrientationMatchesSurface == b.OrientationMatchesSurface
+               && ListEquals(a.Loops, b.Loops, LoopEquals)
+               && MeshEquals(a.Mesh, b.Mesh);
+    }
+
+    private static bool LoopEquals(LoopDef? a, LoopDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return ListEquals(a.CoEdges, b.CoEdges, CoEdgeEquals);
+    }
+
+    private static bool CoEdgeEquals(CoEdgeDef? a, CoEdgeDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return a.EdgeId == b.EdgeId
+               && a.Reversed == b.Reversed;
+    }
+
+    private static bool MeshEquals(MeshDef? a, MeshDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return ListEquals(a.Vertices, b.Vertices, PointEquals)
+               && ListEquals(a.Triangles, b.Triangles, (p, q) => p == q);
+    }
+
+    private static bool PrimitiveEquals(PrimitiveDef? a, PrimitiveDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Type, b.Type)
+               && DictEquals(a.Members, b.Members, ValueEquals);
     }
 
     private static bool SatEquals(SatBlob? a, SatBlob? b)

@@ -7,8 +7,9 @@
 - License: MIT (text below)
 
 Every `.cs` file in this project except `Properties/JetBrainsAnnotations.cs` and the files under
-`Walker/` was copied from that commit. `Walker/` is sRvt's own code (the recursive walker of
-docs/PROJECT-CAPTURE-PLAN.md, step 1); it uses the vendored descriptor types and changes no
+`Walker/` and `Binding/` was copied from that commit. Those two are sRvt's own code (the recursive
+walker of docs/PROJECT-CAPTURE-PLAN.md, step 1, and the argument binder of
+docs/RECONSTRUCTION-PLAN.md, part 2); the walker uses the vendored descriptor types and changes no
 vendored file. Files from `source/LookupEngine.Abstractions/` live under `Abstractions/`; files from
 `source/LookupEngine/` keep their upstream folder. Each file keeps its upstream header.
 

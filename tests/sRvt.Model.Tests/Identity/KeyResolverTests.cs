@@ -269,6 +269,36 @@ public class KeyResolverTests
         new KeyResolver(source, target).Resolve(Source).Outcome.Should().Be(ResolutionOutcome.None);
     }
 
+    /// <summary>With geometry captured, walls and instances are nodes. Two of one type share a name and are not duplicates.</summary>
+    [Theory]
+    [InlineData("Wall", "WallType")]
+    [InlineData("FamilyInstance", "FamilySymbol")]
+    public void Placed_elements_get_the_fallback_and_do_not_disturb_their_types(string placedClass, string typeClass)
+    {
+        Node Placed() => new()
+        {
+            Class = StyleCapture.Db + placedClass,
+            Category = "OST_Walls",
+            Name = "Generic",
+            Members = { ["GetTypeId"] = ValueNode.FromRef("type") },
+            Geometry = new NodeGeometry { Shapes = { new PlacedShape { Shape = "hash" } } }
+        };
+        var type = StyleCapture.Named(typeClass, "OST_Walls", "Generic");
+        type.Members["FamilyName"] = ValueNode.FromString("Basic");
+        var source = StyleCapture.With(("p1", Placed()), ("p2", Placed()), ("type", type));
+        var target = StyleCapture.With(("p1", Placed()), ("p3", Placed()), ("type", type));
+        target.Source = "Target";
+
+        var index = new CaptureKeyIndex(source);
+        index.KeyOf("p1").Key.Kind.Should().Be(LogicalKeyKind.Instance);
+        index.KeyOf("p1").FallbackReason.Should().Contain("not identified by name");
+        index.Duplicates.Should().BeEmpty();
+
+        var resolver = new KeyResolver(index, new CaptureKeyIndex(target));
+        resolver.Resolve("p1").Outcome.Should().Be(ResolutionOutcome.None);
+        resolver.Resolve("type").Outcome.Should().Be(ResolutionOutcome.Matched);
+    }
+
     [Fact]
     public void Source_duplicates_are_named_however_the_match_was_made_and_may_go_elsewhere()
     {
