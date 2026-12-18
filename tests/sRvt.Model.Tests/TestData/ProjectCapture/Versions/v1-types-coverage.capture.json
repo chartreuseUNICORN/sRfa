@@ -1,0 +1,120 @@
+{
+  "capturedUtc": "2026-12-18T09:30:00Z",
+  "coverage": {
+    "classes": {
+      "Autodesk.Revit.DB.Level": {
+        "captured": 0,
+        "geometryOnly": 0,
+        "present": 4,
+        "stub": 1
+      },
+      "Autodesk.Revit.DB.Wall": {
+        "captured": 1,
+        "geometryOnly": 3,
+        "present": 9,
+        "stub": 0
+      },
+      "Autodesk.Revit.DB.WallType": {
+        "captured": 1,
+        "geometryOnly": 0,
+        "present": 1,
+        "stub": 0
+      }
+    },
+    "notCaptured": [
+      {
+        "area": "family internals",
+        "reason": "A family is a document of its own."
+      }
+    ]
+  },
+  "geometry": {},
+  "kind": "project",
+  "nodes": {
+    "11111111-2222-4333-8444-555555555555-00000001": {
+      "category": "OST_Walls",
+      "class": "Autodesk.Revit.DB.Wall",
+      "members": {
+        "GetTypeId": {
+          "kind": "ref",
+          "ref": "11111111-2222-4333-8444-555555555555-00000002"
+        },
+        "LevelId": {
+          "kind": "ref",
+          "ref": "11111111-2222-4333-8444-555555555555-00000003"
+        }
+      },
+      "name": "Frozen wall",
+      "parameters": [
+        {
+          "key": "WALL_USER_HEIGHT_PARAM",
+          "kind": "builtIn",
+          "storageType": "Double",
+          "value": {
+            "asDouble": 9.5,
+            "kind": "double"
+          }
+        }
+      ]
+    },
+    "11111111-2222-4333-8444-555555555555-00000002": {
+      "category": "OST_Walls",
+      "class": "Autodesk.Revit.DB.WallType",
+      "members": {
+        "Kind": {
+          "asString": "Basic",
+          "kind": "enum",
+          "typeName": "Autodesk.Revit.DB.WallKind"
+        }
+      },
+      "name": "Frozen type",
+      "parameters": []
+    },
+    "11111111-2222-4333-8444-555555555555-00000003": {
+      "category": "OST_Levels",
+      "class": "Autodesk.Revit.DB.Level",
+      "members": {},
+      "name": "Level 1",
+      "parameters": [],
+      "stub": true
+    }
+  },
+  "revitVersion": "2024",
+  "schemaVersion": 1,
+  "scopeManifestHash": "c0ffee",
+  "source": "frozen-v1-types-coverage.rvt",
+  "types": {
+    "Autodesk.Revit.DB.BuiltInCategory": {
+      "values": {
+        "OST_Levels": -2000240,
+        "OST_Walls": -2000011
+      }
+    },
+    "Autodesk.Revit.DB.BuiltInParameter": {
+      "values": {
+        "WALL_USER_HEIGHT_PARAM": -1001105
+      }
+    },
+    "Autodesk.Revit.DB.Element": {},
+    "Autodesk.Revit.DB.ElementType": {
+      "base": "Autodesk.Revit.DB.Element"
+    },
+    "Autodesk.Revit.DB.Level": {
+      "base": "Autodesk.Revit.DB.Element"
+    },
+    "Autodesk.Revit.DB.Wall": {
+      "base": "Autodesk.Revit.DB.Element"
+    },
+    "Autodesk.Revit.DB.WallKind": {
+      "values": {
+        "Basic": 0
+      }
+    },
+    "Autodesk.Revit.DB.WallType": {
+      "base": "Autodesk.Revit.DB.ElementType"
+    }
+  },
+  "warnings": [
+    "Frozen schema v1 sample with types and coverage; the numbers are made up."
+  ]
+}

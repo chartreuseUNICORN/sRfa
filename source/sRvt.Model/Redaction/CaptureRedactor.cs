@@ -72,9 +72,6 @@ public static class CaptureRedactor
     private static readonly Regex Extension = new(
         @"\.(?=[0-9]*[A-Za-z])[A-Za-z0-9]{2,}$", RegexOptions.CultureInvariant);
 
-    /// <summary>The <c>#n</c> the capture appends to the key of a repeated parameter.</summary>
-    private static readonly Regex RepeatSuffix = new("#[0-9]+$", RegexOptions.CultureInvariant);
-
     /// <summary>
     /// A redacted copy of <paramref name="capture"/>, which is not changed. Redacting the result
     /// again with the same arguments gives identical bytes; redacting it with other categories adds
@@ -223,7 +220,7 @@ public static class CaptureRedactor
                     Collect(parameter.Value, node);
                 }
             }
-            foreach (var primitive in shapes.Values.SelectMany(Primitives))
+            foreach (var primitive in shapes.Values.SelectMany(TypeUses.Primitives))
                 CollectMembers(primitive.Type, primitive.Members, null);
             Sweep(Rule("envelope source"), capture.Source, null);
 
@@ -242,6 +239,14 @@ public static class CaptureRedactor
 
             RedactSource(capture);
             RedactWarnings(capture);
+            RedactTypes(capture);
+            foreach (var area in capture.Coverage?.NotCaptured ?? new List<NotCapturedArea>())
+            {
+                // Fixed text from the scope manifest, so like a reason it is not swept: a gap in a
+                // sentence anyone can look up would say what was removed.
+                if (IsPath(area?.Area)) area!.Area = Redacted;
+                if (IsPath(area?.Reason)) area!.Reason = Redacted;
+            }
         }
 
         // ---- rules ----
@@ -254,7 +259,7 @@ public static class CaptureRedactor
         {
             var kind = "parameter " + parameter.Kind + " ";
             var key = parameter.Key ?? "";
-            return Rule(kind + key) ?? Rule(kind + RepeatSuffix.Replace(key, ""));
+            return Rule(kind + key) ?? Rule(kind + TypeUses.WithoutRepeatSuffix(key));
         }
 
         private static string? SimpleName(string? type) => type?.Substring(type.LastIndexOf('.') + 1);
@@ -568,7 +573,7 @@ public static class CaptureRedactor
             .SelectMany(WithNested);
 
         private static IEnumerable<ValueNode> Values(GeometryBlob shape) =>
-            Primitives(shape).SelectMany(p => p.Members?.Values ?? Enumerable.Empty<ValueNode>()).SelectMany(WithNested);
+            TypeUses.Primitives(shape).SelectMany(p => p.Members?.Values ?? Enumerable.Empty<ValueNode>()).SelectMany(WithNested);
 
         /// <summary>
         /// Curves and surfaces are whatever reflection read, so they can hold text. A shape's key is the
@@ -580,7 +585,7 @@ public static class CaptureRedactor
             var changed = new HashSet<string>(StringComparer.Ordinal);
             foreach (var shape in shapes)
             {
-                foreach (var primitive in Primitives(shape.Value))
+                foreach (var primitive in TypeUses.Primitives(shape.Value))
                 {
                     var before = HashedText(primitive);
                     RedactMembers(primitive.Type, primitive.Members);
@@ -670,18 +675,6 @@ public static class CaptureRedactor
                 .ToList();
         }
 
-        private static IEnumerable<PrimitiveDef> Primitives(GeometryBlob? shape)
-        {
-            if (shape is null) return Enumerable.Empty<PrimitiveDef>();
-
-            var solids = (shape.Solids ?? new List<BRepDef>()).Where(s => s is not null).ToList();
-            return solids.SelectMany(s => s.Edges ?? new List<EdgeDef>()).Select(e => e?.Curve)
-                .Concat(solids.SelectMany(s => s.Faces ?? new List<FaceDef>()).Select(f => f?.Surface))
-                .Concat(shape.Primitives ?? new List<PrimitiveDef>())
-                .Where(p => p is not null)
-                .Select(p => p!);
-        }
-
         /// <summary>What the shape's hash is taken over, or null when the primitive is malformed.</summary>
         private static string? HashedText(PrimitiveDef primitive)
         {
@@ -703,6 +696,35 @@ public static class CaptureRedactor
                 .Concat((value.Members?.Values ?? Enumerable.Empty<ValueNode>()).SelectMany(WithNested))
                 .Concat((value.Items ?? Enumerable.Empty<ValueNode>()).SelectMany(WithNested))
                 .Concat((value.Entries?.Values ?? Enumerable.Empty<ValueNode>()).SelectMany(WithNested));
+        }
+
+        /// <summary>
+        /// Last, when every value that goes is gone: a name that only a removed value used would say
+        /// what it was. So the table keeps what is still used, and the bases of that.
+        /// </summary>
+        private void RedactTypes(DocumentCapture capture)
+        {
+            if (capture.Types is null) return;
+
+            var uses = TypeUses.Of(capture);
+            var kept = new Dictionary<string, TypeDef>(StringComparer.Ordinal);
+            foreach (var used in uses.Types.Concat(uses.EnumNames.Keys))
+            {
+                for (var name = used;
+                     name is not null && !IsPath(name) && !kept.ContainsKey(name) && capture.Types.TryGetValue(name, out var type) && type is not null;
+                     name = type.Base)
+                {
+                    if (IsPath(type.Base)) type.Base = null;
+                    if (type.Values is not null)
+                    {
+                        type.Values = type.Values
+                            .Where(v => uses.EnumNames.TryGetValue(name, out var names) && names.Contains(v.Key))
+                            .ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal);
+                    }
+                    kept.Add(name, type);
+                }
+            }
+            capture.Types = kept;
         }
 
         private void RedactSource(DocumentCapture capture)

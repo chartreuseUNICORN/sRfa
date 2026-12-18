@@ -65,6 +65,15 @@ public class DocumentCapture
     /// </summary>
     public Dictionary<string, GeometryBlob> Geometry { get; set; } = new Dictionary<string, GeometryBlob>();
 
+    /// <summary>
+    /// The types and enum names this file uses, keyed by full type name; <see cref="TypeUses"/> says which.
+    /// Null (absent from the JSON) when not recorded. A type the writer could not look up is left out.
+    /// </summary>
+    public Dictionary<string, TypeDef>? Types { get; set; }
+
+    /// <summary>How much of the document this file holds. Null (absent from the JSON) when not recorded.</summary>
+    public CaptureCoverage? Coverage { get; set; }
+
     public List<string> Warnings { get; set; } = new List<string>();
 }
 

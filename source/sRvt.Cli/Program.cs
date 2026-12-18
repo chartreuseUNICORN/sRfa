@@ -35,6 +35,7 @@ try
         "diff" => Diff(Rest(args)),
         "migrate" => Migrate(Rest(args)),
         "redact" => Redact(Rest(args)),
+        "coverage" => Coverage(Rest(args)),
         _ => Fail($"unknown command '{args[0]}'.", ExitUsage)
     };
 }
@@ -82,6 +83,7 @@ static void PrintUsage()
           srvt migrate <file> [-o out]  rewrite as canonical schema v1
           srvt redact <file> -o <out> [--only cat,cat]
                                         copy a project capture without known sensitive fields
+          srvt coverage <file>          list how much of the document a project capture holds
 
         DIFF MODES
           --l  literal (the default). Compare every recorded aspect, identity included.
@@ -100,8 +102,8 @@ static void PrintUsage()
         (schema v1-v4) and FamilyForge family.json manifests (0.1.0). The format is
         detected from the document, not the file name. show and validate also read
         project captures: a document whose top-level "kind" is set is a capture, one
-        without "kind" is a family file. diff and migrate are family-only; redact is
-        capture-only.
+        without "kind" is a family file. diff and migrate are family-only; redact and
+        coverage are capture-only.
 
         REDACTION
           Categories: client, location, organization, path, person, project. All of them
@@ -111,6 +113,16 @@ static void PrintUsage()
           Only known fields are covered. Notes, descriptions, element and view names, and
           the geometry itself can still identify a project: read the copy before sharing
           it. docs/REDACTION.md lists what is covered.
+
+        COVERAGE
+          One line per class of element, types included:
+            present        elements in the document
+            captured       read in full
+            geometry only  there only for the shape
+            stub           class, category and name only, because something refers to it
+            not captured   outside the scope of the capture
+          Then what no capture with the same scope can hold. Captures made before this
+          was recorded say so.
 
         EXIT CODES (identical in both diff modes)
           0  success; for diff, no differences were found
@@ -167,11 +179,68 @@ static int Show(string[] args)
 // famref and summarised as an empty family.
 static bool IsCapture(string path) => CaptureFile.TryRead(path, out _, out _);
 
+// validate reports an unknown kind or a newer version as a problem. The other verbs would leave out, without
+// a word, whatever this version does not know.
+static string? Unsupported(DocumentCapture capture)
+{
+    if (capture.Kind != DocumentKinds.Project)
+        return $"document kind '{capture.Kind}' is not supported; expected '{DocumentKinds.Project}'.";
+
+    if (capture.SchemaVersion > SchemaVersions.DocumentCaptureCurrent)
+    {
+        return $"project capture schema v{capture.SchemaVersion.ToString(CultureInfo.InvariantCulture)} is newer than this srvt reads, "
+               + $"which is up to v{SchemaVersions.DocumentCaptureCurrent.ToString(CultureInfo.InvariantCulture)}. A newer capture needs a newer srvt.";
+    }
+
+    return null;
+}
+
+static int Coverage(string[] args)
+{
+    if (args.Length != 1) return Fail("coverage takes exactly one file.", ExitUsage);
+
+    if (!CaptureFile.TryRead(args[0], out var capture, out _))
+        return Fail("coverage works on project captures only; this is not one.", ExitInput);
+    if (Unsupported(capture) is { } reason) return Fail(reason, ExitInput);
+
+    Console.WriteLine($"{capture.Source ?? "<unnamed>"}");
+    Console.WriteLine();
+    if (capture.Coverage is not { } coverage)
+    {
+        Console.WriteLine("  coverage is not recorded in this file.");
+        return ExitOk;
+    }
+
+    var rows = (coverage.Classes ?? [])
+        .Where(c => c.Value is not null)
+        .OrderBy(c => c.Key, StringComparer.Ordinal)
+        .Select(c => (Name: c.Key, Counts: new long[] { c.Value.Present, c.Value.Captured, c.Value.GeometryOnly, c.Value.Stub, c.Value.OutOfScope() }))
+        .ToList();
+    string[] headings = ["present", "captured", "geometry only", "stub", "not captured"];
+    rows.Add(("total", headings.Select((_, i) => rows.Sum(r => r.Counts[i])).ToArray()));
+
+    int width = rows.Max(r => r.Name.Length);
+    Console.WriteLine("  " + "class".PadRight(width) + string.Concat(headings.Select(h => "  " + h.PadLeft(7))));
+    foreach (var (name, counts) in rows)
+    {
+        Console.WriteLine("  " + name.PadRight(width) + string.Concat(counts.Select((count, i) =>
+            "  " + count.ToString(CultureInfo.InvariantCulture).PadLeft(Math.Max(7, headings[i].Length)))));
+    }
+
+    if (coverage.NotCaptured is { Count: > 0 } areas)
+    {
+        Console.WriteLine();
+        Console.WriteLine("  Never in a capture with this scope:");
+        foreach (var area in areas)
+            Console.WriteLine($"    - {area?.Area}: {area?.Reason}");
+    }
+
+    return ExitOk;
+}
+
 static int ShowCapture(DocumentCapture capture)
 {
-    // validate reports an unknown kind as a problem; show has nothing meaningful to summarise.
-    if (capture.Kind != DocumentKinds.Project)
-        return Fail($"document kind '{capture.Kind}' is not supported; expected '{DocumentKinds.Project}'.", ExitInput);
+    if (Unsupported(capture) is { } reason) return Fail(reason, ExitInput);
 
     Console.WriteLine($"{capture.Source ?? "<unnamed>"}");
     Console.WriteLine($"  kind            {capture.Kind}");

@@ -39,8 +39,9 @@ environment variable (`%APPDATA%\...`), or an address with a scheme other than `
 without a slash (`D:Jobs`) and `%ProgramFiles(x86)%` are not recognized.
 
 This is checked in string values, display strings, node names, `source`, warnings, and the `reason`,
-`typeName`, type id and enum text of a value, in elements and in curves and surfaces. It is **not** checked
-in dictionary keys, parameter keys, class names or category names.
+`typeName`, type id and enum text of a value, in elements and in curves and surfaces. It is also checked
+in `types`, and in the areas and reasons of `coverage`. It is **not** checked in other dictionary keys,
+parameter keys, class names or category names.
 
 ### Geometry
 
@@ -57,6 +58,13 @@ Curves and surfaces hold whatever members Revit gives them, so they go through t
 elements. No text is expected there. If one is removed, the shape gets a new key, because the key is a
 hash of what the shape holds, and everything that names the shape follows. Shapes that differed only in
 the removed text become one.
+
+### The type table and the coverage
+
+`types` lists the names the file uses, so a name that only a removed value used would say what that value
+was. After everything else is removed, the table keeps only what the copy still uses, and the base types of
+that. The counts in `coverage` stay: they say how many elements of each class the document has, and nothing
+about any one of them.
 
 ### The same value somewhere else
 
@@ -123,6 +131,8 @@ uses it only for the geometry of the base points, which then looks as if none wa
 - **The reason a value is missing.** `reason` and `typeName` are checked for absolute paths only.
 - **Dictionary keys,** including asset property names.
 - **Relative paths,** such as `Contoso\Textures\oak.png`.
+- **What kind of model it is.** The counts by class in `coverage` describe the whole document, also the
+  elements that are not in the capture.
 - **Geometry and other numbers.** The shape and size of a building can identify it. Coordinates are
   removed from the fields above only. Embedded ACIS data is not opened.
 - **Models and drawings at real coordinates.** A model built far from its origin at survey coordinates, or

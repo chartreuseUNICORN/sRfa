@@ -22,7 +22,9 @@ namespace sRvt;
 /// <c>double</c> — <see cref="AsDouble"/>, or <see cref="AsString"/> holding <c>NaN</c>,
 /// <c>Infinity</c> or <c>-Infinity</c> (JSON has no literal for them);
 /// <c>int</c> — <see cref="AsInteger"/>; <c>bool</c> — <see cref="AsBool"/>;
-/// <c>string</c> / <c>enum</c> (member name) / <c>typeId</c> — <see cref="AsString"/>;
+/// <c>string</c> / <c>typeId</c> — <see cref="AsString"/>;
+/// <c>enum</c> — <see cref="AsString"/>, the member name, and <see cref="TypeName"/>; its number is in
+/// <see cref="DocumentCapture.Types"/>;
 /// <c>ref</c> — <see cref="Ref"/>; <c>object</c> — <see cref="TypeName"/> and
 /// <see cref="Members"/>; <c>list</c> — <see cref="Items"/> and <see cref="Ordered"/>;
 /// <c>map</c> — <see cref="Entries"/>; <c>error</c> — <see cref="TypeName"/>, the exception type
@@ -61,7 +63,10 @@ public sealed class ValueNode
     /// </summary>
     public string? Ref { get; set; }
 
-    /// <summary>Runtime type name of an <c>object</c>, or exception type name of an <c>error</c>.</summary>
+    /// <summary>
+    /// Runtime type name of an <c>object</c>, enum type name of an <c>enum</c>, or exception type name
+    /// of an <c>error</c>. Files written before enums had one lack it, so its absence there is valid.
+    /// </summary>
     public string? TypeName { get; set; }
 
     public Dictionary<string, ValueNode>? Members { get; set; }
@@ -107,7 +112,8 @@ public sealed class ValueNode
 
     public static ValueNode FromString(string value) => new() { Kind = ValueKinds.String, AsString = value };
 
-    public static ValueNode FromEnum(string memberName) => new() { Kind = ValueKinds.Enum, AsString = memberName };
+    public static ValueNode FromEnum(string typeName, string memberName) =>
+        new() { Kind = ValueKinds.Enum, TypeName = typeName, AsString = memberName };
 
     public static ValueNode FromTypeId(string typeId) => new() { Kind = ValueKinds.TypeId, AsString = typeId };
 

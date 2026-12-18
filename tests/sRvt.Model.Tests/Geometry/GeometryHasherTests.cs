@@ -159,7 +159,7 @@ public class GeometryHasherTests
         {
             V(1), ValueNode.FromInteger(1), ValueNode.FromInteger(1000000000), ValueNode.FromBool(true), ValueNode.FromBool(false),
             ValueNode.Null(), ValueNode.FromString("1"), ValueNode.FromString("1\",\"b\":\"1"), ValueNode.FromString("n"),
-            ValueNode.FromEnum("1"), ValueNode.FromTypeId("1"), ValueNode.FromRef("1"), ValueNode.FromGeometry("1"),
+            ValueNode.FromEnum("Autodesk.Revit.DB.Anything", "1"), ValueNode.FromTypeId("1"), ValueNode.FromRef("1"), ValueNode.FromGeometry("1"),
             ValueNode.Error("1"), ValueNode.Denied("1"), ValueNode.Truncated("1"), ValueNode.Truncated("1", 5),
             V(1, 2), V(2, 1), ValueNode.FromList([V(1), V(2)], ordered: false), ValueNode.FromList([V(1, 2)], ordered: true),
             V(new double[0]), ValueNode.FromMap([]), ValueNode.FromObject("1", []), ValueNode.FromObject("2", []),

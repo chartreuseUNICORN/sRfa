@@ -17,7 +17,8 @@ namespace sRvt;
 /// a kind and schema this library knows, every <c>ref</c> anywhere resolves to a node key or a
 /// built-in (<see cref="BuiltInRefs"/>), every <c>geometry</c> value's hash resolves to a
 /// <see cref="DocumentCapture.Geometry"/> entry, and no key is duplicated. Recorded geometry must
-/// be well formed, and every stored hash must equal the one recomputed from what it names.
+/// be well formed, and every stored hash must equal the one recomputed from what it names. The type
+/// table and the coverage are optional; see <see cref="TypesAndCoverageCheck"/>.
 /// </para>
 /// <para>
 /// <b>Duplicate keys need the source text.</b> Once deserialized into a dictionary a repeated
@@ -73,6 +74,7 @@ public static class DocumentCaptureValidator
 
         CheckKeys(nodes.Keys, "node", problems);
         CheckKeys(geometry.Keys, "geometry", problems);
+        TypesAndCoverageCheck.Run(capture, problems);
 
         var context = new Context(nodes, geometry, problems);
 
