@@ -1,0 +1,1187 @@
+{
+  "capturedUtc": "2026-07-23T12:57:58.2860283Z",
+  "geometry": {
+    "b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98": {
+      "meshes": [
+        {
+          "triangles": [
+            0,
+            1,
+            2
+          ],
+          "vertices": [
+            {
+              "x": 0,
+              "y": 0,
+              "z": 0.5
+            },
+            {
+              "x": 1.25,
+              "y": 0,
+              "z": 0.5
+            },
+            {
+              "x": 0,
+              "y": 1.75,
+              "z": 0.5
+            }
+          ]
+        }
+      ],
+      "primitives": [
+        {
+          "members": {
+            "GetEndPoint": {
+              "entries": {
+                "0": {
+                  "kind": "object",
+                  "members": {
+                    "X": {
+                      "asDouble": 0,
+                      "kind": "double"
+                    },
+                    "Y": {
+                      "asDouble": 0,
+                      "kind": "double"
+                    },
+                    "Z": {
+                      "asDouble": 0,
+                      "kind": "double"
+                    }
+                  },
+                  "typeName": "Autodesk.Revit.DB.XYZ"
+                },
+                "1": {
+                  "kind": "object",
+                  "members": {
+                    "X": {
+                      "asDouble": 0,
+                      "kind": "double"
+                    },
+                    "Y": {
+                      "asDouble": 0,
+                      "kind": "double"
+                    },
+                    "Z": {
+                      "asDouble": 4,
+                      "kind": "double"
+                    }
+                  },
+                  "typeName": "Autodesk.Revit.DB.XYZ"
+                }
+              },
+              "kind": "map"
+            }
+          },
+          "type": "Autodesk.Revit.DB.Line"
+        }
+      ],
+      "sat": {
+        "data": "QUNJUyBTQVQ=",
+        "format": "acis-sat",
+        "sha256": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752"
+      },
+      "solids": [
+        {
+          "buildOrder": [
+            5,
+            4,
+            3,
+            2,
+            1,
+            0
+          ],
+          "edges": [
+            {
+              "curve": {
+                "members": {
+                  "Center": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 2,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 3,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  },
+                  "GetEndParameter": {
+                    "entries": {
+                      "0": {
+                        "asDouble": 0.25,
+                        "kind": "double"
+                      },
+                      "1": {
+                        "asDouble": 1.5,
+                        "kind": "double"
+                      }
+                    },
+                    "kind": "map"
+                  },
+                  "IsBound": {
+                    "asBool": true,
+                    "kind": "bool"
+                  },
+                  "Radius": {
+                    "asDouble": 0.10000000000000001,
+                    "kind": "double"
+                  },
+                  "XDirection": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  },
+                  "YDirection": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  }
+                },
+                "type": "Autodesk.Revit.DB.Arc"
+              },
+              "id": 0
+            },
+            {
+              "curve": {
+                "members": {
+                  "Cut": {
+                    "count": 5000,
+                    "kind": "truncated",
+                    "reason": "max-collection-size"
+                  },
+                  "Cyclic": {
+                    "kind": "truncated",
+                    "reason": "cycle"
+                  },
+                  "Denied": {
+                    "kind": "denied",
+                    "reason": "determinism"
+                  },
+                  "Threw": {
+                    "kind": "error",
+                    "typeName": "System.InvalidOperationException"
+                  }
+                },
+                "type": "Another.Product.Broken"
+              },
+              "id": 1
+            },
+            {
+              "curve": {
+                "members": {
+                  "GetEndPoint": {
+                    "entries": {
+                      "0": {
+                        "kind": "object",
+                        "members": {
+                          "X": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          },
+                          "Y": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          },
+                          "Z": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          }
+                        },
+                        "typeName": "Autodesk.Revit.DB.XYZ"
+                      },
+                      "1": {
+                        "kind": "object",
+                        "members": {
+                          "X": {
+                            "asDouble": 1.5,
+                            "kind": "double"
+                          },
+                          "Y": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          },
+                          "Z": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          }
+                        },
+                        "typeName": "Autodesk.Revit.DB.XYZ"
+                      }
+                    },
+                    "kind": "map"
+                  }
+                },
+                "type": "Autodesk.Revit.DB.Line"
+              },
+              "id": 2
+            },
+            {
+              "curve": {
+                "members": {
+                  "CtrlPoints": {
+                    "items": [
+                      {
+                        "kind": "object",
+                        "members": {
+                          "X": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          },
+                          "Y": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          },
+                          "Z": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          }
+                        },
+                        "typeName": "Autodesk.Revit.DB.XYZ"
+                      },
+                      {
+                        "kind": "object",
+                        "members": {
+                          "X": {
+                            "asDouble": 1,
+                            "kind": "double"
+                          },
+                          "Y": {
+                            "asDouble": 1.125,
+                            "kind": "double"
+                          },
+                          "Z": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          }
+                        },
+                        "typeName": "Autodesk.Revit.DB.XYZ"
+                      },
+                      {
+                        "kind": "object",
+                        "members": {
+                          "X": {
+                            "asDouble": 2,
+                            "kind": "double"
+                          },
+                          "Y": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          },
+                          "Z": {
+                            "asDouble": 0,
+                            "kind": "double"
+                          }
+                        },
+                        "typeName": "Autodesk.Revit.DB.XYZ"
+                      }
+                    ],
+                    "kind": "list",
+                    "ordered": true
+                  },
+                  "Degree": {
+                    "asInteger": 2,
+                    "kind": "int"
+                  },
+                  "Knots": {
+                    "items": [
+                      {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      {
+                        "asDouble": 1,
+                        "kind": "double"
+                      }
+                    ],
+                    "kind": "list",
+                    "ordered": true
+                  },
+                  "Weights": {
+                    "items": [
+                      {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      {
+                        "asDouble": 0.5,
+                        "kind": "double"
+                      },
+                      {
+                        "asDouble": 1,
+                        "kind": "double"
+                      }
+                    ],
+                    "kind": "list",
+                    "ordered": true
+                  },
+                  "isRational": {
+                    "asBool": true,
+                    "kind": "bool"
+                  }
+                },
+                "type": "Autodesk.Revit.DB.NurbSpline"
+              },
+              "id": 3
+            },
+            {
+              "curve": {
+                "members": {
+                  "Curvature": {
+                    "asString": "Infinity",
+                    "kind": "double"
+                  },
+                  "Name": {
+                    "asString": "a \"quoted\" \\ name\nin two lines",
+                    "kind": "string"
+                  },
+                  "Parent": {
+                    "kind": "null"
+                  },
+                  "Stations": {
+                    "items": [
+                      {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      {
+                        "asDouble": 2,
+                        "kind": "double"
+                      }
+                    ],
+                    "kind": "list",
+                    "ordered": false
+                  },
+                  "Style": {
+                    "kind": "ref",
+                    "ref": "BuiltInCategory.OST_Lines"
+                  },
+                  "Tag": {
+                    "asString": "Left",
+                    "kind": "enum"
+                  },
+                  "Unit": {
+                    "asString": "autodesk.unit.unit:feet-1.0.1",
+                    "kind": "typeId"
+                  }
+                },
+                "type": "Another.Product.Clothoid"
+              },
+              "id": 4
+            }
+          ],
+          "faces": [
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 0,
+                      "reversed": true
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": false,
+              "surface": {
+                "members": {
+                  "Axis": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  },
+                  "Origin": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 2,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 3,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  },
+                  "Radius": {
+                    "asDouble": 0.25,
+                    "kind": "double"
+                  }
+                },
+                "type": "Autodesk.Revit.DB.CylindricalSurface"
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 1,
+                      "reversed": false
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": true,
+              "surface": {
+                "members": {
+                  "NurbsData": {
+                    "kind": "object",
+                    "members": {
+                      "DegreeU": {
+                        "asInteger": 1,
+                        "kind": "int"
+                      },
+                      "GetControlPoints": {
+                        "items": [
+                          {
+                            "kind": "object",
+                            "members": {
+                              "X": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              },
+                              "Y": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              },
+                              "Z": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              }
+                            },
+                            "typeName": "Autodesk.Revit.DB.XYZ"
+                          },
+                          {
+                            "kind": "object",
+                            "members": {
+                              "X": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              },
+                              "Y": {
+                                "asDouble": 1,
+                                "kind": "double"
+                              },
+                              "Z": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              }
+                            },
+                            "typeName": "Autodesk.Revit.DB.XYZ"
+                          },
+                          {
+                            "kind": "object",
+                            "members": {
+                              "X": {
+                                "asDouble": 1,
+                                "kind": "double"
+                              },
+                              "Y": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              },
+                              "Z": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              }
+                            },
+                            "typeName": "Autodesk.Revit.DB.XYZ"
+                          },
+                          {
+                            "kind": "object",
+                            "members": {
+                              "X": {
+                                "asDouble": 1,
+                                "kind": "double"
+                              },
+                              "Y": {
+                                "asDouble": 1,
+                                "kind": "double"
+                              },
+                              "Z": {
+                                "asDouble": 0.25,
+                                "kind": "double"
+                              }
+                            },
+                            "typeName": "Autodesk.Revit.DB.XYZ"
+                          }
+                        ],
+                        "kind": "list",
+                        "ordered": true
+                      },
+                      "GetKnotsU": {
+                        "items": [
+                          {
+                            "asDouble": 0,
+                            "kind": "double"
+                          },
+                          {
+                            "asDouble": 0,
+                            "kind": "double"
+                          },
+                          {
+                            "asDouble": 1,
+                            "kind": "double"
+                          },
+                          {
+                            "asDouble": 1,
+                            "kind": "double"
+                          }
+                        ],
+                        "kind": "list",
+                        "ordered": true
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.NurbsSurfaceData"
+                  }
+                },
+                "type": "Autodesk.Revit.DB.HermiteSurface"
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 2,
+                      "reversed": false
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": true,
+              "surface": {
+                "members": {
+                  "Normal": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  },
+                  "Origin": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 2,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 3,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  },
+                  "XVec": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  },
+                  "YVec": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  }
+                },
+                "type": "Autodesk.Revit.DB.Plane"
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 3,
+                      "reversed": false
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": true,
+              "surface": {
+                "members": {
+                  "Axis": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  },
+                  "GetProfileCurve": {
+                    "kind": "object",
+                    "members": {
+                      "GetEndPoint": {
+                        "entries": {
+                          "0": {
+                            "kind": "object",
+                            "members": {
+                              "X": {
+                                "asDouble": 1,
+                                "kind": "double"
+                              },
+                              "Y": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              },
+                              "Z": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              }
+                            },
+                            "typeName": "Autodesk.Revit.DB.XYZ"
+                          },
+                          "1": {
+                            "kind": "object",
+                            "members": {
+                              "X": {
+                                "asDouble": 2,
+                                "kind": "double"
+                              },
+                              "Y": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              },
+                              "Z": {
+                                "asDouble": 3,
+                                "kind": "double"
+                              }
+                            },
+                            "typeName": "Autodesk.Revit.DB.XYZ"
+                          }
+                        },
+                        "kind": "map"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.Line"
+                  },
+                  "Origin": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 1,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 2,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 3,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  }
+                },
+                "type": "Autodesk.Revit.DB.RevolvedSurface"
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 4,
+                      "reversed": true
+                    }
+                  ]
+                }
+              ],
+              "orientationMatchesSurface": false,
+              "surface": {
+                "members": {
+                  "GetFirstProfilePoint": {
+                    "kind": "object",
+                    "members": {
+                      "X": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Y": {
+                        "asDouble": 0,
+                        "kind": "double"
+                      },
+                      "Z": {
+                        "asDouble": 7,
+                        "kind": "double"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.XYZ"
+                  },
+                  "GetSecondProfileCurve": {
+                    "kind": "object",
+                    "members": {
+                      "GetEndPoint": {
+                        "entries": {
+                          "0": {
+                            "kind": "object",
+                            "members": {
+                              "X": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              },
+                              "Y": {
+                                "asDouble": 1,
+                                "kind": "double"
+                              },
+                              "Z": {
+                                "asDouble": 0,
+                                "kind": "double"
+                              }
+                            },
+                            "typeName": "Autodesk.Revit.DB.XYZ"
+                          },
+                          "1": {
+                            "kind": "object",
+                            "members": {
+                              "X": {
+                                "asDouble": 1,
+                                "kind": "double"
+                              },
+                              "Y": {
+                                "asDouble": 1,
+                                "kind": "double"
+                              },
+                              "Z": {
+                                "asDouble": 1,
+                                "kind": "double"
+                              }
+                            },
+                            "typeName": "Autodesk.Revit.DB.XYZ"
+                          }
+                        },
+                        "kind": "map"
+                      }
+                    },
+                    "typeName": "Autodesk.Revit.DB.Line"
+                  },
+                  "HasFirstProfilePoint": {
+                    "asBool": true,
+                    "kind": "bool"
+                  }
+                },
+                "type": "Autodesk.Revit.DB.RuledSurface"
+              }
+            },
+            {
+              "loops": [
+                {
+                  "coEdges": [
+                    {
+                      "edgeId": 2,
+                      "reversed": true
+                    }
+                  ]
+                }
+              ],
+              "mesh": {
+                "triangles": [
+                  0,
+                  1,
+                  2
+                ],
+                "vertices": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0.5
+                  },
+                  {
+                    "x": 1.25,
+                    "y": 0,
+                    "z": 0.5
+                  },
+                  {
+                    "x": 0,
+                    "y": 1.75,
+                    "z": 0.5
+                  }
+                ]
+              },
+              "orientationMatchesSurface": false
+            }
+          ],
+          "fallback": {
+            "triangles": [
+              0,
+              1,
+              2
+            ],
+            "vertices": [
+              {
+                "x": 0,
+                "y": 0,
+                "z": 0.5
+              },
+              {
+                "x": 1.25,
+                "y": 0,
+                "z": 0.5
+              },
+              {
+                "x": 0,
+                "y": 1.75,
+                "z": 0.5
+              }
+            ]
+          },
+          "kind": "OpenShell"
+        }
+      ],
+      "summary": {
+        "boundingBoxMax": {
+          "x": 8.5,
+          "y": 0.25,
+          "z": 10
+        },
+        "boundingBoxMin": {
+          "x": -1.5,
+          "y": -0.25,
+          "z": 0
+        },
+        "centroid": {
+          "x": 3.5,
+          "y": 0.10000000000000001,
+          "z": 5
+        },
+        "edgeCount": 12,
+        "faceCount": 6,
+        "faceSurfaceTypes": {
+          "Plane": 6
+        },
+        "solidCount": 1,
+        "surfaceArea": 60.25,
+        "volume": 12.5
+      }
+    }
+  },
+  "kind": "project",
+  "nodes": {
+    "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b": {
+      "category": "OST_Walls",
+      "class": "Autodesk.Revit.DB.WallType",
+      "members": {
+        "Kind": {
+          "asString": "Basic",
+          "kind": "enum"
+        },
+        "WidthParameter": {
+          "kind": "ref",
+          "ref": "BuiltInParameter.WALL_ATTR_WIDTH_PARAM"
+        }
+      },
+      "name": "Generic - 200mm",
+      "parameters": []
+    },
+    "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0c": {
+      "category": "OST_Walls",
+      "class": "Autodesk.Revit.DB.Wall",
+      "geometry": {
+        "box": {
+          "max": {
+            "x": 10.25,
+            "y": -11.5,
+            "z": 10
+          },
+          "min": {
+            "x": 9.75,
+            "y": -21.5,
+            "z": 0
+          }
+        },
+        "shapes": [
+          {
+            "faceMaterials": [
+              "BuiltInCategory.OST_Walls",
+              null,
+              "BuiltInCategory.OST_Doors",
+              "BuiltInCategory.OST_Doors",
+              "BuiltInCategory.OST_Doors",
+              "BuiltInCategory.OST_Doors",
+              "BuiltInCategory.OST_Doors"
+            ],
+            "placement": {
+              "basisX": {
+                "x": 0,
+                "y": 1,
+                "z": 0
+              },
+              "basisY": {
+                "x": -1,
+                "y": 0,
+                "z": 0
+              },
+              "basisZ": {
+                "x": 0,
+                "y": 0,
+                "z": 1
+              },
+              "origin": {
+                "x": 10,
+                "y": -20,
+                "z": 0.10000000000000001
+              },
+              "scale": 1
+            },
+            "placementHash": "0784c0a1beecf24043345e480f8b563e3949faab595f0b6b4001a4811e336d19",
+            "shape": "b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98"
+          }
+        ]
+      },
+      "members": {
+        "Broken": {
+          "kind": "error",
+          "typeName": "System.InvalidOperationException"
+        },
+        "Flipped": {
+          "asBool": true,
+          "kind": "bool"
+        },
+        "Geometry": {
+          "kind": "geometry",
+          "ref": "b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98"
+        },
+        "Layers": {
+          "items": [
+            {
+              "asString": "Finish",
+              "kind": "string"
+            },
+            {
+              "asString": "Structure",
+              "kind": "enum"
+            },
+            {
+              "kind": "ref",
+              "ref": "a1b2c3d4-0000-4000-8000-000000000001-00000137"
+            }
+          ],
+          "kind": "list",
+          "ordered": true
+        },
+        "Location": {
+          "kind": "object",
+          "members": {
+            "JoinCount": {
+              "asInteger": 2,
+              "kind": "int"
+            },
+            "Level": {
+              "kind": "ref",
+              "ref": "a1b2c3d4-0000-4000-8000-000000000001-00000137"
+            }
+          },
+          "typeName": "Autodesk.Revit.DB.LocationCurve"
+        },
+        "Many": {
+          "count": 5000,
+          "kind": "truncated",
+          "reason": "max-collection-size"
+        },
+        "Nothing": {
+          "kind": "null"
+        },
+        "Overrides": {
+          "entries": {
+            "Category": {
+              "kind": "ref",
+              "ref": "BuiltInCategory.OST_Walls"
+            },
+            "OST_Walls": {
+              "asString": "autodesk.unit.unit:millimeters-1.0.1",
+              "kind": "typeId"
+            }
+          },
+          "kind": "map"
+        },
+        "Secret": {
+          "kind": "denied",
+          "reason": "disabled"
+        },
+        "WallType": {
+          "kind": "ref",
+          "ref": "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b"
+        },
+        "Width": {
+          "asDouble": 0.10000000000000001,
+          "kind": "double"
+        }
+      },
+      "name": "Basic Wall",
+      "parameters": [
+        {
+          "display": "200 mm",
+          "key": "WALL_ATTR_WIDTH_PARAM",
+          "kind": "builtIn",
+          "storageType": "Double",
+          "value": {
+            "asDouble": 0.65616797900262469,
+            "kind": "double"
+          }
+        },
+        {
+          "key": "ELEM_TYPE_PARAM",
+          "kind": "builtIn",
+          "storageType": "ElementId",
+          "value": {
+            "kind": "ref",
+            "ref": "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b"
+          }
+        },
+        {
+          "key": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+          "kind": "shared",
+          "storageType": "Integer",
+          "value": {
+            "asInteger": 3,
+            "kind": "int"
+          }
+        },
+        {
+          "key": "Fire Rating",
+          "kind": "project",
+          "storageType": "String",
+          "value": {
+            "asString": "1 hr",
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "a1b2c3d4-0000-4000-8000-000000000001-00000137": {
+      "class": "Autodesk.Revit.DB.Level",
+      "members": {},
+      "name": "Level 1",
+      "parameters": [],
+      "stub": true
+    }
+  },
+  "revitVersion": "2025",
+  "schemaVersion": 1,
+  "scopeManifestHash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+  "source": "C:\\projects\\small.rvt",
+  "warnings": [
+    "Wall 60f91daf-...-0001fd0c: member Secret was disabled by a descriptor."
+  ]
+}

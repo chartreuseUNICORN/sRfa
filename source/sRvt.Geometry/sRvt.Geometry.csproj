@@ -1,0 +1,59 @@
+<Project Sdk="Nice3point.Revit.Sdk/6.0.0">
+
+    <!-- Recorded geometry and Revit, in both directions (docs/GEOMETRY-PLAN.md, "Reading" and
+         "Rebuilding"). A library of its own, and packable, because the consumer that rebuilds a
+         shape is usually not the one that captured it. Same ten-configuration shape and the same
+         versioning as sRvt.Capture, whose csproj says why. -->
+
+    <PropertyGroup>
+        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26</Configurations>
+        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26</Configurations>
+        <RootNamespace>sRvt.Geometry</RootNamespace>
+        <AssemblyName>sRvt.Geometry</AssemblyName>
+
+        <IsPackable>true</IsPackable>
+        <PackageId>sRvt.Geometry</PackageId>
+        <Description>Reads Revit geometry into the canonical sRvt model as exact boundary representations, and rebuilds it: as geometry objects, a DirectShape or a free-form element.</Description>
+    </PropertyGroup>
+
+    <!-- MUST stay in the csproj BODY: $(RevitVersion) does not exist in Directory.Build.props.
+         Bump GeometryVersion, never Version. -->
+    <PropertyGroup>
+        <GeometryVersion>0.1.0</GeometryVersion>
+        <Version>$(RevitVersion).$(GeometryVersion)</Version>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$(Configuration.StartsWith('Debug'))">
+        <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$(Configuration.StartsWith('Release'))">
+        <DefineConstants>$(DefineConstants);TRACE</DefineConstants>
+        <Optimize>true</Optimize>
+    </PropertyGroup>
+
+    <!-- SRVT_GEOMETRY: see the linked converter below. -->
+    <PropertyGroup>
+        <DefineConstants>$(DefineConstants);SRVT_GEOMETRY</DefineConstants>
+        <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- RevitAPI only, PrivateAssets="all": the same reasoning as sRvt.Capture. -->
+        <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" PrivateAssets="all" />
+        <!-- Compile-time only, as in sRvt.Capture.Project. -->
+        <PackageReference Include="PolySharp" Version="1.14.*" PrivateAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\sRvt.Model\sRvt.Model.csproj" />
+        <ProjectReference Include="..\sRvt.Reflection\sRvt.Reflection.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- One encoding of Revit's value types (XYZ, Transform, enums) for both captures. Linked
+             rather than referenced, so that this package does not drag the project capture along. -->
+        <Compile Include="..\sRvt.Capture.Project\RevitValueConverters.cs" Link="RevitValueConverters.cs" />
+    </ItemGroup>
+
+</Project>

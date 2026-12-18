@@ -22,7 +22,8 @@ It goes up by one when a file written under the new rules could be **misread** u
 
 It does not change when a capture simply contains more: a new element class, member, parameter or
 warning is data. A new optional field does not need a new number either, as long as ignoring it is
-safe and its absence means "not recorded".
+safe and its absence means "not recorded". Geometry came into version 1 this way. *Test:*
+`The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_unchanged`.
 
 A change to the number comes with an upgrade step in `DocumentCaptureUpgrader.Default` and a frozen
 fixture, `TestData/ProjectCapture/Versions/v<N>.capture.json`, that is never edited afterwards.
@@ -106,4 +107,8 @@ these changes land together as one new version (issue 18):
 - an enum value's type and number beside its member name;
 - construction inputs: what is needed to create an element again;
 - a coverage section: what was read, and what was not;
-- a logical key for a node, beside its `UniqueId`.
+- a logical key for a node, beside its `UniqueId`;
+- spec keys without their version. Captures made before geometry was added key unit formats by the whole
+  spec id (`autodesk.spec.aec.electrical:power-2.0.1`), and later ones leave the version off
+  (`autodesk.spec.aec.electrical:power`). Both are version 1, so until the step from 1 to 2 makes them
+  alike, look a spec up under both forms.

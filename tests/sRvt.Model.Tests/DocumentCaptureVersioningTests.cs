@@ -57,6 +57,20 @@ public class DocumentCaptureVersioningTests
         DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
     }
 
+    /// <summary>Solids, meshes, primitives and placements, which v1 gained without a new number: older files lack them.</summary>
+    [Fact]
+    public void The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_unchanged()
+    {
+        var text = File.ReadAllText(Path.Combine(Fixtures, "Versions", "v1-geometry.capture.json")).Replace("\r\n", "\n");
+
+        var capture = DocumentCaptureFile.Parse(text);
+
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
+        capture.Geometry.Values.Should().Contain(shape => shape.Solids.Count > 0);
+        capture.Nodes.Values.Should().Contain(node => node.Geometry != null);
+        CanonicalJson.Serialize(capture).Should().Be(text);
+    }
+
     [Fact]
     public void The_frozen_v1_fixture_keeps_its_data()
     {
