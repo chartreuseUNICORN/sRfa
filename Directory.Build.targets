@@ -1,0 +1,24 @@
+<Project>
+
+  <!-- Every build output and package carries sRvt's licence, and the notices for any third-party
+       code it contains. A project declares such code by having a THIRD-PARTY.md beside its csproj;
+       nothing else has to be registered. The copies are renamed per project because several
+       projects' outputs land in one add-in folder. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)LICENSE"
+          Link="sRvt.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" Pack="false" />
+    <None Remove="THIRD-PARTY.md" />
+    <None Include="$(MSBuildProjectDirectory)\THIRD-PARTY.md"
+          Condition="Exists('$(MSBuildProjectDirectory)\THIRD-PARTY.md')"
+          Link="$(MSBuildProjectName).THIRD-PARTY.md" CopyToOutputDirectory="PreserveNewest"
+          Pack="$(IsPackable)" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- The package declares the licence by expression (Directory.Build.props), which NuGet shows;
+       the text goes in as well, because MIT asks for the notice itself to travel. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+</Project>
