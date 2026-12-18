@@ -97,6 +97,29 @@ It is not hashed, so two captures of one shape can store different build orders.
   with another size and is more than 1e-5 ft (3 micrometres) from its original. So a capture never
   claims to be rebuildable when it is not.
 
+## In the project capture (`sRvt.Capture.Project`)
+
+- After the manifest's roots, every element that is not a type is read, whatever its class or
+  category. That includes view-specific ones such as detail lines and filled regions.
+- An element that already has a node gets its geometry there. Any other gets a node with class,
+  category, name, geometry and one member, `GetTypeId`, the `ref` to its type. It is not a stub, and
+  it is not walked: its parameters and other members are step 5 of the project plan.
+- A type or face material that no root yields gets a stub, so every `ref` resolves.
+- What the reader reports becomes the warning `node <UniqueId>: geometry: <problem>`. An element that
+  throws is named the same way and the next one is read.
+- `"geometry": false` in the scope manifest turns all of it off. The default is on, also for a
+  manifest that does not mention it.
+- **Size.** Measured on a synthetic capture: the earlier Snowdon Towers capture (11.7 MB), 2737
+  added nodes (4.9 MB) and 97.9 MB of recorded shapes, repeated from 16 real ones. Not yet measured on a real capture;
+  the live check reports it.
+
+  | | MB |
+  |---|---|
+  | as written (indented) | 127.4 |
+  | without indentation | 43.5 |
+  | indented, gzip | 5.7 |
+  | without indentation, gzip | 3.9 |
+
 ## Rebuilding (`sRvt.Geometry`)
 
 - `BRepDef` to a solid through `BRepBuilder`. If it has a `Fallback` mesh, that is used instead,
@@ -114,6 +137,7 @@ It is not hashed, so two captures of one shape can store different build orders.
   *Verify:* at least the spike's 98.7% rebuild and better than its 95.3% match; every solid that does not build, or lies more than 1e-5 ft from its original, has a fallback.
 - **G3.** Geometry for every model element in the project capture, with its type `ref`. *Verify:* two captures are byte-identical;
   moving one instance changes only its placement (inside a rolled-back transaction).
+  _Code written 2026-12-18; the live check, `GeometryCaptureCheckCommand`, has not been run._
 - **G4.** Family form solids in `FamilyReference`, in the same `GeometryBlob` shape. This changes
   what a family capture contains, so the golden is recaptured on purpose, in its own change.
 

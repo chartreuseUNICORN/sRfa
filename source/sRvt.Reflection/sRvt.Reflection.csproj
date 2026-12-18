@@ -17,7 +17,17 @@
         <RootNamespace>sRvt.Reflection</RootNamespace>
         <AssemblyName>sRvt.Reflection</AssemblyName>
         <ImplicitUsings>enable</ImplicitUsings>
+
+        <!-- Packable because sRvt.Geometry is, and its package depends on this one. -->
+        <IsPackable>true</IsPackable>
+        <PackageId>sRvt.Reflection</PackageId>
+        <Description>The reflection engine behind sRvt's captures: a recursive object walker, and a binder that recreates objects from what it recorded. Contains a renamed copy of LookupEngine (MIT); see THIRD-PARTY.md in the package.</Description>
     </PropertyGroup>
+
+    <!-- LookupEngine's license requires its notice in every copy. -->
+    <ItemGroup>
+        <None Include="THIRD-PARTY.md" Pack="true" PackagePath="\" />
+    </ItemGroup>
 
     <!-- DEPENDENCY BUDGET: no runtime package of its own. This assembly loads into Revit's shared
          net48 AppDomain, where binds unify by simple name with whichever copy loaded first. The

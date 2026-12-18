@@ -34,6 +34,9 @@ internal sealed class CaptureContext
     /// <summary>Negative ids that are neither a BuiltInCategory, a BuiltInParameter nor a built-in line pattern.</summary>
     public int UnnamedNegativeIds { get; set; }
 
+    /// <summary>Specs that differ only in version (<see cref="SpecKeys"/>). A set, because units can be walked more than once.</summary>
+    public SortedSet<string> SpecProblems { get; } = new(StringComparer.Ordinal);
+
     public static long IdValue(ElementId id)
     {
 #if REVIT2024_OR_GREATER

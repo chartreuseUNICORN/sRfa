@@ -35,6 +35,12 @@ public sealed class ScopeManifest
 
     public ScopeBudget Budget { get; set; } = new ScopeBudget();
 
+    /// <summary>
+    /// Record the geometry of every element that has any, beside what <see cref="Roots"/> select. On
+    /// unless the manifest says <c>"geometry": false</c>.
+    /// </summary>
+    public bool Geometry { get; set; } = true;
+
     /// <summary>The checked-in manifest, embedded in this assembly.</summary>
     public static ScopeManifest LoadDefault()
     {
