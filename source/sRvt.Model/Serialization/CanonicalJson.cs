@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -31,7 +32,7 @@ namespace sRvt.Serialization;
 /// </remarks>
 public static class CanonicalJson
 {
-    private static readonly JsonSerializerOptions SerializeOptions = new()
+    internal static readonly JsonSerializerOptions SerializeOptions = new()
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -97,34 +98,154 @@ public static class CanonicalJson
     }
 
     /// <summary>
+    /// Write canonical JSON to <paramref name="destination"/> as UTF-8: the bytes of
+    /// <see cref="Serialize{T}"/>, without holding the whole text in memory. The stream is left
+    /// open. If serialization throws, part of the document may already have been written.
+    /// </summary>
+    public static void Write<T>(T value, Stream destination)
+    {
+        if (destination is null) throw new ArgumentNullException(nameof(destination));
+
+        CanonicalJsonStreamWriter.Write(value, destination);
+    }
+
+    /// <summary>
     /// Write canonical JSON to <paramref name="path"/> as UTF-8 <b>without</b> a byte-order mark,
-    /// creating the directory if needed.
+    /// creating the directory if needed. A path ending in <c>.gz</c> is written gzip-compressed.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The encoding is part of the contract, not an implementation detail: a BOM is three bytes
     /// that make an otherwise identical capture compare unequal, and .NET's default
     /// <c>UTF8Encoding</c> emits one. Every consumer getting this right independently is exactly
     /// the kind of duplication this library exists to remove — FamilyDiff already had to spell
     /// out <c>encoderShouldEmitUTF8Identifier: false</c> in its own serializer.
+    /// </para>
+    /// <para>
+    /// <b>Byte identity is defined on the decompressed bytes.</b> Those equal the plain file
+    /// exactly. The compressed bytes repeat within one .NET runtime (the header carries no time or
+    /// file name), but runtimes ship different deflate implementations, so Revit 2024 and
+    /// Revit 2025 may compress the same capture differently. Never hash or compare a <c>.gz</c>.
+    /// </para>
+    /// <para>
+    /// The document is written to a temporary file beside the target and moved into place once
+    /// complete, so a failure leaves an existing file as it was. Being a new file, it is no longer
+    /// shared with any hard link to the old one. Where that cannot be done (no room in the path for
+    /// the temporary name, or a program holding the target open in a way that allows writing but
+    /// not replacing) the target is overwritten in place instead. A value that cannot be serialized
+    /// still leaves it untouched then, but a full disk, or a reader at that moment, does not see a
+    /// whole file.
+    /// </para>
     /// </remarks>
     public static void WriteFile<T>(T value, string path)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A destination path is required.", nameof(path));
 
-        var json = Serialize(value);
-
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        File.WriteAllText(path, json, Utf8NoBom);
+        var compress = IsGzipPath(path);
+        var temporary = Path.Combine(directory ?? string.Empty, "~" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
+        if (TryCreate(temporary) is not { } file)
+        {
+            // Serialize once to nowhere first: opening the target empties it.
+            WriteContent(value, Stream.Null, compress);
+            using var target = OpenInPlace(path);
+            WriteContent(value, target, compress);
+            return;
+        }
+
+        try
+        {
+            using (file)
+                WriteContent(value, file, compress);
+
+            if (!TryMove(temporary, path))
+            {
+                using var source = new FileStream(temporary, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var target = OpenInPlace(path);
+                source.CopyTo(target);
+            }
+        }
+        finally
+        {
+            TryDelete(temporary);
+        }
+    }
+
+    private static bool IsGzipPath(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+
+    private static void WriteContent<T>(T value, Stream destination, bool compress)
+    {
+        if (!compress)
+        {
+            Write(value, destination);
+            return;
+        }
+
+        using var gzip = new GZipStream(destination, CompressionLevel.Optimal, leaveOpen: true);
+        Write(value, gzip);
+    }
+
+    private static FileStream OpenInPlace(string path) => new(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+
+    /// <summary>Null when the file cannot be created, most often because its path is too long.</summary>
+    private static FileStream? TryCreate(string path)
+    {
+        try
+        {
+            return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static bool TryMove(string temporary, string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Replace(temporary, path, destinationBackupFileName: null);
+            else
+                File.Move(temporary, path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A leftover temporary file is not worth failing a finished write, or hiding a failed one's reason.
+        }
     }
 
     /// <summary>
     /// Read a file's text, tolerating a byte-order mark the writer would never have produced.
-    /// Permissive on the way in, strict on the way out (docs/VISION.md).
+    /// Permissive on the way in, strict on the way out (docs/VISION.md). Gzip is recognized by its
+    /// leading bytes, whatever the file is called.
     /// </summary>
+    /// <remarks>
+    /// Those two bytes are the only sign, so without a <c>.gz</c> name a compressed file cut to
+    /// nothing or one byte, or damaged in the first two, is returned as the text it then looks
+    /// like. With a <c>.gz</c> name anything that is not gzip is refused, plain JSON included.
+    /// </remarks>
+    /// <exception cref="IOException">
+    /// The file is gzip but truncated, corrupt or made of several members, or is named <c>.gz</c>
+    /// and is not gzip.
+    /// </exception>
     public static string ReadText(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -132,13 +253,35 @@ public static class CanonicalJson
         if (!File.Exists(path))
             throw new FileNotFoundException("Family JSON not found.", path);
 
-        return File.ReadAllText(path);
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (!GzipFile.IsGzip(file))
+        {
+            return IsGzipPath(path)
+                ? throw new IOException($"The file is named .gz but is not gzip: {path}")
+                : ReadToEnd(file);
+        }
+
+        try
+        {
+            GzipFile.RequireOneCompleteMember(file);
+            using var gzip = new GZipStream(file, CompressionMode.Decompress);
+            return ReadToEnd(gzip);
+        }
+        catch (InvalidDataException ex)
+        {
+            // An IOException because that is what callers already handle for an unreadable file.
+            throw new IOException($"The gzip file is truncated or corrupt: {path}", ex);
+        }
+    }
+
+    private static string ReadToEnd(Stream stream)
+    {
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
     }
 
     /// <summary>Read and deserialize a file in one step.</summary>
     public static T ReadFile<T>(string path) => Deserialize<T>(ReadText(path));
-
-    private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
     /// <summary>
     /// Recursively reorder every object's properties by ordinal key comparison. Ordinal, not

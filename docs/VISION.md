@@ -51,7 +51,7 @@ A new repo, `sRfa`, consumed as versioned local NuGet packages:
 
 These are not preferences. Breaking any of them breaks the premise.
 
-**Byte-identical capture.** Capturing an unchanged family twice must produce identical bytes. This is what makes the format diffable, reviewable, and safe to commit; FamilyForge proved it in its Phase 0 spike and it is a required test, not an aspiration. It is enforced by the canonical serializer: recursive ordinal key ordering, UTF-8 without BOM, invariant-culture doubles, LF line endings with a trailing newline, nulls omitted, camelCase.
+**Byte-identical capture.** Capturing an unchanged family twice must produce identical bytes. This is what makes the format diffable, reviewable, and safe to commit; FamilyForge proved it in its Phase 0 spike and it is a required test, not an aspiration. It is enforced by the canonical serializer: recursive ordinal key ordering, UTF-8 without BOM, invariant-culture doubles, LF line endings with a trailing newline, nulls omitted, camelCase. A `.gz` file holds exactly those bytes compressed; identity is defined on the decompressed bytes, because .NET runtimes compress the same input differently.
 
 **Readers are permissive, writers are strict.** Readers accept legacy FamilyDiff `.famref.json` v1–v4 and FamilyForge `family.json` 0.1.0. Writers emit the current schema only. Captured files already exist on disk and in commits; they must keep loading.
 
