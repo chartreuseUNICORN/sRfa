@@ -469,4 +469,72 @@ public class ElementDiffTests
         entry.Kind.Should().Be(RowChangeKind.Added);
         GeometryRow(entry, "Shape").Cells.Values.Single().Kind.Should().Be(CellChangeKind.Added);
     }
+
+    // ---- combinations ----
+
+    /// <summary>Two forms without geometry, and the combination that has their shape.</summary>
+    private static FamilyReference WithCombination(double height, string idSuffix = "")
+    {
+        FamilyReference family = WithTriangle(height, 0);
+        ElementSnapshot combination = family.Elements[0];
+        combination.Category = "Geometry Combination";
+        combination.Name = "GeomCombination";
+        combination.UniqueId = "comb" + idSuffix;
+        combination.Members = ["uid-a" + idSuffix, "uid-b" + idSuffix];
+        family.Elements.Insert(0, SampleFactory.Elem("Form", "Extrusion", "uid-a" + idSuffix));
+        family.Elements.Insert(1, SampleFactory.Elem("Form", "Blend", "uid-b" + idSuffix));
+        return family;
+    }
+
+    private static ParameterDiffRow? MembersRow(FamilyDiffResult result) =>
+        Entry(result, "GeomCombination").Report.Rows.SingleOrDefault(r => r.ParameterName == "Members");
+
+    [Fact]
+    public void ReshapingAMember_ReadsOnTheCombination()
+    {
+        FamilyDiffResult result = FamilyDiffEngine.Compare(WithCombination(1), WithCombination(2));
+
+        Entry(result, "GeomCombination").Geometry.Should().Be(GeometryChange.ShapeChanged);
+        MembersRow(result)!.Cells.Values.Single().Kind.Should().Be(CellChangeKind.Unchanged);
+    }
+
+    [Theory]
+    [InlineData(DiffMode.Literal)]
+    [InlineData(DiffMode.Structure)]
+    public void AMemberThatLeaves_IsAChange(DiffMode mode)
+    {
+        FamilyReference after = WithCombination(1);
+        after.Elements[2].Members!.RemoveAt(1);
+
+        ParameterDiffRow row = MembersRow(FamilyDiffEngine.Compare(WithCombination(1), after, mode))!;
+
+        row.Cells.Values.Single().Kind.Should().Be(CellChangeKind.Changed);
+        row.Cells.Values.Single().ReferenceValue.Should().Be("uid-a, uid-b");
+        row.Cells.Values.Single().CurrentValue.Should().Be("uid-a");
+    }
+
+    /// <summary>A rebuilt family has new UniqueIds, so its members are the same by category and name.</summary>
+    [Fact]
+    public void MembersOfARebuiltFamily_AreTheSameInStructureMode()
+    {
+        FamilyReference rebuilt = WithCombination(1, "-new");
+
+        FamilyDiffEngine.Compare(WithCombination(1), rebuilt, DiffMode.Structure).HasChanges.Should().BeFalse();
+
+        rebuilt.Elements[1].Name = "Sweep";
+        MembersRow(FamilyDiffEngine.Compare(WithCombination(1), rebuilt, DiffMode.Structure))!
+            .Cells.Values.Single().Kind.Should().Be(CellChangeKind.Changed, "another form is combined");
+    }
+
+    [Fact]
+    public void MembersThatOneCaptureDidNotRecord_AreNoDifference()
+    {
+        FamilyReference without = WithCombination(1);
+        without.Elements[2].Members = null;
+
+        FamilyDiffResult result = FamilyDiffEngine.Compare(without, WithCombination(1));
+
+        result.HasChanges.Should().BeFalse();
+        MembersRow(result).Should().BeNull();
+    }
 }

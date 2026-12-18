@@ -268,7 +268,7 @@ public class CanonicalCaptureTests
         // here instead of quietly satisfying the count.
         captured.Warnings.Should()
             .ContainSingle(w => w.Contains("ARE read") && w.Contains("dimensions and alignments"))
-            .Which.Should().Contain("size lookup tables");
+            .Which.Should().Contain("size lookup tables").And.Contain("geometry combinations");
 
         captured.Warnings.Should()
             .ContainSingle(w => w.Contains("ARE read") && w.Contains("explicit built-in lookups"))
@@ -287,7 +287,8 @@ public class CanonicalCaptureTests
         captured.Warnings.Should()
             .ContainSingle(w => w.Contains("the geometry of every element in Elements IS read"))
             .Which.Should().Contain("('SingleDuctTerminalUnit')", "geometry is that of the type that was current")
-            .And.Contain("Is Solid").And.Contain("Form Visible");
+            .And.Contain("Is Solid").And.Contain("Form Visible")
+            .And.Contain("the Geometry Combination that lists it in members has the resulting shape");
         captured.Warnings.Should().ContainSingle(w => w.StartsWith("geometry: 6 of the 48 elements"));
 
         // The refusal. It names parameters the reader could have guessed an enum member for and

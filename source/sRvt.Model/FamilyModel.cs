@@ -289,6 +289,17 @@ public class ElementSnapshot
         = new Dictionary<string, string>();
 
     /// <summary>
+    /// The UniqueIds of the elements that this one combines, in ordinal order: the forms, solid and
+    /// void, of a geometry combination. Null (absent from the JSON) on any other element, and in a
+    /// capture that did not record them.
+    /// </summary>
+    /// <remarks>
+    /// A member with no <see cref="Geometry"/> is drawn by the element that lists it here: Revit gives
+    /// the joined or cut shape to the combination and none to its members.
+    /// </remarks>
+    public List<string>? Members { get; set; }
+
+    /// <summary>
     /// The element's shapes and where they are, as on <see cref="Node.Geometry"/>, in the family's
     /// coordinates. Null (absent from the JSON) when it has none, or when the capture did not read
     /// geometry: see <see cref="FamilyReference.Geometry"/>.

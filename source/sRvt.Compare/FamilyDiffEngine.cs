@@ -308,6 +308,7 @@ namespace sRvt.Compare {
                 AddIdentityRow(report, "Element UniqueId", re.UniqueId, ce.UniqueId);
             }
 
+            AddMembersRow(report, entry.Kind, re, ce, ctx);
             entry.Geometry = AddGeometryRows(report, entry.Kind, re, ce, ctx);
 
             // Union over Values AND Associations keys: an association whose parameter carries no
@@ -868,6 +869,40 @@ namespace sRvt.Compare {
         }
 
         /// <summary>
+        /// Compare the members of a combination. Literal: their UniqueIds. Structure: the category and
+        /// name of each, as a rebuilt family has new UniqueIds.
+        /// </summary>
+        /// <remarks>No row for a matched element when one side did not record them: see <see cref="AddIdentityRow"/>.</remarks>
+        private static void AddMembersRow(
+            FamilyDiffResult report, RowChangeKind entryKind,
+            ElementSnapshot? re, ElementSnapshot? ce, DiffContext ctx) {
+            if (re?.Members == null && ce?.Members == null) return;
+            if (re != null && ce != null && (re.Members == null || ce.Members == null)) return;
+
+            CellChangeKind kind = re == null ? CellChangeKind.Added
+                : ce == null ? CellChangeKind.Removed
+                : MemberKeys(re.Members!, ctx, ctx.ResolveReferenceMember)
+                    .SequenceEqual(MemberKeys(ce.Members!, ctx, ctx.ResolveCurrentMember), StringComparer.Ordinal)
+                    ? CellChangeKind.Unchanged : CellChangeKind.Changed;
+            report.Rows.Add(FieldRow(
+                "Members", entryKind, MembersDisplay(re?.Members), MembersDisplay(ce?.Members), kind));
+        }
+
+        private static IEnumerable<string> MemberKeys(
+            List<string> members, DiffContext ctx, Func<string, ElementSnapshot?> resolve) =>
+            members
+                .Select(m => {
+                    if (ctx.Mode == DiffMode.Literal) return m;
+                    // A member that the capture does not have still counts as one.
+                    ElementSnapshot? target = resolve(m);
+                    return target == null ? string.Empty : target.Category + KindSeparator + target.Name;
+                })
+                .OrderBy(k => k, StringComparer.Ordinal);
+
+        private static string? MembersDisplay(List<string>? members) =>
+            members == null ? null : string.Join(", ", members);
+
+        /// <summary>
         /// Compare the recorded geometry: one row for the shapes and one for where they are, so that a
         /// moved element and a reshaped one read differently.
         /// </summary>
@@ -940,11 +975,15 @@ namespace sRvt.Compare {
         private sealed class DiffContext {
             private readonly Dictionary<string, ElementSnapshot> _referenceById;
             private readonly Dictionary<string, ElementSnapshot> _currentById;
+            private readonly Dictionary<string, ElementSnapshot> _referenceByUniqueId;
+            private readonly Dictionary<string, ElementSnapshot> _currentByUniqueId;
 
             private DiffContext(
                 DiffMode mode,
                 Dictionary<string, ElementSnapshot> referenceById,
                 Dictionary<string, ElementSnapshot> currentById,
+                Dictionary<string, ElementSnapshot> referenceByUniqueId,
+                Dictionary<string, ElementSnapshot> currentByUniqueId,
                 Dictionary<string, GeometryBlob>? referenceShapes,
                 Dictionary<string, GeometryBlob>? currentShapes) {
                 Mode = mode;
@@ -952,6 +991,8 @@ namespace sRvt.Compare {
                 CurrentShapes = currentShapes;
                 _referenceById = referenceById;
                 _currentById = currentById;
+                _referenceByUniqueId = referenceByUniqueId;
+                _currentByUniqueId = currentByUniqueId;
             }
 
             public DiffMode Mode { get; }
@@ -967,16 +1008,23 @@ namespace sRvt.Compare {
                 // Literal mode never resolves an id, so building the indexes would be pure waste on
                 // the overwhelmingly common path.
                 if (mode == DiffMode.Literal)
-                    return new DiffContext(mode, Empty(), Empty(), reference.Geometry, current.Geometry);
+                    return new DiffContext(
+                        mode, Empty(), Empty(), Empty(), Empty(), reference.Geometry, current.Geometry);
 
                 return new DiffContext(
-                    mode, IndexById(reference.Elements), IndexById(current.Elements),
+                    mode,
+                    Index(reference.Elements, e => e.ElementId), Index(current.Elements, e => e.ElementId),
+                    Index(reference.Elements, e => e.UniqueId), Index(current.Elements, e => e.UniqueId),
                     reference.Geometry, current.Geometry);
             }
 
             public ElementSnapshot? ResolveReference(string id) => Lookup(_referenceById, id);
 
             public ElementSnapshot? ResolveCurrent(string id) => Lookup(_currentById, id);
+
+            public ElementSnapshot? ResolveReferenceMember(string uniqueId) => Lookup(_referenceByUniqueId, uniqueId);
+
+            public ElementSnapshot? ResolveCurrentMember(string uniqueId) => Lookup(_currentByUniqueId, uniqueId);
 
             private static ElementSnapshot? Lookup(Dictionary<string, ElementSnapshot> index, string id) =>
                 index.TryGetValue(id, out ElementSnapshot found) ? found : null;
@@ -985,16 +1033,18 @@ namespace sRvt.Compare {
                 new Dictionary<string, ElementSnapshot>(StringComparer.Ordinal);
 
             /// <summary>
-            /// Index the captured elements by their recorded ElementId. First writer wins on a
+            /// Index the captured elements by their recorded ElementId or UniqueId. First writer wins on a
             /// duplicate: an id is unique within a Revit document, so a collision means a
             /// hand-edited or merged file, and silently preferring one entry keeps the diff running
             /// where throwing would make the whole comparison unavailable.
             /// </summary>
-            private static Dictionary<string, ElementSnapshot> IndexById(List<ElementSnapshot>? elements) {
+            private static Dictionary<string, ElementSnapshot> Index(
+                List<ElementSnapshot>? elements, Func<ElementSnapshot, string?> key) {
                 var index = Empty();
                 foreach (ElementSnapshot element in elements ?? new List<ElementSnapshot>()) {
-                    if (element == null || string.IsNullOrEmpty(element.ElementId)) continue;
-                    if (!index.ContainsKey(element.ElementId!)) index[element.ElementId!] = element;
+                    string? id = element == null ? null : key(element);
+                    if (string.IsNullOrEmpty(id)) continue;
+                    if (!index.ContainsKey(id!)) index[id!] = element!;
                 }
                 return index;
             }

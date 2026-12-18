@@ -19,7 +19,7 @@ namespace sRvt.Capture;
 /// definitions, family types with their values, connectors, reference planes, nested family
 /// definitions and instances, shared parameters, model/detail/symbolic curves, author-created
 /// subcategories, dimensions and alignments, family settings, size lookup tables, geometry forms,
-/// filled regions and text notes — each with its parameter associations where one applies, and with
+/// geometry combinations, filled regions and text notes — each with its parameter associations where one applies, and with
 /// its geometry where it has any. It does not capture materials or images.
 /// </para>
 /// <para>
@@ -110,6 +110,7 @@ public static class FamilyDocumentReader
 
         ReadFamilySettings(doc, manager, reference);
         ReadForms(doc, manager, reference);
+        ReadCombinations(doc, manager, reference);
         ReadFilledRegions(doc, manager, reference);
         ReadTextNotes(doc, manager, reference);
         ReadDimensions(doc, reference);
@@ -123,13 +124,15 @@ public static class FamilyDocumentReader
 
         ReadGeometry(doc, reference);
         RecordCoverage(reference);
-        RecordGeometryCoverage(doc, manager, reference);
+        RecordGeometryCoverage(manager, reference);
 
         // For every call made on them by the readers above. See Held.
         GC.KeepAlive(manager);
         GC.KeepAlive(doc);
         return reference;
     }
+
+    private const string CombinationCategory = "Geometry Combination";
 
     /// <summary>Every element of one class, ordered by UniqueId for the reason given on <see cref="ReadConnectors"/>.</summary>
     private static List<T> Collect<T>(Document doc) where T : Element
@@ -957,6 +960,55 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
+    /// Geometry combinations: forms that are joined, or cut by a void. <see cref="ReadGeometry"/> adds the
+    /// resulting shape.
+    /// </summary>
+    /// <remarks>
+    /// Found live on Revit 2024: a member returns no geometry unless hidden objects are asked for, and then
+    /// its shape from before it was joined or cut. Only the combination has the result.
+    /// </remarks>
+    private static void ReadCombinations(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        foreach (GeomCombination combination in Collect<GeomCombination>(doc))
+        {
+            try
+            {
+                var snapshot = new ElementSnapshot
+                {
+                    Category = CombinationCategory,
+                    Name = SafeRead(() => combination.Name) is { Length: > 0 } named
+                        ? named
+                        : combination.GetType().Name,
+                    UniqueId = combination.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(combination.Id)),
+                };
+
+                try
+                {
+                    // Sorted, because Revit does not document the order.
+                    snapshot.Members = Held.Items<Element>(combination.AllMembers)
+                        .Select(member => member.UniqueId)
+                        .OrderBy(id => id, StringComparer.Ordinal)
+                        .ToList();
+                }
+                catch (Exception ex)
+                {
+                    reference.Warnings.Add(
+                        $"Failed to read the members of geometry combination '{snapshot.UniqueId}': {ex.GetType().FullName}.");
+                }
+
+                ReadElementParameters(combination, manager, snapshot, reference);
+                reference.Elements.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add($"Failed to read a geometry combination: {ex.GetType().FullName}.");
+            }
+            GC.KeepAlive(combination);
+        }
+    }
+
+    /// <summary>
     /// Filled regions, recorded by identity, type and boundary counts. <see cref="ReadGeometry"/> adds
     /// the filled face, whose edges are the boundary.
     /// </summary>
@@ -1442,7 +1494,7 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>What a reader of the recorded geometry has to know to show it correctly.</summary>
-    private static void RecordGeometryCoverage(Document doc, FamilyManager manager, FamilyReference reference)
+    private static void RecordGeometryCoverage(FamilyManager manager, FamilyReference reference)
     {
         string? type = SafeRead(() => manager.CurrentType.Then(t => t.Name));
         reference.Warnings.Add(
@@ -1452,34 +1504,21 @@ public static class FamilyDocumentReader
             + (string.IsNullOrEmpty(type) ? "" : $" ('{type}')")
             + ". A form is recorded whether or not it is visible, and a void as a solid turned "
             + "inside out, with a negative volume: see the form's Form Visible, Shown In and Is Solid values "
-            + "before showing it. Face materials are "
+            + "before showing it. A form that is joined or cut has none of its own: the Geometry Combination that "
+            + "lists it in members has the resulting shape. Face materials are "
             + "UniqueIds of materials, which this capture does not list.");
 
-        // Found live on Revit 2024: such a form returns no geometry unless hidden objects are asked for,
-        // and then its shape from before it was joined or cut. Only the combination has the result.
-        try
-        {
-            var members = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (GeomCombination combination in Collect<GeomCombination>(doc))
-            {
-                foreach (Element member in Held.Items<Element>(combination.AllMembers))
-                    members.Add(member.UniqueId);
-                GC.KeepAlive(combination);
-            }
-
-            if (members.Count > 0)
-            {
-                reference.Warnings.Add(
-                    $"Partial capture (sRfa.Capture): {members.Count} forms are joined or cut (a geometry "
-                    + "combination). Revit gives the shape of the result to the combination and none to its "
-                    + "members, and the combination is not captured, so these forms have no geometry here and "
-                    + "the family looks incomplete without them: " + string.Join(", ", members) + ".");
-            }
-        }
-        catch (Exception ex)
+        var members = new HashSet<string>(
+            reference.Elements.SelectMany(e => e.Members ?? new List<string>()), StringComparer.Ordinal);
+        List<string> empty = reference.Elements
+            .Where(e => e.Category == CombinationCategory && e.Geometry is null && !members.Contains(e.UniqueId!))
+            .Select(e => e.UniqueId!)
+            .ToList();
+        if (empty.Count > 0)
         {
             reference.Warnings.Add(
-                "Failed to look for joined or cut forms, which have no geometry here: " + ex.GetType().FullName + ".");
+                $"Partial capture (sRfa.Capture): {empty.Count} geometry combinations have no geometry, so nothing "
+                + "here shows the shape of the forms they join or cut: " + string.Join(", ", empty) + ".");
         }
     }
 
@@ -1495,7 +1534,7 @@ public static class FamilyDocumentReader
     /// The <b>covered</b> half is what lets each phase land without a schema bump. Until phase 1,
     /// every collection this reader left empty was declared unread, so "empty" always meant
     /// "unknown". Now that reference planes, nested families, shared parameters, dimensions,
-    /// family settings, size tables, forms, filled regions and text notes are read, empty means the
+    /// family settings, size tables, forms, combinations, filled regions and text notes are read, empty means the
     /// family has none — the opposite claim, from identical bytes. Saying so positively keeps that
     /// a <i>statement</i> rather than an inference, which is the same principle behind the
     /// relation-baseline gate removed in phase 2. A schema version would carry this more cheaply
@@ -1511,8 +1550,8 @@ public static class FamilyDocumentReader
             "Capture coverage (sRfa.Capture): parameters, types, connectors, reference planes, "
             + "nested family definitions and instances, shared parameters, model/detail/symbolic "
             + "curves, author-created subcategories, dimensions and alignments, family settings, "
-            + "size lookup tables, geometry forms, filled regions and text notes ARE read. An "
-            + "empty list for any of those means the family contains none.");
+            + "size lookup tables, geometry forms, geometry combinations, filled regions and text notes "
+            + "ARE read. An empty list for any of those means the family contains none.");
         reference.Warnings.Add(
             "Partial capture (sRfa.Capture): materials and images were not read, so Elements omits "
             + "them regardless of what the family contains.");

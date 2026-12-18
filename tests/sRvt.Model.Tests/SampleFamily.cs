@@ -102,6 +102,14 @@ internal static class SampleFamily
                     ["Duct Width"] = "Width"
                 },
                 Geometry = SampleCapture.Populated().Nodes[SampleCapture.WallId].Geometry
+            },
+            new ElementSnapshot
+            {
+                Category = "Geometry Combination",
+                Name = "GeomCombination",
+                UniqueId = "8a5f0b1c-0000-0000-0000-000000000004-0014a3f5",
+                ElementId = "324771",
+                Members = ["8a5f0b1c-0000-0000-0000-000000000001-0014a3f2"]
             }
         },
 
@@ -216,6 +224,7 @@ internal static class SampleFamily
             ["ElementSnapshot.ElementId"] = r => r.Elements[0].ElementId = "998211",
             ["ElementSnapshot.Values"] = r => r.Elements[0].Values["Domain"].AsString = "Piping",
             ["ElementSnapshot.Associations"] = r => r.Elements[0].Associations["Duct Width"] = "Height",
+            ["ElementSnapshot.Members"] = r => r.Elements[1].Members![0] = "different-unique-id",
             ["ElementSnapshot.Geometry"] = r => r.Elements[0].Geometry!.Shapes[0].PlacementHash = "different",
 
             // DimensionSnapshot

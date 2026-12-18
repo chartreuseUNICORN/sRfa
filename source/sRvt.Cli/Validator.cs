@@ -93,6 +93,24 @@ internal static class Validator
                 problems.Add($"duplicate element uniqueId: '{element.UniqueId}'.");
         }
 
+        // A member without geometry is drawn by the combination that lists it, so a reader has to be
+        // able to follow the list.
+        foreach (ElementSnapshot element in family.Elements)
+        {
+            if (element.Members is null) continue;
+
+            var members = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string member in element.Members)
+            {
+                if (!members.Add(member))
+                    problems.Add($"element '{element.UniqueId}' lists member '{member}' twice.");
+                else if (member == element.UniqueId)
+                    problems.Add($"element '{element.UniqueId}' lists itself as a member.");
+                else if (member is null || !elementIds.Contains(member))
+                    problems.Add($"element '{element.UniqueId}' lists member '{member}', which is not among the elements.");
+            }
+        }
+
         foreach (DimensionSnapshot dimension in family.Dimensions)
         {
             if (dimension.Endpoints.Count == 0)

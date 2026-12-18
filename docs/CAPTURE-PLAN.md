@@ -33,7 +33,7 @@ library is close to meaningless (see [Two populations](#two-populations)).
 | Tuned form visibility | 41.3% | 63.8% | 0.0% | **none** |
 | Model arcs | 38.8% | 59.7% | 0.4% | **none** |
 | Connectors | 36.6% | 56.6% | 0.0% | captured |
-| Geometry combinations | 33.0% | **51.0%** | 0.0% | **none** |
+| Geometry combinations | 33.0% | **51.0%** | 0.0% | captured: members and resulting shape |
 | Detail lines | 29.1% | 0.0% | **82.4%** | **none** |
 | Filled regions | 26.7% | 10.3% | 56.7% | **none** |
 | Sweeps | 25.1% | 38.8% | 0.0% | shape exists, cannot hold geometry |
@@ -379,7 +379,9 @@ with their verification, and the API evidence behind each verdict. Summary:
 17. **Geometry combinations** (51.0% of model) — ~~investigate before committing an ordering~~
     **settled**, and the answer is far smaller than the risk implied. They are not a Join/Cut graph:
     `Document.CombineElements(CombinableElementArray)` creates one and `GeomCombination.AllMembers`
-    reads it back, so the capture is **a list of UniqueIds and nothing else**. The one constraint is
+    reads it back, so the capture is **a list of UniqueIds**, in `ElementSnapshot.Members`. Since G4 of
+    [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md) it is captured, with the resulting shape, which Revit gives to
+    the combination and not to its members. The one constraint is
     ordering — `FormCreationInvalidGeomCombination` says a combined form cannot be remade, so
     combination is the last step of any rebuild.
 18. **Openings** (5.2%), **symbolic curves** (32.5%), **flip controls** (12.9%) — all reproducible,
@@ -436,8 +438,7 @@ parameters and, in the other direction, to size tables (the library's parametric
 over-represent them).
 
 **Frequency is not difficulty.** Reference planes are in 99% of families and are easy; geometry
-combinations are in 51% of model families and nobody has yet established what reproducing one
-requires. The phase order weighs both, but only the frequency half is measured.
+combinations are in 51% of model families and need only a list of their members to reproduce. The phase order weighs both, but only the frequency half is measured.
 
 **Element counts include template boilerplate.** `GraphicsStyle` alone accounts for 4,661,290
 elements across the library. The author-intent inclusion policy is what keeps the capture from

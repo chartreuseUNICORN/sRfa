@@ -132,7 +132,10 @@ It is not hashed, so two captures of one shape can store different build orders.
 - A form is recorded whether or not it is visible. A void is a solid turned inside out: its volume is
   negative, and `BRepBuilder` builds it as a void.
 - A form that is joined to another, cut by a void, or the void that cuts, has no geometry. Revit gives the
-  result to the `GeomCombination`, which is not in the capture, so a warning lists these forms.
+  result to the `GeomCombination`, which is an element of the capture with the category `Geometry Combination`.
+  Its `members` are the UniqueIds of those forms, so a form listed there is drawn by the combination.
+  A change to one member shows as a shape change of the combination. A warning names a combination that
+  has no geometry itself.
 - Face materials are UniqueIds that nothing in the file resolves, as materials are not captured.
 - The comparer adds the rows `Geometry Shape` and `Geometry Placement` to a matched element, by the same
   rules as for a project. They do not cover a change of face material only.
@@ -159,7 +162,8 @@ It is not hashed, so two captures of one shape can store different build orders.
 - **G4.** Family form solids in `FamilyReference`, in the same `GeometryBlob` shape. This changes
   what a family capture contains, so the golden is recaptured on purpose.
   _Done 2026-12-18. The golden family: 6 solids, all rebuilt exactly; 570 kB instead of 196 (24 kB
-  instead of 14 zipped), about 0.17 s a capture instead of 0.05._
+  instead of 14 zipped), about 0.17 s a capture instead of 0.05.
+  Geometry combinations were added the same day, as their members have no shape of their own._
 
 ## Bounds
 

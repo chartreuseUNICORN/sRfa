@@ -117,7 +117,7 @@ Census: **13** reference planes.
 |---|---|
 | **Create** | `NewExtrusion(Boolean, CurveArrArray, SketchPlane, Double)`, `NewBlend`, `NewRevolution`, `NewSweep`, `NewSweptBlend`, plus the massing `New*Form` family |
 | **Needs** | solid/void flag, **profile curve arrays**, **sketch plane**, and per type: offsets, axis `Line`, path `CurveArray`, `SweepProfile` |
-| **Captured** | identity, visibility, subcategory, and since G4 of [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md) the resulting solid |
+| **Captured** | identity, visibility, subcategory, and since G4 of [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md) the resulting solid. For joined or cut forms that is on the geometry combination, which lists its members |
 | **Gap** | the sketch: profile, sketch plane, axis, path |
 
 A captured form can be rebuilt as a shape (a free-form element), not as the same parametric form. The

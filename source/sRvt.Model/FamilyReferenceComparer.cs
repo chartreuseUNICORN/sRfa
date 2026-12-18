@@ -132,8 +132,13 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
                && Str(a.ElementId, b.ElementId)
                && DictEquals(a.Values, b.Values, ValueEquals)
                && DictEquals(a.Associations, b.Associations, Str)
+               && MembersEqual(a.Members, b.Members)
                && DocumentCaptureComparer.NodeGeometryEquals(a.Geometry, b.Geometry);
     }
+
+    /// <summary>Not recorded and recorded as empty are different claims, and serialize differently.</summary>
+    private static bool MembersEqual(List<string>? a, List<string>? b) =>
+        a is null || b is null ? a is null && b is null : ListEquals(a, b, Str);
 
     private static bool ValueEquals(ParameterValue? a, ParameterValue? b)
     {
