@@ -12,7 +12,8 @@ namespace sRvt.Compose;
 /// </summary>
 /// <remarks>
 /// Numbers must be equal to the last bit. Map entries that the capture numbered (<c>key#2</c>) may
-/// be numbered otherwise in the target, and are then reported although nothing changed.
+/// be numbered otherwise in the target, and are then reported although nothing changed. An older
+/// capture has no type names for enum values, so a missing one is not a difference.
 /// </remarks>
 internal static class ReadBackComparison
 {
@@ -62,7 +63,7 @@ internal static class ReadBackComparison
         {
             if (!IsCaptured(expected)) return;
 
-            if (actual is null || expected!.Kind != actual.Kind || expected.TypeName != actual.TypeName)
+            if (actual is null || expected!.Kind != actual.Kind || !SameType(expected, actual))
             {
                 Differences.Add(new ValueDifference(path, Show(expected), Show(actual)));
                 return;
@@ -114,17 +115,24 @@ internal static class ReadBackComparison
 
         private void Unordered(string path, List<ValueNode> expected, List<ValueNode> actual)
         {
-            // An item that could not be written may still account for one that is there.
-            var unknown = expected.Count(e => !IsCaptured(e));
-            var extra = actual.Select(Show).ToList();
-            foreach (var item in expected.Where(IsCaptured).Select(Show))
-            {
-                if (!extra.Remove(item))
-                    Differences.Add(new ValueDifference(path + ".items", item, null));
-            }
+            var written = expected.Where(IsCaptured).ToList();
+            var missing = Unmatched(written, actual, CanonicalJson.Serialize, (_, _) => true, out var extra);
 
-            foreach (var item in extra.Skip(unknown))
-                Differences.Add(new ValueDifference(path + ".items", null, item));
+            // Equal items are paired first, so that one without type names does not take another's match.
+            missing = Unmatched(missing, extra, i => CanonicalJson.Serialize(Untyped(i)), Fits, out extra);
+            foreach (var item in missing)
+                Differences.Add(new ValueDifference(path + ".items", Show(item), null));
+
+            // An item that could not be written may still account for one that is there.
+            foreach (var item in extra.Skip(expected.Count - written.Count))
+                Differences.Add(new ValueDifference(path + ".items", null, Show(item)));
+        }
+
+        private bool Fits(ValueNode expected, ValueNode actual)
+        {
+            var found = new Comparison(capturedName, name);
+            found.Value("", expected, actual);
+            return found.Differences.Count == 0;
         }
 
         private bool Same(ValueNode a, ValueNode b) =>
@@ -135,6 +143,51 @@ internal static class ReadBackComparison
             && (a.AsString == b.AsString || (a.AsString == capturedName && b.AsString == name));
     }
 
+    private static bool SameType(ValueNode a, ValueNode b) =>
+        a.TypeName == b.TypeName || (a.Kind == ValueKinds.Enum && (a.TypeName is null || b.TypeName is null));
+
+    /// <summary>Pairs each expected item with one actual item that has the same text and fits.</summary>
+    /// <returns>The expected items left over, in order.</returns>
+    private static List<ValueNode> Unmatched(
+        List<ValueNode> expected, List<ValueNode> actual, Func<ValueNode, string> text, Func<ValueNode, ValueNode, bool> fits,
+        out List<ValueNode> extra)
+    {
+        var free = actual.Select((item, index) => (item, index)).GroupBy(a => text(a.item), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var missing = new List<ValueNode>();
+        foreach (var item in expected)
+        {
+            var match = free.TryGetValue(text(item), out var candidates) ? candidates.FindIndex(c => fits(item, c.item)) : -1;
+            if (match < 0)
+                missing.Add(item);
+            else
+                candidates!.RemoveAt(match);
+        }
+
+        extra = free.Values.SelectMany(c => c).OrderBy(c => c.index).Select(c => c.item).ToList();
+        return missing;
+    }
+
+    /// <summary>A copy without the type names of enum values, which also decide the order of an unordered list.</summary>
+    private static ValueNode Untyped(ValueNode value)
+    {
+        if (value.Kind == ValueKinds.Enum) return new ValueNode { Kind = value.Kind, AsString = value.AsString };
+        if (value.Members is null && value.Items is null && value.Entries is null) return value;
+
+        var items = value.Items?.Select(Untyped);
+        if (value.Ordered == false)
+            items = items?.OrderBy(CanonicalJson.Serialize, StringComparer.Ordinal);
+        return new ValueNode
+        {
+            Kind = value.Kind,
+            TypeName = value.TypeName,
+            Ordered = value.Ordered,
+            Members = value.Members?.ToDictionary(m => m.Key, m => Untyped(m.Value)),
+            Items = items?.ToList(),
+            Entries = value.Entries?.ToDictionary(e => e.Key, e => Untyped(e.Value))
+        };
+    }
+
     private static bool IsCaptured(ValueNode? value) =>
         value is not null && value.Kind is not (ValueKinds.Error or ValueKinds.Denied or ValueKinds.Truncated);
 
@@ -142,6 +195,7 @@ internal static class ReadBackComparison
     {
         null => null,
         ValueKinds.Ref or ValueKinds.Geometry => value.Ref,
+        ValueKinds.Enum when value.TypeName is not null => value.TypeName + "." + value.AsString,
         ValueKinds.String or ValueKinds.Enum or ValueKinds.TypeId => value.AsString,
         ValueKinds.Double => value.AsDouble is { } number ? CanonicalJson.NumberText(number) : value.AsString,
         ValueKinds.Int => value.AsInteger?.ToString(CultureInfo.InvariantCulture),

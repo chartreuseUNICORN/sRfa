@@ -74,7 +74,7 @@ internal sealed class FakeDocument : IComposeExecutor
                 Members =
                 {
                     ["GraphicsStyleCategory"] = ValueNode.FromRef(key),
-                    ["GraphicsStyleType"] = ValueNode.FromEnum(style.Key)
+                    ["GraphicsStyleType"] = ValueNode.FromEnum(Samples.Db + "GraphicsStyleType", style.Key)
                 }
             });
             companions[style.Value.Ref!] = id;

@@ -17,6 +17,10 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
     private sealed class Pass(RemapTable remap)
     {
         public RemapTable Remap { get; } = remap;
+
+        /// <summary>Source keys of the objects that were created or updated.</summary>
+        public List<string> Changed { get; } = new();
+
         public Dictionary<string, string> Companions { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, Node> Written { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, List<UnmetReference>> Unmet { get; } = new(StringComparer.Ordinal);
@@ -31,20 +35,23 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
         foreach (var item in plan.Items.Values.Where(i => i.Reported && i.Action == PlanAction.Fail))
             _failures[item.Key] = item.Reason ?? "it could not be matched";
 
-        if (MustStop) return Undone();
-        if (plan.Order.Count == 0) return Result(new Pass(Existing()), rolledBack: false);
-
         while (true)
         {
+            SpreadFailures();
+            if (MustStop) return Undone();
+
             var pass = new Pass(Existing());
+            if (plan.Order.All(i => _failures.ContainsKey(i.Key))) return Result(pass, rolledBack: false);
+
             var run = executor.BeginRun();
             var open = true;
             try
             {
                 CreateAll(pass);
-                var complete = ConfigureAll(pass);
+                ConfigureAll(pass);
+                SpreadFailures();
                 if (MustStop) return Undone();
-                if (!complete) continue;
+                if (pass.Changed.Any(_failures.ContainsKey)) continue;
 
                 ReadBackAll(pass);
                 open = false;
@@ -59,23 +66,55 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
         }
     }
 
+    /// <summary>
+    /// Fails what needs a failed object to be created, and then each dependency that no chosen
+    /// object pulls in any more, so that it is not left in the target without a use.
+    /// </summary>
+    private void SpreadFailures()
+    {
+        if (MustStop) return;
+        foreach (var item in plan.Order.Where(i => i.IsNew && !_failures.ContainsKey(i.Key)))
+            HasNeeds(item);
+        if (MustStop) return;
+
+        var reached = new HashSet<string>(plan.Items.Values.Where(i => i.Chosen).Select(i => i.Key), StringComparer.Ordinal);
+        var unread = new Queue<string>(reached);
+        while (unread.Count > 0)
+        {
+            var key = unread.Dequeue();
+            if (_failures.ContainsKey(key)) continue;
+            foreach (var used in plan.Items[key].Uses.Where(reached.Add))
+                unread.Enqueue(used);
+        }
+
+        foreach (var item in plan.Order.Where(i => !reached.Contains(i.Key) && !_failures.ContainsKey(i.Key)))
+            _failures[item.Key] = "nothing that was created or updated refers to it";
+    }
+
+    /// <summary>Whether everything it needs to be created is there or, coming earlier in the order, will be.</summary>
+    private bool HasNeeds(PlanItem item)
+    {
+        var missing = item.Needs.Where(n => !WillExist(plan.Items[n.Target])).Select(n => Unmet(n.Path, n.Target)).ToList();
+        if (missing.Count == 0) return true;
+
+        _failures[item.Key] = $"it needs '{missing[0].SourceKey}': {missing[0].Reason}";
+        _missingNeeds[item.Key] = missing.Where(m => m.Path.Length > 0).ToList();
+        return false;
+    }
+
+    private bool WillExist(PlanItem item) => item.TargetId is not null || (item.IsNew && !_failures.ContainsKey(item.Key));
+
     private void CreateAll(Pass pass)
     {
         foreach (var item in plan.Order.Where(i => i.IsNew))
         {
             if (MustStop) return;
-            if (_failures.ContainsKey(item.Key)) continue;
+            if (_failures.ContainsKey(item.Key) || !HasNeeds(item)) continue;
 
-            var missing = item.Needs.Where(n => !Usable(pass, n.Target)).Select(n => Unmet(n.Path, n.Target)).ToList();
-            if (missing.Count > 0)
-            {
-                _failures[item.Key] = $"it needs '{missing[0].SourceKey}': {missing[0].Reason}";
-                _missingNeeds[item.Key] = missing.Where(m => m.Path.Length > 0).ToList();
-            }
-            else if (item.Action == PlanAction.Follow)
+            if (item.Action == PlanAction.Follow)
             {
                 if (pass.Companions.TryGetValue(item.Key, out var id))
-                    pass.Remap.Add(item.Key, id);
+                    Made(item, id, pass);
                 else
                     _failures[item.Key] = $"'{item.Owner}' was created without it";
             }
@@ -102,32 +141,33 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
             return;
         }
 
-        pass.Remap.Add(item.Key, created!.TargetId);
+        Made(item, created!.TargetId, pass);
         foreach (var companion in created.Companions ?? new Dictionary<string, string>())
             pass.Companions[companion.Key] = companion.Value;
     }
 
-    /// <returns>False when a new object failed, so that the pass must be undone.</returns>
-    private bool ConfigureAll(Pass pass)
+    private static void Made(PlanItem item, string id, Pass pass)
     {
-        var complete = true;
+        pass.Remap.Add(item.Key, id);
+        pass.Changed.Add(item.Key);
+    }
+
+    private void ConfigureAll(Pass pass)
+    {
         foreach (var item in plan.Order.Where(i => i.HasValues))
         {
-            if (MustStop) return false;
+            if (MustStop) return;
             if (_failures.ContainsKey(item.Key)) continue;
 
             var unmet = pass.Unmet[item.Key] = new List<UnmetReference>();
             var step = Step(item, pass, (path, target) => unmet.Add(Unmet(path, target)));
             pass.Written[item.Key] = step.Node;
 
-            if (InScope(item.Key, () => executor.Configure(step, TargetId(pass, item)!)) is not { } reason) continue;
-
-            // An object that was there before is back as it was, so only a new one spoils the pass.
-            _failures[item.Key] = reason;
-            complete &= !item.IsNew;
+            if (InScope(item.Key, () => executor.Configure(step, TargetId(pass, item)!)) is { } reason)
+                _failures[item.Key] = reason;
+            else if (!item.IsNew)
+                pass.Changed.Add(item.Key);
         }
-
-        return complete;
     }
 
     private void ReadBackAll(Pass pass)

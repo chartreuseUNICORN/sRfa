@@ -47,6 +47,9 @@ internal sealed class PlanItem(string key, Node? node, bool chosen)
     /// <summary>The references that must have a target before it can be created.</summary>
     public List<NodeRef> Needs { get; } = new();
 
+    /// <summary>The source keys of everything it pulls into the run.</summary>
+    public HashSet<string> Uses { get; } = new(StringComparer.Ordinal);
+
     public bool IsNew => Action is PlanAction.Create or PlanAction.Follow;
 
     /// <summary>False for a stub, which has nothing to write or to check.</summary>
@@ -138,14 +141,17 @@ internal sealed class ComposePlan
             if (resolution.Outcome == ResolutionOutcome.None) return;
         }
         else if (_owners.TryGetValue(item.Key, out var owner)
-                 && (resolution.Outcome != ResolutionOutcome.Matched || IsWanted(owner))
-                 && Decide(owner).Action == PlanAction.Create)
+                 && (resolution.Outcome != ResolutionOutcome.Matched || IsWanted(owner)))
         {
-            item.Action = PlanAction.Follow;
-            item.Owner = owner;
-            item.TargetId = null;
-            item.Candidates = Array.Empty<string>();
-            return;
+            item.Uses.Add(owner);
+            if (Decide(owner).Action == PlanAction.Create)
+            {
+                item.Action = PlanAction.Follow;
+                item.Owner = owner;
+                item.TargetId = null;
+                item.Candidates = Array.Empty<string>();
+                return;
+            }
         }
 
         if (!_request.PolicyOverrides.TryGetValue(item.Key, out var policy))
@@ -242,6 +248,7 @@ internal sealed class ComposePlan
         foreach (var reference in NodeRefs.Of(item.Node!))
         {
             Decide(reference.Target);
+            item.Uses.Add(reference.Target);
             if (item.Action == PlanAction.Create && item.Support!.IsConstruction(reference.Member))
                 item.Needs.Add(reference);
         }

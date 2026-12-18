@@ -47,11 +47,12 @@ public interface IComposeScope
 /// scope is committed, nothing but the enclosing scope can undo it. So when configuring a new object
 /// throws, the rest of the pass is finished to find any other failures, the whole run is rolled
 /// back, and a new run starts without the objects that failed or that need them to be created. The
-/// document then is what it would have been had they never been asked for. Deleting the object
-/// instead was rejected: in Revit that also deletes what depends on it and changes what refers to
-/// it, so finished objects could change unnoticed. The cost is a second pass, only when configuring
-/// fails. Expect <see cref="BeginRun"/> more than once, and new ids each time. Every further pass
-/// leaves out at least one more object, so the passes end.
+/// same is done when any failure leaves behind a dependency that nothing else pulls in. The document
+/// then is what it would have been had they never been asked for. Deleting the object instead was
+/// rejected: in Revit that also deletes what depends on it and changes what refers to it, so
+/// finished objects could change unnoticed. The cost is another pass, only after such a failure.
+/// Expect <see cref="BeginRun"/> more than once, and new ids each time. Every further pass leaves
+/// out at least one more object, so the passes end.
 /// </para>
 /// <para>
 /// In Revit, a run can be a <c>TransactionGroup</c> with a <c>Transaction</c> for each object, or a

@@ -58,7 +58,7 @@ internal static class Samples
         Members =
         {
             ["IsTemplate"] = ValueNode.FromBool(template),
-            ["ViewType"] = ValueNode.FromEnum(viewType),
+            ["ViewType"] = ValueNode.FromEnum(Db + "ViewType", viewType),
             ["GetFilters"] = Refs(filters)
         }
     });
@@ -104,7 +104,7 @@ internal static class Samples
                 Members =
                 {
                     ["GraphicsStyleCategory"] = ValueNode.FromRef(category),
-                    ["GraphicsStyleType"] = ValueNode.FromEnum("Projection")
+                    ["GraphicsStyleType"] = ValueNode.FromEnum(Db + "GraphicsStyleType", "Projection")
                 }
             }),
             (name + "-cut", new Node { Class = Db + "GraphicsStyle", Name = name, Stub = true })

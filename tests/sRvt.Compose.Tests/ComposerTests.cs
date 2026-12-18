@@ -302,10 +302,13 @@ public class ComposerTests
     {
         _target.ForgetCompanions = true;
 
-        var result = Compose(Request(Capture(LineStyle("Dashed")), "Dashed-cut"));
+        var styleOnly = Compose(Request(Capture(LineStyle("Dashed")), "Dashed-cut"));
+        _target.Nodes.Should().BeEmpty("the category was pulled in only for the graphics style");
+        var category = Compose(Request(Capture(LineStyle("Dashed")), $"Category:{Lines}/Dashed"));
 
-        Entry(result, "Dashed-cut").Reason.Should().Contain("was created without it");
-        Entry(result, $"Category:{Lines}/Dashed").Outcome.Should().Be(ComposeOutcome.CreatedWithDifferences);
+        Entry(styleOnly, "Dashed-cut").Reason.Should().Contain("was created without it");
+        Entry(category, "Dashed-cut").Reason.Should().Contain("was created without it");
+        Entry(category, $"Category:{Lines}/Dashed").Outcome.Should().Be(ComposeOutcome.CreatedWithDifferences);
     }
 
     // ---- failures ----
@@ -398,7 +401,177 @@ public class ComposerTests
         Outcomes(Compose(request)).Should().Equal(("a", ComposeOutcome.Created));
     }
 
+    // ---- dependencies of what failed ----
+
+    [Theory]
+    [InlineData("cycle", 0)]
+    [InlineData("missing", 0)]
+    [InlineData("create", 1)]
+    [InlineData("configure", 1)]
+    public void Nothing_pulled_in_for_a_failed_object_is_left_behind(string where, int runs)
+    {
+        if (where == "create") _target.FailCreate.Add("m");
+        if (where == "configure") _target.FailConfigure.Add("m");
+        string[] needs = where switch { "cycle" => ["d", "m"], "missing" => ["d", "steel"], _ => ["d"] };
+        var capture = Capture(Item("m", needs: needs, uses: ["u"]), Item("d", uses: ["d2"]), Item("d2"), Item("u"), Material("steel", "Steel"));
+
+        var result = Run(capture, "m");
+
+        _target.Nodes.Should().BeEmpty();
+        _target.Runs.Should().Be(runs);
+        result.Remap.Entries.Should().BeEmpty();
+        Outcomes(result).Should().Equal(new[] { "d", "d2", "m", "u" }.Select(k => (k, ComposeOutcome.NotCreated)));
+        foreach (var key in new[] { "d", "d2", "u" })
+            Entry(result, key).Reason.Should().Be("nothing that was created or updated refers to it");
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("configure")]
+    public void A_dependency_shared_with_a_successful_object_is_kept(string where)
+    {
+        (where == "create" ? _target.FailCreate : _target.FailConfigure).Add("bad");
+        var capture = Capture(Item("bad", needs: ["only"], uses: ["shared"]), Item("good", uses: ["shared"]), Item("only"), Item("shared"));
+
+        var result = Run(capture, "bad", "good");
+
+        Outcomes(result).Should().Equal(
+            ("bad", ComposeOutcome.NotCreated),
+            ("good", ComposeOutcome.Created),
+            ("only", ComposeOutcome.NotCreated),
+            ("shared", ComposeOutcome.Created));
+        _target.Nodes.Values.Select(n => n.Name).Should().BeEquivalentTo("good", "shared");
+        _target.Runs.Should().Be(2);
+    }
+
+    [Fact]
+    public void What_only_a_failed_dependency_refers_to_is_not_left_behind()
+    {
+        _target.FailConfigure.Add("b");
+
+        var result = Run(Capture(Item("a", uses: ["b"]), Item("b", uses: ["c"]), Item("c")), "a");
+
+        Outcomes(result).Should().Equal(
+            ("a", ComposeOutcome.CreatedWithDifferences), ("b", ComposeOutcome.NotCreated), ("c", ComposeOutcome.NotCreated));
+        _target.Nodes.Values.Select(n => n.Name).Should().Equal("a");
+    }
+
+    [Fact]
+    public void A_chosen_object_stays_when_the_one_that_refers_to_it_fails()
+    {
+        _target.FailConfigure.Add("a");
+
+        Outcomes(Run(Capture(Item("a", uses: ["b"]), Item("b")), "a", "b")).Should().Equal(
+            ("a", ComposeOutcome.NotCreated), ("b", ComposeOutcome.Created));
+    }
+
+    [Fact]
+    public void Nothing_pulled_in_for_a_failed_update_is_left_behind()
+    {
+        Add(Level("t", "Level 1"));
+        _target.FailConfigure.Add("l");
+        var (key, level) = Level("l", "Level 1");
+        level.Members["Uses"] = ValueNode.FromRef("f");
+        var request = Request(Capture((key, level), Filter("f", "Filter", "BuiltInParameter.ALL_MODEL_MARK")), "l");
+        request.Policy = MatchPolicy.Update;
+
+        var result = Compose(request);
+
+        Entry(result, "f").Outcome.Should().Be(ComposeOutcome.NotCreated);
+        _target.Nodes.Keys.Should().Equal("t");
+    }
+
+    [Fact]
+    public void A_line_style_reached_only_through_a_reused_graphics_style_is_still_updated()
+    {
+        var capture = Capture(LineStyle("Dashed"));
+        var request = Request(capture, "Dashed-projection");
+        request.Earlier = Compose(Request(capture, "Dashed-projection")).Remap;
+        request.PolicyOverrides[$"Category:{Lines}/Dashed"] = MatchPolicy.Update;
+        request.AllOrNothing = true;
+
+        Outcomes(Compose(request)).Should().Equal(
+            ($"Category:{Lines}/Dashed", ComposeOutcome.Updated), ("Dashed-projection", ComposeOutcome.Reused));
+    }
+
+    [Fact]
+    public void All_or_nothing_names_the_object_that_failed_and_not_its_dependency()
+    {
+        var request = Request(Capture(Item("z", needs: ["a", "steel"]), Item("a"), Material("steel", "Steel")), "z");
+        request.AllOrNothing = true;
+
+        var result = Checked(Composer.Compose(request, _target, Rows), request.Keys);
+
+        Entry(result, "a").Reason.Should().Be("everything was undone, because 'z' failed");
+    }
+
+    [Fact]
+    public void A_chain_of_100000_dependencies_of_a_failed_object_is_not_left_behind()
+    {
+        const int count = 100_000;
+        _target.FailConfigure.Add("n0");
+        var capture = Capture(Enumerable.Range(0, count).Select(i => Item($"n{i}", uses: i + 1 < count ? [$"n{i + 1}"] : [])).ToArray());
+
+        var result = Run(capture, "n0");
+
+        result.Entries.Should().HaveCount(count).And.OnlyContain(e => e.Outcome == ComposeOutcome.NotCreated);
+        _target.Nodes.Should().BeEmpty();
+    }
+
     // ---- read-back ----
+
+    [Theory]
+    [InlineData(null, "A", true)]
+    [InlineData("A", null, true)]
+    [InlineData("A", "A", true)]
+    [InlineData("A", "B", false)]
+    public void An_enum_without_a_type_name_is_not_a_difference_but_another_type_is(string? written, string? read, bool same)
+    {
+        static ValueNode Enum(string? type, string member = "Fine") => new() { Kind = ValueKinds.Enum, TypeName = type, AsString = member };
+        static ValueNode Pair(string? type, long number) => ValueNode.FromObject("Test.Pair", new()
+        {
+            ["Level"] = Enum(type),
+            ["Number"] = ValueNode.FromInteger(number),
+            ["Levels"] = ValueNode.FromList([Enum(type), Enum(type, "Coarse")], ordered: false)
+        });
+        static Node Node(params ValueNode[] values) =>
+            new() { Members = values.Select((v, i) => (v, i)).ToDictionary(v => $"m{v.i}", v => v.v) };
+        var expected = Node(
+            Enum(written),
+            ValueNode.FromList([Enum(written), Enum(written, "Coarse")], ordered: false),
+            ValueNode.FromList([Pair(written, 1), Pair(written, 2)], ordered: false));
+        var actual = Node(
+            Enum(read),
+            ValueNode.FromList([Enum(read, "Coarse"), Enum(read)], ordered: false),
+            ValueNode.FromList([Pair(read, 2), Pair(read, 1)], ordered: false));
+
+        var differences = ReadBackComparison.Compare(expected, actual, null);
+
+        if (same)
+        {
+            differences.Should().BeEmpty();
+            return;
+        }
+
+        differences.Select(d => d.Path).Distinct().Should().Equal("members['m0']", "members['m1'].items", "members['m2'].items");
+        differences[0].Should().Be(new ValueDifference("members['m0']", "A.Fine", "B.Fine"));
+        differences.Should().HaveCount(9, "each of the two items of both lists is missing, and each has another in its place");
+    }
+
+    [Fact]
+    public void An_enum_without_a_type_name_still_differs_by_its_member_and_by_how_many_there_are()
+    {
+        static Node Node(params (string? Type, string Member)[] items) => new()
+        {
+            Members = { ["List"] = ValueNode.FromList(items.Select(i => new ValueNode { Kind = ValueKinds.Enum, TypeName = i.Type, AsString = i.Member }).ToList(), ordered: false) }
+        };
+
+        ReadBackComparison.Compare(Node((null, "Fine"), (null, "Fine")), Node(("A", "Fine"), ("A", "Coarse")), null).Should().Equal(
+            new ValueDifference("members['List'].items", "Fine", null),
+            new ValueDifference("members['List'].items", null, "A.Coarse"));
+        ReadBackComparison.Compare(Node((null, "Fine"), ("A", "Fine")), Node(("A", "Fine"), ("B", "Fine")), null).Should().BeEmpty();
+    }
+
 
     [Fact]
     public void A_changed_value_is_reported_with_its_path()
