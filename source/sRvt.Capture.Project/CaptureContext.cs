@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 
 namespace sRvt.Capture.Project;
 
@@ -33,6 +34,9 @@ internal sealed class CaptureContext
 
     /// <summary>Negative ids that are neither a BuiltInCategory, a BuiltInParameter nor a built-in line pattern.</summary>
     public int UnnamedNegativeIds { get; set; }
+
+    /// <summary>Specs that differ only in version (<see cref="SpecKeys"/>). A set, because units can be walked more than once.</summary>
+    public SortedSet<string> SpecProblems { get; } = new(StringComparer.Ordinal);
 
     public static long IdValue(ElementId id)
     {
@@ -71,7 +75,7 @@ internal sealed class CaptureContext
     /// </summary>
     public static string CategoryKey(Category category)
     {
-        var builtIn = BuiltInCategoryName(category.Id);
+        var builtIn = BuiltInCategoryName(Held.Call(category, c => c.Id));
         if (builtIn is not null)
             return BuiltInRefs.Category(builtIn);
 
@@ -85,7 +89,9 @@ internal sealed class CaptureContext
             // A category whose parent cannot be read is keyed as top-level.
         }
 
-        return CategoryKeyPrefix + (parent is null ? "" : CategoryKey(parent)) + "/" + category.Name;
+        var key = CategoryKeyPrefix + (parent is null ? "" : CategoryKey(parent)) + "/" + category.Name;
+        GC.KeepAlive(category);
+        return key;
     }
 
     /// <summary>The node boundary: an element or a category reached as a value becomes a ref.</summary>

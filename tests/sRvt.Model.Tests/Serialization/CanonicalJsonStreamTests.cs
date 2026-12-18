@@ -402,7 +402,7 @@ public class CanonicalJsonStreamTests
                 value = ValueNode.FromList([value], ordered: true);
 
             Check(new DocumentCapture { Nodes = { ["a"] = new Node { Members = { ["m"] = value } } } });
-            Check(new DocumentCapture { Geometry = { ["a"] = new GeometryBlob { Brep = value } } });
+            Check(new DocumentCapture { Geometry = { ["a"] = new GeometryBlob { Primitives = { new PrimitiveDef { Members = { ["m"] = value } } } } } });
             Check(new { value });
             Check(new { inArray = new[] { value } });
             Check(value);
@@ -520,6 +520,7 @@ public class CanonicalJsonStreamTests
             Category = Maybe(random, Text),
             Name = Maybe(random, Text),
             Stub = random.Next(3) == 0 ? true : null,
+            Geometry = Maybe(random, RandomPlacement),
             Parameters = Many(random, r => new ParameterEntry
             {
                 Kind = Maybe(r, Text), Key = Maybe(r, Text), Value = Maybe(r, x => Value(x, 2)), Display = Maybe(r, Text)
@@ -539,8 +540,37 @@ public class CanonicalJsonStreamTests
             Centroid = Maybe(r, x => new PointDef { X = Number(x), Y = Number(x), Z = Number(x) }),
             FaceSurfaceTypes = Many(r, Text).Distinct().ToDictionary(t => t, _ => r.Next())
         }),
-        Brep = Maybe(random, r => Value(r, 3)),
+        Solids = Many(random, r => new BRepDef
+        {
+            Kind = Maybe(r, Text),
+            Edges = Many(r, x => new EdgeDef { Id = x.Next(), Curve = Maybe(x, RandomPrimitive) }),
+            Faces = Many(r, x => new FaceDef { Surface = Maybe(x, RandomPrimitive), Mesh = Maybe(x, RandomMesh) }),
+            BuildOrder = Maybe(r, x => Many(x, y => y.Next())),
+            Fallback = Maybe(r, RandomMesh)
+        }),
+        Meshes = Many(random, RandomMesh),
+        Primitives = Many(random, RandomPrimitive),
         Sat = Maybe(random, r => new SatBlob { Data = Text(r) })
+    };
+
+    private static PrimitiveDef RandomPrimitive(Random random) => new() { Type = Maybe(random, Text), Members = Values(random, 2) };
+
+    private static MeshDef RandomMesh(Random random) => new()
+    {
+        Vertices = Many(random, r => new PointDef { X = Number(r), Y = Number(r), Z = Number(r) }),
+        Triangles = Many(random, r => r.Next())
+    };
+
+    /// <summary>The scale has its own converter, for a number that is not finite.</summary>
+    private static NodeGeometry RandomPlacement(Random random) => new()
+    {
+        Box = Maybe(random, r => new BoxDef { Min = new PointDef { X = Number(r) } }),
+        Shapes = Many(random, r => new PlacedShape
+        {
+            Shape = Maybe(r, Text),
+            Placement = Maybe(r, x => new TransformDef { Scale = x.Next(3) == 0 ? double.NaN : Number(x) }),
+            FaceMaterials = Maybe(r, x => Many(x, y => Maybe(y, Text)))
+        })
     };
 
     private static ValueNode Value(Random random, int depth)

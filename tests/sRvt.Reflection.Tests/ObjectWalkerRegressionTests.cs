@@ -425,4 +425,27 @@ public class ObjectWalkerRegressionTests
         Walk(new Outer<string>.Inner()).TypeName
             .Should().NotBe(Walk(new Outer<int>.Inner()).TypeName);
     }
+
+    private sealed class HasGenericOutParameter
+    {
+        public int Number => 7;
+
+        // Like Curve.ComputeClosestPoints(..., out IList<ClosestPointsPairBetweenTwoCurves>).
+        public bool Find(out IList<Dictionary<string, int>> found)
+        {
+            found = new List<Dictionary<string, int>>();
+            return true;
+        }
+    }
+
+    // ---- Found in Revit: every curve read as an error --------------------------------------
+
+    [Fact]
+    public void Out_parameter_of_a_generic_type_does_not_error_the_object()
+    {
+        var node = new ObjectWalker(new WalkerOptions()).Walk(new HasGenericOutParameter());
+
+        Assert.Equal(ValueKinds.Object, node.Kind);
+        Assert.Equal(7, node.Members!["Number"].AsInteger);
+    }
 }

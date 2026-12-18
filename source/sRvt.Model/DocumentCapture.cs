@@ -97,6 +97,9 @@ public class Node
     /// rejects a repeated pair.
     /// </summary>
     public List<ParameterEntry> Parameters { get; set; } = new List<ParameterEntry>();
+
+    /// <summary>The node's shape and placement. Null (absent from the JSON) when no geometry was captured for it.</summary>
+    public NodeGeometry? Geometry { get; set; }
 }
 
 /// <summary>
@@ -139,19 +142,25 @@ public class ParameterEntry
 }
 
 /// <summary>
-/// One deduplicated geometry entry (docs/PROJECT-CAPTURE-PLAN.md, "Geometry"). Provisional until
-/// plan steps 6 and 7.
+/// One deduplicated geometry entry (docs/GEOMETRY-PLAN.md). Its key in
+/// <see cref="DocumentCapture.Geometry"/> is <see cref="GeometryHasher.Shape(GeometryBlob)"/>.
 /// </summary>
 public class GeometryBlob
 {
-    /// <summary>Layer 1: the canonical summary, always present once step 6 lands.</summary>
+    /// <summary>Layer 1: the canonical summary. Not hashed.</summary>
     public GeometrySummary? Summary { get; set; }
 
-    // TODO(PROJECT-CAPTURE-PLAN step 7): replace with BRepDef once SurfaceDef/EdgeDef/CoEdgeDef/
-    // LoopDef/FaceDef/BRepDef exist. A ValueNode placeholder so the slot round-trips and the
-    // validator can walk it; nothing writes it before step 7.
-    /// <summary>Layer 2 placeholder: the exact B-rep. Null until plan step 7.</summary>
-    public ValueNode? Brep { get; set; }
+    /// <summary>Layer 2: the exact B-reps. A list, because one type often has several. Order carries no meaning.</summary>
+    public List<BRepDef> Solids { get; set; } = new List<BRepDef>();
+
+    /// <summary>
+    /// Geometry that Revit itself holds only as a mesh. The stand-in for a B-rep that did not
+    /// rebuild is <see cref="BRepDef.Fallback"/>, not this.
+    /// </summary>
+    public List<MeshDef> Meshes { get; set; } = new List<MeshDef>();
+
+    /// <summary>Geometry that bounds nothing: free curves, points and polylines, whatever their type.</summary>
+    public List<PrimitiveDef> Primitives { get; set; } = new List<PrimitiveDef>();
 
     /// <summary>Layer 3, optional: native ACIS interchange, present only if the step 0 spike allows.</summary>
     public SatBlob? Sat { get; set; }
