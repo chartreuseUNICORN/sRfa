@@ -1,0 +1,110 @@
+# Lessons learned
+
+Mistakes and surprises from building sRvt, written for the next person or agent. Each entry gives what
+you see, why it happens, and what to do. Some happened while the project was still named sRfa.
+
+**Adding an entry:** include the date and how it was established. Correct or remove entries that stop
+being true. Leave out anything private.
+
+## Revit and the add-in
+
+### `MissingMethodException` right after changing `sRvt.Model`
+
+- **You see:** a hot reload fails with `MissingMethodException` naming an sRvt type.
+- **Why:** Revit 2024 and earlier run on .NET Framework, which never unloads an assembly. The new
+  add-in is calling the old `sRvt.Model` that is still loaded.
+- **Do:** restart Revit. The code is probably fine. This applies to `sRvt.Compare` too.
+
+### A capture that succeeds but comes from someone else's code
+
+- **You see:** exit code 0 and a valid file, but your change is missing from it.
+- **Why:** the assemblies are not strong-named, so Revit uses whichever copy loads first. Another
+  add-in had shipped its own copy (July 2026).
+- **Do:** read the end of `%LOCALAPPDATA%\sRvt\last-run.report.txt`, which lists the folder each
+  assembly came from. [DEVLOOP.md](DEVLOOP.md) explains how to read it.
+
+### An old add-in is still installed
+
+- **You see:** an older schema version or missing sections, and no error.
+- **Why:** each Revit year has its own add-ins folder, and the last Debug build from any checkout wins.
+- **Do:** name the year, as in `-c Debug.R24`. Then check `schemaVersion` and `warnings` in the result
+  before trusting it. Never make test data from a capture that you have not checked this way.
+
+### The harness times out and no dialog is open
+
+- **You see:** `rvtharness` exits with code 5.
+- **Why:** Revit only runs external events when idle. A command waiting for a pick blocks it just as a
+  dialog does (July 2026).
+- **Do:** ask the person at Revit to press Esc a few times. Do not retry in a loop.
+
+### Harness files are missing in a new worktree
+
+- **Why:** `hotreload.json` and `build/HotReload.targets` are ignored by git.
+- **Do:** copy both from the main checkout, and run the harness from inside the worktree.
+
+## Data and determinism
+
+### The same enum value has different names
+
+- **You see:** a comparison between Revit versions shows renamed parameters where nothing changed.
+- **Why:** 24 `BuiltInParameter` values have several names. `Enum.ToString` picked different ones by
+  Revit version, and even by .NET runtime for the same assembly (measured December 2026).
+- **Do:** use `EnumNames.Canonical`. Check for new duplicates when a Revit version is added.
+
+### Two sources share one dictionary
+
+- **You see:** a value you wrote has been replaced, with no error.
+- **Why:** the family reader keeps its own values and real Revit parameters in one dictionary, and the
+  parameters are written last. `Visible` and `Subcategory` collided.
+- **Do:** prefix your key with the element kind, as in `Form Visible`. Look at a real capture; reading
+  the code does not reveal this.
+
+### One capture does not prove determinism
+
+- **Why:** an ordering bug stayed hidden within one Revit session and appeared only across sessions.
+- **Do:** capture twice in one session, then again after a restart, and compare the bytes.
+
+### Names and display text depend on the language
+
+- **Why:** category names, built-in pattern names and `display` strings come from the user interface.
+- **Do:** identify things by built-in id, UniqueId or type id. Treat `display` as information only.
+
+## Reading the API
+
+### "There is no constructor" does not mean "it cannot be created"
+
+- **Why:** Revit often puts the factory on another class, such as `Creation.Application` or
+  `Document.Create`. `PARITY.md` wrongly listed `SweepProfile` as impossible for months.
+- **Do:** search for methods that *return* the type before calling it impossible.
+
+### A successful compile is limited evidence
+
+- **Why:** it proves a member exists in one version. It says nothing about what happens at run time.
+- **Do:** keep "compiles", "documented" and "ran in Revit 2024" as separate claims.
+
+### Every type-specific branch is a gap
+
+- **Why:** an early geometry design had one branch per curve and surface type, and left out walls,
+  floors and ducts.
+- **Do:** record a type name plus the members found by reflection. Put exceptions in a data file.
+
+## Working with agents
+
+### A worker's "done" is a claim
+
+- **Why:** agents here have under-reported what they did. One correctly stopped at the edge of its file
+  list, which left a comparison that did not see three new fields until a test caught it.
+- **Do:** check the result against the finish condition you set, and have someone else check anything
+  that is not trivial.
+
+### Parallel work collides through shared things, not only shared files
+
+- **Why:** worktrees separate files. They still share the git stash, the Revit session, the installed
+  add-in and the local package folder.
+- **Do:** list who owns each before starting.
+
+### Plans go out of date
+
+- **Why:** `VISION.md` and some plans still describe a project diff that was later ruled out of scope.
+- **Do:** prefer the README and open issues when they disagree with a plan, and check a claim in the
+  code before you rely on it.

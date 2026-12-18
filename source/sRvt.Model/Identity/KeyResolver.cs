@@ -1,0 +1,172 @@
+// Revit-FREE, like every file in this assembly (see FamilyModel.cs).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace sRvt.Identity;
+
+public enum ResolutionOutcome
+{
+    /// <summary>One target. Read <see cref="Resolution.SourceDuplicates"/>: other source objects may share it.</summary>
+    Matched,
+
+    None,
+
+    /// <summary>
+    /// The caller must choose; the resolver never does. Either several objects have the key, or an
+    /// object of the same class and name may be the one but the source or the target object could
+    /// not be identified. So even a single candidate is not certain.
+    /// </summary>
+    Ambiguous
+}
+
+/// <summary>The step that decided a match, in the order they are tried.</summary>
+public enum MatchedBy
+{
+    CallerMapping,
+    EarlierRemap,
+    BuiltIn,
+    LogicalKey
+}
+
+/// <summary>What a source object resolved to.</summary>
+/// <param name="Outcome">Whether there is one target, none, or a choice to make.</param>
+/// <param name="MatchedBy">Set only for a match.</param>
+/// <param name="TargetId">Set only for a match.</param>
+/// <param name="Candidates">Every object that is or may be the target, in ordinal order.</param>
+/// <param name="SourceDuplicates">
+/// The other source objects with the same key, in ordinal order, whatever decided this result. The
+/// key alone cannot tell them apart: unless the caller's mapping or an earlier entry does, they all
+/// become one target object, or are each created under the same name.
+/// </param>
+/// <param name="Reason">Why the result is not a plain match of one object to one; null when it is.</param>
+public sealed record Resolution(
+    ResolutionOutcome Outcome,
+    MatchedBy? MatchedBy,
+    string? TargetId,
+    IReadOnlyList<string> Candidates,
+    IReadOnlyList<string> SourceDuplicates,
+    string? Reason);
+
+/// <summary>Matches source objects to objects in a target document.</summary>
+/// <remarks>
+/// <para>In order: the caller's mapping, an earlier remap entry, built-in, logical key.</para>
+/// <para>
+/// A caller's mapping to a target that does not exist is <see cref="ResolutionOutcome.None"/>, not a
+/// reason to look further: the caller asked for that object. An earlier entry whose target is gone
+/// is skipped, because the object was probably deleted since. Record each run in a new
+/// <see cref="RemapTable"/>, so that replacing such an entry is not a conflict.
+/// </para>
+/// <para>
+/// A built-in resolves to itself without asking the target. Whether the target's Revit release
+/// has that member is not known here.
+/// </para>
+/// </remarks>
+public sealed class KeyResolver
+{
+    private readonly CaptureKeyIndex _source;
+    private readonly ITargetIndex _target;
+    private readonly IReadOnlyDictionary<string, string>? _callerMapping;
+    private readonly RemapTable? _earlier;
+
+    /// <param name="source">The capture the objects come from.</param>
+    /// <param name="target">The objects to match against.</param>
+    /// <param name="callerMapping">Source node key to target id.</param>
+    /// <param name="earlier">The table an earlier run returned for the same source document.</param>
+    public KeyResolver(
+        CaptureKeyIndex source,
+        ITargetIndex target,
+        IReadOnlyDictionary<string, string>? callerMapping = null,
+        RemapTable? earlier = null)
+    {
+        _source = source ?? throw new ArgumentNullException(nameof(source));
+        _target = target ?? throw new ArgumentNullException(nameof(target));
+        _callerMapping = callerMapping;
+        _earlier = earlier;
+    }
+
+    /// <param name="sourceKey">A node key of the source capture, or any <c>ref</c> in it.</param>
+    public Resolution Resolve(string sourceKey)
+    {
+        var (key, fallbackReason) = _source.KeyOf(sourceKey);
+        var duplicates = _source.Find(key).Where(k => !string.Equals(k, sourceKey, StringComparison.Ordinal)).ToList();
+
+        if (_callerMapping is not null && _callerMapping.TryGetValue(sourceKey, out var mapped))
+        {
+            return Exists(mapped)
+                ? Match(MatchedBy.CallerMapping, mapped, duplicates)
+                : None($"the caller maps it to '{mapped}', which the target does not have", duplicates);
+        }
+
+        if (_earlier is not null && _earlier.TryGet(sourceKey, out var recorded) && Exists(recorded))
+            return Match(MatchedBy.EarlierRemap, recorded, duplicates);
+
+        if (key.Kind == LogicalKeyKind.BuiltIn)
+            return Match(MatchedBy.BuiltIn, sourceKey, duplicates);
+
+        // A UniqueId from an unnamed document could belong to any document.
+        var found = key.HasSourceDocument ? Sorted(_target.Find(key)) : new List<string>();
+        if (key.Kind == LogicalKeyKind.Instance && found.Count == 0)
+            return ResolveUnidentified(sourceKey, fallbackReason, duplicates);
+
+        var unidentified = key.Kind == LogicalKeyKind.Instance ? new List<string>() : Named(sourceKey, _target.FindUnidentified);
+        if (found.Count == 1 && unidentified.Count == 0)
+            return Match(MatchedBy.LogicalKey, found[0], duplicates);
+
+        if (found.Count == 0 && unidentified.Count == 0)
+            return None($"the target has nothing with key {key}", duplicates);
+
+        var reason = $"{found.Count} objects in the target have key {key}";
+        if (unidentified.Count > 0)
+            reason += $", and {unidentified.Count} of the same class and name could not be identified";
+        return new Resolution(ResolutionOutcome.Ambiguous, null, null, Sorted(found.Concat(unidentified)), duplicates,
+            WithDuplicates(reason, duplicates));
+    }
+
+    /// <summary>
+    /// For a source object with no logical key. Creating it beside an object of its class and name
+    /// could make a duplicate, so that is the caller's choice. Two unidentified objects are
+    /// compared only for a class in <see cref="KeyRules"/>: elsewhere a shared name means nothing,
+    /// as for two placed walls.
+    /// </summary>
+    private Resolution ResolveUnidentified(string sourceKey, string? why, IReadOnlyList<string> duplicates)
+    {
+        var candidates = new List<string>();
+        if (why != CaptureKeyIndex.NotATemplate)
+        {
+            candidates = Named(sourceKey, _target.FindIdentified);
+            if (_source.NodeAt(sourceKey)?.Class is { } className && KeyRules.ByClass.ContainsKey(className))
+                candidates = Sorted(candidates.Concat(Named(sourceKey, _target.FindUnidentified)));
+        }
+
+        return candidates.Count == 0
+            ? None($"it can only be matched inside its own document: {why}", duplicates)
+            : new Resolution(ResolutionOutcome.Ambiguous, null, null, candidates, duplicates,
+                WithDuplicates($"{candidates.Count} objects in the target have its class and name, but it could not be identified: {why}", duplicates));
+    }
+
+    private List<string> Named(string sourceKey, Func<string, string, IReadOnlyList<string>> find) =>
+        _source.NodeAt(sourceKey) is { } node && !string.IsNullOrEmpty(node.Class) && !string.IsNullOrEmpty(node.Name)
+            ? Sorted(find(node.Class!, node.Name!))
+            : new List<string>();
+
+    private bool Exists(string? targetId) =>
+        !string.IsNullOrEmpty(targetId) && (BuiltInRefs.IsBuiltIn(targetId) || _target.Contains(targetId!));
+
+    private static List<string> Sorted(IEnumerable<string> ids) =>
+        ids.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
+
+    private static Resolution Match(MatchedBy by, string targetId, IReadOnlyList<string> duplicates) =>
+        new(ResolutionOutcome.Matched, by, targetId, new[] { targetId }, duplicates, WithDuplicates(null, duplicates));
+
+    private static Resolution None(string reason, IReadOnlyList<string> duplicates) =>
+        new(ResolutionOutcome.None, null, null, Array.Empty<string>(), duplicates, WithDuplicates(reason, duplicates));
+
+    private static string? WithDuplicates(string? reason, IReadOnlyList<string> duplicates)
+    {
+        if (duplicates.Count == 0) return reason;
+
+        var note = $"{duplicates.Count} other source objects have the same key";
+        return reason is null ? note : reason + "; " + note;
+    }
+}
