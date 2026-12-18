@@ -11,6 +11,38 @@ Layer 2) and chain C4 of [RECONSTRUCTION-PLAN.md](RECONSTRUCTION-PLAN.md), ahead
 2. A library, `sRvt.Geometry`, that turns recorded geometry back into Revit solids, with no source
    model open.
 
+## Principle: generic and procedural
+
+_Added 2026-12-18 on the user's direction: "geometry extraction needs to be generic and procedural,
+not conditional and explicit." It overrides anything below that says otherwise._
+
+One procedure handles every element and every geometry type. There is no list of supported element
+classes, and no branch per curve or surface type, in either direction.
+
+1. **Any element.** Extraction starts from `Element.get_Geometry(options)` for whatever element it is
+   given. It never asks whether the element is a family instance, a wall or a duct. The only structure
+   it follows is the geometry's own: element, instance (a transform around more geometry), solid, mesh,
+   curve, point. This drops the earlier "system families are out of scope" bound.
+2. **Any primitive.** A curve or surface is recorded as a `PrimitiveDef`: its runtime type name and a
+   map of its readable members, read by reflection with the same walker and policy the project capture
+   uses. A type nobody has thought of yet is captured the same way as a line.
+3. **Any rebuild.** A primitive is recreated by finding the public factories and constructors that
+   return its type and binding their arguments from the recorded members by name and type. What
+   reflection cannot infer (an argument called `startAngle` that is stored as the first end parameter)
+   is an entry in a small data catalog, not a code branch. The recreated object then goes to the calls
+   that already accept any `Surface` and any `Curve`.
+4. **Any failure** falls back the same way for every type: tessellated points or triangles, plus a
+   problem text.
+
+The topology (faces, loops, co-edges, edges) stays typed, because it is the same for every solid.
+
+**Placement** follows from the same rule. Geometry under an instance node uses that node's transform.
+Geometry with no instance node is stored relative to its bounding-box minimum, with a translation as
+its placement, so moving a wall is also seen as a move. A rotated wall reads as a shape change.
+
+Because subtracting an offset can move a value across a rounding boundary, a hash that differs is
+confirmed by a numeric comparison of the two shapes (1e-7) before it is called a shape change.
+
 ## Data model (`sRvt.Model`, Revit-free)
 
 Flat types with a `Kind` string and nullable slots, as PHASE-4 decided. Lengths are in internal
@@ -18,14 +50,13 @@ units (feet), angles in radians.
 
 | Type | Carries |
 |---|---|
-| `CurveDef` | `Kind` (`Line`, `Arc`, `Ellipse`, `NurbSpline`, `HermiteSpline`, `CylindricalHelix`, `Unsupported`) and the numbers needed to recreate it. Hermite keeps points, tangents and parameters; it is never converted to NURBS on capture. `Unsupported` keeps its tessellated points. |
-| `SurfaceDef` | `Kind` (`Plane`, `Cylindrical`, `Conical`, `Revolved`, `Ruled`, `Hermite`, `Nurbs`, `Unsupported`), frame, radius, half-angle, profile and rail curves |
-| `EdgeDef`, `CoEdgeDef`, `LoopDef`, `FaceDef` | as in the project plan. A face of kind `Unsupported` carries its triangles. |
+| `PrimitiveDef` | `Type` (runtime type name) and `Members` (name to `ValueNode`), for every curve and every surface. Replaces the typed `CurveDef` and `SurfaceDef` of the first G1 commit. |
+| `EdgeDef`, `CoEdgeDef`, `LoopDef`, `FaceDef` | as in the project plan. A face whose surface cannot be read carries its triangles. |
 | `BRepDef` | `Kind` (`Solid`, `OpenShell`), edges, faces, and an optional `Fallback` mesh |
 | `MeshDef` | vertices and triangle indices |
 | `TransformDef` | origin, basis X/Y/Z, scale |
 | `GeometryBlob` | `Summary`, `Solids` (a list, because one type often has several), `Meshes`, `Sat`. `Solids` replaces the `Brep` placeholder, which nothing ever wrote. |
-| `NodeGeometry` (on `Node`) | `Shape` (blob key), `Placement`, `PlacementHash`, `Modified`, `Box` (model coordinates) |
+| `NodeGeometry` (on `Node`) | a list of placed shapes (`Shape` blob key, `Placement`, `PlacementHash`, face materials) and one `Box` in model coordinates |
 
 ## Hashes
 
@@ -47,11 +78,9 @@ the order of a tie cannot matter. This replaces the weaker key that tied 190 tim
 
 ## Reading (`sRvt.Geometry`, Revit-facing, packable)
 
-- An instance's shape is its `GeometryInstance` **symbol geometry**, read through the instance, since
-  instance parameters can give two instances of one type different shapes. Equal shapes share a blob.
-- If joins or cuts modified the instance, its solids come back in model coordinates. They are moved
-  into instance coordinates before hashing, so moving the instance is still only a move, and
-  `Modified` is set.
+- Every `GeometryInstance` contributes its symbol geometry and its transform. Reading it through the
+  element matters, because instance parameters can give two instances of one type different shapes.
+  Equal shapes share a blob.
 - Open shells are read as `OpenShell`.
 - **Every B-rep is test-rebuilt at capture time.** If the rebuild fails or misses volume or area by
   more than 1e-6 relative, the B-rep stays and a `Fallback` mesh is added, with a warning that names
@@ -72,13 +101,12 @@ the order of a tie cannot matter. This replaces the weaker key that tied 190 tim
 - **G2.** `sRvt.Geometry`: reader and rebuilder, plus a dev command that round-trips every solid
   through **JSON text**, not through live Revit objects.
   *Verify:* at least the spike's 98.7% rebuild and better than its 95.3% match; every miss has a fallback.
-- **G3.** Instances and geometry in the project capture. *Verify:* two captures are byte-identical;
+- **G3.** Geometry for every model element in the project capture, with its type `ref`. *Verify:* two captures are byte-identical;
   moving one instance changes only its placement (inside a rolled-back transaction).
 - **G4.** Family form solids in `FamilyReference`, in the same `GeometryBlob` shape. This changes
   what a family capture contains, so the golden is recaptured on purpose, in its own change.
 
 ## Bounds
 
-- System families (walls, floors, ducts) are out of the first scope, as in the project plan.
 - Edge direction is stored as Revit gives it. If Revit ever flips one, the shape reads as changed.
 - Rounding cannot remove every false change: a value on a rounding boundary can fall either way.
