@@ -93,7 +93,9 @@ public class BRepDef
     public List<int>? BuildOrder { get; set; }
 
     /// <summary>
-    /// The whole shape's triangles, present only when the B-rep did not rebuild at capture time.
+    /// The whole shape's triangles. Present only when, at capture time, the B-rep did not build or
+    /// was not where the original is; whoever rebuilds it then uses these and not the B-rep. Without
+    /// them the B-rep is used, also when Revit gives it another volume or area than the original.
     /// Not hashed: triangulation is not a stable identity.
     /// </summary>
     public MeshDef? Fallback { get; set; }

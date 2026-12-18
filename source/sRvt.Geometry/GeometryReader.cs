@@ -16,12 +16,13 @@ public sealed class GeometryReadOptions
     public bool IncludeNonVisibleObjects { get; set; }
 
     /// <summary>
-    /// Rebuild every solid from its record, and add triangles and a problem text when that fails or
-    /// gives another volume or area. Off, a record may turn out not to be rebuildable.
+    /// Rebuild every solid from its record. Another volume or area gives a problem text; triangles are
+    /// added when the solid does not build or is not where the original is. Off, a record may turn
+    /// out not to be rebuildable.
     /// </summary>
     public bool TestRebuild { get; set; } = true;
 
-    /// <summary>Largest relative difference in volume or area that the test accepts.</summary>
+    /// <summary>Largest relative difference in volume or area that is not reported.</summary>
     public double RebuildTolerance { get; set; } = 1e-6;
 
     /// <summary>
@@ -67,7 +68,7 @@ public sealed class GeometryReader
     private readonly GeometryReadOptions _options;
     private readonly PrimitiveCodec _codec = new();
     private readonly GeometryRebuilder _tester = new();
-    private readonly Dictionary<string, (GeometryBlob Blob, List<string> Problems)> _tested = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (GeometryBlob Blob, List<string> Problems, List<SolidTest> Tests)> _tested = new(StringComparer.Ordinal);
 
     /// <param name="options">Null for the defaults: fine detail, visible objects, tested.</param>
     public GeometryReader(GeometryReadOptions? options = null)
@@ -240,9 +241,8 @@ public sealed class GeometryReader
         if (!_tested.TryGetValue(key, out var tested))
         {
             var found = new List<string>();
-            for (var i = 0; i < blob.Solids.Count; i++)
-                Test(blob.Solids[i], solids[order.Solids[i]], order.Faces[i], found);
-            _tested.Add(key, tested = (blob, found));
+            var tests = blob.Solids.Select((s, i) => Test(s, solids[order.Solids[i]], order.Faces[i], found)).ToList();
+            _tested.Add(key, tested = (blob, found, tests));
         }
 
         foreach (var problem in tested.Problems)
@@ -253,72 +253,87 @@ public sealed class GeometryReader
     }
 
     /// <summary>
-    /// Adds the solid's own face order to a record that needs it to rebuild as the solid it was read
-    /// from, and the fallback triangles to one that does not rebuild as it at all.
+    /// Finds out how a record rebuilds. Adds the solid's own face order where that gives the
+    /// original's size and the canonical order does not, and triangles where the exact form does not
+    /// build or is not where the original is.
     /// </summary>
     /// <param name="recorded">In canonical order.</param>
     /// <param name="solid">What it was read from.</param>
     /// <param name="faces">For each recorded face, its position in the solid.</param>
-    /// <param name="problems">Receives why it needs triangles.</param>
-    private void Test(BRepDef recorded, Solid solid, IReadOnlyList<int> faces, List<string> problems)
+    /// <param name="problems">Receives a size that differs, and why triangles are used.</param>
+    private SolidTest Test(BRepDef recorded, Solid solid, IReadOnlyList<int> faces, List<string> problems)
     {
-        string? problem = null;
+        var test = new SolidTest(solid.Volume, solid.SurfaceArea);
+        string? failure = null;
         if (recorded.Faces.Exists(f => f.Surface is null))
         {
-            problem = "a face has no exact form.";
+            failure = "a face has no exact form.";
         }
-        else if (_options.TestRebuild)
+        else if (_options.TestRebuild && Rebuild(out failure) is { } rebuilt && !test.Check(rebuilt, recorded.Kind, _options.RebuildTolerance).SameSize)
         {
-            problem = Compare(out var exact);
-            if (problem is not null && exact)
+            recorded.BuildOrder = Enumerable.Range(0, faces.Count).OrderBy(i => faces[i]).ToList();
+            if (Rebuild(out _) is not { } reordered || !test.Check(reordered, recorded.Kind, _options.RebuildTolerance).SameSize)
             {
-                recorded.BuildOrder = Enumerable.Range(0, faces.Count).OrderBy(i => faces[i]).ToList();
-                var other = Compare(out _);
-                if (other is null)
-                    problem = null;
-                else
-                    recorded.BuildOrder = null;
+                recorded.BuildOrder = null;
+                test.SizeDiffers = true;
+                var distance = SolidDistance.Between(solid, rebuilt);
+                problems.Add(test.Check(rebuilt, recorded.Kind, _options.RebuildTolerance).Describe(distance));
+                if (!RebuildCheck.IsClose(distance))
+                    AddTriangles();
             }
         }
 
-        if (problem is null)
-            return;
-
-        problems.Add("A solid does not rebuild exactly: " + problem);
-        try
+        if (failure is not null)
         {
-            recorded.Fallback = BRepCanonicalizer.Canonicalize(
-                GeometryRebuilder.Merge(solid.Faces.Cast<Face>().Select(f => ToDef(f.Triangulate()))));
-        }
-        catch (Exception exception)
-        {
-            problems.Add("Nor could it be triangulated: " + Describe(exception));
+            problems.Add("A solid does not rebuild exactly: " + failure);
+            AddTriangles();
         }
 
-        string? Compare(out bool exact)
+        return test;
+
+        Solid? Rebuild(out string? why)
         {
-            var rebuilt = _tester.Rebuild(recorded);
-            exact = rebuilt.Route == RebuildRoute.Exact;
-            return exact ? Difference(rebuilt, solid.Volume, solid.SurfaceArea, recorded.Kind, _options.RebuildTolerance) : rebuilt.Reason;
+            var result = _tester.Rebuild(recorded);
+            var built = result.Route == RebuildRoute.Exact && result.Objects.Count == 1 ? result.Objects[0] as Solid : null;
+            why = built is not null ? null : result.Reason ?? "it rebuilds as something other than one solid.";
+            return built;
+        }
+
+        void AddTriangles()
+        {
+            try
+            {
+                recorded.Fallback = BRepCanonicalizer.Canonicalize(
+                    GeometryRebuilder.Merge(solid.Faces.Cast<Face>().Select(f => ToDef(f.Triangulate()))));
+            }
+            catch (Exception exception)
+            {
+                problems.Add("Nor could it be triangulated: " + Describe(exception));
+            }
         }
     }
 
-    /// <summary>How a rebuilt solid differs in size from its original; null when it does not.</summary>
-    internal static string? Difference(RebuiltShape rebuilt, double volume, double area, string? kind, double tolerance)
+    /// <summary>What a recorded solid's original measures, which the record does not carry.</summary>
+    internal sealed class SolidTest
     {
-        if (rebuilt.Objects.Count != 1 || rebuilt.Objects[0] is not Solid solid)
-            return "it rebuilds as something other than one solid.";
+        private readonly double _volume;
+        private readonly double _area;
 
-        // An open shell encloses nothing, so what Revit gives as its volume means nothing.
-        var volumeError = kind == BRepKinds.Solid ? Relative(solid.Volume, volume) : 0;
-        var areaError = Relative(solid.SurfaceArea, area);
-        return volumeError <= tolerance && areaError <= tolerance
-            ? null
-            : string.Format(CultureInfo.InvariantCulture, "its volume is off by {0:E1} and its area by {1:E1}, relative.", volumeError, areaError);
+        public SolidTest(double volume, double area)
+        {
+            _volume = volume;
+            _area = area;
+        }
+
+        /// <summary>It builds, but not with the original's volume and area.</summary>
+        public bool SizeDiffers { get; set; }
+
+        public RebuildCheck Check(Solid rebuilt, string? kind, double tolerance) =>
+            new(kind, rebuilt.Volume, rebuilt.SurfaceArea, _volume, _area, tolerance);
     }
 
-    private static double Relative(double actual, double expected) =>
-        Math.Abs(actual - expected) / Math.Max(Math.Abs(expected), 1e-12);
+    /// <summary>The tests of a shape this reader has read, one per solid of its blob.</summary>
+    internal IReadOnlyList<SolidTest> Tests(string shape) => _tested[shape].Tests;
 
     // ---------------------------------------------------------------- solids
 

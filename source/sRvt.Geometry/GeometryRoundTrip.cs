@@ -48,11 +48,12 @@ public static class GeometryRoundTrip
     /// <summary>Solids of one shape and what they should measure.</summary>
     private sealed class Shape
     {
-        public Shape(string json, TransformDef placement, string element)
+        public Shape(string json, TransformDef placement, string element, IReadOnlyList<GeometryReader.SolidTest> tests)
         {
             Json = json;
             Placement = placement;
             Element = element;
+            Tests = tests;
         }
 
         public string Json { get; }
@@ -61,6 +62,9 @@ public static class GeometryRoundTrip
         public TransformDef Placement { get; }
 
         public string Element { get; }
+
+        /// <summary>What the originals of its solids measure.</summary>
+        public IReadOnlyList<GeometryReader.SolidTest> Tests { get; }
 
         public int Uses { get; set; }
     }
@@ -108,15 +112,16 @@ public static class GeometryRoundTrip
             var samples = new StringBuilder();
             var sampleFailures = Samples(samples);
 
-            var built = tally.PlacedExact + tally.PlacedBuilt;
+            var built = tally.PlacedExact + tally.PlacedSizeDiffers + tally.PlacedMeshBuilt;
             var sound = tally.Failed == 0 && tally.WrongSize == 0 && tally.JsonUnstable == 0 && unstable.Count == 0 && sampleFailures == 0 &&
                         built >= RequiredBuilt * tally.Placed && tally.PlacedExact >= RequiredExact * tally.Placed;
             Say("GEOMETRY ROUND TRIP");
             Say($"{(sound ? "PASS" : "FAIL")}: {tally.Solids} distinct solids, {tally.Exact} exact ({Percent(tally.Exact, tally.Solids)}), " +
-                 $"{tally.Mesh} as mesh, {tally.Failed} failed, {tally.WrongSize} of wrong size; placed: {tally.PlacedExact} of {tally.Placed} exact " +
-                 $"({Percent(tally.PlacedExact, tally.Placed)}); {unstable.Count} elements read differently twice; {sampleFailures} sample failures.");
+                 $"{tally.SizeDiffers} build but their size differs, {tally.Mesh} as mesh, {tally.Failed} failed, {tally.WrongSize} of wrong size; " +
+                 $"placed: {tally.PlacedExact} of {tally.Placed} exact ({Percent(tally.PlacedExact, tally.Placed)}), {tally.PlacedSizeDiffers} build but their size differs, {tally.PlacedMesh} as mesh; " +
+                 $"{unstable.Count} elements read differently twice; {sampleFailures} sample failures.");
             Say($"PASS means: of the placed solids, at least {RequiredBuilt:P1} build from their exact form and at least {RequiredExact:P1} also match volume and area " +
-                $"within {Tolerance:E0}; every other has a mesh; two reads agree; and every sample round-trips.");
+                $"within {Tolerance:E0}; one that builds with another size is within {RebuildCheck.MaxDistance:E0} ft of its original; every other has a mesh; two reads agree; and every sample round-trips.");
             Say();
             Say($"document              : {_document.Title} (Revit {_document.Application.VersionNumber})" + (_limit > 0 ? $", first {_limit} elements" : ""));
             Say($"elements with geometry: {first.Count}");
@@ -129,10 +134,11 @@ public static class GeometryRoundTrip
             Say($"time                  : read {readMs} ms, second read {secondMs} ms, rebuild {rebuildMs} ms");
             Say();
             Say("--- distinct solids by route ---");
-            Say($"exact, as recorded         : {tally.Exact - tally.Converted}");
-            Say($"exact, with converted curves: {tally.Converted}");
+            Say($"exact, volume and area match: {tally.Exact}");
+            Say($"builds, size differs       : {tally.SizeDiffers}");
             Say($"fallback mesh              : {tally.Mesh}");
             Say($"failed                     : {tally.Failed}");
+            Say($"built with converted curves: {tally.Converted}");
             Say($"fallbacks recorded         : {tally.Fallbacks}");
             Say($"in the original's face order: {tally.Ordered}");
             Say($"placed solids whose exact form builds: {built} of {tally.Placed} ({Percent(built, tally.Placed)})");
@@ -188,7 +194,7 @@ public static class GeometryRoundTrip
                     text.Append('\n').Append(json.Length).Append(' ').Append(Digest(json));
 
                     if (record && !_shapes.ContainsKey(blob.Key))
-                        _shapes.Add(blob.Key, new Shape(json, read.Node.Shapes.First(s => s.Shape == blob.Key).Placement!, id));
+                        _shapes.Add(blob.Key, new Shape(json, read.Node.Shapes.First(s => s.Shape == blob.Key).Placement!, id, reader.Tests(blob.Key)));
                 }
 
                 texts[id] = text.ToString();
@@ -234,7 +240,7 @@ public static class GeometryRoundTrip
 
         private sealed class Tally
         {
-            public int Solids, Exact, Converted, Mesh, Failed, WrongSize, Fallbacks, Ordered, Placed, PlacedExact, PlacedBuilt, JsonUnstable;
+            public int Solids, Exact, SizeDiffers, Converted, Mesh, Failed, WrongSize, Fallbacks, Ordered, Placed, PlacedExact, PlacedSizeDiffers, PlacedMesh, PlacedMeshBuilt, JsonUnstable;
             public int Meshes, MeshesBuilt, Primitives, PrimitivesExact, PrimitivesApproximate;
         }
 
@@ -255,13 +261,10 @@ public static class GeometryRoundTrip
                 _fallbackBytes += solid.Fallback is null ? 0 : Bytes(solid.Fallback);
                 tally.Ordered += solid.BuildOrder is null ? 0 : 1;
                 if (solid.Fallback is not null && rebuilder.Rebuild(Exact(solid)).Route == RebuildRoute.Exact)
-                    tally.PlacedBuilt += shape.Uses;
+                    tally.PlacedMeshBuilt += shape.Uses;
             }
 
             var rebuilt = rebuilder.Rebuild(blob, shape.Placement).Shapes;
-            var volume = 0.0;
-            var area = 0.0;
-            var allExact = blob.Solids.Count > 0;
             for (var i = 0; i < blob.Solids.Count; i++)
             {
                 var result = rebuilt[i];
@@ -272,29 +275,39 @@ public static class GeometryRoundTrip
 
                 if (result.Route == RebuildRoute.Exact)
                 {
-                    tally.Exact++;
-                    tally.PlacedExact += shape.Uses;
                     if (result.Converted)
                         tally.Converted++;
-                    foreach (var solid in result.Objects.OfType<Solid>())
-                        (volume, area) = (volume + solid.Volume, area + solid.SurfaceArea);
+                    var check = result.Objects is [Solid solid] ? shape.Tests[i].Check(solid, blob.Solids[i].Kind, Tolerance) : null;
+                    if (check?.SameSize == true)
+                    {
+                        tally.Exact++;
+                        tally.PlacedExact += shape.Uses;
+                    }
+                    else if (check is not null && shape.Tests[i].SizeDiffers)
+                    {
+                        tally.SizeDiffers++;
+                        tally.PlacedSizeDiffers += shape.Uses;
+                    }
+                    else
+                    {
+                        tally.WrongSize++;
+                        Note(_misses, "It rebuilds from JSON with another size, which the reader did not find.", shape.Element);
+                    }
+
                     continue;
                 }
 
-                allExact = false;
                 if (result.Route == RebuildRoute.Mesh)
+                {
                     tally.Mesh++;
+                    tally.PlacedMesh += shape.Uses;
+                }
                 else
+                {
                     tally.Failed++;
-                Note(_misses, result.Route + ": " + result.Reason, shape.Element);
-            }
+                }
 
-            // The summary has the originals' totals; the reader compared each solid on its own.
-            if (allExact && (!Same(area, blob.Summary.SurfaceArea) ||
-                             (blob.Solids.TrueForAll(s => s.Kind == BRepKinds.Solid) && !Same(volume, blob.Summary.Volume))))
-            {
-                tally.WrongSize++;
-                Note(_misses, "The rebuilt solids do not have the recorded volume or area.", shape.Element);
+                Note(_misses, result.Route + ": " + result.Reason, shape.Element);
             }
 
             for (var i = blob.Solids.Count; i < rebuilt.Count; i++)
@@ -325,10 +338,6 @@ public static class GeometryRoundTrip
             new() { Kind = recorded.Kind, Edges = recorded.Edges, Faces = recorded.Faces, BuildOrder = recorded.BuildOrder };
 
         private static long Bytes(object value) => Encoding.UTF8.GetByteCount(CanonicalJson.Serialize(value));
-
-        /// <summary>The summary is rounded, so a small number may also differ by that rounding.</summary>
-        private static bool Same(double actual, double recorded) =>
-            Math.Abs(actual - recorded) <= Math.Max(Tolerance * Math.Abs(recorded), 1e-6);
 
         // ---------------------------------------------------------------- samples
 
@@ -375,7 +384,7 @@ public static class GeometryRoundTrip
 
         /// <summary>
         /// A loft through three twisted quadrilaterals, whose sides are free-form surfaces. Which type
-        /// Revit gives them is reported, not assumed. It is judged by where its faces are, because
+        /// Revit gives them is reported, not assumed. It is judged by where it is, because
         /// Revit's volume and area of such a solid are too approximate to compare.
         /// </summary>
         private static int Loft(StringBuilder report)
@@ -398,13 +407,13 @@ public static class GeometryRoundTrip
                 var problems = new List<string>();
                 var recorded = new GeometryReader().Read(solid, problems);
                 var types = string.Join(", ", recorded.Faces.GroupBy(f => f.Surface?.Type ?? "(none)").Select(g => $"{g.Key} x{g.Count()}"));
-                var rebuilt = rebuilder.Rebuild(Exact(CanonicalJson.Deserialize<BRepDef>(CanonicalJson.Serialize(recorded))));
+                var rebuilt = rebuilder.Rebuild(CanonicalJson.Deserialize<BRepDef>(CanonicalJson.Serialize(recorded)));
                 var distance = rebuilt.Route == RebuildRoute.Exact && rebuilt.Objects[0] is Solid copy && copy.Faces.Size == solid.Faces.Size
-                    ? Math.Max(Distance(solid, copy), Distance(copy, solid))
+                    ? SolidDistance.Between(solid, copy)
                     : double.NaN;
                 var ok = distance <= Tolerance;
                 report.AppendLine($"lofted solid ({types}): " + (rebuilt.Route != RebuildRoute.Exact ? "FAILED: " + Short(rebuilt.Reason!)
-                    : $"{(ok ? "ok" : "FAILED")}, faces at most {distance.ToString("E1", CultureInfo.InvariantCulture)} ft apart"));
+                    : $"{(ok ? "ok" : "FAILED")}; at most {distance.ToString("E1", CultureInfo.InvariantCulture)} ft apart"));
                 foreach (var problem in problems)
                     report.AppendLine("  " + Short(problem));
                 return ok ? 0 : 1;
@@ -414,33 +423,6 @@ public static class GeometryRoundTrip
                 report.AppendLine("lofted solid: FAILED: " + GeometryReader.Describe(exception));
                 return 1;
             }
-        }
-
-        /// <summary>The furthest that a grid of points on the faces of one solid is from the faces of another, in feet.</summary>
-        private static double Distance(Solid from, Solid to)
-        {
-            const int steps = 8;
-            var furthest = 0.0;
-            foreach (Face face in from.Faces)
-            {
-                var box = face.GetBoundingBox();
-                for (var i = 1; i < steps; i++)
-                {
-                    for (var j = 1; j < steps; j++)
-                    {
-                        var at = new UV(box.Min.U + (box.Max.U - box.Min.U) * i / steps, box.Min.V + (box.Max.V - box.Min.V) * j / steps);
-                        if (!face.IsInside(at))
-                            continue;
-
-                        var point = face.Evaluate(at);
-                        furthest = Math.Max(furthest, to.Faces.Cast<Face>()
-                            .Select(f => f.Project(point)?.Distance ?? double.PositiveInfinity)
-                            .Min());
-                    }
-                }
-            }
-
-            return furthest;
         }
 
         // ---------------------------------------------------------------- text

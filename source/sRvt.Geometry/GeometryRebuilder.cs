@@ -66,8 +66,8 @@ public sealed class RebuiltGeometry
 /// <remarks>
 /// A solid is built in this order, until one works: exactly, from its curves and surfaces as
 /// recorded; exactly, with curves converted to an equivalent type where the catalog has a
-/// conversion; from its <see cref="BRepDef.Fallback"/> triangles. A B-rep that carries a fallback was
-/// found not to rebuild correctly when it was recorded, so for it the triangles are used at once.
+/// conversion; from the triangles of its faces. A B-rep carries a <see cref="BRepDef.Fallback"/> only
+/// when its exact form was found not to give the shape, so then those triangles are used at once.
 /// </remarks>
 public sealed class GeometryRebuilder
 {
@@ -149,7 +149,7 @@ public sealed class GeometryRebuilder
         string reason;
         if (brep.Fallback is not null)
         {
-            reason = "It did not rebuild exactly when it was recorded.";
+            reason = "Its exact form was found not to give this shape when it was recorded.";
         }
         else
         {

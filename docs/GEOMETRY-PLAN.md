@@ -88,15 +88,20 @@ It is not hashed, so two captures of one shape can store different build orders.
   element matters, because instance parameters can give two instances of one type different shapes.
   Equal shapes share a blob.
 - Open shells are read as `OpenShell`.
-- **Every B-rep is test-rebuilt at capture time.** If the rebuild fails or misses volume or area by
-  more than 1e-6 relative, the B-rep stays and a `Fallback` mesh is added, with a warning that names
-  the element. So a capture never claims to be rebuildable when it is not, and a viewer can always
-  draw it.
+- **Every B-rep is test-rebuilt at capture time.** A volume or area that differs by more than 1e-6
+  relative is always reported, as a warning that names the element and both differences. It does not
+  decide which form is used, because Revit's own numbers are approximate for solids with curved edges.
+  The distance decides: points inside the faces and along the edges of each solid, measured to the
+  nearest face or edge of the other.
+- A `Fallback` mesh is recorded only where it will be used: the B-rep does not build, or it builds
+  with another size and is more than 1e-5 ft (3 micrometres) from its original. So a capture never
+  claims to be rebuildable when it is not.
 
 ## Rebuilding (`sRvt.Geometry`)
 
-- `BRepDef` to a solid through `BRepBuilder`. On failure, the fallback mesh through
-  `TessellatedShapeBuilder`. The result always says which route was used and why.
+- `BRepDef` to a solid through `BRepBuilder`. If it has a `Fallback` mesh, that is used instead,
+  through `TessellatedShapeBuilder`. So the JSON alone tells which route applies. The result always
+  says which route was used and why.
 - A blob plus placement to Revit geometry objects, for a viewer that never touches the model.
 - Into a project: a `DirectShape` per instance. Into a family: a free-form element. The caller owns
   the transaction.
@@ -106,7 +111,7 @@ It is not hashed, so two captures of one shape can store different build orders.
 - **G1.** Data model, canonical order, hashes, comparer, validator, tests. No Revit.
 - **G2.** `sRvt.Geometry`: reader and rebuilder, plus a dev command that round-trips every solid
   through **JSON text**, not through live Revit objects.
-  *Verify:* at least the spike's 98.7% rebuild and better than its 95.3% match; every miss has a fallback.
+  *Verify:* at least the spike's 98.7% rebuild and better than its 95.3% match; every solid that does not build, or lies more than 1e-5 ft from its original, has a fallback.
 - **G3.** Geometry for every model element in the project capture, with its type `ref`. *Verify:* two captures are byte-identical;
   moving one instance changes only its placement (inside a rolled-back transaction).
 - **G4.** Family form solids in `FamilyReference`, in the same `GeometryBlob` shape. This changes
