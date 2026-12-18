@@ -705,7 +705,7 @@ public sealed class ObjectWalker
             bool b => ValueNode.FromBool(b),
             string s => ValueNode.FromString(s),
             char c => ValueNode.FromString(c.ToString()),
-            Enum e => ValueNode.FromEnum(e.ToString()),
+            Enum e => ValueNode.FromEnum(TypeNames.Format(e.GetType()), e.ToString()),
             sbyte n => ValueNode.FromInteger(n),
             byte n => ValueNode.FromInteger(n),
             short n => ValueNode.FromInteger(n),

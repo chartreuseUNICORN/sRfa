@@ -35,6 +35,8 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
                && Str(x.ScopeManifestHash, y.ScopeManifestHash)
                && DictEquals(x.Nodes, y.Nodes, NodeEquals)
                && DictEquals(x.Geometry, y.Geometry, BlobEquals)
+               && DictEquals(x.Types, y.Types, TypeDefEquals)
+               && CoverageEquals(x.Coverage, y.Coverage)
                && ListEquals(x.Warnings, y.Warnings, Str);
     }
 
@@ -54,11 +56,46 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         // Counts only, as FamilyReferenceComparer does: consistent with Equals, and cheap.
         hash = Mix(hash, obj.Nodes?.Count ?? -1);
         hash = Mix(hash, obj.Geometry?.Count ?? -1);
+        hash = Mix(hash, obj.Types?.Count ?? -1);
+        hash = Mix(hash, obj.Coverage?.Classes?.Count ?? -1);
         hash = Mix(hash, obj.Warnings?.Count ?? -1);
         return hash;
     }
 
     // ---- per-type comparisons ----
+
+    private static bool TypeDefEquals(TypeDef? a, TypeDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Base, b.Base) && DictEquals(a.Values, b.Values, (p, q) => p == q);
+    }
+
+    private static bool CoverageEquals(CaptureCoverage? a, CaptureCoverage? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return DictEquals(a.Classes, b.Classes, ClassCoverageEquals)
+               && ListEquals(a.NotCaptured, b.NotCaptured, NotCapturedEquals);
+    }
+
+    private static bool ClassCoverageEquals(ClassCoverage? a, ClassCoverage? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return a.Present == b.Present && a.Captured == b.Captured && a.GeometryOnly == b.GeometryOnly && a.Stub == b.Stub;
+    }
+
+    private static bool NotCapturedEquals(NotCapturedArea? a, NotCapturedArea? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Area, b.Area) && Str(a.Reason, b.Reason);
+    }
 
     private static bool NodeEquals(Node? a, Node? b)
     {

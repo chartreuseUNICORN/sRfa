@@ -44,7 +44,7 @@ internal sealed class RevitValueConverter : IValueConverter
             Document => ValueNode.Denied(DocumentReason),
             ElementId id => _encodeId(id),
             // Before the walker's scalar path, whose Enum.ToString picks an unspecified alias.
-            Enum e => ValueNode.FromEnum(EnumNames.Canonical(e)),
+            Enum e => ValueNode.FromEnum(e.GetType().FullName!, EnumNames.Canonical(e)),
             ForgeTypeId typeId => ValueNode.FromTypeId(typeId.TypeId ?? ""),
             XYZ xyz => Xyz(xyz),
             UV uv => Object("Autodesk.Revit.DB.UV", ("U", ValueNode.FromDouble(uv.U)), ("V", ValueNode.FromDouble(uv.V))),

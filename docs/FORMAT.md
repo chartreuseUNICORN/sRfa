@@ -22,8 +22,11 @@ It goes up by one when a file written under the new rules could be **misread** u
 
 It does not change when a capture simply contains more: a new element class, member, parameter or
 warning is data. A new optional field does not need a new number either, as long as ignoring it is
-safe and its absence means "not recorded". Geometry came into version 1 this way. *Test:*
-`The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_unchanged`.
+safe and its absence means "not recorded". Geometry came into version 1 this way, and after it the
+type name of an enum value, `types` and `coverage`. *Tests:*
+`The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_unchanged`,
+`The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_unchanged`,
+`A_file_without_types_and_coverage_has_null_for_both_and_does_not_gain_them`.
 
 A change to the number comes with an upgrade step in `DocumentCaptureUpgrader.Default` and a frozen
 fixture, `TestData/ProjectCapture/Versions/v<N>.capture.json`, that is never edited afterwards.
@@ -98,17 +101,65 @@ value. `validate` never looks at it. `DocumentCaptureComparer` does compare it, 
 that two captures are the same document, not that they mean the same thing. *Test:*
 `Display_is_informational_and_never_validated`.
 
-## Planned for version 2 (not present)
+## `types`: what the names in the file are
 
-None of this exists yet: no code reads or writes it, and the names may change. It is listed so that
-these changes land together as one new version (issue 18):
+Optional. It lets a reader use class and enum names without Revit. One entry for each type, by full name:
 
-- a `types` table, once per file;
-- an enum value's type and number beside its member name;
-- construction inputs: what is needed to create an element again;
-- a coverage section: what was read, and what was not;
-- a logical key for a node, beside its `UniqueId`;
-- spec keys without their version. Captures made before geometry was added key unit formats by the whole
-  spec id (`autodesk.spec.aec.electrical:power-2.0.1`), and later ones leave the version off
-  (`autodesk.spec.aec.electrical:power`). Both are version 1, so until the step from 1 to 2 makes them
-  alike, look a spec up under both forms.
+```json
+"types": {
+  "Autodesk.Revit.DB.Element": {},
+  "Autodesk.Revit.DB.ElementType": { "base": "Autodesk.Revit.DB.Element" },
+  "Autodesk.Revit.DB.WallType": { "base": "Autodesk.Revit.DB.ElementType" },
+  "Autodesk.Revit.DB.WallKind": { "values": { "Basic": 0 } }
+}
+```
+
+- **Classes:** the class of every node, the `typeName` of every object, the type of every curve and
+  surface, and all their base types. `System.Object` is never written: a type without a `base` is a root
+  or an enum.
+- **Enums:** the `typeName` of every enum value, with a number for each name **that this file uses**. It
+  is not the whole enum. Combined flags have their number under the same text as the value: `"A, B": 3`.
+- **`BuiltInCategory` and `BuiltInParameter`:** the names used as a node's category, in a reference or as
+  a parameter key. The key of a repeated parameter, `KEY#2`, is here as `KEY`.
+
+The numbers are those of the Revit version that made the capture. A number is stored here once, not on
+each value, and so the categories and parameter keys, which are plain text, have one too.
+
+**A name that is missing was not recorded.** The capture leaves out a name that it cannot look up and adds
+one warning with the number of those. What is there must be complete, and `validate` checks it: a `base`
+must be in the table, and if the type of an enum value is in the table, so must be the name of that value.
+
+An enum value written before `types` was added has no `typeName`. That is valid. The name is not part of a
+geometry hash, so shapes keep their keys.
+
+## `coverage`: how much of the document the file holds
+
+Optional. `classes` has the numbers for each class of element, types included:
+
+| Field | Counts |
+|---|---|
+| `present` | elements in the document |
+| `captured` | elements read in full |
+| `geometryOnly` | elements that are there only for their geometry |
+| `stub` | elements that are there only because something refers to them |
+
+The rest of `present` is outside the scope of the capture. That number is not stored
+(`ClassCoverage.OutOfScope()` gives it), and the other three together are never more than `present`.
+Categories and units are nodes but not elements, so they are not counted.
+
+`notCaptured` lists what a capture with the same scope can never hold, each with an `area` and a `reason`.
+It is copied from the scope manifest.
+
+A file without `coverage` does not say that it holds everything. `srvt coverage <file>` prints the section,
+or says that it is not recorded.
+
+## Not in the format
+
+- **A logical key for a node.** It is not stored, because it is computed from the class, the category and
+  the name.
+- **Construction inputs**, what is needed to create an element again. They will be added as optional data
+  when Compose needs them.
+
+**Spec keys have two forms.** Captures made before geometry was added key unit formats by the whole spec id
+(`autodesk.spec.aec.electrical:power-2.0.1`), and later ones leave the version off
+(`autodesk.spec.aec.electrical:power`). Both are version 1, so look a spec up under both forms.

@@ -441,7 +441,7 @@ public class DocumentCaptureValidatorTests
     {
         var json = CanonicalJson.Serialize(SampleCapture.Populated());
 
-        json.Split(new[] { "\"stub\"" }, StringSplitOptions.None).Length.Should().Be(2, "only the level is a stub");
-        json.Should().Contain("\"stub\": true");
+        json.Split(new[] { "\"stub\": true" }, StringSplitOptions.None).Length.Should().Be(2, "only the level is a stub");
+        json.Should().NotContain("\"stub\": false");
     }
 }

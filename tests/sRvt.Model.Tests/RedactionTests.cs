@@ -377,7 +377,7 @@ public class RedactionTests
             Name = "Steel - Galvanized",
             Members =
             {
-                ["Steel"] = ValueNode.FromEnum("Steel"),
+                ["Steel"] = ValueNode.FromEnum("Vendor.Steel", "Steel"),
                 ["Object"] = ValueNode.FromObject("Steel", new Dictionary<string, ValueNode>()),
                 ["Map"] = ValueNode.FromMap(new Dictionary<string, ValueNode> { ["Steel"] = ValueNode.FromTypeId("Steel") }),
                 ["State"] = ValueNode.FromString("Approved"),
@@ -646,7 +646,7 @@ public class RedactionTests
                 ["Truncated"] = ValueNode.Truncated(path, 2),
                 ["Error"] = ValueNode.Error("System.IO.IOException: " + path),
                 ["Id"] = ValueNode.FromTypeId(path),
-                ["Enum"] = ValueNode.FromEnum(path)
+                ["Enum"] = ValueNode.FromEnum("Autodesk.Revit.DB.Anything", path)
             }
         };
 
@@ -1145,7 +1145,9 @@ public class RedactionTests
             "DocumentCapture.Source", "DocumentCapture.Warnings", "Node.Name", "Node.Members", "ParameterEntry.Display",
             "ValueNode.AsString", "ValueNode.Members", "ValueNode.Entries",
             "PrimitiveDef.Members",
-            "ValueNode.Reason", "ValueNode.TypeName", "PrimitiveDef.Type" // absolute paths only
+            "ValueNode.Reason", "ValueNode.TypeName", "PrimitiveDef.Type", // absolute paths only
+            "NotCapturedArea.Area", "NotCapturedArea.Reason", // the same
+            "DocumentCapture.Types", "TypeDef.Base", "TypeDef.Values" // follow what the rest still uses
         };
         var structure = new[]
         {
@@ -1156,6 +1158,7 @@ public class RedactionTests
             "BRepDef.Kind", // one of BRepKinds, or the capture does not validate
             "PlacedShape.Shape", "PlacedShape.PlacementHash", // the first is renamed with its shape
             "PlacedShape.FaceMaterials", // refs, like ValueNode.Ref
+            "CaptureCoverage.Classes", // class names, like Node.Class
             "GeometrySummary.FaceSurfaceTypes", "SatBlob.Format", "SatBlob.Sha256", "SatBlob.Data"
         };
 

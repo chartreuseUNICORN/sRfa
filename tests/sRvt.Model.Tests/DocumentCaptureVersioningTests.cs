@@ -71,6 +71,37 @@ public class DocumentCaptureVersioningTests
         CanonicalJson.Serialize(capture).Should().Be(text);
     }
 
+    /// <summary>Enum type names, the type table and the coverage, which v1 gained without a new number too.</summary>
+    [Fact]
+    public void The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_unchanged()
+    {
+        var text = File.ReadAllText(Path.Combine(Fixtures, "Versions", "v1-types-coverage.capture.json")).Replace("\r\n", "\n");
+
+        var capture = DocumentCaptureFile.Parse(text);
+
+        DocumentCaptureValidator.Validate(capture, text).Should().BeEmpty();
+        capture.Types!["Autodesk.Revit.DB.WallKind"].Values!["Basic"].Should().Be(0);
+        capture.Types["Autodesk.Revit.DB.WallType"].Base.Should().Be("Autodesk.Revit.DB.ElementType");
+        capture.Coverage!.Classes["Autodesk.Revit.DB.Wall"].OutOfScope().Should().Be(5);
+        capture.Coverage.NotCaptured.Should().ContainSingle();
+        CanonicalJson.Serialize(capture).Should().Be(text);
+    }
+
+    [Theory]
+    [InlineData("v1.capture.json")]
+    [InlineData("v1-geometry.capture.json")]
+    public void A_file_without_types_and_coverage_has_null_for_both_and_does_not_gain_them(string fixture)
+    {
+        var text = File.ReadAllText(Path.Combine(Fixtures, "Versions", fixture)).Replace("\r\n", "\n");
+
+        var capture = DocumentCaptureFile.Parse(text);
+
+        capture.Types.Should().BeNull("absent means not recorded");
+        capture.Coverage.Should().BeNull();
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
+        CanonicalJson.Serialize(capture).Should().NotContain("\"types\"").And.NotContain("\"coverage\"");
+    }
+
     [Fact]
     public void The_frozen_v1_fixture_keeps_its_data()
     {

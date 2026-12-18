@@ -41,6 +41,9 @@ public sealed class ScopeManifest
     /// </summary>
     public bool Geometry { get; set; } = true;
 
+    /// <summary>What a capture can never hold, and why. Copied to <see cref="CaptureCoverage.NotCaptured"/>.</summary>
+    public List<NotCapturedArea> NotCaptured { get; set; } = new List<NotCapturedArea>();
+
     /// <summary>The checked-in manifest, embedded in this assembly.</summary>
     public static ScopeManifest LoadDefault()
     {
@@ -63,8 +66,9 @@ public sealed class ScopeManifest
     };
 
     /// <summary>
-    /// Read a manifest, rejecting unknown properties and roots that do not name exactly one of
-    /// <c>class</c>, <c>category</c> or <c>source</c>. Throws <see cref="FormatException"/>.
+    /// Read a manifest, rejecting unknown properties, roots that do not name exactly one of
+    /// <c>class</c>, <c>category</c> or <c>source</c>, and entries of <c>notCaptured</c> without an
+    /// area of their own and a reason. Throws <see cref="FormatException"/>.
     /// </summary>
     public static ScopeManifest Parse(string json)
     {
@@ -104,6 +108,22 @@ public sealed class ScopeManifest
                 problems.Add($"roots[{i}] has source '{root.Source}'; the sources are '{ScopeSources.Units}' and '{ScopeSources.Categories}'.");
             else if (root.Source is not null && root.CategoryParent is not null)
                 problems.Add($"roots[{i}] has categoryParent on a source root, which does not use it.");
+        }
+
+        var areas = new HashSet<string>(StringComparer.Ordinal);
+        if (manifest.NotCaptured is null)
+            problems.Add("notCaptured is null.");
+        for (var i = 0; i < (manifest.NotCaptured?.Count ?? 0); i++)
+        {
+            if (manifest.NotCaptured![i] is not { } entry)
+            {
+                problems.Add($"notCaptured[{i}] is null.");
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(entry.Area)) problems.Add($"notCaptured[{i}] has no area.");
+            else if (!areas.Add(entry.Area!)) problems.Add($"notCaptured[{i}] repeats area '{entry.Area}'.");
+            if (string.IsNullOrWhiteSpace(entry.Reason)) problems.Add($"notCaptured[{i}] has no reason.");
         }
 
         if (problems.Count > 0)

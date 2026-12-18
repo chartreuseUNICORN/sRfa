@@ -168,6 +168,8 @@ DocumentCapture
   source, revitVersion, capturedUtc, scopeManifestHash
   nodes           map<UniqueId, Node>
   geometry        map<sha256, GeometryBlob>    (deduplicated)
+  types           map<type name, TypeDef>      (optional; see FORMAT.md)
+  coverage        CaptureCoverage              (optional; see FORMAT.md)
   warnings        list<string>
 
 Node
@@ -176,6 +178,14 @@ Node
   name
   members         map<string, ValueNode>
   parameters      list<ParameterEntry>
+
+TypeDef
+  base            full name of the base type, or absent
+  values          map<enum member name, number>, for an enum
+
+CaptureCoverage
+  classes         map<class name, { present, captured, geometryOnly, stub }>
+  notCaptured     list<{ area, reason }>
 ```
 
 The body is schema-light by design, because reflection decides what is in it. What the schema

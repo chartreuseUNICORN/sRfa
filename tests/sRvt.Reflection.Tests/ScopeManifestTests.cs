@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using sRvt.Capture.Project;
 
 namespace sRvt.Reflection.Tests;
@@ -62,6 +63,30 @@ public class ScopeManifestTests
         var act = () => ScopeManifest.Parse("""{ "roots": [ { "source": "categories", "categoryParent": "OST_Lines" } ] }""");
 
         act.Should().Throw<FormatException>().WithMessage("*categoryParent on a source root*");
+    }
+
+    [Fact]
+    public void The_checked_in_manifest_says_what_no_capture_holds()
+    {
+        var areas = ScopeManifest.LoadDefault().NotCaptured;
+
+        areas.Should().HaveCount(4).And.OnlyContain(a => a.Reason!.EndsWith("."));
+        areas.Select(a => a.Area).Should().Equal("family internals", "worksharing state", "linked model contents", "view-specific graphics");
+    }
+
+    [Theory]
+    [InlineData("""{ "notCaptured": null }""", "notCaptured is null")]
+    [InlineData("""{ "notCaptured": [ null ] }""", "notCaptured?0? is null")]
+    [InlineData("""{ "notCaptured": [ { "reason": "r" } ] }""", "notCaptured?0? has no area")]
+    [InlineData("""{ "notCaptured": [ { "area": " ", "reason": "r" } ] }""", "notCaptured?0? has no area")]
+    [InlineData("""{ "notCaptured": [ { "area": "a" } ] }""", "notCaptured?0? has no reason")]
+    [InlineData("""{ "notCaptured": [ { "area": "a", "reason": "r" }, { "area": "a", "reason": "s" } ] }""", "notCaptured?1? repeats area 'a'")]
+    [InlineData("""{ "notCaptured": [ { "area": "a", "reason": "r", "raeson": "s" } ] }""", "raeson")]
+    public void An_area_that_is_not_captured_needs_a_name_of_its_own_and_a_reason(string json, string expected)
+    {
+        var act = () => ScopeManifest.Parse(json);
+
+        act.Should().Throw<FormatException>().WithMessage($"*{expected}*");
     }
 
     [Fact]

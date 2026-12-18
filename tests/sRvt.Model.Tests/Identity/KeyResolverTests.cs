@@ -213,7 +213,7 @@ public class KeyResolverTests
         {
             Class = StyleCapture.Db + "ViewPlan",
             Name = "Mechanical",
-            Members = { ["IsTemplate"] = ValueNode.FromBool(template), ["ViewType"] = ValueNode.FromEnum("FloorPlan") }
+            Members = { ["IsTemplate"] = ValueNode.FromBool(template), ["ViewType"] = ValueNode.FromEnum("Autodesk.Revit.DB.ViewType", "FloorPlan") }
         };
         var source = new CaptureKeyIndex(StyleCapture.With((Source, View(true))));
         var target = new CaptureKeyIndex(StyleCapture.With(("template", View(true)), ("view", View(false))));

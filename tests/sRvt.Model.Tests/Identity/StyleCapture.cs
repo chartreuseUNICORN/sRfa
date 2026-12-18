@@ -54,7 +54,7 @@ internal static class StyleCapture
                     Members =
                     {
                         ["GraphicsStyleCategory"] = ValueNode.FromRef(Hidden),
-                        ["GraphicsStyleType"] = ValueNode.FromEnum("Projection")
+                        ["GraphicsStyleType"] = ValueNode.FromEnum("Autodesk.Revit.DB.GraphicsStyleType", "Projection")
                     }
                 },
                 [cut] = new Node { Class = Db + "GraphicsStyle", Name = "MEP Hidden", Stub = true },
@@ -86,7 +86,7 @@ internal static class StyleCapture
                     Members =
                     {
                         ["IsTemplate"] = ValueNode.FromBool(true),
-                        ["ViewType"] = ValueNode.FromEnum("FloorPlan"),
+                        ["ViewType"] = ValueNode.FromEnum("Autodesk.Revit.DB.ViewType", "FloorPlan"),
                         ["GetFilters"] = ValueNode.FromList([ValueNode.FromRef(filter)], ordered: true)
                     },
                     Parameters =
@@ -123,7 +123,7 @@ internal static class StyleCapture
         Members =
         {
             ["GetFillPattern"] = ValueNode.FromObject(Db + "FillPattern",
-                new Dictionary<string, ValueNode> { ["Target"] = ValueNode.FromEnum(target) })
+                new Dictionary<string, ValueNode> { ["Target"] = ValueNode.FromEnum("Autodesk.Revit.DB.FillPatternTarget", target) })
         }
     };
 

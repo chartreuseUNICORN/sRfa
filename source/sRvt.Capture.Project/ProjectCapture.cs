@@ -32,6 +32,10 @@ namespace sRvt.Capture.Project;
 /// <see cref="ScopeManifest.Geometry"/> turns all of this off.
 /// </para>
 /// <para>
+/// <b>Coverage and types.</b> Every element is counted once by class, and the type table is built from
+/// the finished capture (<see cref="CoverageCount"/>, <see cref="TypeTable"/>).
+/// </para>
+/// <para>
 /// <b>Determinism.</b> Nothing in the envelope depends on time except <see cref="DocumentCapture.CapturedUtc"/>,
 /// which the caller supplies. Warnings carry counts and member names, never timings.
 /// </para>
@@ -135,12 +139,13 @@ public static class ProjectCapture
 
         AddStubs(nodes, areas, context, warnings);
         AddPolicyWarnings(manifest, omitted, nodes, context, warnings);
+        var coverage = ReadCoverage(document, manifest, nodes, areas, warnings);
         if (failures.Count > 0)
             warnings.Add($"root failures: {failures.Count}; the capture is incomplete.");
 
         nodeAreas = areas;
         rootFailures = failures;
-        return new DocumentCapture
+        var capture = new DocumentCapture
         {
             Source = StableSource(document),
             RevitVersion = Held.Call(document.Application, a => a.VersionNumber),
@@ -148,9 +153,49 @@ public static class ProjectCapture
             ScopeManifestHash = manifest.ComputeHash(),
             Nodes = nodes,
             Geometry = shapes,
+            Coverage = coverage,
             Warnings = warnings
         };
+        capture.Types = TypeTable.Build(capture, ResolveType, warnings);
+        return capture;
     }
+
+    /// <summary>
+    /// Count every element, types included. Null with a warning when the document cannot be counted:
+    /// the rest of the capture is complete without it.
+    /// </summary>
+    private static CaptureCoverage? ReadCoverage(Document document, ScopeManifest manifest, Dictionary<string, Node> nodes,
+        Dictionary<string, string> areas, List<string> warnings)
+    {
+        try
+        {
+            // A collector needs a filter. These two together pass everything.
+            using var notTypes = new ElementIsElementTypeFilter(true);
+            using var types = new ElementIsElementTypeFilter(false);
+            using var everything = new LogicalOrFilter(notTypes, types);
+            using var collector = new FilteredElementCollector(document).WherePasses(everything);
+
+            var count = new CoverageCount();
+            foreach (var element in collector)
+            {
+                count.Add(() => element.UniqueId, () => element.GetType().FullName);
+                GC.KeepAlive(element);
+            }
+
+            return count.Finish(nodes, key => areas.TryGetValue(key, out var area) && area == GeometryArea, manifest.NotCaptured, warnings);
+        }
+        catch (Exception exception)
+        {
+            warnings.Add($"coverage: failed with {exception.GetType().FullName}; it is not recorded.");
+            return null;
+        }
+    }
+
+    /// <summary>The Revit API first: almost every name is from there.</summary>
+    private static Type? ResolveType(string name) =>
+        typeof(Element).Assembly.GetType(name, throwOnError: false)
+        ?? typeof(object).Assembly.GetType(name, throwOnError: false)
+        ?? AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name, throwOnError: false)).FirstOrDefault(t => t is not null);
 
     /// <summary>
     /// The document's name, without a path or a <c>.rvt</c>/<c>.rte</c> extension: <c>Title</c>

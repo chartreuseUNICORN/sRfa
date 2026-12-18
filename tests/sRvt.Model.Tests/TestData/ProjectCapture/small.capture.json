@@ -1,5 +1,33 @@
 {
   "capturedUtc": "2026-07-23T12:57:58.2860283Z",
+  "coverage": {
+    "classes": {
+      "Autodesk.Revit.DB.Level": {
+        "captured": 0,
+        "geometryOnly": 0,
+        "present": 4,
+        "stub": 1
+      },
+      "Autodesk.Revit.DB.Wall": {
+        "captured": 1,
+        "geometryOnly": 3,
+        "present": 9,
+        "stub": 0
+      },
+      "Autodesk.Revit.DB.WallType": {
+        "captured": 1,
+        "geometryOnly": 0,
+        "present": 1,
+        "stub": 0
+      }
+    },
+    "notCaptured": [
+      {
+        "area": "family internals",
+        "reason": "A family is a document of its own."
+      }
+    ]
+  },
   "geometry": {
     "b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98": {
       "meshes": [
@@ -407,7 +435,8 @@
                   },
                   "Tag": {
                     "asString": "Left",
-                    "kind": "enum"
+                    "kind": "enum",
+                    "typeName": "Autodesk.Revit.DB.HorizontalAlign"
                   },
                   "Unit": {
                     "asString": "autodesk.unit.unit:feet-1.0.1",
@@ -984,7 +1013,8 @@
       "members": {
         "Kind": {
           "asString": "Basic",
-          "kind": "enum"
+          "kind": "enum",
+          "typeName": "Autodesk.Revit.DB.WallKind"
         },
         "WidthParameter": {
           "kind": "ref",
@@ -1070,7 +1100,8 @@
             },
             {
               "asString": "Structure",
-              "kind": "enum"
+              "kind": "enum",
+              "typeName": "Autodesk.Revit.DB.MaterialFunctionAssignment"
             },
             {
               "kind": "ref",
@@ -1181,6 +1212,43 @@
   "schemaVersion": 1,
   "scopeManifestHash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
   "source": "C:\\projects\\small.rvt",
+  "types": {
+    "Autodesk.Revit.DB.BuiltInCategory": {
+      "values": {
+        "OST_Doors": -2000023,
+        "OST_Walls": -2000011
+      }
+    },
+    "Autodesk.Revit.DB.BuiltInParameter": {
+      "values": {
+        "ELEM_TYPE_PARAM": -1002050,
+        "WALL_ATTR_WIDTH_PARAM": -1001000
+      }
+    },
+    "Autodesk.Revit.DB.Element": {},
+    "Autodesk.Revit.DB.ElementType": {
+      "base": "Autodesk.Revit.DB.Element"
+    },
+    "Autodesk.Revit.DB.Level": {
+      "base": "Autodesk.Revit.DB.Element"
+    },
+    "Autodesk.Revit.DB.MaterialFunctionAssignment": {
+      "values": {
+        "Structure": 1
+      }
+    },
+    "Autodesk.Revit.DB.Wall": {
+      "base": "Autodesk.Revit.DB.Element"
+    },
+    "Autodesk.Revit.DB.WallKind": {
+      "values": {
+        "Basic": 0
+      }
+    },
+    "Autodesk.Revit.DB.WallType": {
+      "base": "Autodesk.Revit.DB.ElementType"
+    }
+  },
   "warnings": [
     "Wall 60f91daf-...-0001fd0c: member Secret was disabled by a descriptor."
   ]

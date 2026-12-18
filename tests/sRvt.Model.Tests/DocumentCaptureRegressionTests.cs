@@ -156,7 +156,8 @@ public class DocumentCaptureRegressionTests
             typeof(DocumentCapture), typeof(Node), typeof(ParameterEntry), typeof(ValueNode),
             typeof(GeometryBlob), typeof(GeometrySummary), typeof(PointDef), typeof(SatBlob),
             typeof(NodeGeometry), typeof(TransformDef), typeof(BoxDef), typeof(BRepDef), typeof(EdgeDef), typeof(FaceDef),
-            typeof(LoopDef), typeof(CoEdgeDef), typeof(MeshDef), typeof(PrimitiveDef), typeof(PlacedShape)
+            typeof(LoopDef), typeof(CoEdgeDef), typeof(MeshDef), typeof(PrimitiveDef), typeof(PlacedShape),
+            typeof(TypeDef), typeof(CaptureCoverage), typeof(ClassCoverage), typeof(NotCapturedArea)
         });
     }
 }
