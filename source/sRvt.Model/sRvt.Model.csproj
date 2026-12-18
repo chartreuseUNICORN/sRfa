@@ -25,4 +25,9 @@
         <PackageReference Include="PolySharp" Version="1.14.*" PrivateAssets="all" />
     </ItemGroup>
 
+    <!-- The checked-in redaction policy (docs/REDACTION.md), data like ScopeManifest.json. -->
+    <ItemGroup>
+        <EmbeddedResource Include="Redaction\RedactionPolicy.json" LogicalName="sRvt.Redaction.RedactionPolicy.json" />
+    </ItemGroup>
+
 </Project>
