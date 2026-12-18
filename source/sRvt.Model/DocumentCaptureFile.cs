@@ -55,12 +55,74 @@ public static class DocumentCaptureFile
         return kind;
     }
 
-    /// <summary>Deserialize capture JSON. Does not validate; see <see cref="DocumentCaptureValidator"/>.</summary>
-    public static DocumentCapture Parse(string json) => CanonicalJson.Deserialize<DocumentCapture>(json);
+    /// <summary>
+    /// Deserialize capture JSON, upgrading an older schema first. Does not validate; see
+    /// <see cref="DocumentCaptureValidator"/>.
+    /// </summary>
+    /// <remarks>
+    /// <b>A newer schema is not refused here</b>, so that the validator can report the version
+    /// among the file's other problems: the result keeps the newer
+    /// <see cref="DocumentCapture.SchemaVersion"/> and may lack data this library does not know. A
+    /// caller that uses the capture rather than validating it wants <see cref="Read"/>.
+    /// </remarks>
+    /// <exception cref="JsonException">
+    /// The text is not a capture, or its <c>schemaVersion</c> is not usable; see
+    /// <see cref="DocumentCaptureUpgrader.ReadDeclaredVersion"/>. A document of another
+    /// <c>kind</c> is exempt from every version rule, so the validator can report the kind.
+    /// </exception>
+    /// <exception cref="NotSupportedException">The capture is newer, and its shape does not fit this model.</exception>
+    public static DocumentCapture Parse(string json) => Parse(json, DocumentCaptureUpgrader.Default);
 
-    /// <summary>Read and deserialize a capture file.</summary>
-    public static DocumentCapture Read(string path) => Parse(CanonicalJson.ReadText(path));
+    /// <summary><see cref="Parse(string)"/> with a chosen upgrade chain.</summary>
+    public static DocumentCapture Parse(string json, DocumentCaptureUpgrader upgrader)
+    {
+        if (upgrader is null) throw new ArgumentNullException(nameof(upgrader));
+
+        return Load(json, upgrader, refuseNewer: false);
+    }
+
+    /// <summary>Read and deserialize a capture file, upgrading an older schema and refusing a newer one.</summary>
+    /// <exception cref="JsonException">As <see cref="Parse(string)"/>.</exception>
+    /// <exception cref="NotSupportedException">The capture's schema is newer than this library reads.</exception>
+    public static DocumentCapture Read(string path) =>
+        Load(CanonicalJson.ReadText(path), DocumentCaptureUpgrader.Default, refuseNewer: true);
+
+    private static DocumentCapture Load(string json, DocumentCaptureUpgrader upgrader, bool refuseNewer)
+    {
+        if (!DocumentCaptureUpgrader.TryReadProjectVersion(json, out var declared))
+            return CanonicalJson.Deserialize<DocumentCapture>(json);
+
+        if (refuseNewer || declared <= upgrader.Target)
+            return CanonicalJson.Deserialize<DocumentCapture>(upgrader.Upgrade(json, declared));
+
+        try
+        {
+            return CanonicalJson.Deserialize<DocumentCapture>(json);
+        }
+        catch (JsonException ex)
+        {
+            // The version explains the failure; a token-type message from inside the body does not.
+            throw upgrader.Newer(DocumentCaptureUpgrader.Text(declared), ex);
+        }
+    }
 
     /// <summary>Write canonical JSON: UTF-8 without BOM, LF, sorted keys (<see cref="CanonicalJson.WriteFile{T}"/>).</summary>
-    public static void Write(DocumentCapture capture, string path) => CanonicalJson.WriteFile(capture, path);
+    /// <exception cref="InvalidOperationException">
+    /// The capture is not at <see cref="SchemaVersions.DocumentCaptureCurrent"/>, as after
+    /// <see cref="Parse(string)"/> of a newer file. Nothing is written: the file would claim a
+    /// version whose data this library has already dropped.
+    /// </exception>
+    public static void Write(DocumentCapture capture, string path)
+    {
+        if (capture is null) throw new ArgumentNullException(nameof(capture));
+
+        if (capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent)
+        {
+            throw new InvalidOperationException(
+                $"This project capture is schema v{DocumentCaptureUpgrader.Text(capture.SchemaVersion)}, and this library "
+                + $"writes only v{DocumentCaptureUpgrader.Text(SchemaVersions.DocumentCaptureCurrent)}.");
+        }
+
+        CanonicalJson.WriteFile(capture, path);
+    }
 }
