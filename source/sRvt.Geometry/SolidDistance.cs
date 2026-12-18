@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 
 namespace sRvt.Geometry;
 
@@ -25,7 +26,10 @@ internal static class SolidDistance
     {
         try
         {
-            return Math.Max(Furthest(a, b), Furthest(b, a));
+            var distance = Math.Max(Furthest(a, b), Furthest(b, a));
+            GC.KeepAlive(a);
+            GC.KeepAlive(b);
+            return distance;
         }
         catch (Exception)
         {
@@ -36,40 +40,63 @@ internal static class SolidDistance
 
     private static double Furthest(Solid from, Solid to)
     {
-        var faces = to.Faces.Cast<Face>().ToList();
-        var curves = to.Edges.Cast<Edge>().Select(e => e.AsCurve()).ToList();
-        return Points(from).Select(p => Nearest(p, faces, curves)).DefaultIfEmpty(double.PositiveInfinity).Max();
+        var faces = Boundary.Faces(to);
+        var curves = Boundary.Edges(to).Select(e => Held.Call(e, x => x.AsCurve())).ToList();
+        var furthest = Points(from).Select(p => Nearest(p, faces, curves)).DefaultIfEmpty(double.PositiveInfinity).Max();
+        GC.KeepAlive(faces);
+        GC.KeepAlive(curves);
+        return furthest;
     }
 
     /// <exception cref="InvalidOperationException">No point of a face could be found.</exception>
     private static IEnumerable<XYZ> Points(Solid solid)
     {
-        foreach (Edge edge in solid.Edges)
+        foreach (var edge in Boundary.Edges(solid))
         {
             for (var i = 0; i <= Steps; i++)
-                yield return edge.Evaluate((double)i / Steps);
+                yield return Held.Call(edge, e => e.Evaluate((double)i / Steps));
         }
 
-        foreach (Face face in solid.Faces)
+        foreach (var face in Boundary.Faces(solid))
         {
-            // A narrow face can lie between the points of a coarse grid.
-            var inside = new List<UV>();
-            for (var steps = Steps; inside.Count == 0 && steps <= Steps * 8; steps *= 2)
-                inside = Grid(face, steps).Where(face.IsInside).ToList();
-            if (inside.Count == 0)
-                throw new InvalidOperationException("A face is too narrow to sample.");
-            foreach (var at in inside)
-                yield return face.Evaluate(at);
+            foreach (var point in Inside(face))
+                yield return point;
         }
+    }
+
+    /// <summary>Points inside a face, at least one.</summary>
+    /// <exception cref="InvalidOperationException">No point of the face could be found.</exception>
+    public static List<XYZ> Inside(Face face)
+    {
+        // A narrow face can lie between the points of a coarse grid.
+        var inside = new List<UV>();
+        for (var steps = Steps; inside.Count == 0 && steps <= Steps * 8; steps *= 2)
+            inside = Grid(face, steps).Where(face.IsInside).ToList();
+        if (inside.Count == 0)
+            throw new InvalidOperationException("A face is too narrow to sample.");
+        var points = inside.Select(face.Evaluate).ToList();
+        GC.KeepAlive(face);
+        return points;
+    }
+
+    /// <summary>From a point to its foot on a face, in feet. Null when it has none.</summary>
+    public static double? ToFace(Face face, XYZ point)
+    {
+        var foot = face.Project(point);
+        var distance = foot?.Distance;
+        GC.KeepAlive(foot);
+        GC.KeepAlive(face);
+        return distance;
     }
 
     private static IEnumerable<UV> Grid(Face face, int steps)
     {
-        var box = face.GetBoundingBox();
+        var box = Held.Call(face, f => f.GetBoundingBox());
+        var (min, max) = (Held.Call(box, b => b.Min), Held.Call(box, b => b.Max));
         for (var i = 1; i < steps; i++)
         {
             for (var j = 1; j < steps; j++)
-                yield return box.Min + new UV((box.Max.U - box.Min.U) * i / steps, (box.Max.V - box.Min.V) * j / steps);
+                yield return min + new UV((max.U - min.U) * i / steps, (max.V - min.V) * j / steps);
         }
     }
 
@@ -80,8 +107,8 @@ internal static class SolidDistance
     private static double Nearest(XYZ point, List<Face> faces, List<Curve> curves)
     {
         var nearest = double.PositiveInfinity;
-        foreach (var measure in faces.Select(f => (Func<double?>)(() => f.Project(point)?.Distance))
-                     .Concat(curves.Select(c => (Func<double?>)(() => c.Distance(point)))))
+        foreach (var measure in faces.Select(f => (Func<double?>)(() => ToFace(f, point)))
+                     .Concat(curves.Select(c => (Func<double?>)(() => Held.Call(c, x => x.Distance(point))))))
         {
             // Not a number is not less than anything.
             if (Measured(measure) is { } distance && distance < nearest)

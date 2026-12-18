@@ -1,7 +1,7 @@
 using System;
 using System.Collections;
 
-// Stand-ins for the few Revit members that SolidDistance.cs uses. Each does what a test tells it to.
+// Stand-ins for the few Revit members that Boundary.cs, SolidDistance.cs and FaceMaterials.cs use. Each does what a test tells it to.
 namespace Autodesk.Revit.DB;
 
 internal sealed class XYZ(double x, double y, double z)

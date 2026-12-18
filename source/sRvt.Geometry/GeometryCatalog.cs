@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 using sRvt.Reflection.Binding;
 
 namespace sRvt.Geometry;
@@ -195,11 +196,12 @@ internal sealed class PointForm
 
     public Func<GeometryObject, IList<XYZ>> Read { get; }
 
+    /// <summary>The caller holds both: see <see cref="Held"/>.</summary>
     public Func<GeometryObject, Transform, GeometryObject> Place { get; }
 
     /// <summary>Straight segments join the points.</summary>
     public bool Joined { get; }
 
     public static PointForm Of<T>(Func<T, IList<XYZ>> read, Func<T, Transform, GeometryObject> place, bool joined) where T : GeometryObject =>
-        new(typeof(T), o => read((T)o), (o, t) => place((T)o, t), joined);
+        new(typeof(T), o => Held.Call((T)o, read), (o, t) => place((T)o, t), joined);
 }

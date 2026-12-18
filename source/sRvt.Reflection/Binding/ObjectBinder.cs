@@ -222,7 +222,7 @@ public sealed class ObjectBinder
                 return false;
 
             var parameters = method.GetParameters();
-            method.Invoke(value, nodes.Select((node, i) => ToClr(node!, parameters[i].ParameterType, new Doubts())).ToArray());
+            Call(method, value, nodes.Select((node, i) => ToClr(node!, parameters[i].ParameterType, new Doubts())).ToArray());
             return true;
         }
 
@@ -485,17 +485,23 @@ public sealed class ObjectBinder
         for (var i = 0; i < arguments.Length; i++)
             arguments[i] = Value(plan.Sources[i]!, candidate.Parameters[i].ParameterType, doubts);
 
-        var created = candidate.Method is ConstructorInfo constructor
-            ? constructor.Invoke(arguments)
-            : candidate.Method.Invoke(null, arguments);
-
+        var created = Call(candidate.Method, null, arguments);
         for (var i = 0; i < candidate.Setters.Length; i++)
         {
             if (plan.Sources[i] is { } source)
-                candidate.Setters[i].SetValue(created, Value(source, candidate.Setters[i].PropertyType, doubts));
+                Call(candidate.Setters[i].GetSetMethod()!, created, [Value(source, candidate.Setters[i].PropertyType, doubts)]);
         }
 
         return created;
+    }
+
+    /// <summary>Holds the target and the arguments, which reflection does not promise to do: see <see cref="Held"/>.</summary>
+    private static object? Call(MethodBase method, object? target, object?[] arguments)
+    {
+        var result = method is ConstructorInfo constructor ? constructor.Invoke(arguments) : method.Invoke(target, arguments);
+        GC.KeepAlive(arguments);
+        GC.KeepAlive(target);
+        return result;
     }
 
     private object? Value(Source source, Type target, Doubts doubts)
@@ -583,7 +589,7 @@ public sealed class ObjectBinder
 
         var collection = create.Invoke([]);
         foreach (var item in items)
-            add.Invoke(collection, [ToClr(item, add.GetParameters()[0].ParameterType, doubts)]);
+            Call(add, collection, [ToClr(item, add.GetParameters()[0].ParameterType, doubts)]);
         return collection;
     }
 

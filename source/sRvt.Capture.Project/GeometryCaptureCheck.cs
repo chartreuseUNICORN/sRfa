@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 using sRvt.Serialization;
 
 namespace sRvt.Capture.Project;
@@ -99,12 +100,13 @@ public sealed class GeometryCaptureCheck
                 continue;
 
             classes[name] = classes.TryGetValue(name, out var n) ? n + 1 : 1;
-            var type = _document.GetElement(element.GetTypeId());
+            var type = _document.GetElement(Held.Call(element, e => e.GetTypeId()));
             ValueNode? recorded = null;
             capture.Nodes[key].Members?.TryGetValue(nameof(Element.GetTypeId), out recorded);
             var right = type is null
                 ? recorded?.Kind == ValueKinds.Null
                 : recorded?.Kind == ValueKinds.Ref && recorded.Ref == type.UniqueId && capture.Nodes.ContainsKey(type.UniqueId);
+            GC.KeepAlive(type);
             if (!right)
                 wrongType.Add(name + " " + key);
         }
@@ -145,6 +147,7 @@ public sealed class GeometryCaptureCheck
         {
             if (element.get_Geometry(options) is { } geometry)
                 Count(geometry, ours: true, found);
+            GC.KeepAlive(element);
         }
         catch (Exception exception)
         {
@@ -168,21 +171,26 @@ public sealed class GeometryCaptureCheck
                         Count(symbol, ours && IsOurs(instance), found);
                     break;
                 case Solid solid:
-                    if (solid.Faces.Size == 0)
+                    var faces = Held.Items<Face>(Held.Call(solid, s => s.Faces));
+                    if (faces.Count == 0)
                         break;
                     found.Solids++;
-                    foreach (Face face in solid.Faces)
-                        AddMaterial(face.MaterialElementId, ours, found);
+                    foreach (var face in faces)
+                        AddMaterial(Held.Call(face, f => f.MaterialElementId), ours, found);
                     break;
                 case Mesh mesh:
                     found.Meshes++;
-                    AddMaterial(mesh.MaterialElementId, ours, found);
+                    AddMaterial(Held.Call(mesh, m => m.MaterialElementId), ours, found);
                     break;
                 default:
                     found.Curves++;
                     break;
             }
+
+            GC.KeepAlive(item);
         }
+
+        GC.KeepAlive(container);
     }
 
     private void AddMaterial(ElementId id, bool ours, RevitGeometry found)
@@ -190,7 +198,7 @@ public sealed class GeometryCaptureCheck
         var none = id is null || id == ElementId.InvalidElementId;
         if (!none && !ours)
             found.OthersMaterials++;
-        found.Materials.Add(none || !ours ? null : _document.GetElement(id)?.UniqueId);
+        found.Materials.Add(none || !ours || _document.GetElement(id) is not { } material ? null : Held.Call(material, m => m.UniqueId));
     }
 
     /// <summary>Whether the ids in an instance's geometry are this document's. Those behind a link are the linked document's.</summary>
@@ -198,12 +206,15 @@ public sealed class GeometryCaptureCheck
     {
 #if REVIT2023_OR_GREATER
         var owner = instance.GetDocument();
-        var symbol = owner?.GetElement(instance.GetSymbolGeometryId().SymbolId);
+        var symbol = owner?.GetElement(Held.Call(instance.GetSymbolGeometryId(), i => i.SymbolId));
 #else
         var symbol = instance.Symbol;
         var owner = symbol?.Document;
 #endif
-        return symbol is not null && _document.Equals(owner) && !symbol.IsExternalFileReference() && !symbol.RefersToExternalResourceReferences();
+        var ours = symbol is not null && _document.Equals(owner) && !symbol.IsExternalFileReference() && !symbol.RefersToExternalResourceReferences();
+        GC.KeepAlive(symbol);
+        GC.KeepAlive(owner);
+        return ours;
     }
 
     // ---------------------------------------------------------------- behaviour 3
@@ -352,8 +363,10 @@ public sealed class GeometryCaptureCheck
         && instance.GetDependentElements(null).All(id => id == instance.Id);
 
     private static bool IsConnected(FamilyInstance instance) =>
-        instance.MEPModel?.ConnectorManager?.Connectors is { } connectors
-        && connectors.Cast<Connector>().Any(c => c.ConnectorType != ConnectorType.Logical && c.IsConnected);
+        Held.Call(instance, i => i.MEPModel) is { } model
+        && Held.Call(model, m => m.ConnectorManager) is { } manager
+        && Held.Items<Connector>(Held.Call(manager, m => m.Connectors))
+            .Any(c => Held.Call(c, x => x.ConnectorType != ConnectorType.Logical && x.IsConnected));
 
     // ---------------------------------------------------------------- helpers
 

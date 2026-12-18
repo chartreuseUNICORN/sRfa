@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 using sRvt.Reflection.Walker;
 
 namespace sRvt.Capture.Project;
@@ -12,7 +13,8 @@ namespace sRvt.Capture.Project;
 /// </summary>
 /// <remarks>
 /// Fixed member sets for the geometric value types, so that their computed methods
-/// (<c>XYZ.GetLength</c>, <c>Transform.Inverse</c> and the like) never reach the capture.
+/// (<c>XYZ.GetLength</c>, <c>Transform.Inverse</c> and the like) never reach the capture. The walker
+/// holds the value itself; what is read from it is held here (<see cref="Held"/>).
 /// </remarks>
 internal sealed class RevitValueConverter : IValueConverter
 {
@@ -71,11 +73,11 @@ internal sealed class RevitValueConverter : IValueConverter
                 ("Z", ValueNode.FromDouble(xyz.Z)));
 
     private static ValueNode EncodeTransform(Transform transform) =>
-        Object("Autodesk.Revit.DB.Transform",
-            ("Origin", Xyz(transform.Origin)),
-            ("BasisX", Xyz(transform.BasisX)),
-            ("BasisY", Xyz(transform.BasisY)),
-            ("BasisZ", Xyz(transform.BasisZ)));
+        Held.Call(transform, t => Object("Autodesk.Revit.DB.Transform",
+            ("Origin", Xyz(t.Origin)),
+            ("BasisX", Xyz(t.BasisX)),
+            ("BasisY", Xyz(t.BasisY)),
+            ("BasisZ", Xyz(t.BasisZ))));
 
     /// <summary>An invalid color throws from its channel getters, so it carries only <c>IsValid</c>.</summary>
     private static ValueNode EncodeColor(Color color)

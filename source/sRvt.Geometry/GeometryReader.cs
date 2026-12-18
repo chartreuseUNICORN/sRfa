@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 using sRvt.Reflection.Binding;
 using sRvt.Serialization;
 
@@ -106,7 +107,7 @@ public sealed class GeometryReader
         if (element is null) throw new ArgumentNullException(nameof(element));
 
         var result = new ElementGeometry();
-        var alive = new List<GeometryObject>();
+        var alive = new List<object>();
         try
         {
             using var options = new Options
@@ -129,11 +130,11 @@ public sealed class GeometryReader
                 {
                     var corner = Box(Own(root))?.Min ?? XYZ.Zero;
                     placement = Transform.CreateTranslation(corner);
-                    container = root.GetTransformed(Transform.CreateTranslation(-corner));
+                    container = Moved(root, Transform.CreateTranslation(-corner));
                     alive.Add(container);
                 }
 
-                var read = ReadObjects(Own(container), part.Ours ? id => document.GetElement(id)?.UniqueId : LeaveOut, result.Problems);
+                var read = ReadObjects(Own(container), part.Ours ? id => UniqueId(document, id) : LeaveOut, result.Problems);
                 if (read is null)
                     continue;
 
@@ -157,8 +158,18 @@ public sealed class GeometryReader
         }
 
         GC.KeepAlive(alive);
+        GC.KeepAlive(element);
 
         return result;
+
+        static string? UniqueId(Document document, ElementId id)
+        {
+            var found = document.GetElement(id);
+            var name = found?.UniqueId;
+            GC.KeepAlive(found);
+            GC.KeepAlive(document);
+            return name;
+        }
 
         // A material ref names an element of the document that is read. An id of another document would
         // name whichever element has that id here, and the other document's ref would name nothing.
@@ -179,9 +190,9 @@ public sealed class GeometryReader
         if (geometry is null) throw new ArgumentNullException(nameof(geometry));
         if (problems is null) throw new ArgumentNullException(nameof(problems));
 
-        var alive = new List<GeometryObject>();
+        var alive = new List<object>();
         var placed = Parts(geometry, null, problems, alive)
-            .Select(p => p.Transform.IsIdentity ? p.Container : p.Container.GetTransformed(p.Transform))
+            .Select(p => p.Transform.IsIdentity ? p.Container : Moved(p.Container, p.Transform))
             .ToList();
         var blob = ReadObjects(placed.SelectMany(Own).ToList(), null, problems)?.Blob;
         GC.KeepAlive(placed);
@@ -194,11 +205,12 @@ public sealed class GeometryReader
     /// <param name="document">What the root belongs to, for <c>Ours</c>: whether the ids in a part belong to it too. Null when that does not matter.</param>
     /// <param name="problems">Receives instances that could not be read.</param>
     /// <param name="alive">
-    /// Receives every container and instance on the way, also those without objects of their own. What
-    /// Revit hands out may depend on what it came from, so the caller keeps them until it is done.
+    /// Receives every container, instance and transform on the way, also those without objects of their
+    /// own. What Revit hands out may depend on what it came from, so the caller keeps them until it is
+    /// done. See also <see cref="Held"/>.
     /// </param>
     private List<(GeometryElement Container, Transform Transform, bool Ours)> Parts(
-        GeometryElement root, Document? document, ICollection<string> problems, List<GeometryObject> alive)
+        GeometryElement root, Document? document, ICollection<string> problems, List<object> alive)
     {
         var parts = new List<(GeometryElement, Transform, bool)>();
         Visit(root, Transform.Identity, document is not null);
@@ -207,6 +219,7 @@ public sealed class GeometryReader
         void Visit(GeometryElement container, Transform transform, bool ours)
         {
             alive.Add(container);
+            alive.Add(transform);
             if (Own(container).Count > 0)
                 parts.Add((container, transform, ours));
 
@@ -217,7 +230,11 @@ public sealed class GeometryReader
                 {
                     // Includes the instance's own context, such as its material.
                     if (instance.GetSymbolGeometry() is { } symbol)
-                        Visit(symbol, transform.Multiply(instance.Transform), ours && IsFrom(instance, document!));
+                    {
+                        var own = instance.Transform;
+                        alive.Add(own);
+                        Visit(symbol, transform.Multiply(own), ours && IsFrom(instance, document!));
+                    }
                 }
                 catch (Exception exception)
                 {
@@ -237,13 +254,18 @@ public sealed class GeometryReader
         {
 #if REVIT2023_OR_GREATER
             var owner = instance.GetDocument();
-            var symbol = owner?.GetElement(instance.GetSymbolGeometryId().SymbolId);
+            var symbol = owner?.GetElement(Held.Call(instance.GetSymbolGeometryId(), i => i.SymbolId));
 #else
             var symbol = instance.Symbol;
             var owner = symbol?.Document;
 #endif
-            return owner is not null && owner.Equals(document) && symbol is not null &&
-                   !symbol.IsExternalFileReference() && !symbol.RefersToExternalResourceReferences();
+            var isFrom = owner is not null && owner.Equals(document) && symbol is not null &&
+                         !symbol.IsExternalFileReference() && !symbol.RefersToExternalResourceReferences();
+            GC.KeepAlive(symbol);
+            GC.KeepAlive(owner);
+            GC.KeepAlive(document);
+            GC.KeepAlive(instance);
+            return isFrom;
         }
         catch (Exception)
         {
@@ -251,9 +273,22 @@ public sealed class GeometryReader
         }
     }
 
+    /// <summary>
+    /// A transformed copy. Without holding the transform it can come back unmoved: see <see cref="Held"/>.
+    /// </summary>
+    private static GeometryElement Moved(GeometryElement container, Transform transform)
+    {
+        var moved = container.GetTransformed(transform);
+        GC.KeepAlive(transform);
+        GC.KeepAlive(container);
+        return moved;
+    }
+
     /// <summary>What a container holds beside instances. Revit returns empty solids; they are skipped.</summary>
     private static List<GeometryObject> Own(GeometryElement container) =>
-        container.Where(o => o is not null and not GeometryInstance && !(o is Solid solid && solid.Faces.Size == 0)).ToList();
+        container.Where(o => o is not null and not GeometryInstance && !(o is Solid solid && FaceCount(solid) == 0)).ToList();
+
+    private static int FaceCount(Solid solid) => Held.Call(Held.Call(solid, s => s.Faces), f => f.Size);
 
     // ---------------------------------------------------------------- one shape
 
@@ -271,7 +306,7 @@ public sealed class GeometryReader
                 switch (item)
                 {
                     case Solid solid:
-                        var materials = solid.Faces.Cast<Face>().Select(f => Material(f.MaterialElementId)).ToList();
+                        var materials = Boundary.Faces(solid).Select(f => Material(Held.Call(f, x => x.MaterialElementId))).ToList();
                         blob.Solids.Add(ReadSolid(solid, problems));
                         solids.Add(solid);
                         solidMaterials.Add(materials);
@@ -325,6 +360,7 @@ public sealed class GeometryReader
 
         foreach (var problem in tested.Problems)
             problems.Add(problem);
+        GC.KeepAlive(objects);
         return (key, tested.Blob, faceMaterials);
 
         string? Material(ElementId id) => id is null || id == ElementId.InvalidElementId ? null : materialRef?.Invoke(id);
@@ -367,6 +403,7 @@ public sealed class GeometryReader
         else if (test.Unproven is not null)
             problems.Add("The exact form of a solid could not be fully checked: " + test.Unproven);
 
+        GC.KeepAlive(solid);
         return test;
 
         (Solid? Built, string? Why) Rebuild(List<int>? order)
@@ -383,7 +420,7 @@ public sealed class GeometryReader
             try
             {
                 recorded.Fallback = BRepCanonicalizer.Canonicalize(
-                    GeometryRebuilder.Merge(solid.Faces.Cast<Face>().Select(f => ToDef(f.Triangulate()))));
+                    GeometryRebuilder.Merge(Boundary.Faces(solid).Select(Triangles)));
             }
             catch (Exception exception)
             {
@@ -411,7 +448,7 @@ public sealed class GeometryReader
         public string? Unproven { get; set; }
 
         public RebuildCheck Check(Solid rebuilt, string? kind, double tolerance) =>
-            new(kind, rebuilt.Volume, rebuilt.SurfaceArea, _volume, _area, tolerance);
+            new(kind, Held.Call(rebuilt, s => s.Volume), Held.Call(rebuilt, s => s.SurfaceArea), _volume, _area, tolerance);
     }
 
     /// <summary>The last tests of a shape this reader has read, one per solid of its blob.</summary>
@@ -433,6 +470,7 @@ public sealed class GeometryReader
         Test(recorded, solid, order.Faces[0], found);
         foreach (var problem in found)
             problems.Add(problem);
+        GC.KeepAlive(solid);
         return recorded;
     }
 
@@ -449,8 +487,8 @@ public sealed class GeometryReader
             return new BRepDef
             {
                 Kind = BRepKinds.Solid,
-                Faces = solid.Faces.Cast<Face>()
-                    .Select(f => new FaceDef { OrientationMatchesSurface = true, Mesh = ToDef(f.Triangulate()) })
+                Faces = Boundary.Faces(solid)
+                    .Select(f => new FaceDef { OrientationMatchesSurface = true, Mesh = Triangles(f) })
                     .ToList()
             };
         }
@@ -460,12 +498,12 @@ public sealed class GeometryReader
     {
         var brep = new BRepDef();
         var uses = new Dictionary<string, List<EdgeUse>>(StringComparer.Ordinal);
-        foreach (Face face in solid.Faces)
+        foreach (var face in Boundary.Faces(solid))
         {
             var recorded = ReadFace(face, problems);
-            foreach (EdgeArray loop in face.EdgeLoops)
+            foreach (var loop in Held.Items<EdgeArray>(Held.Call(face, f => f.EdgeLoops)))
             {
-                var curves = loop.Cast<Edge>().Select(e => (Curve: e.AsCurve(), Reversed: e.IsFlippedOnFace(face))).ToList();
+                var curves = Held.Items<Edge>(loop).Select(e => (Curve: Held.Call(e, x => x.AsCurve()), Reversed: Held.Call(e, x => x.IsFlippedOnFace(face)))).ToList();
                 if (curves.Count == 0)
                     continue;
 
@@ -474,8 +512,10 @@ public sealed class GeometryReader
                 {
                     CoEdges = curves.Select((c, i) => Use(brep, uses, c.Curve, reversed[i])).ToList()
                 });
+                GC.KeepAlive(curves);
             }
 
+            GC.KeepAlive(face);
             brep.Faces.Add(recorded);
         }
 
@@ -576,7 +616,7 @@ public sealed class GeometryReader
         try
         {
             if (ReadSurface(face.GetSurface(), out problem) is { } surface)
-                return new FaceDef { Surface = surface, OrientationMatchesSurface = face.OrientationMatchesSurfaceOrientation };
+                return new FaceDef { Surface = surface, OrientationMatchesSurface = Held.Call(face, f => f.OrientationMatchesSurfaceOrientation) };
         }
         catch (Exception exception)
         {
@@ -584,7 +624,7 @@ public sealed class GeometryReader
         }
 
         problems.Add($"The surface of a {face.GetType().Name} could not be read: {problem}");
-        return new FaceDef { OrientationMatchesSurface = true, Mesh = ToDef(face.Triangulate()) };
+        return new FaceDef { OrientationMatchesSurface = true, Mesh = Triangles(face) };
     }
 
     // ---------------------------------------------------------------- primitives
@@ -600,13 +640,13 @@ public sealed class GeometryReader
         var recorded = _codec.Read(surface);
         var created = _codec.Create(recorded);
         var complete = Suffices(created);
-        if (complete && BRepBuilder.IsPermittedSurfaceType((Surface)created.Value!))
+        if (complete && Held.Call((Surface)created.Value!, BRepBuilder.IsPermittedSurfaceType))
             return recorded;
 
         string? second;
         try
         {
-            var node = _codec.ReadNode(ExportUtils.GetNurbsSurfaceDataForSurface(surface));
+            var node = _codec.ReadNode(Held.Call(surface, ExportUtils.GetNurbsSurfaceDataForSurface));
             var form = _codec.Create(node);
             if (Suffices(form))
             {
@@ -649,7 +689,7 @@ public sealed class GeometryReader
 
     private void AddPoints(PrimitiveDef recorded, Curve curve) =>
         recorded.Members[GeometryCatalog.TessellationMember] =
-            ValueNode.FromList(curve.Tessellate().Select(p => _codec.ReadNode(p)).ToList(), ordered: true);
+            ValueNode.FromList(Held.Call(curve, c => c.Tessellate()).Select(p => _codec.ReadNode(p)).ToList(), ordered: true);
 
     // ---------------------------------------------------------------- summary and boxes
 
@@ -660,19 +700,19 @@ public sealed class GeometryReader
             SolidCount = solids.Count,
             Volume = Round(solids.Sum(s => s.Volume)),
             SurfaceArea = Round(solids.Sum(s => s.SurfaceArea)),
-            FaceCount = solids.Sum(s => s.Faces.Size),
-            EdgeCount = solids.Sum(s => s.Edges.Size)
+            FaceCount = solids.Sum(FaceCount),
+            EdgeCount = solids.Sum(s => Held.Call(Held.Call(s, x => x.Edges), e => e.Size))
         };
 
         if (Box(objects) is { } box)
             (summary.BoundingBoxMin, summary.BoundingBoxMax) = (Rounded(box.Min), Rounded(box.Max));
 
-        foreach (var face in solids.SelectMany(s => s.Faces.Cast<Face>()))
+        foreach (var face in solids.SelectMany(Boundary.Faces))
         {
             string name;
             try
             {
-                name = face.GetSurface().GetType().Name;
+                name = Held.Call(face, f => f.GetSurface()).GetType().Name;
             }
             catch (Exception)
             {
@@ -697,11 +737,13 @@ public sealed class GeometryReader
             // Not every boundary has a centroid; the summary then has none.
         }
 
+        GC.KeepAlive(solids);
+        GC.KeepAlive(objects);
         return summary;
     }
 
     private BoxDef? NodeBox(GeometryElement root) =>
-        root.GetBoundingBox() is { } box && Bounds(Corners(box)) is { } bounds
+        Held.Call(root, r => r.GetBoundingBox()) is { } box && Bounds(Corners(box)) is { } bounds
             ? new BoxDef { Min = Rounded(bounds.Min), Max = Rounded(bounds.Max) }
             : null;
 
@@ -723,18 +765,23 @@ public sealed class GeometryReader
     /// <summary>Points whose box is the object's. None for one that is endless.</summary>
     private static IEnumerable<XYZ> Extent(GeometryObject item) => item switch
     {
-        Solid solid => Corners(solid.GetBoundingBox()),
-        Mesh mesh => mesh.Vertices,
-        Curve { IsBound: false, IsCyclic: false } => Array.Empty<XYZ>(),
-        Curve curve => curve.Tessellate(),
+        Solid solid => Corners(Held.Call(solid, s => s.GetBoundingBox())),
+        Mesh mesh => Held.Call(mesh, m => m.Vertices),
+        Curve curve => Held.Call(curve, c => !c.IsBound && !c.IsCyclic ? Array.Empty<XYZ>() : c.Tessellate()),
         _ => GeometryCatalog.Points(item)?.Read(item) ?? Array.Empty<XYZ>()
     };
 
-    private static IEnumerable<XYZ> Corners(BoundingBoxXYZ box) =>
-        from x in new[] { box.Min.X, box.Max.X }
-        from y in new[] { box.Min.Y, box.Max.Y }
-        from z in new[] { box.Min.Z, box.Max.Z }
-        select box.Transform.OfPoint(new XYZ(x, y, z));
+    private static List<XYZ> Corners(BoundingBoxXYZ box)
+    {
+        var (min, max, transform) = (box.Min, box.Max, box.Transform);
+        var corners = (from x in new[] { min.X, max.X }
+            from y in new[] { min.Y, max.Y }
+            from z in new[] { min.Z, max.Z }
+            select transform.OfPoint(new XYZ(x, y, z))).ToList();
+        GC.KeepAlive(transform);
+        GC.KeepAlive(box);
+        return corners;
+    }
 
     /// <summary>Adding zero turns a negative zero into a plain one.</summary>
     private double Round(double value) => Math.Round(value, _options.SummaryDecimals) + 0.0;
@@ -747,7 +794,7 @@ public sealed class GeometryReader
     public static TransformDef ToDef(Transform transform)
     {
         if (transform is null) throw new ArgumentNullException(nameof(transform));
-        return new TransformDef
+        var recorded = new TransformDef
         {
             Origin = ToDef(transform.Origin),
             BasisX = ToDef(transform.BasisX),
@@ -756,6 +803,8 @@ public sealed class GeometryReader
             // Scale throws for any other.
             Scale = transform.IsConformal ? transform.Scale : null
         };
+        GC.KeepAlive(transform);
+        return recorded;
     }
 
     /// <summary>The Revit transform of a record.</summary>
@@ -779,6 +828,8 @@ public sealed class GeometryReader
 
     private static PointDef ToDef(XYZ p) => new() { X = p.X + 0.0, Y = p.Y + 0.0, Z = p.Z + 0.0 };
 
+    private static MeshDef Triangles(Face face) => ToDef(Held.Call(face, f => f.Triangulate()));
+
     private static MeshDef ToDef(Mesh mesh)
     {
         var result = new MeshDef { Vertices = mesh.Vertices.Select(ToDef).ToList() };
@@ -789,6 +840,7 @@ public sealed class GeometryReader
                 result.Triangles.Add((int)triangle.get_Index(corner));
         }
 
+        GC.KeepAlive(mesh);
         return result;
     }
 

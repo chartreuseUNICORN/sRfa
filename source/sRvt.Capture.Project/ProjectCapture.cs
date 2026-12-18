@@ -5,6 +5,7 @@ using System.Linq;
 using Autodesk.Revit.DB;
 using sRvt.Capture.Project.Descriptors;
 using sRvt.Geometry;
+using sRvt.Reflection;
 using sRvt.Reflection.Walker;
 
 namespace sRvt.Capture.Project;
@@ -85,10 +86,11 @@ public static class ProjectCapture
                 }
                 else if (root.Source == ScopeSources.Categories)
                 {
-                    foreach (Category category in document.Settings.Categories)
+                    var settings = Held.Call(document, d => d.Settings);
+                    foreach (var category in Held.Items<Category>(Held.Call(settings, s => s.Categories)))
                     {
                         AddCategory(nodes, areas, walker, category, area, omitted, warnings);
-                        foreach (Category sub in category.SubCategories)
+                        foreach (var sub in Held.Items<Category>(Held.Call(category, c => c.SubCategories)))
                             AddCategory(nodes, areas, walker, sub, area, omitted, warnings);
                     }
                 }
@@ -141,7 +143,7 @@ public static class ProjectCapture
         return new DocumentCapture
         {
             Source = StableSource(document),
-            RevitVersion = document.Application.VersionNumber,
+            RevitVersion = Held.Call(document.Application, a => a.VersionNumber),
             CapturedUtc = DateTime.SpecifyKind(capturedUtc, DateTimeKind.Utc),
             ScopeManifestHash = manifest.ComputeHash(),
             Nodes = nodes,
@@ -162,7 +164,7 @@ public static class ProjectCapture
         try
         {
             if (document.IsWorkshared && document.GetWorksharingCentralModelPath() is { } central)
-                name = System.IO.Path.GetFileName(ModelPathUtils.ConvertModelPathToUserVisiblePath(central));
+                name = System.IO.Path.GetFileName(Held.Call(central, ModelPathUtils.ConvertModelPathToUserVisiblePath));
         }
         catch (Exception)
         {
@@ -234,15 +236,17 @@ public static class ProjectCapture
 
             yield return element;
         }
+
+        GC.KeepAlive(collector);
     }
 
     /// <summary>Compared by value, not name: the manifest may spell any alias of the category.</summary>
     private static bool HasParentCategory(Element element, string parent)
     {
-        var category = element is GraphicsStyle style ? style.GraphicsStyleCategory : element.Category;
-        var parentCategory = category?.Parent;
+        var category = Held.Call(element, e => e is GraphicsStyle style ? style.GraphicsStyleCategory : e.Category);
+        var parentCategory = category is null ? null : Held.Call(category, c => c.Parent);
         return parentCategory is not null &&
-               CaptureContext.IdValue(parentCategory.Id) == Convert.ToInt64(Enum.Parse(typeof(BuiltInCategory), parent), CultureInfo.InvariantCulture);
+               CaptureContext.IdValue(Held.Call(parentCategory, c => c.Id)) == Convert.ToInt64(Enum.Parse(typeof(BuiltInCategory), parent), CultureInfo.InvariantCulture);
     }
 
     private static void AddNode(Dictionary<string, Node> nodes, Dictionary<string, string> areas, string key, string area, Func<Node> build)
@@ -260,6 +264,7 @@ public static class ProjectCapture
         var key = CaptureContext.CategoryKey(category);
         AddNode(nodes, areas, key, area, () => Walked(walker, category, omitted, typeof(Category).FullName!,
             CaptureContext.BuiltInCategoryName(category.Id), SafeName(() => category.Name), warnings, key));
+        GC.KeepAlive(category);
     }
 
     private static void AddElement(Dictionary<string, Node> nodes, Dictionary<string, string> areas, ObjectWalker walker,
@@ -273,6 +278,7 @@ public static class ProjectCapture
             node.Parameters = ParameterReader.Read(element, context, warnings, key);
             return node;
         });
+        GC.KeepAlive(element);
     }
 
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
@@ -288,6 +294,7 @@ public static class ProjectCapture
             string? key = null;
             if (geometry.Add(() => key = element.UniqueId, () => ReadGeometry(reader, element, context), () => GeometryNode(element, context)))
                 areas[key!] = GeometryArea;
+            GC.KeepAlive(element);
         }
 
         warnings.Add(geometry.Summary());
@@ -339,8 +346,8 @@ public static class ProjectCapture
     {
         try
         {
-            var category = element.Category;
-            return category is null ? null : CaptureContext.BuiltInCategoryName(category.Id);
+            var category = Held.Call(element, e => e.Category);
+            return category is null ? null : CaptureContext.BuiltInCategoryName(Held.Call(category, c => c.Id));
         }
         catch (Exception)
         {

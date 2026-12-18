@@ -131,7 +131,7 @@ public static class GeometryRoundTrip
             Say($"JSON of the shapes    : {_shapes.Values.Sum(s => (long)Encoding.UTF8.GetByteCount(s.Json)):N0} bytes");
             Say($"re-serialized unequal : {tally.JsonUnstable}");
             Say($"read differently twice: {unstable.Count}{Names(unstable)}");
-            foreach (var difference in _unstable.Take(5))
+            foreach (var difference in _unstable)
                 Say("  " + difference);
             Say($"other problems on the second read: {_otherProblems.Count}");
             foreach (var difference in _otherProblems.Take(5))
@@ -396,17 +396,21 @@ public static class GeometryRoundTrip
                     var corners = new[] { (1, 1), (-1, 1), (-1, -1), (1, -1), (1, 1) }
                         .Select(c => twist.OfPoint(new XYZ(c.Item1 * size, c.Item2 * size, 4 * level)))
                         .ToList();
+                    GC.KeepAlive(twist);
                     loops.Add(CurveLoop.Create(rebuilder.Segments(corners).OfType<Curve>().ToList()));
                 }
 
-                var solid = GeometryCreationUtilities.CreateLoftGeometry(loops, new SolidOptions(ElementId.InvalidElementId, ElementId.InvalidElementId));
+                using var options = new SolidOptions(ElementId.InvalidElementId, ElementId.InvalidElementId);
+                var solid = GeometryCreationUtilities.CreateLoftGeometry(loops, options);
+                GC.KeepAlive(loops);
                 var problems = new List<string>();
                 var recorded = new GeometryReader(new GeometryReadOptions { ExceptionMessages = true }).Read(solid, problems);
                 var types = string.Join(", ", recorded.Faces.GroupBy(f => f.Surface?.Type ?? "(none)").Select(g => $"{g.Key} x{g.Count()}"));
                 var rebuilt = rebuilder.Rebuild(CanonicalJson.Deserialize<BRepDef>(CanonicalJson.Serialize(recorded)));
-                var distance = rebuilt.Route == RebuildRoute.Exact && rebuilt.Objects[0] is Solid copy && copy.Faces.Size == solid.Faces.Size
+                var distance = rebuilt.Route == RebuildRoute.Exact && rebuilt.Objects[0] is Solid copy && Boundary.Faces(copy).Count == Boundary.Faces(solid).Count
                     ? SolidDistance.Between(solid, copy)
                     : double.NaN;
+                GC.KeepAlive(solid);
                 var ok = distance <= Tolerance;
                 report.AppendLine($"lofted solid ({types}): " + (rebuilt.Route != RebuildRoute.Exact ? "FAILED: " + Short(rebuilt.Reason!)
                     : $"{(ok ? "ok" : "FAILED")}; at most {distance.ToString("E1", CultureInfo.InvariantCulture)} ft apart"));

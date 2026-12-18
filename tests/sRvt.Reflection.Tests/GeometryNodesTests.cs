@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using sRvt.Capture.Project;
 using sRvt.Model.Tests;
+using sRvt.Serialization;
 
 namespace sRvt.Reflection.Tests;
 
@@ -156,6 +157,28 @@ public class GeometryNodesTests
         }
 
         new[] { Stored(1, 2, 3), Stored(3, 2, 1), Stored(2, 3, 1) }.Distinct().Should().ContainSingle();
+    }
+
+    /// <summary>The second counts as the same as the first, so what is like the one need not be like the other.</summary>
+    [Fact]
+    public void Nearly_equal_triangles_do_not_make_the_stored_ones_depend_on_the_order()
+    {
+        string Stored(params double[] heights)
+        {
+            var capture = new DocumentCapture();
+            var geometry = new GeometryNodes(capture.Nodes, capture.Geometry, capture.Warnings);
+            for (var i = 0; i < heights.Length; i++)
+            {
+                var (key, height) = ("e" + i, heights[i]);
+                geometry.Add(() => key, () => WithFallback(0, height), NewNode);
+            }
+
+            return CanonicalJson.Serialize(capture.Geometry.Values.Single());
+        }
+
+        const double a = 1, b = 1 + 1e-13, c = 2;
+        new[] { Stored(a, b, c), Stored(a, c, b), Stored(b, a, c), Stored(b, c, a), Stored(c, a, b), Stored(c, b, a) }
+            .Distinct().Should().ContainSingle();
     }
 
     [Fact]

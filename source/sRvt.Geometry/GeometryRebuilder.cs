@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 using sRvt.Reflection.Binding;
 
 namespace sRvt.Geometry;
@@ -22,8 +23,9 @@ public enum RebuildRoute
 /// <summary>What one solid, mesh or primitive was rebuilt as.</summary>
 public sealed class RebuiltShape
 {
-    internal RebuiltShape(RebuildRoute route, string? reason, IReadOnlyList<GeometryObject> objects, bool converted = false, string? unproven = null)
+    internal RebuiltShape(RebuildRoute route, string? reason, IReadOnlyList<GeometryObject> objects, bool converted = false, string? unproven = null, bool materialsLost = false)
     {
+        MaterialsLost = materialsLost;
         Unproven = unproven;
         Route = route;
         Reason = reason;
@@ -48,6 +50,12 @@ public sealed class RebuiltShape
     /// that was lost when it was recorded. Null when there is nothing.
     /// </summary>
     public string? Unproven { get; }
+
+    /// <summary>
+    /// True when its faces have different materials and it was rebuilt from triangles, which cannot be
+    /// traced to the faces. It then has none.
+    /// </summary>
+    public bool MaterialsLost { get; }
 }
 
 /// <summary>What a blob was rebuilt as: solids first, then meshes, then primitives, each in the blob's order.</summary>
@@ -142,7 +150,7 @@ public sealed class GeometryRebuilder
         }
 
         return new RebuiltGeometry(shapes
-            .Select(s => Attempt(() => new RebuiltShape(s.Route, s.Reason, s.Objects.Select(o => Place(o, transform)).ToList(), s.Converted, s.Unproven)))
+            .Select(s => Attempt(() => new RebuiltShape(s.Route, s.Reason, s.Objects.Select(o => Place(o, transform)).ToList(), s.Converted, s.Unproven, s.MaterialsLost)))
             .ToList());
 
         IReadOnlyList<ElementId?>? Materials(int start, int count) =>
@@ -200,6 +208,8 @@ public sealed class GeometryRebuilder
         // Family content has edges below Revit's short-curve tolerance. Must come before any geometry.
         builder.SetAllowShortEdges();
 
+        // Everything the builder is given, held until it has finished: see Held.
+        var given = new List<object>();
         var doubts = new SortedSet<string>(StringComparer.Ordinal);
         var edges = new Dictionary<int, BRepBuilderGeometryId>();
         for (var i = 0; i < brep.Edges.Count; i++)
@@ -214,7 +224,10 @@ public sealed class GeometryRebuilder
                 return Failed($"The curve of edge {i}: {created.Problem ?? "it is not a curve."}");
             if (created.Unproven is not null)
                 doubts.Add(created.Unproven);
-            edges.Add(brep.Edges[i].Id, builder.AddEdge(BRepBuilderEdgeGeometry.Create(edge)));
+            var geometry = BRepBuilderEdgeGeometry.Create(edge);
+            given.Add(edge);
+            given.Add(geometry);
+            edges.Add(brep.Edges[i].Id, builder.AddEdge(geometry));
         }
 
         var order = brep.BuildOrder ?? Enumerable.Range(0, brep.Faces.Count).ToList();
@@ -229,7 +242,9 @@ public sealed class GeometryRebuilder
             if (Surface(face.Surface, doubts, out var flipped, out var problem) is not { } surface)
                 return Failed($"The surface of face {i}: {problem}");
 
+            given.Add(surface);
             var faceId = builder.AddFace(surface, face.OrientationMatchesSurface == flipped);
+            given.Add(faceId);
             if (faceMaterials is { Count: > 0 } && faceMaterials[faceMaterials.Count == 1 ? 0 : i] is { } material)
                 builder.SetFaceMaterialId(faceId, material);
 
@@ -239,6 +254,7 @@ public sealed class GeometryRebuilder
                     return Failed($"Face {i} has an incomplete loop.");
 
                 var loopId = builder.AddLoop(faceId);
+                given.Add(loopId);
                 foreach (var use in loop.CoEdges)
                 {
                     if (!edges.TryGetValue(use.EdgeId, out var edgeId))
@@ -253,6 +269,8 @@ public sealed class GeometryRebuilder
         }
 
         var outcome = builder.Finish();
+        GC.KeepAlive(given);
+        GC.KeepAlive(edges);
         return outcome == BRepBuilderOutcome.Success && builder.IsResultAvailable()
             ? new RebuiltShape(RebuildRoute.Exact, null, new[] { builder.GetResult() }, converted, doubts.Count == 0 ? null : string.Join("; ", doubts.Take(3)))
             : Failed($"BRepBuilder finished with {outcome}.");
@@ -281,11 +299,13 @@ public sealed class GeometryRebuilder
                 doubts.Add(created.Unproven);
 
             var weights = data.GetWeights();
-            return weights is null || weights.Count == 0
+            var geometry = weights is null || weights.Count == 0
                 ? BRepBuilderSurfaceGeometry.CreateNURBSSurface(data.DegreeU, data.DegreeV, data.GetKnotsU(), data.GetKnotsV(),
                     data.GetControlPoints(), data.ReverseOrientation, null)
                 : BRepBuilderSurfaceGeometry.CreateNURBSSurface(data.DegreeU, data.DegreeV, data.GetKnotsU(), data.GetKnotsV(),
                     data.GetControlPoints(), weights, data.ReverseOrientation, null);
+            GC.KeepAlive(data);
+            return geometry;
         }
 
         var result = _codec.Create(recorded);
@@ -297,14 +317,14 @@ public sealed class GeometryRebuilder
 
         flipped = result.Record!.Members!.TryGetValue(GeometryCatalog.OrientationMember, out var matches) && matches.AsBool is { } wanted &&
                   wanted != surface.OrientationMatchesParametricOrientation;
-        return BRepBuilderSurfaceGeometry.Create(surface, null);
+        return Held.Call(surface, s => BRepBuilderSurfaceGeometry.Create(s, null));
     }
 
     // ---------------------------------------------------------------- approximations
 
     /// <param name="mesh">The triangles.</param>
     /// <param name="closed">They bound a solid.</param>
-    /// <param name="materials">As everywhere; kept only when it is one material.</param>
+    /// <param name="materials">As everywhere; kept only when it is one material, else see <see cref="RebuiltShape.MaterialsLost"/>.</param>
     /// <param name="reason">Why triangles are used; null when the recorded thing is a mesh.</param>
     private static RebuiltShape FromTriangles(MeshDef mesh, bool closed, IReadOnlyList<ElementId?>? materials, string? reason)
     {
@@ -313,7 +333,7 @@ public sealed class GeometryRebuilder
             return Failed("The mesh is empty or malformed.");
 
         // A triangle is not traced to its face, so only a material all faces share can be kept.
-        var material = materials is { Count: > 0 } && materials.All(m => Equals(m, materials[0])) ? materials[0] : null;
+        var material = FaceMaterials.Shared(materials, out var lost);
         var vertices = mesh.Vertices.Select(GeometryReader.ToXyz).ToList();
 
         using var builder = new TessellatedShapeBuilder();
@@ -327,14 +347,15 @@ public sealed class GeometryRebuilder
             var face = new TessellatedFace(corners, material ?? ElementId.InvalidElementId);
             if (builder.DoesFaceHaveEnoughLoopsAndVertices(face))
                 builder.AddFace(face);
+            GC.KeepAlive(face);
         }
 
         builder.CloseConnectedFaceSet();
         builder.Build();
-        var objects = builder.GetBuildResult().GetGeometricalObjects().ToList();
+        var objects = Held.Call(builder.GetBuildResult(), r => r.GetGeometricalObjects()).ToList();
         return objects.Count == 0
             ? Failed("TessellatedShapeBuilder built nothing.")
-            : new RebuiltShape(reason is null ? RebuildRoute.Exact : RebuildRoute.Mesh, reason, objects);
+            : new RebuiltShape(reason is null ? RebuildRoute.Exact : RebuildRoute.Mesh, reason, objects, materialsLost: lost);
     }
 
     private RebuiltShape FromPrimitive(PrimitiveDef primitive)
@@ -398,13 +419,21 @@ public sealed class GeometryRebuilder
         return merged;
     }
 
-    private static GeometryObject Place(GeometryObject item, Transform transform) => item switch
+    private static GeometryObject Place(GeometryObject item, Transform transform)
     {
-        Solid solid => SolidUtils.CreateTransformed(solid, transform),
-        Mesh mesh => mesh.get_Transformed(transform),
-        Curve curve => curve.CreateTransformed(transform),
-        _ => GeometryCatalog.Points(item) is { } form ? form.Place(item, transform) : throw new NotSupportedException($"A {item.GetType().Name} cannot be placed.")
-    };
+        GeometryObject placed = item switch
+        {
+            Solid solid => SolidUtils.CreateTransformed(solid, transform),
+            Mesh mesh => mesh.get_Transformed(transform),
+            Curve curve => curve.CreateTransformed(transform),
+            _ => GeometryCatalog.Points(item) is { } form ? form.Place(item, transform) : throw new NotSupportedException($"A {item.GetType().Name} cannot be placed.")
+        };
+
+        // See Held.
+        GC.KeepAlive(transform);
+        GC.KeepAlive(item);
+        return placed;
+    }
 
     private RebuiltShape Attempt(Func<RebuiltShape> build)
     {

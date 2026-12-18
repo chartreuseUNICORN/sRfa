@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 using sRvt.Reflection.Binding;
 
 namespace sRvt.Geometry;
@@ -31,7 +32,11 @@ public static class GeometryImporter
     /// <param name="placement">Null leaves it in the shape's own coordinates.</param>
     /// <param name="categoryId">A category that direct shapes may have.</param>
     /// <param name="name">The element's name, or null for Revit's default.</param>
-    /// <param name="faceMaterials">See <see cref="FaceMaterialIds"/>.</param>
+    /// <param name="faceMaterials">
+    /// See <see cref="FaceMaterialIds"/>. Every face of an exact shape keeps its own. A shape that is only
+    /// approximate keeps a material that all its faces share; different ones are left out and reported, as
+    /// is a material the document does not have.
+    /// </param>
     public static ImportResult CreateDirectShape(
         Document document, GeometryBlob blob, TransformDef? placement, ElementId categoryId, string? name,
         IReadOnlyList<ElementId?>? faceMaterials = null)
@@ -53,7 +58,7 @@ public static class GeometryImporter
         }
 
         var rebuilder = new GeometryRebuilder();
-        var objects = Rebuild(rebuilder, blob, placement, faceMaterials, result)
+        var objects = Rebuild(document, rebuilder, blob, placement, faceMaterials, result)
             .SelectMany(o => GeometryCatalog.Points(o) is { Joined: true } form ? Segments(rebuilder, form.Read(o), result) : new[] { o })
             .ToList();
         if (objects.Count == 0)
@@ -74,7 +79,7 @@ public static class GeometryImporter
 
         if (valid.Count == 0)
         {
-            document.Delete(shape.Id);
+            document.Delete(Held.Call(shape, s => s.Id));
             return result;
         }
 
@@ -82,17 +87,25 @@ public static class GeometryImporter
         if (!string.IsNullOrEmpty(name))
             shape.SetName(name);
         result.Created.Add(shape.Id);
+        GC.KeepAlive(shape);
+        GC.KeepAlive(objects);
+        GC.KeepAlive(document);
         return result;
     }
 
     /// <summary>
     /// One <see cref="FreeFormElement"/> per solid of the blob. Anything that is not a solid is left
-    /// out and reported.
+    /// out and reported. Regenerates the document when there are face materials.
     /// </summary>
     /// <param name="familyDocument">A family document.</param>
     /// <param name="blob">The recorded geometry.</param>
     /// <param name="placement">Null leaves it in the shape's own coordinates.</param>
-    /// <param name="faceMaterials">See <see cref="FaceMaterialIds"/>.</param>
+    /// <param name="faceMaterials">
+    /// See <see cref="FaceMaterialIds"/>. Revit drops the materials of the solid it is given, so they are
+    /// set on the element: as its material parameter when all faces share one, else by painting each face
+    /// that has one. They are then read back, and what did not arrive is reported. A shape that is only
+    /// approximate keeps only a material that all its faces share.
+    /// </param>
     public static ImportResult CreateFreeForm(
         Document familyDocument, GeometryBlob blob, TransformDef? placement, IReadOnlyList<ElementId?>? faceMaterials = null)
     {
@@ -105,9 +118,10 @@ public static class GeometryImporter
             return result;
         }
 
-        foreach (var item in Rebuild(new GeometryRebuilder(), blob, placement, faceMaterials, result))
+        var created = new List<(FreeFormElement Element, Solid Solid)>();
+        foreach (var item in Rebuild(familyDocument, new GeometryRebuilder(), blob, placement, faceMaterials, result))
         {
-            if (item is not Solid { Volume: > 0 } solid)
+            if (item is not Solid solid || !(Held.Call(solid, s => s.Volume) > 0))
             {
                 result.Problems.Add($"A {item.GetType().Name} that encloses no volume cannot be a free-form element and was left out.");
                 continue;
@@ -115,7 +129,9 @@ public static class GeometryImporter
 
             try
             {
-                result.Created.Add(FreeFormElement.Create(familyDocument, solid).Id);
+                var element = FreeFormElement.Create(familyDocument, solid);
+                result.Created.Add(element.Id);
+                created.Add((element, solid));
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException exception)
             {
@@ -123,30 +139,130 @@ public static class GeometryImporter
             }
         }
 
+        SetMaterials(familyDocument, created, result);
+        GC.KeepAlive(created);
+        GC.KeepAlive(familyDocument);
         return result;
     }
 
+    /// <summary>Gives free-form elements the face materials of the solids they were made from.</summary>
+    private static void SetMaterials(Document document, IEnumerable<(FreeFormElement Element, Solid Solid)> created, ImportResult result)
+    {
+        var wanted = created
+            .Select(c => (c.Element, Faces: Boundary.Faces(c.Solid)))
+            .Select(c => (c.Element, c.Faces, Materials: c.Faces.Select(Material).ToList()))
+            .Where(c => c.Materials.Exists(m => m is not null))
+            .ToList();
+        if (wanted.Count == 0)
+            return;
+
+        // An element has no faces before this, and shows no new material before the next.
+        document.Regenerate();
+        var refusals = wanted.Select(w => SetMaterials(document, w.Element, w.Faces, w.Materials)).ToList();
+
+        document.Regenerate();
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            var (element, faces, materials) = wanted[i];
+            var geometry = Geometry(element);
+            var now = Faces(geometry);
+            var lost = Enumerable.Range(0, faces.Count).Count(f => materials[f] != Shown(faces[f], now, f));
+            GC.KeepAlive(now);
+            GC.KeepAlive(geometry);
+            if (lost > 0)
+                result.Problems.Add($"{lost} of the {faces.Count} faces of a free-form element do not show their material" +
+                                    (refusals[i] is { } refusal ? ": " + refusal : "."));
+        }
+    }
+
+    /// <returns>Why the first face that could not be painted could not, or null.</returns>
+    private static string? SetMaterials(Document document, FreeFormElement element, List<Face> faces, List<ElementId?> materials)
+    {
+        if (FaceMaterials.Shared(materials, out _) is { } shared &&
+            element.get_Parameter(BuiltInParameter.MATERIAL_ID_PARAM) is { } parameter && Held.Call(parameter, p => !p.IsReadOnly && p.Set(shared)))
+            return null;
+
+        var geometry = Geometry(element);
+        var made = Faces(geometry);
+        string? refusal = null;
+        for (var i = 0; i < made.Count; i++)
+        {
+            try
+            {
+                if (FaceMaterials.Find(made[i], faces, i) is { } source && materials[source] is { } material)
+                    document.Paint(element.Id, made[i], material);
+            }
+            catch (Exception exception) when (exception is Autodesk.Revit.Exceptions.ApplicationException or InvalidOperationException)
+            {
+                refusal ??= ExceptionText.Describe(exception, message: true);
+            }
+        }
+
+        GC.KeepAlive(made);
+        GC.KeepAlive(geometry);
+        return refusal;
+    }
+
+    /// <summary>The material of the face of an element that a face lies on.</summary>
+    private static ElementId? Shown(Face face, List<Face> faces, int likely)
+    {
+        try
+        {
+            return FaceMaterials.Find(face, faces, likely) is { } found ? Material(faces[found]) : ElementId.InvalidElementId;
+        }
+        catch (Exception exception) when (exception is Autodesk.Revit.Exceptions.ApplicationException or InvalidOperationException)
+        {
+            // It cannot be looked up, so it counts as lost. No wanted material is this one.
+            return ElementId.InvalidElementId;
+        }
+    }
+
+    private static ElementId? Material(Face face) =>
+        Held.Call(face, f => f.MaterialElementId) is { } id && id != ElementId.InvalidElementId ? id : null;
+
+    /// <summary>With references, which painting a face needs.</summary>
+    private static GeometryElement Geometry(Element element)
+    {
+        // Not disposed: the solids use the options again when their faces are read.
+        var options = new Options { ComputeReferences = true };
+        var geometry = element.get_Geometry(options);
+        GC.KeepAlive(options);
+        GC.KeepAlive(element);
+        return geometry;
+    }
+
+    private static List<Face> Faces(GeometryElement geometry) =>
+        geometry.OfType<Solid>().SelectMany(Boundary.Faces).ToList();
+
     /// <summary>
     /// The materials of a placed shape as ids in <paramref name="document"/>, for the calls here and
-    /// for <see cref="GeometryRebuilder"/>. A material the document does not have becomes null.
+    /// for <see cref="GeometryRebuilder"/>. A material the document does not have becomes
+    /// <see cref="ElementId.InvalidElementId"/>, which the calls here report and treat as none. A family
+    /// document does not have the materials of a project, so there the caller maps them.
     /// </summary>
     public static IReadOnlyList<ElementId?>? FaceMaterialIds(Document document, PlacedShape shape)
     {
         if (document is null) throw new ArgumentNullException(nameof(document));
         if (shape is null) throw new ArgumentNullException(nameof(shape));
-        return shape.FaceMaterials?.Select(r => r is null ? null : document.GetElement(r)?.Id).ToList();
+        return shape.FaceMaterials?
+            .Select(r => r is null ? null : document.GetElement(r) is Material material ? Held.Call(material, m => m.Id) : ElementId.InvalidElementId)
+            .ToList();
     }
 
     private static IEnumerable<GeometryObject> Rebuild(
-        GeometryRebuilder rebuilder, GeometryBlob blob, TransformDef? placement, IReadOnlyList<ElementId?>? faceMaterials, ImportResult result)
+        Document document, GeometryRebuilder rebuilder, GeometryBlob blob, TransformDef? placement,
+        IReadOnlyList<ElementId?>? faceMaterials, ImportResult result)
     {
-        result.Geometry = rebuilder.Rebuild(blob, placement, faceMaterials);
+        var materials = FaceMaterials.Known(faceMaterials, id => document.GetElement(id) is Autodesk.Revit.DB.Material, result.Problems);
+        result.Geometry = rebuilder.Rebuild(blob, placement, materials);
         foreach (var shape in result.Geometry.Shapes)
         {
             if (shape.Route != RebuildRoute.Exact)
                 result.Problems.Add((shape.Route == RebuildRoute.Mesh ? "A shape is only approximate: " : "A shape is missing: ") + shape.Reason);
             if (shape.Unproven is not null)
                 result.Problems.Add("A shape could not be fully checked: " + shape.Unproven);
+            if (shape.MaterialsLost)
+                result.Problems.Add("The faces of a shape have different materials, which are left out because it is made of triangles.");
         }
 
         return result.Geometry.Objects;

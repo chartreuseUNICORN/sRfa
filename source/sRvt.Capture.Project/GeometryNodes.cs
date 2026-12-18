@@ -105,16 +105,18 @@ internal sealed class GeometryNodes
     /// <summary>
     /// The blob to store for a key. The key leaves out the triangles a solid falls back on, so two blobs
     /// with one key can differ in them. That is a warning, as one of the two elements gets the other's.
-    /// Which it is does not depend on the order of the elements.
+    /// Which it is does not depend on the order of the elements: always the one whose text sorts first, also
+    /// among blobs that count as the same. The warning has a tolerance, so it can depend on the order when
+    /// a third blob lies between two that differ.
     /// </summary>
     private GeometryBlob Choose(string key, GeometryBlob blob)
     {
         if (!_shapes.TryGetValue(key, out var stored))
             return blob;
-        if (ReferenceEquals(stored, blob) || stored.Solids.Zip(blob.Solids, (a, b) => SameTriangles(a.Fallback, b.Fallback)).All(same => same))
+        if (ReferenceEquals(stored, blob))
             return stored;
 
-        if (_conflicts.Add(key))
+        if (!stored.Solids.Zip(blob.Solids, (a, b) => SameTriangles(a.Fallback, b.Fallback)).All(same => same) && _conflicts.Add(key))
             _warnings.Add($"geometry: shape {key} has other triangles in some elements than in others, though its key is the same; one set is stored for all.");
         return string.CompareOrdinal(CanonicalJson.Serialize(blob), CanonicalJson.Serialize(stored)) < 0 ? blob : stored;
     }
