@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -33,17 +34,100 @@ internal sealed class InvariantDoubleConverter : JsonConverter<double?>
         writer.WriteRawValue(Text(value.Value));
     }
 
+    private static readonly BigInteger[] PowersOfTen = MakePowersOfTen();
+
     /// <summary>
-    /// G17, invariant, with <c>-0.0</c> written as <c>0</c>. Not cosmetic: net48 formats -0.0 as
-    /// "0" and net8 as "-0", so without the fold the same model serializes to different bytes in
-    /// Revit 2024 (net48) and Revit 2025 (net8). The fold removes that one difference; it does not
-    /// make the two runtimes agree everywhere. Known gap, not addressed: net48's G17 rounds some
-    /// halfway cases differently in the last digit for large magnitudes (bits C2546AA8D4151900:
-    /// net48 "-350755180628.39062", net8 "...063"), so such a value still serializes differently
-    /// across Revit 2024 and 2025.
+    /// The G17 text, the same on every runtime: 17 significant digits, the exact value rounded to
+    /// nearest, a tie away from zero, and <c>-0.0</c> written as <c>0</c>.
     /// </summary>
-    internal static string Text(double value) =>
-        (value == 0 ? 0.0 : value).ToString("G17", CultureInfo.InvariantCulture);
+    /// <remarks>
+    /// Integer arithmetic on the double's own bits, as in <see cref="GeometryText.Number"/>, and
+    /// not <c>ToString("G17")</c>: net8 rounds a tie to even and net48 away from zero, and net48
+    /// prints -0.0 as "0" and net8 as "-0". So the same model would serialize to different bytes
+    /// in Revit 2024 (net48) and Revit 2025 (net8). Ties are common in geometry, which has many
+    /// exact binary fractions. They go net48's way because that keeps the files already written
+    /// by Revit 2024 unchanged.
+    /// </remarks>
+    internal static string Text(double value)
+    {
+        if (value == 0) return "0";
+        if (double.IsNaN(value) || double.IsInfinity(value)) return value.ToString(CultureInfo.InvariantCulture);
+
+        var bits = BitConverter.DoubleToInt64Bits(value);
+        var binary = (int)((bits >> 52) & 0x7FF);
+        var mantissa = bits & 0xFFFFFFFFFFFFFL;
+        if (binary == 0)
+            binary = 1; // subnormal: no implicit leading bit
+        else
+            mantissa |= 1L << 52;
+
+        // |value| = mantissa * 2^(binary - 1075), exactly. The logarithm is only a first guess at
+        // the decimal exponent; Scale's whole part shows whether it was right.
+        var exponent = (int)Math.Floor(Math.Log10(Math.Abs(value)));
+        var digits = Scale(mantissa, binary - 1075, 16 - exponent, out var roundUp);
+        if (digits < 10_000_000_000_000_000 || digits >= 100_000_000_000_000_000)
+        {
+            exponent += digits < 10_000_000_000_000_000 ? -1 : 1;
+            digits = Scale(mantissa, binary - 1075, 16 - exponent, out roundUp);
+        }
+
+        if (roundUp && ++digits == 100_000_000_000_000_000)
+        {
+            digits /= 10;
+            exponent++;
+        }
+
+        return Layout(bits < 0, digits.ToString(CultureInfo.InvariantCulture).TrimEnd('0'), exponent);
+    }
+
+    /// <summary>The whole part of mantissa * 2^two * 10^ten, and whether the rest is a half or more.</summary>
+    private static long Scale(long mantissa, int two, int ten, out bool roundUp)
+    {
+        BigInteger numerator = mantissa;
+        var denominator = BigInteger.One;
+        if (ten >= 0)
+            numerator *= PowersOfTen[ten];
+        else
+            denominator = PowersOfTen[-ten];
+
+        if (two >= 0)
+            numerator <<= two;
+        else
+            denominator <<= -two;
+
+        var whole = BigInteger.DivRem(numerator, denominator, out var rest);
+        roundUp = rest << 1 >= denominator;
+        return (long)whole;
+    }
+
+    /// <summary>Places the point where G17 does: an exponent below 1E-04 and from 1E+17.</summary>
+    private static string Layout(bool negative, string digits, int exponent)
+    {
+        var sign = negative ? "-" : "";
+        if (exponent is < -4 or >= 17)
+        {
+            return sign + digits.Substring(0, 1) + (digits.Length > 1 ? "." + digits.Substring(1) : "")
+                   + (exponent < 0 ? "E-" : "E+") + Math.Abs(exponent).ToString("00", CultureInfo.InvariantCulture);
+        }
+
+        if (exponent < 0)
+            return sign + "0." + new string('0', -exponent - 1) + digits;
+
+        var whole = exponent + 1;
+        return digits.Length <= whole
+            ? sign + digits.PadRight(whole, '0')
+            : sign + digits.Substring(0, whole) + "." + digits.Substring(whole);
+    }
+
+    /// <summary>Up to 10^340, which brings the smallest subnormal to 17 digits.</summary>
+    private static BigInteger[] MakePowersOfTen()
+    {
+        var powers = new BigInteger[341];
+        powers[0] = BigInteger.One;
+        for (var i = 1; i < powers.Length; i++)
+            powers[i] = powers[i - 1] * 10;
+        return powers;
+    }
 }
 
 /// <summary>
