@@ -177,9 +177,12 @@ public class BRepCanonicalizerTests
     {
         var brep = CubeWithHole();
         brep.BuildOrder = new List<int> { 3, 0, 9, 1, 2, 8, 4, 7, 5, 6 };
+        brep.IsVoid = true;
         var wanted = brep.BuildOrder.Select(i => brep.Faces[i].Surface).ToList();
 
         var canonical = BRepCanonicalizer.Canonicalize(brep);
+
+        canonical.IsVoid.Should().BeTrue();
 
         canonical.Faces.Select(f => f.Surface).Should().NotEqual(brep.Faces.Select(f => f.Surface), "else this shows nothing");
         canonical.BuildOrder!.Select(i => canonical.Faces[i].Surface).Should().Equal(wanted);

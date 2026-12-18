@@ -545,6 +545,7 @@ public class CanonicalJsonStreamTests
             Kind = Maybe(r, Text),
             Edges = Many(r, x => new EdgeDef { Id = x.Next(), Curve = Maybe(x, RandomPrimitive) }),
             Faces = Many(r, x => new FaceDef { Surface = Maybe(x, RandomPrimitive), Mesh = Maybe(x, RandomMesh) }),
+            IsVoid = r.Next(3) == 0 ? true : null,
             BuildOrder = Maybe(r, x => Many(x, y => y.Next())),
             Fallback = Maybe(r, RandomMesh)
         }),

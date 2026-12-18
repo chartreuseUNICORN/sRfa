@@ -76,15 +76,23 @@ The only fixture here that **sRfa produced itself**. Everything else was copied 
 consumer repo; this one came out of `sRfa.Addin` running inside a live **Revit 2024** session,
 reading `res\ME_SingleDuctTerminalUnit_R24.rfa` — the same `.rfa` behind the famref golden.
 
-> **Recaptured 2026-08-06 03:57 UTC**, from the run that reached `ConnectorElement.Domain` and
-> `ConnectorElement.SystemClassification` through a typed cast. Every earlier capture is superseded
-> and must not be restored: the first recorded Revit's raw enumeration order (see below) and is not
-> reproducible at all, the ones after it carry no element ids, so an id-aware diff against them
-> reports the whole family as changed, and the 2026-07-29 one has no connector `Domain` at all.
+> **Recaptured 2026-12-18 21:58 UTC**, read-only, from the open and unmodified family in Revit 2024,
+> by a build of the reader that records geometry (docs/GEOMETRY-PLAN.md, G4). Against the capture of
+> 2026-08-06 it adds the `geometry` table and the `geometry` of 6 elements, has a new `capturedUtc`,
+> and has other coverage warnings: 2 new ones, and 2 reworded for forms and filled regions. Nothing
+> else differs. The file went from 196 kB to 570 kB (14 kB to 24 kB zipped).
+> It was taken twice more that day, last at 22:22 UTC, when the reader began to record geometry combinations
+> and the geometry warning was corrected. The family has no combination, so only `capturedUtc` and the
+> text of 2 coverage warnings changed.
+>
+> Every earlier capture is superseded and must not be restored: the first recorded Revit's raw
+> enumeration order (see below) and is not reproducible at all, the ones after it carry no element
+> ids, so an id-aware diff against them reports the whole family as changed, the 2026-07-29 one has no
+> connector `Domain` at all, and the 2026-08-06 one has no geometry.
 
 | File | Schema | Category | Params | Types | Elements | Dimensions | Nested | Shared | Warnings |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|
-| `ME_SingleDuctTerminalUnit_R24.family.json` | **v2 canonical** | Mechanical Equipment | 55 | 2 | 48 | 38 | 6 | 34 | **8** |
+| `ME_SingleDuctTerminalUnit_R24.family.json` | **v2 canonical** | Mechanical Equipment | 55 | 2 | 48 | 38 | 6 | 34 | **10** |
 
 It is kept because it is the only evidence in this repository that the canonical writer produces
 conforming output *from Revit* rather than from a model a test constructed. `CanonicalCaptureTests`
@@ -93,7 +101,7 @@ runs the determinism gate against it for exactly that reason.
 ### It is still a PARTIAL capture — read the warnings before diffing it
 
 No column above is zero any more, but the capture is still partial and says so itself. It carries
-**eight** warnings in three kinds, and telling them apart is the whole point:
+**ten** warnings in four kinds, and telling them apart is the whole point:
 
 > - **Coverage claims (2)** — what *is* read. One lists the collections; one lists the identity
 >   built-in parameters (`Type Id`, `Host Id`, `Family`, `Family and Type`, and duct/pipe connector
@@ -101,15 +109,18 @@ No column above is zero any more, but the capture is still partial and says so i
 >   `GetOrderedParameters` omits parameters with no UI slot. Where these apply, an empty slot is a
 >   fact about the family.
 > - **Partial-capture refusals (4)** — materials and images unread; forms and filled regions recorded
->   without their geometry; and the built-ins whose display names each map to more than one
->   `BuiltInParameter` member (`Category`, `Design Option`, `Family Name`, `Type Name`, `Type`,
->   `Area`) left unread rather than guessed at. For these an absent key means **unknown**, not "the
+>   with their resulting geometry but without the sketches it comes from; and the built-ins whose
+>   display names each map to more than one `BuiltInParameter` member (`Category`, `Design Option`,
+>   `Family Name`, `Type Name`, `Type`, `Area`) left unread rather than guessed at. For these an absent key means **unknown**, not "the
 >   element has none".
-> - **Caveats on things fully read (2)** — every element, dimension and dimension endpoint records
+> - **Caveats on things fully read (3)** — every element, dimension and dimension endpoint records
 >   its Revit `ElementId`: read in full, but document-scoped, so not stable across a reload into a
 >   project, a version upgrade, or a rebuild from this record. And every connector records `Domain`
 >   and `System Classification`, with the caveat that the latter is *not encoded the same way on
->   every connector* — see below.
+>   every connector* — see below. And every element's geometry is read, but as Revit shows it for one
+>   family type, the one current at capture (`SingleDuctTerminalUnit`).
+> - **Counts (1)** — how many elements have geometry: 6 of 48, the 4 forms and 2 nested instances,
+>   each one solid that rebuilds from its exact form. The other 11 nested instances gave none.
 
 The middle group is why guessing was refused. A wrong `BuiltInParameter` member returns null, and a
 null is indistinguishable from an absent parameter — so a wrong guess would look exactly like

@@ -332,7 +332,7 @@ public static class GeometryRoundTrip
 
         /// <summary>The same solid without its triangles, which would be used instead of its exact form.</summary>
         private static BRepDef Exact(BRepDef recorded) =>
-            new() { Kind = recorded.Kind, Edges = recorded.Edges, Faces = recorded.Faces, BuildOrder = recorded.BuildOrder };
+            new() { Kind = recorded.Kind, IsVoid = recorded.IsVoid, Edges = recorded.Edges, Faces = recorded.Faces, BuildOrder = recorded.BuildOrder };
 
         private static long Bytes(object value) => Encoding.UTF8.GetByteCount(CanonicalJson.Serialize(value));
 

@@ -40,7 +40,7 @@ public static class GeometryChanges
     /// compared by <see cref="SameShape"/>, and the two placements by their numbers within
     /// <see cref="Tolerance"/>, before it counts as a change.
     /// </summary>
-    /// <param name="beforeShapes">The <see cref="DocumentCapture.Geometry"/> table <paramref name="before"/> names.</param>
+    /// <param name="beforeShapes">The <see cref="DocumentCapture.Geometry"/> or <see cref="FamilyReference.Geometry"/> table <paramref name="before"/> names.</param>
     /// <param name="afterShapes">The same for <paramref name="after"/>.</param>
     public static GeometryChange Classify(
         NodeGeometry before,

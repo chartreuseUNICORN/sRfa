@@ -20,7 +20,12 @@ a single family cannot tell you which of its properties are typical.
 Split by population, because the two are nearly disjoint and any single percentage over the whole
 library is close to meaningless (see [Two populations](#two-populations)).
 
-| Facet | All (3232) | Model (2093) | Annotation (1139) | Schema slot |
+The last column is the state when the census was taken, in July 2026, before any phase below was done.
+It is kept as the basis of the order. Since then the reader has come to cover most of these facets, and
+G4 of [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md) records the shape of forms. What a capture covers today is
+stated in its own warnings.
+
+| Facet | All (3232) | Model (2093) | Annotation (1139) | Schema slot, July 2026 |
 |---|---|---|---|---|
 | Reference planes | 99.0% | 99.1% | 98.9% | `Elements[]` — **exists, empty** |
 | Dimensions | 91.6% | 98.2% | 79.3% | `Dimensions[]` — **exists, empty** |
@@ -304,9 +309,9 @@ The first phase to add members to `sRfa.Model`, and the first whose cross-tool o
   Two codebases sharing nothing but the Revit API classify all 23 identically.
 - **famref's 4 `Geometry` elements and this capture's 4 `Form` elements are the identical `UniqueId`
   set.** The two tools found the same four elements and disagreed only on what to call the category.
-  `Form` is kept deliberately: this records identity, subcategory and visibility but explicitly *not*
-  geometry, so calling it `Geometry` would name something the capture does not contain. A test pins
-  the correspondence rather than a rename hiding it.
+  `Form` is kept deliberately: it names the element, whose resulting geometry is recorded beside it
+  since G4 of [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md). A test pins the correspondence rather than a rename
+  hiding it.
 
 **The alignment rule was validated before it was written.** Revit reports `NumberOfSegments == 0` for
 a single-segment dimension *and* for an alignment, so segment count alone cannot separate them — but a
@@ -379,7 +384,9 @@ with their verification, and the API evidence behind each verdict. Summary:
 17. **Geometry combinations** (51.0% of model) — ~~investigate before committing an ordering~~
     **settled**, and the answer is far smaller than the risk implied. They are not a Join/Cut graph:
     `Document.CombineElements(CombinableElementArray)` creates one and `GeomCombination.AllMembers`
-    reads it back, so the capture is **a list of UniqueIds and nothing else**. The one constraint is
+    reads it back, so the capture is **a list of UniqueIds**, in `ElementSnapshot.Members`. Since G4 of
+    [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md) it is captured, with the resulting shape, which Revit gives to
+    the combination and not to its members. The one constraint is
     ordering — `FormCreationInvalidGeomCombination` says a combined form cannot be remade, so
     combination is the last step of any rebuild.
 18. **Openings** (5.2%), **symbolic curves** (32.5%), **flip controls** (12.9%) — all reproducible,
@@ -436,8 +443,7 @@ parameters and, in the other direction, to size tables (the library's parametric
 over-represent them).
 
 **Frequency is not difficulty.** Reference planes are in 99% of families and are easy; geometry
-combinations are in 51% of model families and nobody has yet established what reproducing one
-requires. The phase order weighs both, but only the frequency half is measured.
+combinations are in 51% of model families and need only a list of their members to reproduce. The phase order weighs both, but only the frequency half is measured.
 
 **Element counts include template boilerplate.** `GraphicsStyle` alone accounts for 4,661,290
 elements across the library. The author-intent inclusion policy is what keeps the capture from

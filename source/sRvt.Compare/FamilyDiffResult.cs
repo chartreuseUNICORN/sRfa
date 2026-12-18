@@ -194,7 +194,8 @@ namespace sRvt.Compare {
     /// reference and current snapshots. <see cref="Kind"/> is Added/Removed for one-sided elements
     /// and Unchanged for matched ones — a matched element's changes live in <see cref="Report"/>,
     /// whose rows are the element's parameters with cells keyed "Value" (and "Association" where a
-    /// parameter association exists on either side).
+    /// parameter association exists on either side). Geometry adds the rows "Geometry Shape" and
+    /// "Geometry Placement".
     /// </summary>
     public class ElementDiffEntry {
         public string? Category { get; set; }
@@ -202,6 +203,12 @@ namespace sRvt.Compare {
         public string? UniqueId { get; set; }
         /// <summary>Added | Removed | Unchanged (matched — see <see cref="Report"/> for cell changes).</summary>
         public RowChangeKind Kind { get; set; }
+        /// <summary>
+        /// What happened to the geometry of a matched element, by the rules for a project capture's
+        /// nodes (<see cref="GeometryChanges"/>). Null unless both sides have geometry for it: the rows
+        /// of <see cref="Report"/> tell gained and lost from not recorded.
+        /// </summary>
+        public GeometryChange? Geometry { get; set; }
         public FamilyDiffResult Report { get; set; } = new FamilyDiffResult();
         /// <summary>True when this element differs at all: one-sided, or any changed report cell.</summary>
         public bool HasChanges => Kind != RowChangeKind.Unchanged || (Report != null && Report.HasChanges);

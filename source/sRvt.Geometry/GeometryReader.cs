@@ -478,7 +478,9 @@ public sealed class GeometryReader
     {
         try
         {
-            return ReadBoundary(solid, problems);
+            var brep = ReadBoundary(solid, problems);
+            brep.IsVoid = brep.Kind == BRepKinds.Solid && solid.Volume < 0 ? true : null;
+            return brep;
         }
         catch (Exception exception)
         {
@@ -487,6 +489,7 @@ public sealed class GeometryReader
             return new BRepDef
             {
                 Kind = BRepKinds.Solid,
+                IsVoid = solid.Volume < 0 ? true : null,
                 Faces = Boundary.Faces(solid)
                     .Select(f => new FaceDef { OrientationMatchesSurface = true, Mesh = Triangles(f) })
                     .ToList()

@@ -4,6 +4,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Geometry;
+using sRvt.Reflection;
 
 namespace sRvt.Capture;
 
@@ -17,8 +19,8 @@ namespace sRvt.Capture;
 /// definitions, family types with their values, connectors, reference planes, nested family
 /// definitions and instances, shared parameters, model/detail/symbolic curves, author-created
 /// subcategories, dimensions and alignments, family settings, size lookup tables, geometry forms,
-/// filled regions and text notes — each with its parameter associations where one applies. It does
-/// not capture materials or images.
+/// geometry combinations, filled regions and text notes — each with its parameter associations where one applies, and with
+/// its geometry where it has any. It does not capture materials or images.
 /// </para>
 /// <para>
 /// The phase 1 additions were chosen by measurement rather than by guess: a census of all 3,232
@@ -84,10 +86,10 @@ public static class FamilyDocumentReader
             SchemaVersion = SchemaVersions.Current,
             FamilyName = SafeFamilyName(doc),
             SourcePath = string.IsNullOrEmpty(doc.PathName) ? doc.Title : doc.PathName,
-            RevitVersion = doc.Application.VersionNumber,
+            RevitVersion = Held.Call(doc.Application, a => a.VersionNumber),
             // OwnerFamily / FamilyCategory null-returns are undocumented; null means "unknown",
             // which the model defines as distinct from "absent".
-            Category = doc.OwnerFamily?.FamilyCategory?.Name,
+            Category = doc.OwnerFamily.Then(f => f.FamilyCategory).Then(c => c.Name),
             CapturedUtc = DateTime.UtcNow,
         };
 
@@ -108,6 +110,7 @@ public static class FamilyDocumentReader
 
         ReadFamilySettings(doc, manager, reference);
         ReadForms(doc, manager, reference);
+        ReadCombinations(doc, manager, reference);
         ReadFilledRegions(doc, manager, reference);
         ReadTextNotes(doc, manager, reference);
         ReadDimensions(doc, reference);
@@ -119,9 +122,37 @@ public static class FamilyDocumentReader
         // ReadConnectors uses it - names are not unique and may be empty.
         reference.Elements.Sort(CompareElements);
 
+        ReadGeometry(doc, reference);
         RecordCoverage(reference);
+        RecordGeometryCoverage(manager, reference);
+
+        // For every call made on them by the readers above. See Held.
+        GC.KeepAlive(manager);
+        GC.KeepAlive(doc);
         return reference;
     }
+
+    private const string CombinationCategory = "Geometry Combination";
+
+    /// <summary>Every element of one class, ordered by UniqueId for the reason given on <see cref="ReadConnectors"/>.</summary>
+    private static List<T> Collect<T>(Document doc) where T : Element
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector
+            .OfClass(typeof(T))
+            .ToElements()
+            .Cast<T>()
+            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// <c>?.</c> for a Revit object that nothing else holds: <see cref="Held.Call"/>, or null for a null target.
+    /// </summary>
+    private static TResult? Then<T, TResult>(this T? target, Func<T, TResult?> call)
+        where T : class
+        where TResult : class =>
+        target is null ? null : Held.Call(target, call);
 
     private static int CompareElements(ElementSnapshot a, ElementSnapshot b)
     {
@@ -172,6 +203,7 @@ public static class FamilyDocumentReader
                     IsReporting = GetIsReporting(parameter),
                     Order = order,
                 }));
+                GC.KeepAlive(definition);
             }
             catch (Exception ex)
             {
@@ -206,8 +238,7 @@ public static class FamilyDocumentReader
     private static void ReadTypes(
         FamilyManager manager, List<MappedParameter> parameters, FamilyReference reference)
     {
-        foreach (FamilyType type in manager.Types
-                     .Cast<FamilyType>()
+        foreach (FamilyType type in Held.Items<FamilyType>(manager.Types)
                      .OrderBy(t => t.Name, StringComparer.Ordinal))
         {
             try
@@ -292,12 +323,7 @@ public static class FamilyDocumentReader
         // Bound as ConnectorElement rather than Element. The collector already guarantees the type;
         // binding it loosely was the whole reason Domain and the electrical System Classification
         // were unreachable, since every read then went through the parameter API.
-        List<ConnectorElement> connectors = new FilteredElementCollector(doc)
-            .OfClass(typeof(ConnectorElement))
-            .ToElements()
-            .Cast<ConnectorElement>()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<ConnectorElement> connectors = Collect<ConnectorElement>(doc);
 
         int index = 0;
         foreach (ConnectorElement connector in connectors)
@@ -461,14 +487,15 @@ public static class FamilyDocumentReader
             // The key is Revit's own definition name, never a display string assumed here. If a
             // built-in in the list above turns out to be named something other than expected, the
             // capture records the truth rather than a guess.
-            string? name = parameter.Definition?.Name;
+            string? name = parameter.Definition.Then(d => d.Name);
             if (string.IsNullOrEmpty(name)) return;
             if (!overwrite && snapshot.Values.ContainsKey(name!)) return;
 
             snapshot.Values[name!] = ReadElementValue(parameter);
 
-            FamilyParameter? associated = manager.GetAssociatedFamilyParameter(parameter);
-            string? associatedName = associated?.Definition?.Name;
+            string? associatedName = manager.GetAssociatedFamilyParameter(parameter)
+                .Then(p => p.Definition).Then(d => d.Name);
+            GC.KeepAlive(parameter);
             if (!string.IsNullOrEmpty(associatedName))
                 snapshot.Associations[name!] = associatedName!;
         }
@@ -500,11 +527,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadReferencePlanes(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> planes = new FilteredElementCollector(doc)
-            .OfClass(typeof(ReferencePlane))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<ReferencePlane> planes = Collect<ReferencePlane>(doc);
 
         int index = 0;
         foreach (Element element in planes)
@@ -556,10 +579,10 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadNestedFamilies(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        ElementId? ownerId = SafeRead(() => doc.OwnerFamily?.Id);
+        ElementId? ownerId = SafeRead(() => doc.OwnerFamily.Then(f => f.Id));
 
         var definitions = new List<NestedFamilyRef>();
-        foreach (Element element in new FilteredElementCollector(doc).OfClass(typeof(Family)).ToElements())
+        foreach (Element element in Collect<Family>(doc))
         {
             try
             {
@@ -571,7 +594,7 @@ public static class FamilyDocumentReader
                 definitions.Add(new NestedFamilyRef
                 {
                     Name = SafeRead(() => family.Name),
-                    Category = SafeRead(() => family.FamilyCategory?.Name),
+                    Category = SafeRead(() => family.FamilyCategory.Then(c => c.Name)),
                 });
             }
             catch (Exception ex)
@@ -589,19 +612,15 @@ public static class FamilyDocumentReader
         });
         reference.NestedFamilies.AddRange(definitions);
 
-        List<Element> instances = new FilteredElementCollector(doc)
-            .OfClass(typeof(FamilyInstance))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<FamilyInstance> instances = Collect<FamilyInstance>(doc);
 
         foreach (Element element in instances)
         {
             try
             {
                 var instance = (FamilyInstance)element;
-                string? familyName = SafeRead(() => instance.Symbol?.Family?.Name);
-                string? typeName = SafeRead(() => instance.Symbol?.Name);
+                string? familyName = SafeRead(() => instance.Symbol.Then(s => s.Family).Then(f => f.Name));
+                string? typeName = SafeRead(() => instance.Symbol.Then(s => s.Name));
 
                 var snapshot = new ElementSnapshot
                 {
@@ -656,11 +675,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadCurves(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> curves = new FilteredElementCollector(doc)
-            .OfClass(typeof(CurveElement))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<CurveElement> curves = Collect<CurveElement>(doc);
 
         foreach (Element element in curves)
         {
@@ -686,7 +701,7 @@ public static class FamilyDocumentReader
                     ElementId = SafeRead(() => ElementIdToString(element.Id)),
                 };
 
-                AddString(snapshot, "Line Style", SafeRead(() => curveElement.LineStyle?.Name));
+                AddString(snapshot, "Line Style", SafeRead(() => curveElement.LineStyle.Then(s => s.Name)));
                 ReadCurveGeometry(curveElement, snapshot, reference);
 
                 ReadElementParameters(element, manager, snapshot, reference);
@@ -736,20 +751,24 @@ public static class FamilyDocumentReader
         }
         else if (curve is not Line)
         {
-            // Ellipses and splines: 25 families of 3,232. Captured as far as the common surface
-            // allows, and named so the shortfall is visible rather than inferred from a silence.
+            // Ellipses and splines: 25 families of 3,232. These values go as far as the common surface
+            // allows, and the curve is named so the shortfall is visible rather than inferred from a
+            // silence. ReadGeometry records the curve itself when Revit shows it.
             reference.Warnings.Add(
-                $"Curve '{snapshot.UniqueId}' is a {curve.GetType().Name}; its control points were "
-                + "not captured, so it cannot be rebuilt from this record.");
+                $"Curve '{snapshot.UniqueId}' is a {curve.GetType().Name}; its values do not "
+                + "describe it fully, so it can be rebuilt only from its geometry, if it has any here.");
         }
 
-        Plane? plane = SafeRead(() => curveElement.SketchPlane?.GetPlane());
+        GC.KeepAlive(curve);
+
+        Plane? plane = SafeRead(() => curveElement.SketchPlane.Then(s => s.GetPlane()));
         if (plane is null) return;
 
         // NewModelCurve and NewSymbolicCurve both take a SketchPlane, so a curve without its plane
         // is not placeable no matter how exactly its geometry was recorded.
         AddPoint(snapshot, "Plane Origin", SafeRead(() => plane.Origin));
         AddPoint(snapshot, "Plane Normal", SafeRead(() => plane.Normal));
+        GC.KeepAlive(plane);
     }
 
     /// <summary>
@@ -765,14 +784,14 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadSubcategories(Document doc, FamilyReference reference)
     {
-        Category? parent = SafeRead(() => doc.OwnerFamily?.FamilyCategory);
+        Category? parent = SafeRead(() => doc.OwnerFamily.Then(f => f.FamilyCategory));
         if (parent is null) return;
 
-        var children = new List<Category>();
+        List<Category> children;
         try
         {
-            foreach (Category child in parent.SubCategories)
-                children.Add(child);
+            children = Held.Items<Category>(parent.SubCategories);
+            GC.KeepAlive(parent);
         }
         catch (Exception ex)
         {
@@ -804,7 +823,7 @@ public static class FamilyDocumentReader
                     SafeLineWeight(child, GraphicsStyleType.Projection));
                 AddDouble(snapshot, "Line Weight Cut",
                     SafeLineWeight(child, GraphicsStyleType.Cut));
-                AddString(snapshot, "Material", SafeRead(() => child.Material?.Name));
+                AddString(snapshot, "Material", SafeRead(() => child.Material.Then(m => m.Name)));
                 AddString(snapshot, "Line Pattern Projection", SafeRead(() =>
                     ElementIdToLong(child.GetLinePatternId(GraphicsStyleType.Projection))
                         .ToString(CultureInfo.InvariantCulture)));
@@ -864,13 +883,12 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Geometry forms — identity, subcategory and visibility only.
+    /// Geometry forms — identity, subcategory and visibility. <see cref="ReadGeometry"/> adds the shape.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>This is not a geometry capture.</b> A form's solid is deliberately not read here; that is
-    /// phase 4's job. A form listed here therefore cannot be rebuilt from this record — only
-    /// recognised, restyled and re-hidden if the solid itself is rebuilt some other way.
+    /// <b>What makes the form parametric is not captured</b>: its sketch, path, axis and offsets. The
+    /// resulting solid can be rebuilt from this record, the extrusion or sweep that made it cannot.
     /// </para>
     /// <para>
     /// <b>"Form Visible" and "Form Subcategory" are prefixed, not written as "Visible" and
@@ -888,11 +906,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadForms(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> forms = new FilteredElementCollector(doc)
-            .OfClass(typeof(GenericForm))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<GenericForm> forms = Collect<GenericForm>(doc);
 
         foreach (Element element in forms)
         {
@@ -915,7 +929,7 @@ public static class FamilyDocumentReader
                 AddString(snapshot, "Form Type", element.GetType().Name);
                 AddString(snapshot, "Is Solid", BoolString(SafeBool(() => form.IsSolid)));
                 AddString(snapshot, "Form Visible", BoolString(SafeBool(() => form.Visible)));
-                AddString(snapshot, "Form Subcategory", SafeRead(() => form.Subcategory?.Name));
+                AddString(snapshot, "Form Subcategory", SafeRead(() => form.Subcategory.Then(c => c.Name)));
 
                 try
                 {
@@ -927,6 +941,7 @@ public static class FamilyDocumentReader
                     AddString(snapshot, "Shown In Top Bottom", BoolString(visibility.IsShownInTopBottom));
                     AddString(snapshot, "Shown In Front Back", BoolString(visibility.IsShownInFrontBack));
                     AddString(snapshot, "Shown In Left Right", BoolString(visibility.IsShownInLeftRight));
+                    GC.KeepAlive(visibility);
                 }
                 catch (Exception ex)
                 {
@@ -945,21 +960,61 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Filled regions, recorded by identity, type and boundary counts.
+    /// Geometry combinations: forms that are joined, or cut by a void. <see cref="ReadGeometry"/> adds the
+    /// resulting shape.
     /// </summary>
     /// <remarks>
-    /// Their boundary curves are not captured, so a region listed here cannot be rebuilt from this
-    /// record — the same shortfall <see cref="ReadCurveGeometry"/> records for ellipses and
-    /// splines, and recorded the same way: a warning naming the element, so the gap is visible
-    /// rather than inferred from a silence.
+    /// Found live on Revit 2024: a member returns no geometry unless hidden objects are asked for, and then
+    /// its shape from before it was joined or cut. Only the combination has the result.
     /// </remarks>
+    private static void ReadCombinations(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        foreach (GeomCombination combination in Collect<GeomCombination>(doc))
+        {
+            try
+            {
+                var snapshot = new ElementSnapshot
+                {
+                    Category = CombinationCategory,
+                    Name = SafeRead(() => combination.Name) is { Length: > 0 } named
+                        ? named
+                        : combination.GetType().Name,
+                    UniqueId = combination.UniqueId,
+                    ElementId = SafeRead(() => ElementIdToString(combination.Id)),
+                };
+
+                try
+                {
+                    // Sorted, because Revit does not document the order.
+                    snapshot.Members = Held.Items<Element>(combination.AllMembers)
+                        .Select(member => member.UniqueId)
+                        .OrderBy(id => id, StringComparer.Ordinal)
+                        .ToList();
+                }
+                catch (Exception ex)
+                {
+                    reference.Warnings.Add(
+                        $"Failed to read the members of geometry combination '{snapshot.UniqueId}': {ex.GetType().FullName}.");
+                }
+
+                ReadElementParameters(combination, manager, snapshot, reference);
+                reference.Elements.Add(snapshot);
+            }
+            catch (Exception ex)
+            {
+                reference.Warnings.Add($"Failed to read a geometry combination: {ex.GetType().FullName}.");
+            }
+            GC.KeepAlive(combination);
+        }
+    }
+
+    /// <summary>
+    /// Filled regions, recorded by identity, type and boundary counts. <see cref="ReadGeometry"/> adds
+    /// the filled face, whose edges are the boundary.
+    /// </summary>
     private static void ReadFilledRegions(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> regions = new FilteredElementCollector(doc)
-            .OfClass(typeof(FilledRegion))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<FilledRegion> regions = Collect<FilledRegion>(doc);
 
         foreach (Element element in regions)
         {
@@ -980,13 +1035,10 @@ public static class FamilyDocumentReader
                 IList<CurveLoop>? boundaries = SafeRead(() => region.GetBoundaries());
                 AddDouble(snapshot, "Loop Count", boundaries?.Count);
                 AddDouble(snapshot, "Curve Count", boundaries?.Sum(loop => loop.NumberOfCurves()));
+                GC.KeepAlive(boundaries);
 
                 ReadElementParameters(element, manager, snapshot, reference);
                 reference.Elements.Add(snapshot);
-
-                reference.Warnings.Add(
-                    $"Filled region '{snapshot.UniqueId}' boundary curves were not captured, so it "
-                    + "cannot be rebuilt from this record.");
             }
             catch (Exception ex)
             {
@@ -1001,11 +1053,7 @@ public static class FamilyDocumentReader
     /// </summary>
     private static void ReadTextNotes(Document doc, FamilyManager manager, FamilyReference reference)
     {
-        List<Element> notes = new FilteredElementCollector(doc)
-            .OfClass(typeof(TextNote))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<TextNote> notes = Collect<TextNote>(doc);
 
         foreach (Element element in notes)
         {
@@ -1041,7 +1089,7 @@ public static class FamilyDocumentReader
                 AddString(snapshot, "Vertical Alignment", SafeRead(() => note.VerticalAlignment.ToString()));
                 AddString(snapshot, "Keep Rotated Text Readable",
                     SafeRead(() => note.KeepRotatedTextReadable.ToString()));
-                AddString(snapshot, "Text Note Type", SafeRead(() => note.TextNoteType?.Name));
+                AddString(snapshot, "Text Note Type", SafeRead(() => note.TextNoteType.Then(t => t.Name)));
 
                 ReadElementParameters(element, manager, snapshot, reference);
                 reference.Elements.Add(snapshot);
@@ -1070,11 +1118,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadDimensions(Document doc, FamilyReference reference)
     {
-        List<Element> dimensions = new FilteredElementCollector(doc)
-            .OfClass(typeof(Dimension))
-            .ToElements()
-            .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
-            .ToList();
+        List<Dimension> dimensions = Collect<Dimension>(doc);
 
         foreach (Element element in dimensions)
         {
@@ -1100,8 +1144,8 @@ public static class FamilyDocumentReader
                     // single-segment carrying a value, 3 multi-segment). A confirmed rule, not a
                     // guess.
                     Kind = (segmentCount ?? 0) == 0 && value is null ? "Alignment" : "Dimension",
-                    StyleType = SafeRead(() => dimension.DimensionType?.StyleType.ToString()),
-                    Label = SafeRead(() => dimension.FamilyLabel?.Definition?.Name),
+                    StyleType = SafeRead(() => dimension.DimensionType.Then(t => t.StyleType.ToString())),
+                    Label = SafeRead(() => dimension.FamilyLabel.Then(p => p.Definition).Then(d => d.Name)),
                     IsLocked = SafeBool(() => dimension.IsLocked) ?? false,
                     // The model slot is bool?; the Revit property is plain bool, so null here means
                     // the read itself failed, not that the dimension has no equality state.
@@ -1143,7 +1187,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadDimensionEndpoints(Document doc, Dimension dimension, DimensionSnapshot snapshot)
     {
-        foreach (Reference dimensionReference in dimension.References)
+        foreach (Reference dimensionReference in Held.Items<Reference>(dimension.References))
         {
             Element? target = SafeRead(() => doc.GetElement(dimensionReference.ElementId));
 
@@ -1154,7 +1198,7 @@ public static class FamilyDocumentReader
                 ElementUniqueId = SafeRead(() => target?.UniqueId),
                 ElementId = SafeRead(() => ElementIdToString(target?.Id)),
                 ElementName = SafeRead(() => target?.Name),
-                ElementCategory = SafeRead(() => target?.Category?.Name),
+                ElementCategory = SafeRead(() => target?.Category.Then(c => c.Name)),
                 Anchor = target switch
                 {
                     null => "Unresolved",
@@ -1164,6 +1208,7 @@ public static class FamilyDocumentReader
                     _ => "Geometry",
                 },
             });
+            GC.KeepAlive(target);
         }
     }
 
@@ -1177,7 +1222,7 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void ReadSizeTables(Document doc, FamilyReference reference)
     {
-        ElementId? familyId = SafeRead(() => doc.OwnerFamily?.Id);
+        ElementId? familyId = SafeRead(() => doc.OwnerFamily.Then(f => f.Id));
         if (familyId is null) return;
 
         FamilySizeTableManager? manager;
@@ -1220,9 +1265,10 @@ public static class FamilyDocumentReader
                     snapshot.Columns.Add(new SizeTableColumnDef
                     {
                         Name = SafeRead(() => header.Name),
-                        SpecTypeId = SafeRead(() => header.GetSpecTypeId()?.TypeId),
-                        UnitTypeId = SafeRead(() => header.GetUnitTypeId()?.TypeId),
+                        SpecTypeId = SafeRead(() => header.GetSpecTypeId().Then(t => t.TypeId)),
+                        UnitTypeId = SafeRead(() => header.GetUnitTypeId().Then(t => t.TypeId)),
                     });
+                    GC.KeepAlive(header);
                 }
 
                 int rowCount = table.NumberOfRows;
@@ -1244,6 +1290,7 @@ public static class FamilyDocumentReader
                 }
 
                 tables.Add(snapshot);
+                GC.KeepAlive(table);
             }
             catch (Exception ex)
             {
@@ -1251,6 +1298,7 @@ public static class FamilyDocumentReader
             }
         }
 
+        GC.KeepAlive(manager);
         tables.Sort((a, b) => string.CompareOrdinal(a.Name ?? string.Empty, b.Name ?? string.Empty));
         reference.SizeTables.AddRange(tables);
     }
@@ -1341,6 +1389,7 @@ public static class FamilyDocumentReader
                     DataType = GetDataTypeId(definition),
                     ParameterGroup = GetGroupTypeId(definition),
                 });
+                GC.KeepAlive(definition);
             }
             catch (Exception ex)
             {
@@ -1410,6 +1459,74 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
+    /// The geometry of everything in <see cref="FamilyReference.Elements"/>, as in a project capture: one
+    /// procedure, whatever the element is. Nothing here asks for its class or its coverage category.
+    /// </summary>
+    /// <remarks>
+    /// Runs after the sort, so that the order of its warnings is the order of the elements.
+    /// </remarks>
+    private static void ReadGeometry(Document doc, FamilyReference reference)
+    {
+        reference.Geometry = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
+
+        // One reader for all of them: it tests each distinct shape once.
+        var reader = new GeometryReader();
+        var table = new GeometryTable("element", reference.Geometry, reference.Warnings);
+        foreach (ElementSnapshot snapshot in reference.Elements)
+        {
+            if (string.IsNullOrEmpty(snapshot.UniqueId))
+                continue;
+
+            table.Add(
+                () => snapshot.UniqueId!,
+                () =>
+                {
+                    // A subcategory is recorded as an element but is not one: its id finds nothing.
+                    if (doc.GetElement(snapshot.UniqueId) is not { } element)
+                        return new GeometryReading(null, new Dictionary<string, GeometryBlob>(), Array.Empty<string>());
+
+                    ElementGeometry read = reader.Read(element);
+                    GC.KeepAlive(element);
+                    return new GeometryReading(read.Node, read.Blobs, read.Problems);
+                },
+                _ => geometry => snapshot.Geometry = geometry);
+        }
+
+        reference.Warnings.Add(table.Summary(
+            $"{table.Elements} of the {reference.Elements.Count} elements of this capture have any"));
+    }
+
+    /// <summary>What a reader of the recorded geometry has to know to show it correctly.</summary>
+    private static void RecordGeometryCoverage(FamilyManager manager, FamilyReference reference)
+    {
+        string? type = SafeRead(() => manager.CurrentType.Then(t => t.Name));
+        reference.Warnings.Add(
+            "Capture coverage (sRfa.Capture): the geometry of every element in Elements IS read, at "
+            + "fine detail, without the objects Revit hides, and in the family's coordinates. An element "
+            + "without any gave none that way, or could not be read, and then a warning names it. "
+            + "It is that of one family type only, the one that was current"
+            + (string.IsNullOrEmpty(type) ? "" : $" ('{type}')")
+            + ". A form is recorded whether or not it is visible, and a void as a solid turned "
+            + "inside out, with a negative volume: see the form's Form Visible, Shown In and Is Solid values "
+            + "before showing it. A form that is joined or cut has none of its own: the Geometry Combination that "
+            + "lists it in members has the resulting shape. Face materials are "
+            + "UniqueIds of materials, which this capture does not list.");
+
+        var members = new HashSet<string>(
+            reference.Elements.SelectMany(e => e.Members ?? new List<string>()), StringComparer.Ordinal);
+        List<string> empty = reference.Elements
+            .Where(e => e.Category == CombinationCategory && e.Geometry is null && !members.Contains(e.UniqueId!))
+            .Select(e => e.UniqueId!)
+            .ToList();
+        if (empty.Count > 0)
+        {
+            reference.Warnings.Add(
+                $"Partial capture (sRfa.Capture): {empty.Count} geometry combinations have no geometry, so nothing "
+                + "here shows the shape of the forms they join or cut: " + string.Join(", ", empty) + ".");
+        }
+    }
+
+    /// <summary>
     /// State the reader's coverage — both halves of it — so no empty collection has to be guessed at.
     /// </summary>
     /// <remarks>
@@ -1421,7 +1538,7 @@ public static class FamilyDocumentReader
     /// The <b>covered</b> half is what lets each phase land without a schema bump. Until phase 1,
     /// every collection this reader left empty was declared unread, so "empty" always meant
     /// "unknown". Now that reference planes, nested families, shared parameters, dimensions,
-    /// family settings, size tables, forms, filled regions and text notes are read, empty means the
+    /// family settings, size tables, forms, combinations, filled regions and text notes are read, empty means the
     /// family has none — the opposite claim, from identical bytes. Saying so positively keeps that
     /// a <i>statement</i> rather than an inference, which is the same principle behind the
     /// relation-baseline gate removed in phase 2. A schema version would carry this more cheaply
@@ -1430,31 +1547,26 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void RecordCoverage(FamilyReference reference)
     {
-        // These name the assembly that produced the capture, which is now sRvt.Capture rather than
-        // sRvt.Addin. The golden at
-        // tests/sRvt.Model.Tests/TestData/Capture/ME_SingleDuctTerminalUnit_R24.family.json still
-        // carries the old text and is knowingly stale: it can only be regenerated by re-capturing
-        // from a live Revit session, and nothing headless runs this reader. The suite stays green
-        // because every assertion matches on a substring that excludes the assembly name
-        // ("ARE read", "Partial capture", "materials and images were not read"). Do not edit the
-        // golden to compensate — regenerate it.
+        // The golden at tests/sRvt.Model.Tests/TestData/Capture/ME_SingleDuctTerminalUnit_R24.family.json
+        // carries these texts. Nothing headless runs this reader, so a change here needs a new capture
+        // from a live Revit session. Do not edit the golden to compensate.
         reference.Warnings.Add(
             "Capture coverage (sRfa.Capture): parameters, types, connectors, reference planes, "
             + "nested family definitions and instances, shared parameters, model/detail/symbolic "
             + "curves, author-created subcategories, dimensions and alignments, family settings, "
-            + "size lookup tables, geometry forms, filled regions and text notes ARE read. An "
-            + "empty list for any of those means the family contains none.");
+            + "size lookup tables, geometry forms, geometry combinations, filled regions and text notes "
+            + "ARE read. An empty list for any of those means the family contains none.");
         reference.Warnings.Add(
             "Partial capture (sRfa.Capture): materials and images were not read, so Elements omits "
             + "them regardless of what the family contains.");
         reference.Warnings.Add(
-            "Partial capture (sRfa.Capture): geometry forms are recorded by identity, subcategory "
-            + "and visibility only. Their solid geometry is not captured, so a form listed here "
-            + "cannot be rebuilt from this record.");
+            "Partial capture (sRfa.Capture): geometry forms are recorded by identity, subcategory, "
+            + "visibility and resulting geometry. Their sketches, paths and offsets are not captured, so "
+            + "a form can be rebuilt from this record as a shape, but not as the same parametric form.");
         reference.Warnings.Add(
-            "Partial capture (sRfa.Capture): filled regions are recorded by identity, type and "
-            + "boundary counts only. Their boundary curves are not captured, so a region listed "
-            + "here cannot be rebuilt from this record.");
+            "Partial capture (sRfa.Capture): filled regions are recorded by identity, type, "
+            + "boundary counts and resulting geometry, whose edges are the boundary. Their sketches are "
+            + "not captured.");
         reference.Warnings.Add(
             "Capture coverage (sRfa.Capture): every element, dimension and dimension endpoint "
             + "records its Revit ElementId alongside its UniqueId. An ElementId is document-scoped "
@@ -1581,7 +1693,7 @@ public static class FamilyDocumentReader
     {
         try
         {
-            ElementId? id = doc.OwnerFamily?.FamilyCategory?.Id;
+            ElementId? id = doc.OwnerFamily.Then(f => f.FamilyCategory).Then(c => c.Id);
             if (id is null) return null;
 
             long raw = ElementIdToLong(id);
@@ -1630,15 +1742,13 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static string? GetDataTypeId(Definition definition)
     {
-        ForgeTypeId dataType = definition.GetDataType();
-        return dataType?.TypeId;
+        return definition.GetDataType().Then(t => t.TypeId);
     }
 
     private static string? GetGroupTypeId(Definition definition)
     {
 #if REVIT2024_OR_GREATER
-        ForgeTypeId group = definition.GetGroupTypeId();
-        return group?.TypeId;
+        return definition.GetGroupTypeId().Then(t => t.TypeId);
 #else
         // 2022/2023: GetGroupTypeId() is unavailable; the BuiltInParameterGroup enum name is the
         // stable identifier. Note this makes DataTypeId/GroupTypeId encodings differ by release -

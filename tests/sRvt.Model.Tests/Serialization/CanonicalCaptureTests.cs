@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using sRvt.Serialization;
@@ -18,9 +19,9 @@ namespace sRvt.Model.Tests.Serialization;
 /// </para>
 /// <para>
 /// The capture is still <b>partial</b> — see the warnings it carries and the provenance note in
-/// <c>TestData\README.md</c> — but after phase 1 it is partial in only one direction. Materials,
-/// images, geometry forms and dimensions remain unread; reference planes, nested families and
-/// shared parameters are now read, so <i>their</i> emptiness would be a fact about the family.
+/// <c>TestData\README.md</c>. Materials and images remain unread, and forms and filled regions lack their
+/// sketches; what is read in full is declared so, and <i>its</i> emptiness would be a fact about the
+/// family.
 /// <see cref="Capture_declares_its_coverage_in_both_directions"/> exists so which is which stays a
 /// stated fact rather than a detail someone has to remember.
 /// </para>
@@ -229,7 +230,7 @@ public class CanonicalCaptureTests
     /// </para>
     /// <para>
     /// What remains genuinely unread has shrunk to materials and images; forms and filled regions
-    /// are read but only partially - identity and a few properties, not their geometry - and each
+    /// are read but only partially - their resulting geometry, not the sketches it comes from - and each
     /// says exactly what it left out. So a reader that fills a collection must also say it filled
     /// it, and a reader that reads something incompletely must say what is missing.
     /// </para>
@@ -249,13 +250,17 @@ public class CanonicalCaptureTests
     /// difference where there is none. The count going 5-refusals-to-4 with the total held at 8 is
     /// the record of the move.
     /// </para>
+    /// <para>
+    /// Geometry added two, for 10: one line of counts, and one caveat on what was read, because
+    /// geometry is that of one family type and includes forms no view shows.
+    /// </para>
     /// </remarks>
     [Fact]
     public void Capture_declares_its_coverage_in_both_directions()
     {
         var captured = Read();
 
-        captured.Warnings.Should().HaveCount(8);
+        captured.Warnings.Should().HaveCount(10);
 
         // Three warnings now claim coverage rather than one, so none can be selected by being the
         // only "ARE read" any more. Each is picked by what it actually declares - which is stricter
@@ -263,7 +268,7 @@ public class CanonicalCaptureTests
         // here instead of quietly satisfying the count.
         captured.Warnings.Should()
             .ContainSingle(w => w.Contains("ARE read") && w.Contains("dimensions and alignments"))
-            .Which.Should().Contain("size lookup tables");
+            .Which.Should().Contain("size lookup tables").And.Contain("geometry combinations");
 
         captured.Warnings.Should()
             .ContainSingle(w => w.Contains("ARE read") && w.Contains("explicit built-in lookups"))
@@ -276,9 +281,15 @@ public class CanonicalCaptureTests
         captured.Warnings.Where(w => w.Contains("Partial capture")).Should().HaveCount(4);
         captured.Warnings.Should().Contain(w => w.Contains("materials and images were not read"));
         captured.Warnings.Should().Contain(
-            w => w.Contains("geometry forms are recorded by identity, subcategory"));
+            w => w.Contains("geometry forms are recorded by identity, subcategory, visibility and resulting geometry"));
         captured.Warnings.Should().Contain(
-            w => w.Contains("filled regions are recorded by identity, type and boundary counts"));
+            w => w.Contains("filled regions are recorded by identity, type, boundary counts and resulting geometry"));
+        captured.Warnings.Should()
+            .ContainSingle(w => w.Contains("the geometry of every element in Elements IS read"))
+            .Which.Should().Contain("('SingleDuctTerminalUnit')", "geometry is that of the type that was current")
+            .And.Contain("Is Solid").And.Contain("Form Visible")
+            .And.Contain("the Geometry Combination that lists it in members has the resulting shape");
+        captured.Warnings.Should().ContainSingle(w => w.StartsWith("geometry: 6 of the 48 elements"));
 
         // The refusal. It names parameters the reader could have guessed an enum member for and
         // deliberately did not, because a wrong guess returns null - and a null is indistinguishable
@@ -301,6 +312,27 @@ public class CanonicalCaptureTests
         captured.NestedFamilies.Should().NotBeEmpty();
         captured.SharedParameters.Should().NotBeEmpty();
         captured.Dimensions.Should().NotBeEmpty();
+    }
+
+    /// <summary>Real Revit solids, in the shape a project capture has: what a viewer needs is in the file.</summary>
+    [Fact]
+    public void Every_form_has_valid_geometry_that_builds_exactly()
+    {
+        var captured = Read();
+
+        DocumentCaptureValidator.ValidateGeometry(captured).Should().BeEmpty("every key and placement hash is recomputed");
+        captured.Geometry.Should().HaveCount(6);
+        var recorded = captured.Elements.Where(e => e.Geometry != null).ToList();
+        recorded.GroupBy(e => e.Category).ToDictionary(g => g.Key!, g => g.Count()).Should().BeEquivalentTo(
+            new Dictionary<string, int> { ["Form"] = 4, ["Nested Family"] = 2 });
+
+        foreach (var element in recorded)
+        {
+            var placed = element.Geometry!.Shapes.Should().ContainSingle().Subject;
+            var blob = captured.Geometry![placed.Shape!];
+            blob.Solids.Should().ContainSingle().Which.Fallback.Should().BeNull("the reader rebuilt it from its exact form");
+            blob.Summary!.Volume.Should().BePositive("none of them is a void");
+        }
     }
 
     /// <summary>
