@@ -78,8 +78,10 @@ lowest co-edge, and edges are numbered by first use. Faces can tie only if they 
 the order of a tie cannot matter. This replaces the weaker key that tied 190 times in spike 3.
 
 **Build order.** Revit approximates the area of a planar face with curved edges, and the result
-depends on the order faces are added to `BRepBuilder`. Where the canonical order misses the
-original's volume or area and the original's own order does not, `BuildOrder` keeps the original's.
+depends on the order faces are added to `BRepBuilder`. Where the canonical order does not
+build, or misses the original's volume or area, the original's own order is tried, and `BuildOrder`
+records it when used. That is not reported as a problem, because the recorded form then has the
+original's size. If neither order has it, the first one close enough is used and reported.
 It is not hashed, so two captures of one shape can store different build orders.
 
 ## Reading (`sRvt.Geometry`, Revit-facing, packable)

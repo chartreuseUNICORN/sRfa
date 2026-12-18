@@ -87,8 +87,8 @@ public class BRepDef
     /// The order to add <see cref="Faces"/> to <c>BRepBuilder</c> in, as their indices. Null for the
     /// stored order. The shape is the same in any order, but Revit approximates the area of a face
     /// with curved edges, and the result depends on the order (by up to 1e-3 relative). So this is
-    /// present only where the stored order does not give the original's volume and area and the
-    /// original's own order does. Not hashed.
+    /// present only where the stored order does not build, or does not give the original's volume and
+    /// area, and the original's own order was used instead. Not hashed.
     /// </summary>
     public List<int>? BuildOrder { get; set; }
 
