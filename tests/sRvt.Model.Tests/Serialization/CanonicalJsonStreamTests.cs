@@ -58,7 +58,8 @@ public class CanonicalJsonStreamTests
     {
         var json = CanonicalJson.ReadText(path);
 
-        switch (Path.GetFileName(Path.GetDirectoryName(path)))
+        // The folder directly under TestData, so that a fixture may sit in a subfolder of it.
+        switch (path.Split(Path.DirectorySeparatorChar)[1])
         {
             case "ForgeManifest":
                 AssertSameBytes(CanonicalJson.Deserialize<FamilyMetadata>(json));
