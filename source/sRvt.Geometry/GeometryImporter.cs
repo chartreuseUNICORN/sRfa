@@ -53,7 +53,7 @@ public static class GeometryImporter
 
         var rebuilder = new GeometryRebuilder();
         var objects = Rebuild(rebuilder, blob, placement, faceMaterials, result)
-            .SelectMany(o => o is PolyLine polyline ? Segments(rebuilder, polyline, result) : new[] { o })
+            .SelectMany(o => GeometryCatalog.Points(o) is { Joined: true } form ? Segments(rebuilder, form.Read(o), result) : new[] { o })
             .ToList();
         if (objects.Count == 0)
         {
@@ -144,16 +144,18 @@ public static class GeometryImporter
         {
             if (shape.Route != RebuildRoute.Exact)
                 result.Problems.Add((shape.Route == RebuildRoute.Mesh ? "A shape is only approximate: " : "A shape is missing: ") + shape.Reason);
+            if (shape.Unproven is not null)
+                result.Problems.Add("A shape could not be fully checked: " + shape.Unproven);
         }
 
         return result.Geometry.Objects;
     }
 
     /// <summary>A direct shape takes curves but not polylines.</summary>
-    private static IEnumerable<GeometryObject> Segments(GeometryRebuilder rebuilder, PolyLine polyline, ImportResult result)
+    private static IEnumerable<GeometryObject> Segments(GeometryRebuilder rebuilder, IList<XYZ> points, ImportResult result)
     {
-        var segments = rebuilder.Segments(polyline.GetCoordinates()).OfType<GeometryObject>().ToList();
-        var missing = polyline.NumberOfCoordinates - 1 - segments.Count;
+        var segments = rebuilder.Segments(points).OfType<GeometryObject>().ToList();
+        var missing = points.Count - 1 - segments.Count;
         if (missing > 0)
             result.Problems.Add($"{missing} segments of a polyline are too short to create.");
         return segments;

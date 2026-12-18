@@ -163,6 +163,57 @@ public class ObjectBinderTests
 
     // ---------------------------------------------------------------- reading them
 
+    /// <summary>Takes an argument that none of its members show.</summary>
+    public sealed class Hidden
+    {
+        private Hidden(Vec center, Vec hint) => (Center, Hint) = (center, () => hint);
+
+        public Vec Center { get; }
+        public Vec Other => new(7, 7);
+        internal Func<Vec> Hint { get; }
+
+        public static Hidden Create(Vec center, Vec hint) => new(center, hint);
+    }
+
+    /// <summary>Its factory has a default for a member.</summary>
+    public sealed class Shell
+    {
+        private Shell(double size, bool closed) => (Size, Closed) = (size, closed);
+
+        public double Size { get; }
+        public bool Closed { get; }
+
+        public static Shell Create(double size, bool isShut = true) => new(size, isShut);
+    }
+
+    public sealed class Holder(Shell shell)
+    {
+        public Shell Shell { get; } = shell;
+    }
+
+    /// <summary>Two factories that both pass within the tolerance, the better of which cannot make every object.</summary>
+    public sealed class Pair
+    {
+        private Pair(double a, double b) => (A, B) = (a, b);
+
+        public double A { get; }
+        public double B { get; }
+
+        public static Pair Exact(double a, double b) => a < 0 ? throw new ArgumentException("a") : new(a, b);
+
+        public static Pair Rough(double a, double b, int steps = 0) => new(a + 5e-8, b);
+    }
+
+    /// <summary>Changes what it is given.</summary>
+    public sealed class Shifted
+    {
+        private Shifted(double value) => Value = value;
+
+        public double Value { get; }
+
+        public static Shifted Create(double value) => new(double.IsInfinity(value) ? 5 : value + 0.001);
+    }
+
     private sealed class PathDescriptor(Path path) : Descriptor, IDescriptorConfigurator
     {
         public void Configure(IMemberConfigurator configuration) =>
@@ -395,5 +446,58 @@ public class ObjectBinderTests
         tally.Value.Created.Should().ContainSingle().Which.Value.Should().Be(2);
         tally.Value.Failed.Should().Be(1);
         tally.Value.FirstProblem.Should().Contain("'radius'");
+    }
+
+    // ---------------------------------------------------------------- what reading back does not prove
+
+    [Fact]
+    public void An_argument_chosen_by_its_type_alone_is_reported()
+    {
+        var result = Binder().Create(Record(Hidden.Create(new Vec(1, 2), new Vec(3, 4))));
+
+        ((Hidden)result.Value!).Hint().X.Should().Be(7, "nothing in the record says 3");
+        result.Unproven.Should().Contain("'hint'").And.Contain("by its type alone");
+        result.Incomplete.Should().BeFalse();
+        Binder().Create(Record(new Vec(1, 2))).Unproven.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_member_the_record_lacks_is_reported_at_any_depth()
+    {
+        var binder = Binder();
+        var record = Record(Shell.Create(1, false));
+        record.Members!.Remove("Closed").Should().BeTrue();
+        var result = binder.Create(record);
+
+        result.Value.Should().BeOfType<Shell>();
+        result.Incomplete.Should().BeTrue();
+        result.Unproven.Should().Contain("lacks: Closed");
+        binder.Tallies[record.TypeName!].Unproven.Should().Be(1);
+
+        var holder = Record(new Holder(Shell.Create(1)));
+        binder.Create(holder).Incomplete.Should().BeFalse();
+        holder.Members!["Shell"].Members!.Remove("Closed");
+        binder.Create(holder).Incomplete.Should().BeTrue();
+    }
+
+    [Fact]
+    public void What_is_created_does_not_depend_on_earlier_objects()
+    {
+        var binder = Binder();
+        binder.Create(Record(Pair.Rough(-1, 2))).Factory.Should().StartWith("Pair.Rough(");
+
+        ((Pair)binder.Create(Record(Pair.Exact(1, 2))).Value!).A.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(1e5)]
+    public void The_tolerance_does_not_grow_with_the_number(double value)
+    {
+        var record = Record(Shifted.Create(0));
+        record.Members!["Value"] = ValueNode.FromDouble(value);
+
+        Binder().Create(record).Value.Should().BeNull();
     }
 }

@@ -1,14 +1,22 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Autodesk.Revit.DB;
 using sRvt.Reflection.Binding;
 
 namespace sRvt.Geometry;
 
 /// <summary>
 /// What reflection cannot find out about Revit's geometry types, as data. This is the only file of
-/// the library that names a concrete curve or surface type. A missing entry costs an exact rebuild
-/// (the shape falls back to a mesh); a wrong one is caught when the object is read back.
+/// the library that names a concrete curve, surface, point or polyline type. The other files name
+/// only the general kinds (instance, solid, mesh, face, edge, curve, surface), and the rebuilder
+/// <see cref="NurbsSurfaceData"/>: not a kind of surface but the arguments of the one
+/// <c>BRepBuilder</c> call that takes any surface's NURBS form.
 /// </summary>
+/// <remarks>
+/// A missing entry costs an exact rebuild (the shape falls back to a mesh). A wrong one is caught when
+/// the object is read back, as far as its members show it; see <see cref="BindingCatalog"/>.
+/// </remarks>
 internal static class GeometryCatalog
 {
     private const string Db = "Autodesk.Revit.DB.";
@@ -26,6 +34,19 @@ internal static class GeometryCatalog
 
     /// <summary>What joins two points, created from its recorded end points alone.</summary>
     public const string SegmentType = Db + "Line";
+
+    /// <summary>
+    /// The geometry objects that are nothing but points, for which Revit has no common base: how to
+    /// get at the points and how to move one.
+    /// </summary>
+    private static readonly PointForm[] PointForms =
+    {
+        PointForm.Of<Autodesk.Revit.DB.Point>(p => new[] { p.Coord }, (p, t) => Autodesk.Revit.DB.Point.Create(t.OfPoint(p.Coord)), joined: false),
+        PointForm.Of<PolyLine>(p => p.GetCoordinates(), (p, t) => p.GetTransformed(t), joined: true)
+    };
+
+    /// <summary>Null for an object that is more than points.</summary>
+    public static PointForm? Points(GeometryObject item) => PointForms.FirstOrDefault(f => f.Type.IsInstanceOfType(item));
 
     /// <summary>
     /// Members that are not read: what says where an object came from rather than what it is, and
@@ -157,4 +178,28 @@ internal static class GeometryCatalog
 
     private static ValueNode Point(double x, double y, double z) => ValueNode.FromObject(Db + "XYZ",
         new Dictionary<string, ValueNode>(StringComparer.Ordinal) { ["X"] = Number(x), ["Y"] = Number(y), ["Z"] = Number(z) });
+}
+
+/// <summary>See <see cref="GeometryCatalog.Points"/>.</summary>
+internal sealed class PointForm
+{
+    private PointForm(Type type, Func<GeometryObject, IList<XYZ>> read, Func<GeometryObject, Transform, GeometryObject> place, bool joined)
+    {
+        Type = type;
+        Read = read;
+        Place = place;
+        Joined = joined;
+    }
+
+    public Type Type { get; }
+
+    public Func<GeometryObject, IList<XYZ>> Read { get; }
+
+    public Func<GeometryObject, Transform, GeometryObject> Place { get; }
+
+    /// <summary>Straight segments join the points.</summary>
+    public bool Joined { get; }
+
+    public static PointForm Of<T>(Func<T, IList<XYZ>> read, Func<T, Transform, GeometryObject> place, bool joined) where T : GeometryObject =>
+        new(typeof(T), o => read((T)o), (o, t) => place((T)o, t), joined);
 }

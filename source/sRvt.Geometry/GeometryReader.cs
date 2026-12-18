@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Serialization;
 
 namespace sRvt.Geometry;
 
@@ -70,6 +71,15 @@ public sealed class GeometryReader
     private readonly GeometryRebuilder _tester = new();
     private readonly Dictionary<string, (GeometryBlob Blob, List<string> Problems, List<SolidTest> Tests)> _tested = new(StringComparer.Ordinal);
 
+    /// <summary>The records of <see cref="_tested"/> before their tests, kept only for <see cref="Reused"/>.</summary>
+    private readonly Dictionary<string, string> _texts = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// For <see cref="GeometryRoundTrip"/>: when set, receives how a shape differs from the equal one
+    /// whose record is used for it. That noise is not in the result, so nothing else shows it.
+    /// </summary>
+    internal List<string>? Reused { get; set; }
+
     /// <param name="options">Null for the defaults: fine detail, visible objects, tested.</param>
     public GeometryReader(GeometryReadOptions? options = null)
     {
@@ -87,6 +97,7 @@ public sealed class GeometryReader
         if (element is null) throw new ArgumentNullException(nameof(element));
 
         var result = new ElementGeometry();
+        var alive = new List<GeometryObject>();
         try
         {
             using var options = new Options
@@ -101,7 +112,7 @@ public sealed class GeometryReader
 
             var document = element.Document;
             var shapes = new List<PlacedShape>();
-            foreach (var part in Parts(root, result.Problems))
+            foreach (var part in Parts(root, document, result.Problems, alive))
             {
                 var placement = part.Transform;
                 var container = part.Container;
@@ -110,10 +121,10 @@ public sealed class GeometryReader
                     var corner = Box(Own(root))?.Min ?? XYZ.Zero;
                     placement = Transform.CreateTranslation(corner);
                     container = root.GetTransformed(Transform.CreateTranslation(-corner));
+                    alive.Add(container);
                 }
 
-                var read = ReadObjects(Own(container), id => document.GetElement(id)?.UniqueId, result.Problems);
-                GC.KeepAlive(container);
+                var read = ReadObjects(Own(container), part.Ours ? id => document.GetElement(id)?.UniqueId : LeaveOut, result.Problems);
                 if (read is null)
                     continue;
 
@@ -136,7 +147,19 @@ public sealed class GeometryReader
             result.Problems.Add("The geometry could not be read: " + Describe(exception));
         }
 
+        GC.KeepAlive(alive);
+
         return result;
+
+        // A material ref names an element of the document that is read. An id of another document would
+        // name whichever element has that id here, and the other document's ref would name nothing.
+        string? LeaveOut(ElementId id)
+        {
+            const string problem = "The materials of geometry that is not known to belong to this document are left out.";
+            if (!result.Problems.Contains(problem))
+                result.Problems.Add(problem);
+            return null;
+        }
     }
 
     /// <summary>All of it as one shape, nested instances flattened with their transforms, in the element's coordinates.</summary>
@@ -148,39 +171,75 @@ public sealed class GeometryReader
         if (geometry is null) throw new ArgumentNullException(nameof(geometry));
         if (problems is null) throw new ArgumentNullException(nameof(problems));
 
-        var placed = Parts(geometry, problems)
+        var alive = new List<GeometryObject>();
+        var placed = Parts(geometry, null, problems, alive)
             .Select(p => p.Transform.IsIdentity ? p.Container : p.Container.GetTransformed(p.Transform))
             .ToList();
         var blob = ReadObjects(placed.SelectMany(Own).ToList(), null, problems)?.Blob;
         GC.KeepAlive(placed);
+        GC.KeepAlive(alive);
         return blob ?? new GeometryBlob { Summary = new GeometrySummary() };
     }
 
     /// <summary>Everything that holds geometry of its own, with its transform to the root's coordinates.</summary>
-    private static List<(GeometryElement Container, Transform Transform)> Parts(GeometryElement root, ICollection<string> problems)
+    /// <param name="root">Where to start.</param>
+    /// <param name="document">What the root belongs to, for <c>Ours</c>: whether the ids in a part belong to it too. Null when that does not matter.</param>
+    /// <param name="problems">Receives instances that could not be read.</param>
+    /// <param name="alive">
+    /// Receives every container and instance on the way, also those without objects of their own. What
+    /// Revit hands out may depend on what it came from, so the caller keeps them until it is done.
+    /// </param>
+    private static List<(GeometryElement Container, Transform Transform, bool Ours)> Parts(
+        GeometryElement root, Document? document, ICollection<string> problems, List<GeometryObject> alive)
     {
-        var parts = new List<(GeometryElement, Transform)>();
-        Visit(root, Transform.Identity);
+        var parts = new List<(GeometryElement, Transform, bool)>();
+        Visit(root, Transform.Identity, document is not null);
         return parts;
 
-        void Visit(GeometryElement container, Transform transform)
+        void Visit(GeometryElement container, Transform transform, bool ours)
         {
+            alive.Add(container);
             if (Own(container).Count > 0)
-                parts.Add((container, transform));
+                parts.Add((container, transform, ours));
 
             foreach (var instance in container.OfType<GeometryInstance>())
             {
+                alive.Add(instance);
                 try
                 {
                     // Includes the instance's own context, such as its material.
                     if (instance.GetSymbolGeometry() is { } symbol)
-                        Visit(symbol, transform.Multiply(instance.Transform));
+                        Visit(symbol, transform.Multiply(instance.Transform), ours && IsFrom(instance, document!));
                 }
                 catch (Exception exception)
                 {
                     problems.Add("A geometry instance could not be read and is missing: " + Describe(exception));
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Whether what an instance shows belongs to a document. Not when its symbol stands for an
+    /// external file: the symbol itself is then in the document, but its geometry may not be.
+    /// </summary>
+    private static bool IsFrom(GeometryInstance instance, Document document)
+    {
+        try
+        {
+#if REVIT2023_OR_GREATER
+            var owner = instance.GetDocument();
+            var symbol = owner?.GetElement(instance.GetSymbolGeometryId().SymbolId);
+#else
+            var symbol = instance.Symbol;
+            var owner = symbol?.Document;
+#endif
+            return owner is not null && owner.Equals(document) && symbol is not null &&
+                   !symbol.IsExternalFileReference() && !symbol.RefersToExternalResourceReferences();
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
@@ -237,12 +296,23 @@ public sealed class GeometryReader
             : all.TrueForAll(m => m == all[0]) ? all.GetRange(0, 1)
             : all;
 
+        // The key covers all of a record but its triangles, to 1e-9. So an earlier test stands for this
+        // shape only where the record alone was shown to give the shape. Otherwise this one is tested
+        // itself, and gets its own triangles.
         var key = GeometryHasher.Shape(blob);
-        if (!_tested.TryGetValue(key, out var tested))
+        var text = Reused is null ? null : CanonicalJson.Serialize(blob);
+        if (_tested.TryGetValue(key, out var tested) && tested.Blob.Solids.TrueForAll(s => s.Fallback is null) && tested.Tests.TrueForAll(t => t.Unproven is null))
         {
+            if (text is not null && text != _texts[key])
+                Reused!.Add(ReadDifference.Lines(_texts[key], text));
+        }
+        else
+        {
+            if (text is not null)
+                _texts[key] = text;
             var found = new List<string>();
             var tests = blob.Solids.Select((s, i) => Test(s, solids[order.Solids[i]], order.Faces[i], found)).ToList();
-            _tested.Add(key, tested = (blob, found, tests));
+            _tested[key] = tested = (blob, found, tests);
         }
 
         foreach (var problem in tested.Problems)
@@ -253,9 +323,9 @@ public sealed class GeometryReader
     }
 
     /// <summary>
-    /// Finds out how a record rebuilds. Adds the solid's own face order where that gives the
-    /// original's size and the canonical order does not, and triangles where the exact form does not
-    /// build or is not where the original is.
+    /// Finds out how a record rebuilds. Adds the solid's own face order where <see cref="RebuildChoice"/>
+    /// prefers it to the canonical one, and triangles where the exact form builds in neither or is not
+    /// where the original is.
     /// </summary>
     /// <param name="recorded">In canonical order.</param>
     /// <param name="solid">What it was read from.</param>
@@ -264,39 +334,40 @@ public sealed class GeometryReader
     private SolidTest Test(BRepDef recorded, Solid solid, IReadOnlyList<int> faces, List<string> problems)
     {
         var test = new SolidTest(solid.Volume, solid.SurfaceArea);
-        string? failure = null;
         if (recorded.Faces.Exists(f => f.Surface is null))
         {
-            failure = "a face has no exact form.";
-        }
-        else if (_options.TestRebuild && Rebuild(out failure) is { } rebuilt && !test.Check(rebuilt, recorded.Kind, _options.RebuildTolerance).SameSize)
-        {
-            recorded.BuildOrder = Enumerable.Range(0, faces.Count).OrderBy(i => faces[i]).ToList();
-            if (Rebuild(out _) is not { } reordered || !test.Check(reordered, recorded.Kind, _options.RebuildTolerance).SameSize)
-            {
-                recorded.BuildOrder = null;
-                test.SizeDiffers = true;
-                var distance = SolidDistance.Between(solid, rebuilt);
-                problems.Add(test.Check(rebuilt, recorded.Kind, _options.RebuildTolerance).Describe(distance));
-                if (!RebuildCheck.IsClose(distance))
-                    AddTriangles();
-            }
+            problems.Add("A solid does not rebuild exactly: a face has no exact form.");
+            AddTriangles();
+            return test;
         }
 
-        if (failure is not null)
-        {
-            problems.Add("A solid does not rebuild exactly: " + failure);
+        if (!_options.TestRebuild)
+            return test;
+
+        var orders = new List<List<int>?> { null };
+        var own = Enumerable.Range(0, faces.Count).OrderBy(i => faces[i]).ToList();
+        if (own.Where((face, i) => face != i).Any())
+            orders.Add(own);
+
+        var choice = RebuildChoice.Make(orders, Rebuild, s => test.Check(s, recorded.Kind, _options.RebuildTolerance), s => SolidDistance.Between(solid, s));
+        recorded.BuildOrder = choice.Order;
+        test.SizeDiffers = choice.SizeDiffers;
+        if (choice.Problem is not null)
+            problems.Add(choice.Problem);
+        if (choice.UseTriangles)
             AddTriangles();
-        }
+        else if (test.Unproven is not null)
+            problems.Add("The exact form of a solid could not be fully checked: " + test.Unproven);
 
         return test;
 
-        Solid? Rebuild(out string? why)
+        (Solid? Built, string? Why) Rebuild(List<int>? order)
         {
+            recorded.BuildOrder = order;
             var result = _tester.Rebuild(recorded);
             var built = result.Route == RebuildRoute.Exact && result.Objects.Count == 1 ? result.Objects[0] as Solid : null;
-            why = built is not null ? null : result.Reason ?? "it rebuilds as something other than one solid.";
-            return built;
+            test.Unproven ??= result.Unproven;
+            return (built, built is not null ? null : result.Reason ?? "it rebuilds as something other than one solid.");
         }
 
         void AddTriangles()
@@ -328,11 +399,14 @@ public sealed class GeometryReader
         /// <summary>It builds, but not with the original's volume and area.</summary>
         public bool SizeDiffers { get; set; }
 
+        /// <summary><see cref="RebuiltShape.Unproven"/> of the first rebuild that had one.</summary>
+        public string? Unproven { get; set; }
+
         public RebuildCheck Check(Solid rebuilt, string? kind, double tolerance) =>
             new(kind, rebuilt.Volume, rebuilt.SurfaceArea, _volume, _area, tolerance);
     }
 
-    /// <summary>The tests of a shape this reader has read, one per solid of its blob.</summary>
+    /// <summary>The last tests of a shape this reader has read, one per solid of its blob.</summary>
     internal IReadOnlyList<SolidTest> Tests(string shape) => _tested[shape].Tests;
 
     // ---------------------------------------------------------------- solids
@@ -496,22 +570,38 @@ public sealed class GeometryReader
     // ---------------------------------------------------------------- primitives
 
     /// <summary>A surface, with its NURBS form added when its own members cannot recreate it for a face.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// Neither describes it. A record that left this out would be equal for different surfaces, so the
+    /// face is recorded as triangles instead.
+    /// </exception>
     private PrimitiveDef ReadSurface(Surface surface)
     {
         var recorded = _codec.Read(surface);
-        if (_codec.Create(recorded).Value is Surface copy && BRepBuilder.IsPermittedSurfaceType(copy))
+        var created = _codec.Create(recorded);
+        var complete = created.Value is not null && !created.Incomplete;
+        if (complete && BRepBuilder.IsPermittedSurfaceType((Surface)created.Value!))
             return recorded;
 
+        string? problem;
         try
         {
-            recorded.Members[GeometryCatalog.NurbsMember] = _codec.ReadNode(ExportUtils.GetNurbsSurfaceDataForSurface(surface));
+            var node = _codec.ReadNode(ExportUtils.GetNurbsSurfaceDataForSurface(surface));
+            var form = _codec.Create(node);
+            if (form.Value is not null && !form.Incomplete)
+            {
+                recorded.Members[GeometryCatalog.NurbsMember] = node;
+                return recorded;
+            }
+
+            problem = form.Problem ?? form.Unproven;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            // Revit has no NURBS form of most types. The test rebuild reports the solid.
+            problem = Describe(exception);
         }
 
-        return recorded;
+        // Revit has no NURBS form of most types. Where the members suffice, the test rebuild reports the solid.
+        return complete ? recorded : throw new InvalidOperationException($"{created.Problem ?? created.Unproven} Its NURBS form: {problem}");
     }
 
     /// <summary>A curve, point or anything else that bounds nothing.</summary>
@@ -519,10 +609,12 @@ public sealed class GeometryReader
     {
         var recorded = _codec.Read(item);
         var created = _codec.Create(recorded);
-        if (created.Value is not null)
+        if (created.Unproven is not null && !created.Incomplete)
+            problems.Add($"A {item.GetType().Name} could not be fully checked: {created.Unproven}");
+        if (created.Value is not null && !created.Incomplete)
             return recorded;
 
-        problems.Add($"A {item.GetType().Name} does not rebuild exactly: {created.Problem}");
+        problems.Add($"A {item.GetType().Name} does not rebuild exactly: {created.Problem ?? created.Unproven}");
         if (item is Curve curve)
         {
             recorded.Members[GeometryCatalog.TessellationMember] =
@@ -608,9 +700,7 @@ public sealed class GeometryReader
         Mesh mesh => mesh.Vertices,
         Curve { IsBound: false, IsCyclic: false } => Array.Empty<XYZ>(),
         Curve curve => curve.Tessellate(),
-        PolyLine polyline => polyline.GetCoordinates(),
-        Point point => new[] { point.Coord },
-        _ => Array.Empty<XYZ>()
+        _ => GeometryCatalog.Points(item)?.Read(item) ?? Array.Empty<XYZ>()
     };
 
     private static IEnumerable<XYZ> Corners(BoundingBoxXYZ box) =>

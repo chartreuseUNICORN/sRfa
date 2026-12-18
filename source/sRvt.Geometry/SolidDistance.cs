@@ -11,6 +11,7 @@ namespace sRvt.Geometry;
 /// nearest point of a trimmed face is its foot inside the face or a point on one of its edges, so
 /// both are tried: a foot that falls just outside the trim would otherwise be missed, and the point
 /// measured to some other face. It is a sample, so a difference between the points can be missed.
+/// Whatever cannot be sampled or measured makes the whole distance infinite, never smaller.
 /// </remarks>
 internal static class SolidDistance
 {
@@ -20,7 +21,18 @@ internal static class SolidDistance
     private const int Steps = 8;
 
     /// <summary>The furthest that a sampled point of either solid is from the other, in feet. Infinite when it cannot be measured.</summary>
-    public static double Between(Solid a, Solid b) => Math.Max(Furthest(a, b), Furthest(b, a));
+    public static double Between(Solid a, Solid b)
+    {
+        try
+        {
+            return Math.Max(Furthest(a, b), Furthest(b, a));
+        }
+        catch (Exception)
+        {
+            // A face has no point to sample, or Revit refuses to evaluate a face or an edge.
+            return double.PositiveInfinity;
+        }
+    }
 
     private static double Furthest(Solid from, Solid to)
     {
@@ -29,6 +41,7 @@ internal static class SolidDistance
         return Points(from).Select(p => Nearest(p, faces, curves)).DefaultIfEmpty(double.PositiveInfinity).Max();
     }
 
+    /// <exception cref="InvalidOperationException">No point of a face could be found.</exception>
     private static IEnumerable<XYZ> Points(Solid solid)
     {
         foreach (Edge edge in solid.Edges)
@@ -43,6 +56,8 @@ internal static class SolidDistance
             var inside = new List<UV>();
             for (var steps = Steps; inside.Count == 0 && steps <= Steps * 8; steps *= 2)
                 inside = Grid(face, steps).Where(face.IsInside).ToList();
+            if (inside.Count == 0)
+                throw new InvalidOperationException("A face is too narrow to sample.");
             foreach (var at in inside)
                 yield return face.Evaluate(at);
         }
@@ -58,12 +73,19 @@ internal static class SolidDistance
         }
     }
 
+    /// <summary>
+    /// To the nearest face or edge that can be measured to. Leaving one out can only make the distance
+    /// larger. Infinite when there is none.
+    /// </summary>
     private static double Nearest(XYZ point, List<Face> faces, List<Curve> curves)
     {
         var nearest = double.PositiveInfinity;
-        foreach (var distance in faces.Select(f => f.Project(point)?.Distance ?? double.PositiveInfinity).Concat(curves.Select(c => To(c, point))))
+        foreach (var measure in faces.Select(f => (Func<double?>)(() => f.Project(point)?.Distance))
+                     .Concat(curves.Select(c => (Func<double?>)(() => c.Distance(point)))))
         {
-            nearest = Math.Min(nearest, distance);
+            // Not a number is not less than anything.
+            if (Measured(measure) is { } distance && distance < nearest)
+                nearest = distance;
             if (nearest <= Touching)
                 break;
         }
@@ -71,16 +93,16 @@ internal static class SolidDistance
         return nearest;
     }
 
-    /// <summary>Infinite when Revit finds no nearest point.</summary>
-    private static double To(Curve curve, XYZ point)
+    /// <summary>Null when Revit finds no nearest point, in whichever way it says so.</summary>
+    private static double? Measured(Func<double?> measure)
     {
         try
         {
-            return curve.Distance(point);
+            return measure();
         }
-        catch (Autodesk.Revit.Exceptions.InvalidOperationException)
+        catch (Exception)
         {
-            return double.PositiveInfinity;
+            return null;
         }
     }
 }

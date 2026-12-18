@@ -125,4 +125,85 @@ public class GeometryChangesTests
         GeometryChanges.SameShape(Numbers(1), Numbers(1.00000016)).Should().BeFalse();
         GeometryChanges.SameShape(Numbers(1), Numbers(1.00000008)).Should().BeTrue();
     }
+
+    private static NodeGeometry Placed(double x, double scale = 1)
+    {
+        var placement = new TransformDef { Origin = P(x, 0, 0), BasisX = P(1, 0, 0), BasisY = P(0, 1, 0), BasisZ = P(0, 0, 1), Scale = scale };
+        return new NodeGeometry { Shapes = { new PlacedShape { Shape = "s", Placement = placement, PlacementHash = GeometryHasher.Placement(placement) } } };
+    }
+
+    [Fact]
+    public void Noise_is_not_a_move_once_the_numbers_are_compared()
+    {
+        // Either side of a rounding boundary of the hash.
+        NodeGeometry before = Placed(10.0000000004), after = Placed(10.0000000006);
+        before.Shapes[0].PlacementHash.Should().NotBe(after.Shapes[0].PlacementHash);
+        var shapes = new Dictionary<string, GeometryBlob> { ["s"] = Blob() };
+
+        GeometryChanges.Classify(before, after).Should().Be(GeometryChange.Moved);
+        GeometryChanges.Classify(before, after, shapes, shapes).Should().Be(GeometryChange.Unchanged);
+        GeometryChanges.Classify(before, Placed(10.0000002), shapes, shapes).Should().Be(GeometryChange.Moved);
+        GeometryChanges.Classify(Placed(1), Placed(1, 1.0000002), shapes, shapes).Should().Be(GeometryChange.Moved);
+    }
+
+    [Fact]
+    public void The_order_of_the_shapes_does_not_decide()
+    {
+        var random = new Random(3);
+        var all = (from shape in "stu" from place in "pqr" select $"{shape}{place}").ToList();
+        for (var i = 0; i < 500; i++)
+        {
+            var before = Enumerable.Range(0, random.Next(1, 5)).Select(_ => all[random.Next(all.Count)]).ToList();
+            var after = Enumerable.Range(0, random.Next(1, 5)).Select(_ => all[random.Next(all.Count)]).ToList();
+            var expected = GeometryChanges.Classify(Node(before.ToArray()), Node(after.ToArray()));
+            for (var j = 0; j < 5; j++)
+            {
+                GeometryChanges.Classify(Node(Shuffled(before, random).ToArray()), Node(Shuffled(after, random).ToArray()))
+                    .Should().Be(expected, "{0} -> {1}", string.Join(" ", before), string.Join(" ", after));
+            }
+        }
+
+        GeometryChanges.Classify(Node("sp", "tq"), Node("uq", "tp")).Should().Be(GeometryChange.ShapeChanged);
+    }
+
+    /// <summary>"s" is close to both others, which are not close to each other: pairing it with the first that fits is wrong.</summary>
+    [Fact]
+    public void A_pairing_is_found_where_one_shape_fits_several()
+    {
+        static GeometryBlob Number(double x) => new GeometryBlob { Primitives = { Primitive("T", ("a", V(x))) } };
+        var shapes = new Dictionary<string, GeometryBlob> { ["s"] = Number(1), ["t"] = Number(1.00000008), ["u"] = Number(0.99999992), ["v"] = Number(1.00000005) };
+
+        // s fits t and u, v fits t only.
+        GeometryChanges.Classify(Node("sp", "vp"), Node("tp", "up"), shapes, shapes).Should().Be(GeometryChange.Unchanged);
+        GeometryChanges.Classify(Node("vp", "sp"), Node("tp", "up"), shapes, shapes).Should().Be(GeometryChange.Unchanged);
+        GeometryChanges.Classify(Node("sp", "vp"), Node("up", "up"), shapes, shapes).Should().Be(GeometryChange.ShapeChanged);
+    }
+
+    [Fact]
+    public void Shared_vertices_are_not_part_of_a_mesh()
+    {
+        static MeshDef Square(double x, bool split)
+        {
+            var mesh = new MeshDef { Vertices = { P(0, 0, 0), P(1, 0, 0), P(x, 1, 0), P(0, 1, 0) }, Triangles = { 0, 1, 2, 0, 2, 3 } };
+            if (split)
+                (mesh.Vertices, mesh.Triangles) = (mesh.Triangles.Select(i => mesh.Vertices[i]).ToList(), Enumerable.Range(0, 6).ToList());
+            return mesh;
+        }
+
+        static GeometryBlob Free(MeshDef mesh) => new GeometryBlob { Meshes = { mesh } };
+
+        static GeometryBlob Face(MeshDef mesh)
+        {
+            var cube = Cube();
+            cube.Faces[0] = new FaceDef { OrientationMatchesSurface = true, Loops = cube.Faces[0].Loops, Mesh = mesh };
+            return new GeometryBlob { Solids = { cube } };
+        }
+
+        foreach (var blob in new Func<MeshDef, GeometryBlob>[] { Free, Face })
+        {
+            GeometryHasher.Shape(blob(Square(1, true))).Should().Be(GeometryHasher.Shape(blob(Square(1, false))));
+            GeometryChanges.SameShape(blob(Square(1, false)), blob(Square(1, true))).Should().BeTrue();
+            GeometryChanges.SameShape(blob(Square(1, false)), blob(Square(1.000001, true))).Should().BeFalse();
+        }
+    }
 }

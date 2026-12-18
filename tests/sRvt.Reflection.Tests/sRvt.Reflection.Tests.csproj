@@ -27,12 +27,14 @@
         <Compile Include="..\sRvt.Model.Tests\Geometry\*.cs" Link="Linked\Geometry\%(Filename)%(Extension)" />
     </ItemGroup>
 
-    <!-- HermiteConversionTests, RuledConversionTests, RebuildCheckTests: the Revit-free part of sRvt.Geometry, which no headless project can
-         reference either. -->
+    <!-- HermiteConversionTests, RuledConversionTests, RebuildCheckTests, ReadDifferenceTests: the Revit-free part of
+         sRvt.Geometry, which no headless project can reference either. SolidDistance.cs compiles against RevitStubs.cs. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Geometry\HermiteConversion.cs" Link="Linked\HermiteConversion.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\RuledConversion.cs" Link="Linked\RuledConversion.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\RebuildCheck.cs" Link="Linked\RebuildCheck.cs" />
+        <Compile Include="..\..\source\sRvt.Geometry\ReadDifference.cs" Link="Linked\ReadDifference.cs" />
+        <Compile Include="..\..\source\sRvt.Geometry\SolidDistance.cs" Link="Linked\SolidDistance.cs" />
     </ItemGroup>
 
     <!-- SpecKeysTests, GeometryNodesTests, CaptureDifferenceTests: the Revit-free part of the project

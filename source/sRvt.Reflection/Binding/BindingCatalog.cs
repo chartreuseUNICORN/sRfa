@@ -6,8 +6,11 @@ namespace sRvt.Reflection.Binding;
 /// name; <see cref="Aliases"/> and <see cref="Adjustments"/> also apply to derived types.
 /// </summary>
 /// <remarks>
-/// A wrong entry cannot produce a wrong object: <see cref="ObjectBinder"/> reads back whatever it
-/// creates, and rejects it unless it matches the recorded members.
+/// <see cref="ObjectBinder"/> reads back whatever it creates, and rejects it unless it matches the
+/// recorded members. So a wrong entry is caught where the object's members show it, within
+/// <see cref="BinderOptions.Tolerance"/>. It is not caught in state that no member shows, in the
+/// members named in <see cref="NotCompared"/>, or in what a conversion returns: the object is
+/// compared with the converted record, not with the original one.
 /// </remarks>
 public sealed class BindingCatalog
 {
@@ -73,15 +76,23 @@ public sealed class BinderOptions
 
     public BindingCatalog Catalog { get; set; } = new();
 
-    /// <summary>Largest difference between two numbers that match: absolute up to 1, relative above.</summary>
+    /// <summary>
+    /// Largest difference between two numbers that match, whatever their size: a coordinate far from
+    /// the origin is held to the same distance as one near it.
+    /// </summary>
     public double Tolerance { get; set; } = 1e-7;
+
+    /// <summary>What calculating with doubles may lose, relative. Exceeds the default tolerance above 1e5 only.</summary>
+    internal const double RoundOff = 1e-12;
 }
 
 /// <summary>What <see cref="ObjectBinder"/> made of one recorded object.</summary>
 public sealed class BindingResult
 {
-    internal BindingResult(object? value, string? factory, string? problem, ValueNode? record = null)
+    internal BindingResult(object? value, string? factory, string? problem, ValueNode? record = null, string? unproven = null, bool incomplete = false)
     {
+        Unproven = unproven;
+        Incomplete = incomplete;
         Record = record;
         Value = value;
         Factory = factory;
@@ -97,6 +108,16 @@ public sealed class BindingResult
     /// <summary>The record the value was read back against: the one given, or its conversion. Null without a value.</summary>
     public ValueNode? Record { get; }
 
+    /// <summary>
+    /// What reading the value back could not confirm: an argument chosen by its type alone, or a member
+    /// the value has and the record lacks, so that a default may stand for what was lost. Null when
+    /// there is nothing, and without a value.
+    /// </summary>
+    public string? Unproven { get; }
+
+    /// <summary>The second of those: the record is known to lack a member.</summary>
+    public bool Incomplete { get; }
+
     /// <summary>Why nothing was created: each candidate and what was wrong with it. Null on success.</summary>
     public string? Problem { get; }
 }
@@ -106,6 +127,12 @@ public sealed class BindingTally
 {
     /// <summary>Factory to the number of objects it recreated.</summary>
     public SortedDictionary<string, int> Created { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>How many of those have a <see cref="BindingResult.Unproven"/>.</summary>
+    public int Unproven { get; internal set; }
+
+    /// <summary>The first of them.</summary>
+    public string? FirstUnproven { get; internal set; }
 
     public int Failed { get; internal set; }
 

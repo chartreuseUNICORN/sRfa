@@ -22,8 +22,9 @@ public enum RebuildRoute
 /// <summary>What one solid, mesh or primitive was rebuilt as.</summary>
 public sealed class RebuiltShape
 {
-    internal RebuiltShape(RebuildRoute route, string? reason, IReadOnlyList<GeometryObject> objects, bool converted = false)
+    internal RebuiltShape(RebuildRoute route, string? reason, IReadOnlyList<GeometryObject> objects, bool converted = false, string? unproven = null)
     {
+        Unproven = unproven;
         Route = route;
         Reason = reason;
         Objects = objects;
@@ -41,6 +42,12 @@ public sealed class RebuiltShape
 
     /// <summary>True when an exact rebuild needed equivalent curves of another type (Hermite splines as B-splines).</summary>
     public bool Converted { get; }
+
+    /// <summary>
+    /// What of its curves and surfaces could not be confirmed by reading them back, such as a member
+    /// that was lost when it was recorded. Null when there is nothing.
+    /// </summary>
+    public string? Unproven { get; }
 }
 
 /// <summary>What a blob was rebuilt as: solids first, then meshes, then primitives, each in the blob's order.</summary>
@@ -73,7 +80,7 @@ public sealed class GeometryRebuilder
 {
     private readonly PrimitiveCodec _codec;
 
-    /// <summary>One can rebuild any number of shapes, and is faster after the first of each type.</summary>
+    /// <summary>One can rebuild any number of shapes. What it makes of one does not depend on the others.</summary>
     public GeometryRebuilder() : this(new PrimitiveCodec())
     {
     }
@@ -132,7 +139,7 @@ public sealed class GeometryRebuilder
         }
 
         return new RebuiltGeometry(shapes
-            .Select(s => Attempt(() => new RebuiltShape(s.Route, s.Reason, s.Objects.Select(o => Place(o, transform)).ToList(), s.Converted)))
+            .Select(s => Attempt(() => new RebuiltShape(s.Route, s.Reason, s.Objects.Select(o => Place(o, transform)).ToList(), s.Converted, s.Unproven)))
             .ToList());
 
         IReadOnlyList<ElementId?>? Materials(int start, int count) =>
@@ -190,6 +197,7 @@ public sealed class GeometryRebuilder
         // Family content has edges below Revit's short-curve tolerance. Must come before any geometry.
         builder.SetAllowShortEdges();
 
+        var doubts = new SortedSet<string>(StringComparer.Ordinal);
         var edges = new Dictionary<int, BRepBuilderGeometryId>();
         for (var i = 0; i < brep.Edges.Count; i++)
         {
@@ -201,6 +209,8 @@ public sealed class GeometryRebuilder
             var created = _codec.Create(curve, converted);
             if (created.Value is not Curve edge)
                 return Failed($"The curve of edge {i}: {created.Problem ?? "it is not a curve."}");
+            if (created.Unproven is not null)
+                doubts.Add(created.Unproven);
             edges.Add(brep.Edges[i].Id, builder.AddEdge(BRepBuilderEdgeGeometry.Create(edge)));
         }
 
@@ -213,7 +223,7 @@ public sealed class GeometryRebuilder
             var face = brep.Faces[i];
             if (face?.Surface is null || face.Loops is null)
                 return Failed($"Face {i} has no surface or no loops.");
-            if (Surface(face.Surface, out var flipped, out var problem) is not { } surface)
+            if (Surface(face.Surface, doubts, out var flipped, out var problem) is not { } surface)
                 return Failed($"The surface of face {i}: {problem}");
 
             var faceId = builder.AddFace(surface, face.OrientationMatchesSurface == flipped);
@@ -241,14 +251,15 @@ public sealed class GeometryRebuilder
 
         var outcome = builder.Finish();
         return outcome == BRepBuilderOutcome.Success && builder.IsResultAvailable()
-            ? new RebuiltShape(RebuildRoute.Exact, null, new[] { builder.GetResult() }, converted)
+            ? new RebuiltShape(RebuildRoute.Exact, null, new[] { builder.GetResult() }, converted, doubts.Count == 0 ? null : string.Join("; ", doubts.Take(3)))
             : Failed($"BRepBuilder finished with {outcome}.");
     }
 
     /// <param name="recorded">The surface to recreate.</param>
+    /// <param name="doubts">Receives what reading it back could not confirm.</param>
     /// <param name="flipped">The created surface's normal opposes the recorded one's.</param>
     /// <param name="problem">Why there is no result.</param>
-    private BRepBuilderSurfaceGeometry? Surface(PrimitiveDef recorded, out bool flipped, out string? problem)
+    private BRepBuilderSurfaceGeometry? Surface(PrimitiveDef recorded, ISet<string> doubts, out bool flipped, out string? problem)
     {
         flipped = false;
         if (recorded.Members is null)
@@ -263,6 +274,8 @@ public sealed class GeometryRebuilder
             problem = created.Problem ?? "its NURBS form is something else.";
             if (created.Value is not NurbsSurfaceData data)
                 return null;
+            if (created.Unproven is not null)
+                doubts.Add(created.Unproven);
 
             var weights = data.GetWeights();
             return weights is null || weights.Count == 0
@@ -276,6 +289,8 @@ public sealed class GeometryRebuilder
         problem = result.Problem ?? "it is not a surface.";
         if (result.Value is not Surface surface)
             return null;
+        if (result.Unproven is not null)
+            doubts.Add(result.Unproven);
 
         flipped = result.Record!.Members!.TryGetValue(GeometryCatalog.OrientationMember, out var matches) && matches.AsBool is { } wanted &&
                   wanted != surface.OrientationMatchesParametricOrientation;
@@ -326,7 +341,7 @@ public sealed class GeometryRebuilder
 
         var created = _codec.Create(primitive);
         if (created.Value is GeometryObject exact)
-            return new RebuiltShape(RebuildRoute.Exact, null, new[] { exact });
+            return new RebuiltShape(RebuildRoute.Exact, null, new[] { exact }, unproven: created.Unproven);
 
         var reason = created.Problem ?? $"{primitive.Type} is not a geometry object.";
         if (!primitive.Members.TryGetValue(GeometryCatalog.TessellationMember, out var points))
@@ -385,9 +400,7 @@ public sealed class GeometryRebuilder
         Solid solid => SolidUtils.CreateTransformed(solid, transform),
         Mesh mesh => mesh.get_Transformed(transform),
         Curve curve => curve.CreateTransformed(transform),
-        Point point => Point.Create(transform.OfPoint(point.Coord)),
-        PolyLine polyline => polyline.GetTransformed(transform),
-        _ => throw new NotSupportedException($"A {item.GetType().Name} cannot be placed.")
+        _ => GeometryCatalog.Points(item) is { } form ? form.Place(item, transform) : throw new NotSupportedException($"A {item.GetType().Name} cannot be placed.")
     };
 
     private static RebuiltShape Attempt(Func<RebuiltShape> build)

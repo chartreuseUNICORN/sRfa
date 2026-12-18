@@ -77,7 +77,9 @@ public static class GeometryRoundTrip
         private readonly Dictionary<string, Shape> _shapes = new(StringComparer.Ordinal);
         private readonly Dictionary<string, List<string>> _readProblems = new(StringComparer.Ordinal);
         private readonly Dictionary<string, List<string>> _misses = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, (string Text, NodeGeometry Node)> _firstNodes = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, ReadDifference.Read> _firstReads = new(StringComparer.Ordinal);
+        private readonly List<string> _otherProblems = new();
+        private readonly List<string> _reused = new();
         private readonly List<string> _unstable = new();
         private readonly SortedDictionary<string, int> _elementTypes = new(StringComparer.Ordinal);
         private readonly SortedDictionary<string, int> _surfaces = new(StringComparer.Ordinal);
@@ -97,7 +99,7 @@ public static class GeometryRoundTrip
             var readMs = watch.ElapsedMilliseconds;
 
             watch.Restart();
-            var second = ReadAll(record: false);
+            var second = ReadAll(record: false, first);
             var secondMs = watch.ElapsedMilliseconds;
             var unstable = first.Where(e => !second.TryGetValue(e.Key, out var text) || text != e.Value).Select(e => e.Key).ToList();
             unstable.AddRange(second.Keys.Where(k => !first.ContainsKey(k)));
@@ -131,7 +133,13 @@ public static class GeometryRoundTrip
             Say($"read differently twice: {unstable.Count}{Names(unstable)}");
             foreach (var difference in _unstable.Take(5))
                 Say("  " + difference);
-            Say($"time                  : read {readMs} ms, second read {secondMs} ms, rebuild {rebuildMs} ms");
+            Say($"other problems on the second read: {_otherProblems.Count}");
+            foreach (var difference in _otherProblems.Take(5))
+                Say("  " + difference);
+            Say($"reused for a shape that differs below the key's rounding, in both reads: {_reused.Count}");
+            foreach (var difference in _reused.Take(5))
+                Say("  " + difference);
+            Say($"time, with those checks: read {readMs} ms, second read {secondMs} ms, rebuild {rebuildMs} ms");
             Say();
             Say("--- distinct solids by route ---");
             Say($"exact, volume and area match: {tally.Exact}");
@@ -163,11 +171,13 @@ public static class GeometryRoundTrip
         }
 
         /// <summary>Element id to the text of its geometry: the node, then each of its shapes.</summary>
-        private Dictionary<string, string> ReadAll(bool record)
+        private Dictionary<string, string> ReadAll(bool record, Dictionary<string, string>? first = null)
         {
             // Its own reader, or the second read would reuse the shapes of the first.
-            var reader = new GeometryReader();
-            var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            var reader = new GeometryReader { Reused = new List<string>() };
+            // By the blob and not its key, because blobs with one key can differ: in noise the key rounds
+            // away, in build order and in triangles.
+            var jsons = new Dictionary<GeometryBlob, string>();
             var texts = new Dictionary<string, string>(StringComparer.Ordinal);
             using var collector = new FilteredElementCollector(_document).WhereElementIsNotElementType();
             foreach (var element in collector)
@@ -177,20 +187,30 @@ public static class GeometryRoundTrip
 
                 var id = element.Id.ToString();
                 var read = reader.Read(element);
+                var now = new ReadDifference.Read(read.Node, read.Blobs, read.Problems);
                 if (record)
                 {
+                    _firstReads.Add(id, now);
                     foreach (var problem in read.Problems)
                         Note(_readProblems, problem, id);
                 }
+                else if (_firstReads.TryGetValue(id, out var same) && !same.Problems.SequenceEqual(now.Problems))
+                {
+                    _otherProblems.Add($"{id}: {ReadDifference.Problems(same, now)}");
+                }
 
                 if (read.Node is null)
+                {
+                    if (first?.ContainsKey(id) == true)
+                        _unstable.Add($"{id}: {ReadDifference.Describe(_firstReads[id], now)}");
                     continue;
+                }
 
                 var text = new StringBuilder(CanonicalJson.Serialize(read.Node));
                 foreach (var blob in read.Blobs.OrderBy(b => b.Key, StringComparer.Ordinal))
                 {
-                    if (!hashes.TryGetValue(blob.Key, out var json))
-                        hashes.Add(blob.Key, json = CanonicalJson.Serialize(blob.Value));
+                    if (!jsons.TryGetValue(blob.Value, out var json))
+                        jsons.Add(blob.Value, json = CanonicalJson.Serialize(blob.Value));
                     text.Append('\n').Append(json.Length).Append(' ').Append(Digest(json));
 
                     if (record && !_shapes.ContainsKey(blob.Key))
@@ -200,42 +220,18 @@ public static class GeometryRoundTrip
                 texts[id] = text.ToString();
                 if (!record)
                 {
-                    if (_firstNodes.TryGetValue(id, out var before) && texts[id] != before.Text)
-                        _unstable.Add($"{id}: {Differences(before.Node, read)}");
+                    if (_firstReads.TryGetValue(id, out var before) && (!first!.TryGetValue(id, out var was) || texts[id] != was))
+                        _unstable.Add($"{id}: {ReadDifference.Describe(before, now)}");
                     continue;
                 }
-
-                _firstNodes[id] = (texts[id], read.Node);
 
                 Count(_elementTypes, element.GetType().Name);
                 foreach (var placed in read.Node.Shapes)
                     _shapes[placed.Shape!].Uses++;
             }
 
+            _reused.AddRange(reader.Reused);
             return texts;
-        }
-
-        /// <summary>The lines that only an element's first read has, and only this one.</summary>
-        private string Differences(NodeGeometry before, ElementGeometry now)
-        {
-            var first = new List<string>(CanonicalJson.Serialize(before).Split('\n'));
-            foreach (var key in before.Shapes.Select(s => s.Shape!).Distinct())
-                first.AddRange(_shapes[key].Json.Split('\n'));
-            var second = new List<string>(CanonicalJson.Serialize(now.Node!).Split('\n'));
-            foreach (var key in now.Node!.Shapes.Select(s => s.Shape!).Distinct())
-                second.AddRange(CanonicalJson.Serialize(now.Blobs[key]).Split('\n'));
-
-            // Compared in no order, because one number can change the order of everything.
-            return $"{first.Count} and {second.Count} lines; only in the first {Only(first, second)}; only in the second {Only(second, first)}";
-
-            static string Only(IEnumerable<string> these, IEnumerable<string> others)
-            {
-                var left = others.GroupBy(Plain).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-                var only = these.Select(Plain).Where(l => !left.TryGetValue(l, out var count) || (left[l] = count - 1) < 0).ToList();
-                return $"{only.Count}: {string.Join(" ", only.Take(8))}";
-            }
-
-            static string Plain(string line) => line.Trim().TrimEnd(',');
         }
 
         private sealed class Tally
@@ -475,6 +471,8 @@ public static class GeometryRoundTrip
                 report.AppendLine(type.Key + (type.Value.Created.Count == 0 ? ": NO WORKING BINDING" : ""));
                 foreach (var factory in type.Value.Created)
                     report.AppendLine($"  {factory.Value} by {factory.Key}");
+                if (type.Value.Unproven > 0)
+                    report.AppendLine($"  {type.Value.Unproven} not fully checked. First: {Short(type.Value.FirstUnproven!)}");
                 if (type.Value.Failed > 0)
                     report.AppendLine($"  {type.Value.Failed} not recreated. First: {Short(type.Value.FirstProblem!)}");
             }

@@ -23,14 +23,19 @@ namespace sRvt.Reflection.Binding;
 /// </para>
 /// <para>
 /// <b>Order.</b> The pinned factory, then those that use the most members, then those that fall
-/// back on the fewest defaults, then those with the most parameters, then by name. The factory that
-/// worked last for a type is tried before all of them.
+/// back on the fewest defaults, then those with the most parameters, then by name. It depends on the
+/// record alone, never on what was created before: two factories can both pass within the tolerance.
 /// </para>
 /// <para>
 /// <b>Proof.</b> The created object is read back and must have the recorded type and every recorded
 /// member, with numbers within <see cref="BinderOptions.Tolerance"/>. A candidate that throws or
-/// does not match is rejected, and the next one is tried. So the order affects speed, not
-/// correctness. If none is left, the catalog's conversion is tried.
+/// does not match is rejected, and the next one is tried. If none is left, the catalog's conversion
+/// is tried.
+/// </para>
+/// <para>
+/// <b>What that does not prove.</b> Reading back shows only what the object's members show. So an
+/// argument chosen by its type alone, and a member the object has but the record lacks, are reported
+/// in <see cref="BindingResult.Unproven"/>. A candidate without either is preferred.
 /// </para>
 /// <para>Not thread-safe.</para>
 /// </remarks>
@@ -38,7 +43,6 @@ public sealed class ObjectBinder
 {
     private readonly BinderOptions _options;
     private readonly Dictionary<Type, List<Candidate>> _candidates = new();
-    private readonly Dictionary<Type, Candidate> _last = new();
     private readonly SortedDictionary<string, BindingTally> _tallies = new(StringComparer.Ordinal);
 
     public ObjectBinder(BinderOptions options)
@@ -72,6 +76,11 @@ public sealed class ObjectBinder
         {
             tally.Created.TryGetValue(result.Factory!, out var count);
             tally.Created[result.Factory!] = count + 1;
+            if (result.Unproven is not null)
+            {
+                tally.Unproven++;
+                tally.FirstUnproven ??= result.Unproven;
+            }
         }
         else
         {
@@ -110,13 +119,15 @@ public sealed class ObjectBinder
         if (converted is null)
             return Failure($"This {recorded.TypeName} has no conversion.");
 
-        var result = CreateDirect(converted);
+        var result = CreateDirect(converted, partial: true);
         return result.Value is null
             ? Failure($"Converted to {converted.TypeName}: {result.Problem}")
-            : new BindingResult(result.Value, $"converted, {result.Factory}", null, converted);
+            : new BindingResult(result.Value, $"converted, {result.Factory}", null, converted, result.Unproven, result.Incomplete);
     }
 
-    private BindingResult CreateDirect(ValueNode recorded)
+    /// <param name="recorded">What to create.</param>
+    /// <param name="partial">The record holds only what a factory needs, so members it lacks mean nothing.</param>
+    private BindingResult CreateDirect(ValueNode recorded, bool partial = false)
     {
         if (recorded.Kind != ValueKinds.Object || recorded.TypeName is null || recorded.Members is null)
             return Failure("The record is not an object with a type and members.");
@@ -126,13 +137,9 @@ public sealed class ObjectBinder
             return Failure($"{recorded.TypeName} is not a known type.");
 
         var problems = new List<string>();
-        if (_last.TryGetValue(type, out var last) && TryCandidate(last, Plan(last, recorded, type), recorded, type, problems) is { } quick)
-            return new BindingResult(quick, last.Text, null, recorded);
-
         var candidates = Candidates(type);
         _options.Catalog.Pinned.TryGetValue(recorded.TypeName, out var pinned);
         var ordered = candidates
-            .Where(c => !ReferenceEquals(c, last))
             .Select(c => (Candidate: c, Plan: Plan(c, recorded, type)))
             .OrderBy(c => c.Candidate.ShortText == pinned ? 0 : 1)
             .ThenByDescending(c => c.Plan.Used)
@@ -140,21 +147,25 @@ public sealed class ObjectBinder
             .ThenByDescending(c => c.Candidate.Parameters.Length)
             .ThenBy(c => c.Candidate.Text, StringComparer.Ordinal);
 
+        BindingResult? unproven = null;
         foreach (var (candidate, plan) in ordered)
         {
-            if (TryCandidate(candidate, plan, recorded, type, problems) is not { } value)
+            var doubts = new Doubts();
+            if (TryCandidate(candidate, plan, recorded, type, partial, problems, doubts) is not { } value)
                 continue;
 
-            _last[type] = candidate;
-            return new BindingResult(value, candidate.Text, null, recorded);
+            if (doubts.Notes.Count == 0)
+                return new BindingResult(value, candidate.Text, null, recorded);
+            unproven ??= new BindingResult(value, candidate.Text, null, recorded, string.Join("; ", doubts.Notes.Distinct()), doubts.Incomplete);
         }
 
-        return Failure(candidates.Count == 0
+        return unproven ?? Failure(candidates.Count == 0
             ? $"{recorded.TypeName} has no public factory or constructor."
             : $"No factory recreates this {recorded.TypeName}. {string.Join("; ", problems)}.");
     }
 
-    private object? TryCandidate(Candidate candidate, ArgumentPlan plan, ValueNode recorded, Type type, List<string> problems)
+    private object? TryCandidate(
+        Candidate candidate, ArgumentPlan plan, ValueNode recorded, Type type, bool partial, List<string> problems, Doubts doubts)
     {
         if (plan.Missing is not null)
         {
@@ -164,18 +175,28 @@ public sealed class ObjectBinder
 
         try
         {
-            var value = Invoke(candidate, plan);
+            var value = Invoke(candidate, plan, doubts);
             if (value is null)
             {
                 problems.Add($"{candidate.Text}: returned null");
                 return null;
             }
 
-            var mismatch = Mismatch(recorded, _options.Read(value), "");
+            var actual = _options.Read(value);
+            var mismatch = Mismatch(recorded, actual, "");
             if (mismatch is not null && Adjust(value, recorded, type))
-                mismatch = Mismatch(recorded, _options.Read(value), "");
+                mismatch = Mismatch(recorded, actual = _options.Read(value), "");
             if (mismatch is null)
+            {
+                var unrecorded = partial ? [] : Unrecorded(recorded, actual, "").ToList();
+                if (unrecorded.Count > 0)
+                {
+                    doubts.Notes.Add($"{recorded.TypeName} has members the record lacks: {string.Join(", ", unrecorded)}");
+                    doubts.Incomplete = true;
+                }
+
                 return value;
+            }
 
             problems.Add($"{candidate.Text}: {mismatch}");
         }
@@ -201,11 +222,19 @@ public sealed class ObjectBinder
                 return false;
 
             var parameters = method.GetParameters();
-            method.Invoke(value, nodes.Select((node, i) => ToClr(node!, parameters[i].ParameterType)).ToArray());
+            method.Invoke(value, nodes.Select((node, i) => ToClr(node!, parameters[i].ParameterType, new Doubts())).ToArray());
             return true;
         }
 
         return false;
+    }
+
+    /// <summary>What becomes <see cref="BindingResult.Unproven"/>, gathered from an object and those in it.</summary>
+    private sealed class Doubts
+    {
+        public List<string> Notes { get; } = [];
+
+        public bool Incomplete { get; set; }
     }
 
     // ---------------------------------------------------------------- candidates
@@ -278,6 +307,9 @@ public sealed class ObjectBinder
         /// <summary>How many parameters take their default value.</summary>
         public int Defaults { get; set; }
 
+        /// <summary>The parameters supplied by a member only because its type fits, described.</summary>
+        public List<string> Guesses { get; } = [];
+
         /// <summary>The first parameter nothing supplies, described.</summary>
         public string? Missing { get; set; }
     }
@@ -308,8 +340,12 @@ public sealed class ObjectBinder
 
         for (var i = 0; i < parameters.Length; i++)
         {
-            if (plan.Sources[i] is null)
-                Take(i, Typed(parameters[i].ParameterType, members, used));
+            if (plan.Sources[i] is not null)
+                continue;
+
+            Take(i, Typed(parameters[i].ParameterType, members, used));
+            if (plan.Sources[i] is not null)
+                plan.Guesses.Add($"'{parameters[i].Name}' of {candidate.Text} was chosen by its type alone");
         }
 
         plan.Used = used.Count;
@@ -442,11 +478,12 @@ public sealed class ObjectBinder
 
     // ---------------------------------------------------------------- values
 
-    private object? Invoke(Candidate candidate, ArgumentPlan plan)
+    private object? Invoke(Candidate candidate, ArgumentPlan plan, Doubts doubts)
     {
+        doubts.Notes.AddRange(plan.Guesses);
         var arguments = new object?[candidate.Parameters.Length];
         for (var i = 0; i < arguments.Length; i++)
-            arguments[i] = Value(plan.Sources[i]!, candidate.Parameters[i].ParameterType);
+            arguments[i] = Value(plan.Sources[i]!, candidate.Parameters[i].ParameterType, doubts);
 
         var created = candidate.Method is ConstructorInfo constructor
             ? constructor.Invoke(arguments)
@@ -455,21 +492,21 @@ public sealed class ObjectBinder
         for (var i = 0; i < candidate.Setters.Length; i++)
         {
             if (plan.Sources[i] is { } source)
-                candidate.Setters[i].SetValue(created, Value(source, candidate.Setters[i].PropertyType));
+                candidate.Setters[i].SetValue(created, Value(source, candidate.Setters[i].PropertyType, doubts));
         }
 
         return created;
     }
 
-    private object? Value(Source source, Type target)
+    private object? Value(Source source, Type target, Doubts doubts)
     {
         if (source.Composite is not null)
-            return Invoke(source.Composite, source.CompositePlan!);
-        return source.Node is null ? source.Default : ToClr(source.Node, target);
+            return Invoke(source.Composite, source.CompositePlan!, doubts);
+        return source.Node is null ? source.Default : ToClr(source.Node, target, doubts);
     }
 
     /// <summary>The inverse of the walker's encoding, into the type a parameter asks for.</summary>
-    private object? ToClr(ValueNode node, Type target)
+    private object? ToClr(ValueNode node, Type target, Doubts doubts)
     {
         target = Nullable.GetUnderlyingType(target) ?? target;
         switch (node.Kind)
@@ -496,12 +533,15 @@ public sealed class ObjectBinder
                 return fromText.Invoke([node.AsString]);
 
             case ValueKinds.List when node.Items is not null:
-                return ToCollection(node, target);
+                return ToCollection(node, target, doubts);
 
             case ValueKinds.Object:
                 var result = CreateAny(node);
                 if (result.Value is null)
                     throw new BindingException(result.Problem!);
+                if (result.Unproven is not null)
+                    doubts.Notes.Add(result.Unproven);
+                doubts.Incomplete |= result.Incomplete;
                 return target.IsInstanceOfType(result.Value) ? result.Value : throw Unusable(node, target);
 
             default:
@@ -509,7 +549,7 @@ public sealed class ObjectBinder
         }
     }
 
-    private object ToCollection(ValueNode node, Type target)
+    private object ToCollection(ValueNode node, Type target, Doubts doubts)
     {
         var items = node.Items!;
         if (target.IsArray && target.GetArrayRank() == 1)
@@ -517,7 +557,7 @@ public sealed class ObjectBinder
             var itemType = target.GetElementType()!;
             var array = Array.CreateInstance(itemType, items.Count);
             for (var i = 0; i < array.Length; i++)
-                array.SetValue(ToClr(items[i], itemType), i);
+                array.SetValue(ToClr(items[i], itemType, doubts), i);
             return array;
         }
 
@@ -528,7 +568,7 @@ public sealed class ObjectBinder
             {
                 var list = (IList)Activator.CreateInstance(listType)!;
                 foreach (var item in items)
-                    list.Add(ToClr(item, arguments[0]));
+                    list.Add(ToClr(item, arguments[0], doubts));
                 return list;
             }
         }
@@ -543,7 +583,7 @@ public sealed class ObjectBinder
 
         var collection = create.Invoke([]);
         foreach (var item in items)
-            add.Invoke(collection, [ToClr(item, add.GetParameters()[0].ParameterType)]);
+            add.Invoke(collection, [ToClr(item, add.GetParameters()[0].ParameterType, doubts)]);
         return collection;
     }
 
@@ -568,7 +608,7 @@ public sealed class ObjectBinder
             case ValueKinds.Double:
                 var x = Number(expected);
                 var y = Number(actual);
-                return Nullable.Equals(x, y) || Math.Abs((x - y) ?? double.NaN) <= _options.Tolerance * Math.Max(1, Math.Abs(x ?? 0))
+                return Nullable.Equals(x, y) || (x is { } a && y is { } b && Close(a, b))
                     ? null
                     : string.Format(CultureInfo.InvariantCulture, "{0} reads back as {1:R} instead of {2:R}", At(path), y, x);
 
@@ -611,6 +651,27 @@ public sealed class ObjectBinder
                     ? null
                     : $"{At(path)} reads back differently";
         }
+    }
+
+    /// <summary>An infinite number is close to nothing: its difference from any other is no measure.</summary>
+    private bool Close(double a, double b) =>
+        !double.IsInfinity(a) && !double.IsInfinity(b) &&
+        Math.Abs(a - b) <= Math.Max(_options.Tolerance, BinderOptions.RoundOff * Math.Abs(a));
+
+    /// <summary>Where the read-back object has a member that the record does not. They match otherwise.</summary>
+    private IEnumerable<string> Unrecorded(ValueNode expected, ValueNode actual, string path)
+    {
+        if ((actual.Members ?? actual.Entries) is { } members)
+        {
+            var recorded = expected.Members ?? expected.Entries ?? [];
+            return members
+                .Where(m => !_options.Catalog.NotCompared.Contains(m.Key))
+                .OrderBy(m => m.Key, StringComparer.Ordinal)
+                .SelectMany(m => recorded.TryGetValue(m.Key, out var value) ? Unrecorded(value, m.Value, path + m.Key + "/") : [path + m.Key]);
+        }
+
+        return (actual.Items ?? []).SelectMany((item, i) =>
+            Unrecorded(expected.Items![i], item, path + i.ToString(CultureInfo.InvariantCulture) + "/"));
     }
 
     private static string At(string path) => path.Length == 0 ? "the object" : path;
