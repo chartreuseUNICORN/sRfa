@@ -443,6 +443,7 @@ public static class BRepCanonicalizer
             var result = new BRepDef
             {
                 Kind = _brep.Kind,
+                IsVoid = _brep.IsVoid,
                 Edges = edges.Select((edge, i) => new EdgeDef { Id = i, Curve = _brep.Edges[edge].Curve }).ToList(),
                 Faces = faces.Select(face => new FaceDef
                 {

@@ -35,7 +35,18 @@ internal sealed class RebuildCheck
         _tolerance = tolerance;
         VolumeError = kind == BRepKinds.Solid ? Relative(volume, originalVolume) : 0;
         AreaError = Relative(area, originalArea);
+        InsideOut = kind == BRepKinds.Solid && (originalVolume < 0 ? volume > 0 : originalVolume > 0 && volume < 0);
     }
+
+    /// <summary>Whether a rebuilt volume has the sign that its record does not: negative unless it is a void.</summary>
+    public static bool IsInsideOut(BRepDef recorded, double volume) =>
+        recorded.Kind == BRepKinds.Solid && (recorded.IsVoid == true ? volume > 0 : volume < 0);
+
+    /// <summary>
+    /// One of the two is the other turned inside out, at least by its volume. The distance between them
+    /// does not show it, because it does not depend on which side is the inside.
+    /// </summary>
+    public bool InsideOut { get; }
 
     /// <summary>Relative.</summary>
     public double VolumeError { get; }
@@ -53,6 +64,9 @@ internal sealed class RebuildCheck
     /// <param name="distance">Between the two, in feet, as <c>SolidDistance</c> samples it.</param>
     public string Describe(double distance)
     {
+        if (InsideOut)
+            return "A solid does not rebuild exactly: it comes out inside out. Its triangles are used instead.";
+
         var size = string.Format(CultureInfo.InvariantCulture,
             "its volume is off by {0:E1} and its area by {1:E1}, relative", VolumeError, AreaError);
         if (double.IsNaN(distance) || double.IsInfinity(distance))
@@ -72,7 +86,7 @@ internal sealed class RebuildCheck
 /// <remarks>
 /// The same faces in another order can give another size, or not build at all. So every order is
 /// tried before triangles are used: the first that gives the original's size, else the first that is
-/// close to the original.
+/// close to the original and not inside out.
 /// </remarks>
 internal sealed class RebuildChoice
 {
@@ -124,7 +138,7 @@ internal sealed class RebuildChoice
         string? problem = null;
         foreach (var (order, built, compared) in others)
         {
-            var apart = distance(built);
+            var apart = compared.InsideOut ? double.NaN : distance(built);
             if (RebuildCheck.IsClose(apart))
                 return new RebuildChoice(order, true, false, compared.Describe(apart));
             problem ??= compared.Describe(apart);

@@ -13,7 +13,7 @@ namespace sRvt;
 /// <remarks>
 /// Hashed: B-rep kind, edges, faces, the triangles of a face with no surface,
 /// <see cref="GeometryBlob.Meshes"/> and <see cref="GeometryBlob.Primitives"/>. Not hashed: <see cref="BRepDef.Fallback"/>,
-/// <see cref="BRepDef.BuildOrder"/>,
+/// <see cref="BRepDef.BuildOrder"/>, <see cref="BRepDef.IsVoid"/>,
 /// <see cref="GeometryBlob.Summary"/> and <see cref="GeometryBlob.Sat"/>. The input need not be in canonical order.
 /// </remarks>
 public static class GeometryHasher

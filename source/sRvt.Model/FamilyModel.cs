@@ -121,6 +121,16 @@ public class FamilyReference
     public List<SizeTableSnapshot> SizeTables { get; set; } = new List<SizeTableSnapshot>();
 
     /// <summary>
+    /// Geometry, deduplicated, keyed by <see cref="GeometryHasher.Shape"/>: what
+    /// <see cref="ElementSnapshot.Geometry"/> places. The same table as <see cref="DocumentCapture.Geometry"/>.
+    /// </summary>
+    /// <remarks>
+    /// Null, and absent from the JSON, when the capture did not read geometry, as no capture did before
+    /// this member existed. An empty table says that it was read and no element has any.
+    /// </remarks>
+    public Dictionary<string, GeometryBlob>? Geometry { get; set; }
+
+    /// <summary>
     /// Capture-time problems that were not severe enough to abandon the capture. FamilyForge
     /// collects these rather than throwing; recording them keeps a partial capture honest about
     /// being partial instead of silently under-reporting.
@@ -277,6 +287,28 @@ public class ElementSnapshot
     /// </summary>
     public Dictionary<string, string> Associations { get; set; }
         = new Dictionary<string, string>();
+
+    /// <summary>
+    /// The UniqueIds of the elements that this one combines, in ordinal order: the forms, solid and
+    /// void, of a geometry combination. Null (absent from the JSON) on any other element, and in a
+    /// capture that did not record them.
+    /// </summary>
+    /// <remarks>
+    /// A member with no <see cref="Geometry"/> is drawn by the element that lists it here: Revit gives
+    /// the joined or cut shape to the combination and none to its members.
+    /// </remarks>
+    public List<string>? Members { get; set; }
+
+    /// <summary>
+    /// The element's shapes and where they are, as on <see cref="Node.Geometry"/>, in the family's
+    /// coordinates. Null (absent from the JSON) when it has none, or when the capture did not read
+    /// geometry: see <see cref="FamilyReference.Geometry"/>.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="PlacedShape.FaceMaterials"/> name materials by UniqueId. A family capture does not
+    /// have its materials among its elements, so nothing in the file resolves those names.
+    /// </remarks>
+    public NodeGeometry? Geometry { get; set; }
 }
 
 /// <summary>

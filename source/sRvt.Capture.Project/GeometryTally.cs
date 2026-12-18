@@ -46,7 +46,7 @@ internal sealed class GeometryTally
         _warnings = capture.Warnings
             .Where(w => w.StartsWith(prefix, StringComparison.Ordinal) && w.Contains(suffix))
             .ToLookup(w => w.Substring(prefix.Length, w.IndexOf(suffix, StringComparison.Ordinal) - prefix.Length), StringComparer.Ordinal);
-        Failed = capture.Warnings.Where(w => w.Contains(GeometryNodes.Failed)).ToList();
+        Failed = capture.Warnings.Where(w => w.Contains(GeometryTable.Failed)).ToList();
         Absent = capture.Warnings.Where(w => w.Contains(ReadProblems.Missing) || w.Contains(ReadProblems.NoTriangles)).ToList();
     }
 

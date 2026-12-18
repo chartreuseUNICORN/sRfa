@@ -159,6 +159,47 @@ public class FamilyModelRoundTripTests
         Comparer.Equals(bare, restored).Should().BeTrue();
     }
 
+    /// <summary>A file from before combinations were read keeps its bytes.</summary>
+    [Fact]
+    public void Members_that_were_not_recorded_are_not_written_and_differ_from_an_empty_list()
+    {
+        var old = SampleFamily.Populated();
+        old.Elements[1].Members = null;
+        var json = CanonicalJson.Serialize(old);
+        json.Should().NotContain("\"members\": [");
+
+        var restored = CanonicalJson.Deserialize<FamilyReference>(json);
+        Comparer.Equals(old, restored).Should().BeTrue();
+        CanonicalJson.Serialize(restored).Should().Be(json);
+
+        restored.Elements[1].Members = [];
+        Comparer.Equals(old, restored).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Files from before geometry was read have neither member. They must keep their bytes, and must not
+    /// turn into a claim that the family has no geometry, which is what an empty table says.
+    /// </summary>
+    [Fact]
+    public void A_capture_without_geometry_stays_one_and_differs_from_one_that_found_none()
+    {
+        var old = SampleFamily.Populated();
+        old.Geometry = null;
+        old.Elements[0].Geometry = null;
+        var json = CanonicalJson.Serialize(old);
+        json.Should().NotContainEquivalentOf("\"geometry\"");
+
+        var restored = CanonicalJson.Deserialize<FamilyReference>(json);
+
+        restored.Geometry.Should().BeNull();
+        restored.Elements[0].Geometry.Should().BeNull();
+        CanonicalJson.Serialize(restored).Should().Be(json);
+
+        restored.Geometry = new();
+        Comparer.Equals(old, restored).Should().BeFalse("an empty table says that geometry was read");
+        CanonicalJson.Deserialize<FamilyReference>(CanonicalJson.Serialize(restored)).Geometry.Should().NotBeNull().And.BeEmpty();
+    }
+
     [Fact]
     public void A_new_model_is_stamped_with_the_current_schema_version()
     {

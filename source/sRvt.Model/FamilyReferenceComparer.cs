@@ -25,7 +25,9 @@ namespace sRvt;
 /// timestamp writes an offset where a UTC one writes "Z"), and list order is significant because
 /// the canonical format preserves array order. Dictionaries are the one exception: they compare
 /// by key, ignoring order, because the canonical writer sorts every object's keys anyway and
-/// insertion order therefore cannot survive a round trip in the first place.
+/// insertion order therefore cannot survive a round trip in the first place. Geometry is compared by
+/// <see cref="DocumentCaptureComparer"/>, to which <c>-0.0</c> and <c>0.0</c> are one number, as they
+/// are in the bytes.
 /// </para>
 /// <para>
 /// Null-tolerant throughout, including inside collections. Legacy files can and do carry explicit
@@ -57,6 +59,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
                && ListEquals(x.NestedFamilies, y.NestedFamilies, NestedEquals)
                && ListEquals(x.SharedParameters, y.SharedParameters, SharedEquals)
                && ListEquals(x.SizeTables, y.SizeTables, SizeTableEquals)
+               && DictEquals(x.Geometry, y.Geometry, DocumentCaptureComparer.BlobEquals)
                && ListEquals(x.Warnings, y.Warnings, Str);
     }
 
@@ -84,6 +87,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
         hash = Mix(hash, obj.NestedFamilies?.Count ?? -1);
         hash = Mix(hash, obj.SharedParameters?.Count ?? -1);
         hash = Mix(hash, obj.SizeTables?.Count ?? -1);
+        hash = Mix(hash, obj.Geometry?.Count ?? -1);
         hash = Mix(hash, obj.Warnings?.Count ?? -1);
         return hash;
     }
@@ -127,8 +131,14 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
                && Str(a.UniqueId, b.UniqueId)
                && Str(a.ElementId, b.ElementId)
                && DictEquals(a.Values, b.Values, ValueEquals)
-               && DictEquals(a.Associations, b.Associations, Str);
+               && DictEquals(a.Associations, b.Associations, Str)
+               && MembersEqual(a.Members, b.Members)
+               && DocumentCaptureComparer.NodeGeometryEquals(a.Geometry, b.Geometry);
     }
+
+    /// <summary>Not recorded and recorded as empty are different claims, and serialize differently.</summary>
+    private static bool MembersEqual(List<string>? a, List<string>? b) =>
+        a is null || b is null ? a is null && b is null : ListEquals(a, b, Str);
 
     private static bool ValueEquals(ParameterValue? a, ParameterValue? b)
     {

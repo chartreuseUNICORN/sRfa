@@ -9,7 +9,8 @@ namespace sRvt.Cli;
 /// it, so the definition is this: the document parsed, it declares a schema this library knows,
 /// and its internal cross-references hold. That last part is the only interesting one — a family
 /// file is a small graph, and the failure worth catching is a type quoting a parameter that no
-/// longer has a definition, which no amount of JSON schema validation would find.
+/// longer has a definition, which no amount of JSON schema validation would find. Recorded geometry
+/// is checked as in a project capture.
 /// </para>
 /// <para>
 /// <b>What it deliberately does not check.</b> Nothing here is a completeness requirement. A
@@ -92,6 +93,24 @@ internal static class Validator
                 problems.Add($"duplicate element uniqueId: '{element.UniqueId}'.");
         }
 
+        // A member without geometry is drawn by the combination that lists it, so a reader has to be
+        // able to follow the list.
+        foreach (ElementSnapshot element in family.Elements)
+        {
+            if (element.Members is null) continue;
+
+            var members = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string member in element.Members)
+            {
+                if (!members.Add(member))
+                    problems.Add($"element '{element.UniqueId}' lists member '{member}' twice.");
+                else if (member == element.UniqueId)
+                    problems.Add($"element '{element.UniqueId}' lists itself as a member.");
+                else if (member is null || !elementIds.Contains(member))
+                    problems.Add($"element '{element.UniqueId}' lists member '{member}', which is not among the elements.");
+            }
+        }
+
         foreach (DimensionSnapshot dimension in family.Dimensions)
         {
             if (dimension.Endpoints.Count == 0)
@@ -116,6 +135,7 @@ internal static class Validator
             }
         }
 
+        problems.AddRange(DocumentCaptureValidator.ValidateGeometry(family));
         return problems;
     }
 }
