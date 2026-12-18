@@ -11,7 +11,7 @@ project was called sRfa, and the GitHub repository still is.
 | | What it does | Status |
 |---|---|---|
 | **Serialize** | Read a live document into a capture file | Families: working. Projects: settings, object styles, line styles, text styles, materials, filters and geometry. Views are next. |
-| **Compose** | Create chosen objects in a document from a capture | Recorded geometry can be rebuilt with `sRvt.Geometry`. The rest is not implemented. The design is in [RECONSTRUCTION-PLAN.md](docs/RECONSTRUCTION-PLAN.md) and [issue 21](https://github.com/chartreuseUNICORN/sRfa/issues/21). |
+| **Compose** | Create chosen objects in a document from a capture | Recorded geometry can be rebuilt with `sRvt.Geometry`. `sRvt.Compose` plans and reports on the rest, but nothing connects it to Revit yet, so no document can be changed with it. The design is in [RECONSTRUCTION-PLAN.md](docs/RECONSTRUCTION-PLAN.md) and [issue 21](https://github.com/chartreuseUNICORN/sRfa/issues/21). |
 
 Capturing the same unchanged document twice gives the same bytes, apart from the capture time.
 That makes a capture safe to commit, compare and review as text. Comparing project captures is left
@@ -23,6 +23,7 @@ to the applications that use sRvt.
 |---|---|---|
 | `source/sRvt.Model` | no | The file format: types, canonical JSON reader and writer, validation |
 | `source/sRvt.Compare` | no | Comparison of two family files |
+| `source/sRvt.Compose` | no | Planning, ordering and reporting for Compose; the Revit side is an interface without an implementation |
 | `source/sRvt.Cli` | no | The `srvt` command line |
 | `source/sRvt.Reflection` | no | Reads an object graph by reflection; contains vendored [LookupEngine](https://github.com/lookup-foundation/LookupEngine) code |
 | `source/sRvt.Capture` | yes | Reads a family document |

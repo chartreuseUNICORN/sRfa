@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Same shape as sRvt.Compare: netstandard2.0 so one binary loads into both the net48
+         (R21-R24) and net8.0-windows (R25-R26) add-in worlds. -->
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <RootNamespace>sRvt.Compose</RootNamespace>
+        <AssemblyName>sRvt.Compose</AssemblyName>
+
+        <IsPackable>true</IsPackable>
+        <PackageId>sRvt.Compose</PackageId>
+        <Description>Plans and runs the creation of chosen objects from an sRvt project capture, and reports what became of each. Needs an executor for the target document.</Description>
+    </PropertyGroup>
+
+    <!-- DEPENDENCY BUDGET: sRvt.Model and NOTHING ELSE, for the reason given in sRvt.Compare.csproj. -->
+    <ItemGroup>
+        <ProjectReference Include="..\sRvt.Model\sRvt.Model.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="sRvt.Compose.Tests" />
+    </ItemGroup>
+
+</Project>

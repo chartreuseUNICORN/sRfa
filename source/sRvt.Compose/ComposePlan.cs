@@ -1,0 +1,327 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using sRvt.Identity;
+
+namespace sRvt.Compose;
+
+internal enum PlanAction
+{
+    /// <summary>Nothing can be done; see <see cref="PlanItem.Reason"/>.</summary>
+    Fail,
+
+    /// <summary>Point at the object the target has.</summary>
+    Use,
+
+    Update,
+    Create,
+
+    /// <summary>It comes into being with <see cref="PlanItem.Owner"/>.</summary>
+    Follow
+}
+
+internal sealed class PlanItem(string key, Node? node, bool chosen)
+{
+    public string Key { get; } = key;
+    public Node? Node { get; } = node;
+    public bool Chosen { get; } = chosen;
+
+    public PlanAction Action { get; set; } = PlanAction.Fail;
+    public SupportRow? Support { get; set; }
+
+    /// <summary>True when it failed because its kind is not supported.</summary>
+    public bool Unsupported { get; set; }
+
+    public string? Reason { get; set; }
+    public IReadOnlyList<string> Candidates { get; set; } = Array.Empty<string>();
+
+    /// <summary>The object the target has, also when it cannot be updated.</summary>
+    public string? TargetId { get; set; }
+
+    public string? NewName { get; set; }
+    public string? Owner { get; set; }
+
+    /// <summary>Whether the result needs an entry for it.</summary>
+    public bool Reported { get; set; } = chosen;
+
+    /// <summary>The references that must have a target before it can be created.</summary>
+    public List<NodeRef> Needs { get; } = new();
+
+    public bool IsNew => Action is PlanAction.Create or PlanAction.Follow;
+
+    /// <summary>False for a stub, which has nothing to write or to check.</summary>
+    public bool HasValues => Node is { Stub: not true };
+}
+
+/// <summary>What to do with each chosen object and everything it refers to, and in which order.</summary>
+internal sealed class ComposePlan
+{
+    /// <summary>Every member of a cycle repeats its text, so a long one must be shortened.</summary>
+    private const int LongestNamedCycle = 20;
+
+    private readonly ComposeRequest _request;
+    private readonly IComposeExecutor _executor;
+    private readonly IReadOnlyList<SupportRow> _rows;
+    private readonly Dictionary<string, Node> _nodes;
+    private readonly HashSet<string> _chosen;
+    private readonly KeyResolver _resolver;
+    private readonly Dictionary<string, string> _owners;
+    private readonly Dictionary<string, PlanItem> _items = new(StringComparer.Ordinal);
+    private readonly Queue<PlanItem> _unread = new();
+    private readonly Dictionary<string, HashSet<string>> _names = new(StringComparer.Ordinal);
+
+    public ComposePlan(ComposeRequest request, IComposeExecutor executor, IReadOnlyList<SupportRow> rows)
+    {
+        _request = request;
+        _executor = executor;
+        _rows = rows;
+        _nodes = request.Source.Nodes ?? new Dictionary<string, Node>();
+        _chosen = new HashSet<string>(request.Keys, StringComparer.Ordinal);
+        var target = executor.Target;
+        _resolver = new KeyResolver(new CaptureKeyIndex(request.Source), target, request.Mapping, request.Earlier);
+        _owners = CompanionObjects.Owners(_nodes);
+
+        foreach (var key in request.Keys)
+            Decide(key);
+        while (_unread.Count > 0)
+            ReadRefs(_unread.Dequeue());
+        Order = Sort();
+
+        EarlierEntries = (request.Earlier?.Entries ?? new Dictionary<string, string>())
+            .Where(e => BuiltInRefs.IsBuiltIn(e.Value) || target.Contains(e.Value))
+            .ToList();
+    }
+
+    /// <summary>Every object reached, by source key.</summary>
+    public IReadOnlyDictionary<string, PlanItem> Items => _items;
+
+    /// <summary>What to create, follow or update, each after what it needs; ties by ordinal key.</summary>
+    public IReadOnlyList<PlanItem> Order { get; }
+
+    /// <summary>The entries of the caller's earlier table whose objects still exist.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> EarlierEntries { get; }
+
+    private PlanItem Decide(string key)
+    {
+        if (_items.TryGetValue(key, out var known)) return known;
+
+        _nodes.TryGetValue(key, out var node);
+        var item = _items[key] = new PlanItem(key, node, _chosen.Contains(key)) { Reported = IsWanted(key) };
+        Settle(item);
+        if (item.IsNew || item.Action == PlanAction.Update)
+        {
+            item.Reported = true;
+            _unread.Enqueue(item);
+        }
+
+        return item;
+    }
+
+    private void Settle(PlanItem item)
+    {
+        if (item.Chosen && item.Node is null)
+        {
+            item.Reason = "the capture has no such node";
+            return;
+        }
+
+        var resolution = _resolver.Resolve(item.Key);
+        item.TargetId = resolution.TargetId;
+        item.Candidates = resolution.Outcome == ResolutionOutcome.Ambiguous ? resolution.Candidates : Array.Empty<string>();
+        item.Reason = resolution.Reason;
+        if (item.Node is not null)
+            item.Support = ComposeSupport.Of(item.Node, _rows);
+
+        if (_request.Mapping.ContainsKey(item.Key))
+        {
+            // The caller asked for that object, so creating another one is not an answer.
+            if (resolution.Outcome == ResolutionOutcome.None) return;
+        }
+        else if (_owners.TryGetValue(item.Key, out var owner)
+                 && (resolution.Outcome != ResolutionOutcome.Matched || IsWanted(owner))
+                 && Decide(owner).Action == PlanAction.Create)
+        {
+            item.Action = PlanAction.Follow;
+            item.Owner = owner;
+            item.TargetId = null;
+            item.Candidates = Array.Empty<string>();
+            return;
+        }
+
+        if (!_request.PolicyOverrides.TryGetValue(item.Key, out var policy))
+            policy = item.Chosen ? _request.Policy : MatchPolicy.Reuse;
+
+        var copies = policy == MatchPolicy.CreateCopy && resolution.MatchedBy == MatchedBy.LogicalKey;
+        if (copies && !CanCreate(item)) return;
+
+        var decision = copies
+            ? MatchPolicies.Decide(resolution, policy, item.Node!.Name, Names(item.Node.Class!))
+            : MatchPolicies.Decide(resolution, policy);
+
+        switch (decision.Action)
+        {
+            case MatchAction.Reuse:
+                item.Action = PlanAction.Use;
+                break;
+            case MatchAction.Update when CanWrite(item):
+                item.Action = PlanAction.Update;
+                break;
+            case MatchAction.Create when CanCreate(item):
+                item.Action = PlanAction.Create;
+                break;
+            case MatchAction.CreateCopy:
+                item.Action = PlanAction.Create;
+                item.TargetId = null;
+                item.NewName = decision.NewName;
+                Names(item.Node!.Class!).Add(decision.NewName!);
+                break;
+        }
+    }
+
+    private bool IsWanted(string key) => _chosen.Contains(key) || _request.PolicyOverrides.ContainsKey(key);
+
+    private bool CanWrite(PlanItem item)
+    {
+        if (item.Node is null)
+        {
+            item.Reason = "the capture has no such node";
+        }
+        else if (item.Node.Stub == true)
+        {
+            item.Reason = "the capture holds only a stub of it, without its values";
+        }
+        else if (item.Support!.Level == SupportLevel.Unsupported)
+        {
+            item.Unsupported = true;
+            item.Reason = item.Support.Reason;
+        }
+        else
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool CanCreate(PlanItem item)
+    {
+        if (item.Node?.Class == CompanionObjects.Class)
+        {
+            item.Reason = "Revit makes it only together with its category, and this run does not create that";
+            return false;
+        }
+
+        if (!CanWrite(item)) return false;
+        if (!item.Support!.OnlySetInPlace) return true;
+
+        item.Reason = "it can only be updated, never created";
+        return false;
+    }
+
+    /// <summary>
+    /// The names a copy must avoid: those in the target, and those in the capture, which this run
+    /// may create as well.
+    /// </summary>
+    private HashSet<string> Names(string className)
+    {
+        if (!_names.TryGetValue(className, out var names))
+        {
+            _names[className] = names = new HashSet<string>(_executor.NamesInUse(className), StringComparer.OrdinalIgnoreCase);
+            names.UnionWith(_nodes.Values.Where(n => n?.Class == className).Select(n => n.Name).OfType<string>());
+        }
+
+        return names;
+    }
+
+    private void ReadRefs(PlanItem item)
+    {
+        if (item.Owner is { } owner)
+            item.Needs.Add(new NodeRef("", owner, ""));
+        if (!item.HasValues) return;
+
+        foreach (var reference in NodeRefs.Of(item.Node!))
+        {
+            Decide(reference.Target);
+            if (item.Action == PlanAction.Create && item.Support!.IsConstruction(reference.Member))
+                item.Needs.Add(reference);
+        }
+    }
+
+    private List<PlanItem> Sort()
+    {
+        var work = _items.Values.Where(i => i.IsNew || i.Action == PlanAction.Update).ToList();
+        var waiting = new Dictionary<string, int>(StringComparer.Ordinal);
+        var dependents = new Dictionary<string, List<PlanItem>>(StringComparer.Ordinal);
+        foreach (var item in work)
+        {
+            var needs = NewNeeds(item);
+            waiting[item.Key] = needs.Count;
+            foreach (var need in needs)
+            {
+                if (!dependents.TryGetValue(need, out var list))
+                    dependents[need] = list = new List<PlanItem>();
+                list.Add(item);
+            }
+        }
+
+        var order = new List<PlanItem>(work.Count);
+        var ready = new SortedSet<string>(work.Where(i => waiting[i.Key] == 0).Select(i => i.Key), StringComparer.Ordinal);
+        while (ready.Count > 0)
+        {
+            var key = ready.Min!;
+            ready.Remove(key);
+            order.Add(_items[key]);
+            if (!dependents.TryGetValue(key, out var list)) continue;
+
+            foreach (var dependent in list)
+            {
+                if (--waiting[dependent.Key] == 0)
+                    ready.Add(dependent.Key);
+            }
+        }
+
+        FailCycles(work.Where(i => waiting[i.Key] > 0).OrderBy(i => i.Key, StringComparer.Ordinal).ToList());
+        return order;
+    }
+
+    private List<string> NewNeeds(PlanItem item) =>
+        item.Needs.Select(n => n.Target).Where(t => _items[t].IsNew).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// Everything left over is in a cycle or needs something that is, so following one need from
+    /// each must end in a cycle.
+    /// </summary>
+    private void FailCycles(List<PlanItem> stuck)
+    {
+        var left = stuck.ToDictionary(i => i.Key, StringComparer.Ordinal);
+        var need = stuck.ToDictionary(i => i.Key,
+            i => NewNeeds(i).Where(left.ContainsKey).OrderBy(k => k, StringComparer.Ordinal).First(), StringComparer.Ordinal);
+
+        foreach (var start in stuck)
+        {
+            var path = new List<string>();
+            var position = new Dictionary<string, int>(StringComparer.Ordinal);
+            var key = start.Key;
+            while (left[key].Action != PlanAction.Fail && !position.ContainsKey(key))
+            {
+                position[key] = path.Count;
+                path.Add(key);
+                key = need[key];
+            }
+
+            var cycleStart = position.TryGetValue(key, out var found) ? found : path.Count;
+            var cycle = path.Skip(cycleStart).ToList();
+            var named = cycle.Take(LongestNamedCycle).Select(k => $"'{k}'").ToList();
+            if (cycle.Count > named.Count) named.Add($"{cycle.Count - named.Count} more");
+            var reason = "a cycle, where each needs the next to be created first: "
+                + string.Join(" -> ", named.Concat(named.Take(1)));
+            for (var i = 0; i < path.Count; i++)
+            {
+                left[path[i]].Action = PlanAction.Fail;
+                left[path[i]].Reason = i < cycleStart
+                    ? $"it needs '{need[path[i]]}', which was not created"
+                    : reason;
+            }
+        }
+    }
+}
