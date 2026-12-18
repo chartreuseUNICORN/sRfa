@@ -20,6 +20,9 @@ internal sealed class FakeDocument : IComposeExecutor
     public HashSet<string> FailCommit { get; } = [];
     public bool FailRunCommit { get; set; }
 
+    public bool FailBeginObject { get; set; }
+    public bool RefuseDuplicateNames { get; set; }
+
     /// <summary>Source keys whose companions are not reported.</summary>
     public bool ForgetCompanions { get; set; }
 
@@ -45,6 +48,7 @@ internal sealed class FakeDocument : IComposeExecutor
     public IComposeScope BeginObject(string sourceKey)
     {
         _depth.Should().Be(1, "an object's scope is inside the run's and no other");
+        if (FailBeginObject) throw new InvalidOperationException("planted in begin");
         return new Scope(this, () => FailCommit.Contains(sourceKey));
     }
 
@@ -52,6 +56,7 @@ internal sealed class FakeDocument : IComposeExecutor
     {
         _depth.Should().Be(2);
         Created.Add(step.SourceKey);
+        if (RefuseDuplicateNames && NamesInUse(step.Node.Class!).Contains(step.Node.Name)) throw new InvalidOperationException("name in use");
         var node = new Node { Class = step.Node.Class, Category = step.Node.Category, Name = step.Node.Name };
         if (step.Source.Class != Samples.Db + "Category")
         {

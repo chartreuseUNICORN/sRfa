@@ -19,7 +19,7 @@ public enum ComposeOutcome
 
     /// <summary>
     /// What was asked for was not done. <see cref="ComposeEntry.TargetId"/> is set when the target
-    /// has the object but it could not be updated.
+    /// has the object but it could not be updated, never when a copy of it was asked for.
     /// </summary>
     NotCreated
 }

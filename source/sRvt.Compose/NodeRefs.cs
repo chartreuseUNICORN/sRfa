@@ -8,7 +8,8 @@ using sRvt.Serialization;
 namespace sRvt.Compose;
 
 /// <param name="Member">Dotted names of the members it is in; empty for a parameter or a face material.</param>
-internal sealed record NodeRef(string Path, string Target, string Member);
+/// <param name="Raw">True for an element id the capture could not resolve: the target is its number, not a key.</param>
+internal sealed record NodeRef(string Path, string Target, string Member, bool Raw = false);
 
 /// <summary>The references in a node. Paths are written as <see cref="RemapTable"/> writes them.</summary>
 internal static class NodeRefs
@@ -76,12 +77,27 @@ internal static class NodeRefs
         if (value.Kind == ValueKinds.Ref && !string.IsNullOrEmpty(value.Ref))
             refs.Add(new NodeRef(path, value.Ref!, member));
 
+        if (IsRawId(value))
+        {
+            refs.Add(new NodeRef(path, RawId(value), member, Raw: true));
+            return;
+        }
+
         foreach (var pair in Sorted(value.Members))
             Collect(pair.Value, $"{path}.members['{pair.Key}']", member.Length == 0 ? "" : member + "." + pair.Key, refs);
         for (var i = 0; i < (value.Items?.Count ?? 0); i++)
             Collect(value.Items![i], $"{path}.items[{Text(i)}]", member, refs);
         foreach (var pair in Sorted(value.Entries))
             Collect(pair.Value, $"{path}.entries['{pair.Key}']", member, refs);
+    }
+
+    private static bool IsRawId(ValueNode value) => value.Kind == ValueKinds.Object && value.TypeName == RawElementId;
+
+    private static string RawId(ValueNode value)
+    {
+        ValueNode? id = null;
+        value.Members?.TryGetValue("Value", out id);
+        return id?.AsInteger is { } number ? Text(number) : "";
     }
 
     private static IEnumerable<(string Path, string Material, Action Clear)> FaceMaterials(NodeGeometry? geometry)
@@ -115,12 +131,8 @@ internal static class NodeRefs
             if (value.Kind == ValueKinds.Ref)
                 return !string.IsNullOrEmpty(value.Ref) && usable(value.Ref!) ? value : Unmet(path, value.Ref ?? "");
 
-            if (value.Kind == ValueKinds.Object && value.TypeName == RawElementId)
-            {
-                ValueNode? id = null;
-                value.Members?.TryGetValue("Value", out id);
-                return Unmet(path, id?.AsInteger is { } number ? Text(number) : "");
-            }
+            if (IsRawId(value))
+                return Unmet(path, RawId(value));
 
             if (value.Kind == ValueKinds.Object && value.TypeName == WorksetId)
                 return ValueNode.Denied("workset");

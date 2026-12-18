@@ -23,7 +23,7 @@ public static class Composer
         var plan = Plan(request!, executor, ComposeSupport.Rows);
         var item = plan.Items[request!.Keys[0]];
         if (item.Unsupported)
-            throw new ComposeNotSupportedException(item.Node!.Class, item.Key, item.Reason!);
+            throw new ComposeNotSupportedException(item.Node!.Class, item.Key, item.Support!.Reason!);
 
         return new ComposeRun(plan, executor, request.AllOrNothing).Execute();
     }

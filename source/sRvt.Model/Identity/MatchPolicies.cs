@@ -81,12 +81,19 @@ public static class MatchPolicies
     /// Names differing only by case count as taken: an unneeded suffix is harmless, a rejected name
     /// is not.
     /// </summary>
+    /// <param name="name">The wanted name.</param>
+    /// <param name="existingNames">
+    /// The names in use. For many calls, pass one <see cref="HashSet{T}"/> that compares with
+    /// <see cref="StringComparer.OrdinalIgnoreCase"/>: any other collection is copied on every call.
+    /// </param>
     public static string FreeName(string name, IEnumerable<string> existingNames)
     {
         if (string.IsNullOrEmpty(name)) throw new ArgumentException("A name is required.", nameof(name));
         if (existingNames is null) throw new ArgumentNullException(nameof(existingNames));
 
-        var taken = new HashSet<string>(existingNames, StringComparer.OrdinalIgnoreCase);
+        var taken = existingNames is HashSet<string> set && set.Comparer.Equals(StringComparer.OrdinalIgnoreCase)
+            ? set
+            : new HashSet<string>(existingNames, StringComparer.OrdinalIgnoreCase);
         var candidate = name;
         for (var n = 2; taken.Contains(candidate); n++)
             candidate = name + " (" + n.ToString(CultureInfo.InvariantCulture) + ")";

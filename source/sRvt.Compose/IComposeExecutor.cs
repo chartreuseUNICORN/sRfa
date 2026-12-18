@@ -47,12 +47,27 @@ public interface IComposeScope
 /// scope is committed, nothing but the enclosing scope can undo it. So when configuring a new object
 /// throws, the rest of the pass is finished to find any other failures, the whole run is rolled
 /// back, and a new run starts without the objects that failed or that need them to be created. The
-/// same is done when any failure leaves behind a dependency that nothing else pulls in. The document
-/// then is what it would have been had they never been asked for. Deleting the object instead was
+/// same is done when any failure leaves behind a dependency that nothing else pulls in. An object
+/// that could not be created in the undone pass is tried again if another could not be configured,
+/// because that one may have been in its way, for instance by its name. In the end the document is
+/// as if the failed objects had never been asked for, with one exception: a reference to an object
+/// whose copy failed is left unmet, and does not point at the original. Deleting the object instead was
 /// rejected: in Revit that also deletes what depends on it and changes what refers to it, so
 /// finished objects could change unnoticed. The cost is another pass, only after such a failure.
 /// Expect <see cref="BeginRun"/> more than once, and new ids each time. Every further pass leaves
 /// out at least one more object, so the passes end.
+/// </para>
+/// <para>
+/// <b>Objects that come with another</b>, the graphics styles of a line style, exist because their
+/// owner does. If configuring one throws, only that is undone, and the style is reported as created
+/// with differences.
+/// </para>
+/// <para>
+/// <b>Exceptions.</b> What <see cref="Create"/>, <see cref="Configure"/>, <see cref="ReadBack"/> and
+/// <see cref="IComposeScope.Commit"/> throw is reported for the object, or for the run. Anything
+/// thrown by <see cref="BeginRun"/>, <see cref="BeginObject"/>, <see cref="IComposeScope.RollBack"/>,
+/// <see cref="Target"/> or <see cref="NamesInUse"/> leaves <see cref="Composer"/>, and no result is
+/// returned. An open run is rolled back first.
 /// </para>
 /// <para>
 /// In Revit, a run can be a <c>TransactionGroup</c> with a <c>Transaction</c> for each object, or a

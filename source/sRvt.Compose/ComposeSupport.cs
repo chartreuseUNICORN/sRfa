@@ -68,10 +68,11 @@ public sealed class ComposeNotSupportedException : NotSupportedException
 /// API documentation for 2022 to 2026.
 /// </para>
 /// <para>
-/// How levels, filters, categories, graphics styles and project information are recorded was taken
-/// from the capture code. <b>No capture holds a walked view yet</b>, so the view rows rest on the
-/// API's property names (<c>IsTemplate</c>, <c>ViewType</c>, <c>GenLevel</c>, <c>Definition</c>),
-/// which the walker would record as they are.
+/// How filters, categories, graphics styles and project information are recorded was taken from the
+/// capture code. <b>The default scope manifest has no root for levels or views</b>, so a level is in
+/// a capture only as a stub or for its geometry, without the values needed to create it, and the
+/// view rows rest on the API's property names (<c>IsTemplate</c>, <c>ViewType</c>, <c>GenLevel</c>,
+/// <c>Definition</c>), which the walker would record as they are.
 /// </para>
 /// </remarks>
 public static class ComposeSupport
@@ -141,7 +142,7 @@ public static class ComposeSupport
         new SupportRow("scope box", null, SupportLevel.Unsupported)
         {
             Reason = "No class or creation method for scope boxes was found. Copying one needs the source document open, and is still to be tested.",
-            Applies = node => node.Category == "OST_VolumeOfInterest"
+            Applies = node => node.Category == "OST_VolumeOfInterest" && node.Class != Db + "Category"
         }
     };
 

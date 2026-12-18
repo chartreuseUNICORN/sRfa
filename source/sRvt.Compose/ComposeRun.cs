@@ -8,7 +8,7 @@ namespace sRvt.Compose;
 /// <summary>Carries out a plan. See the remarks on <see cref="IComposeExecutor"/> for why it may take several passes.</summary>
 internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bool allOrNothing)
 {
-    /// <summary>Why each object failed. Kept between passes: what failed once is not tried again.</summary>
+    /// <summary>Why each object failed. An object in it is not tried in the next pass.</summary>
     private readonly Dictionary<string, string> _failures = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, List<UnmetReference>> _missingNeeds = new(StringComparer.Ordinal);
@@ -25,7 +25,12 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
         public Dictionary<string, Node> Written { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, List<UnmetReference>> Unmet { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, List<ValueDifference>> Differences { get; } = new(StringComparer.Ordinal);
-        public Dictionary<string, string> Unread { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Source keys of the objects that failed because they could not be configured.</summary>
+        public HashSet<string> NotConfigured { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>What went wrong with an object that exists all the same.</summary>
+        public Dictionary<string, string> Problems { get; } = new(StringComparer.Ordinal);
     }
 
     private bool MustStop => allOrNothing && _failures.Count > 0;
@@ -40,6 +45,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
             SpreadFailures();
             if (MustStop) return Undone();
 
+            var known = new HashSet<string>(_failures.Keys, StringComparer.Ordinal);
             var pass = new Pass(Existing());
             if (plan.Order.All(i => _failures.ContainsKey(i.Key))) return Result(pass, rolledBack: false);
 
@@ -51,7 +57,11 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
                 ConfigureAll(pass);
                 SpreadFailures();
                 if (MustStop) return Undone();
-                if (pass.Changed.Any(_failures.ContainsKey)) continue;
+                if (pass.Changed.Any(_failures.ContainsKey))
+                {
+                    ForgetConsequences(pass, known);
+                    continue;
+                }
 
                 ReadBackAll(pass);
                 open = false;
@@ -63,6 +73,20 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
             {
                 if (open) run.RollBack();
             }
+        }
+    }
+
+    /// <summary>
+    /// An object may have been refused because of one that is now undone, such as one of the same
+    /// name. So only failures to configure are kept, of which there is at least one: the passes end.
+    /// </summary>
+    private void ForgetConsequences(Pass pass, HashSet<string> known)
+    {
+        if (!pass.Changed.Any(pass.NotConfigured.Contains)) return;
+        foreach (var key in _failures.Keys.Where(k => !known.Contains(k) && !pass.NotConfigured.Contains(k)).ToList())
+        {
+            _failures.Remove(key);
+            _missingNeeds.Remove(key);
         }
     }
 
@@ -82,7 +106,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
         while (unread.Count > 0)
         {
             var key = unread.Dequeue();
-            if (_failures.ContainsKey(key)) continue;
+            if (_failures.ContainsKey(key) || plan.Items[key].Action == PlanAction.Fail) continue;
             foreach (var used in plan.Items[key].Uses.Where(reached.Add))
                 unread.Enqueue(used);
         }
@@ -94,7 +118,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
     /// <summary>Whether everything it needs to be created is there or, coming earlier in the order, will be.</summary>
     private bool HasNeeds(PlanItem item)
     {
-        var missing = item.Needs.Where(n => !WillExist(plan.Items[n.Target])).Select(n => Unmet(n.Path, n.Target)).ToList();
+        var missing = item.Needs.Where(n => n.Raw || !WillExist(plan.Items[n.Target])).Select(n => Unmet(n.Path, n.Target)).ToList();
         if (missing.Count == 0) return true;
 
         _failures[item.Key] = $"it needs '{missing[0].SourceKey}': {missing[0].Reason}";
@@ -163,10 +187,20 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
             var step = Step(item, pass, (path, target) => unmet.Add(Unmet(path, target)));
             pass.Written[item.Key] = step.Node;
 
-            if (InScope(item.Key, () => executor.Configure(step, TargetId(pass, item)!)) is { } reason)
+            if (InScope(item.Key, () => executor.Configure(step, TargetId(pass, item)!)) is not { } reason)
+            {
+                if (!item.IsNew) pass.Changed.Add(item.Key);
+            }
+            else if (item.Action == PlanAction.Follow)
+            {
+                // It exists as long as its owner does, so there is nothing to gain from another pass.
+                pass.Problems[item.Key] = $"it could not be configured: {reason}";
+            }
+            else
+            {
                 _failures[item.Key] = reason;
-            else if (!item.IsNew)
-                pass.Changed.Add(item.Key);
+                pass.NotConfigured.Add(item.Key);
+            }
         }
     }
 
@@ -176,15 +210,19 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
         {
             var reason = Attempt(() => pass.Differences[item.Key] = ReadBackComparison.Compare(
                 pass.Written[item.Key], executor.ReadBack(TargetId(pass, item)!), item.Node!.Name));
-            if (reason is not null)
-                pass.Unread[item.Key] = $"it could not be read back: {reason}";
+            if (reason is null) continue;
+
+            reason = $"it could not be read back: {reason}";
+            pass.Problems[item.Key] = pass.Problems.TryGetValue(item.Key, out var other) ? $"{other}; {reason}" : reason;
         }
     }
 
     private ComposeStep Step(PlanItem item, Pass pass, Action<string, string> unmet)
     {
         var node = NodeRefs.Portable(item.Node!, pass.Remap, key => Usable(pass, key), unmet);
-        if (item.NewName is { } name)
+
+        // A graphics style has the name of its category, so it is renamed with it.
+        if ((item.Owner is null ? item : plan.Items[item.Owner]).NewName is { } name)
         {
             node.Name = name;
             if (node.Members.ContainsKey("Name"))
@@ -281,12 +319,12 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
         var failed = _failures.TryGetValue(item.Key, out var failure);
         var unmet = Found(failed ? _missingNeeds : pass.Unmet, item.Key);
         var differences = Found(pass.Differences, item.Key);
-        pass.Unread.TryGetValue(item.Key, out var unread);
+        pass.Problems.TryGetValue(item.Key, out var problem);
 
         var outcome = failed ? ComposeOutcome.NotCreated
             : item.Action == PlanAction.Use ? ComposeOutcome.Reused
             : item.Action == PlanAction.Update ? ComposeOutcome.Updated
-            : unmet.Count + differences.Count > 0 || unread is not null ? ComposeOutcome.CreatedWithDifferences
+            : unmet.Count + differences.Count > 0 || problem is not null ? ComposeOutcome.CreatedWithDifferences
             : ComposeOutcome.Created;
 
         var written = outcome is not (ComposeOutcome.NotCreated or ComposeOutcome.Reused);
@@ -294,7 +332,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
             failed ? item.TargetId : TargetId(pass, item),
             written ? item.Support!.Limitations : Array.Empty<string>(),
             differences, unmet, item.Candidates,
-            failed ? failure : unread ?? (item.IsNew ? null : item.Reason));
+            failed ? failure : problem ?? (item.IsNew ? null : item.Reason));
     }
 
     private static IReadOnlyList<T> Found<T>(Dictionary<string, List<T>> lists, string key) =>

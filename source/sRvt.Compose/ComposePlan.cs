@@ -35,7 +35,7 @@ internal sealed class PlanItem(string key, Node? node, bool chosen)
     public string? Reason { get; set; }
     public IReadOnlyList<string> Candidates { get; set; } = Array.Empty<string>();
 
-    /// <summary>The object the target has, also when it cannot be updated.</summary>
+    /// <summary>The object the target has, also when it cannot be updated; null when a copy was asked for.</summary>
     public string? TargetId { get; set; }
 
     public string? NewName { get; set; }
@@ -122,12 +122,6 @@ internal sealed class ComposePlan
 
     private void Settle(PlanItem item)
     {
-        if (item.Chosen && item.Node is null)
-        {
-            item.Reason = "the capture has no such node";
-            return;
-        }
-
         var resolution = _resolver.Resolve(item.Key);
         item.TargetId = resolution.TargetId;
         item.Candidates = resolution.Outcome == ResolutionOutcome.Ambiguous ? resolution.Candidates : Array.Empty<string>();
@@ -146,10 +140,7 @@ internal sealed class ComposePlan
             item.Uses.Add(owner);
             if (Decide(owner).Action == PlanAction.Create)
             {
-                item.Action = PlanAction.Follow;
-                item.Owner = owner;
-                item.TargetId = null;
-                item.Candidates = Array.Empty<string>();
+                Follow(item, owner);
                 return;
             }
         }
@@ -158,7 +149,17 @@ internal sealed class ComposePlan
             policy = item.Chosen ? _request.Policy : MatchPolicy.Reuse;
 
         var copies = policy == MatchPolicy.CreateCopy && resolution.MatchedBy == MatchedBy.LogicalKey;
-        if (copies && !CanCreate(item)) return;
+        if (copies)
+        {
+            // Not even a failed copy stands for the original.
+            item.TargetId = null;
+            if (!CanCreate(item)) return;
+            if (string.IsNullOrEmpty(item.Node!.Name))
+            {
+                item.Reason = "a copy needs a name, and it has none";
+                return;
+            }
+        }
 
         var decision = copies
             ? MatchPolicies.Decide(resolution, policy, item.Node!.Name, Names(item.Node.Class!))
@@ -177,12 +178,28 @@ internal sealed class ComposePlan
                 break;
             case MatchAction.CreateCopy:
                 item.Action = PlanAction.Create;
-                item.TargetId = null;
                 item.NewName = decision.NewName;
                 Names(item.Node!.Class!).Add(decision.NewName!);
                 break;
+            case MatchAction.AskCaller:
+                item.Unsupported = IsUnsupported(item);
+                break;
         }
     }
+
+    private static void Follow(PlanItem item, string owner)
+    {
+        item.Action = PlanAction.Follow;
+        item.Owner = owner;
+        item.TargetId = null;
+        item.Candidates = Array.Empty<string>();
+        item.Needs.Add(new NodeRef("", owner, ""));
+    }
+
+    /// <summary>A stub has no members to tell its kind by, so it may be of any kind its class has a row for.</summary>
+    private bool IsUnsupported(PlanItem item) =>
+        item.Support is { Level: SupportLevel.Unsupported }
+        && !(item.Node!.Stub == true && _rows.Any(r => r.ClassName == item.Node.Class && r.Level != SupportLevel.Unsupported));
 
     private bool IsWanted(string key) => _chosen.Contains(key) || _request.PolicyOverrides.ContainsKey(key);
 
@@ -192,14 +209,14 @@ internal sealed class ComposePlan
         {
             item.Reason = "the capture has no such node";
         }
+        else if (IsUnsupported(item))
+        {
+            item.Unsupported = true;
+            item.Reason = item.Support!.Reason;
+        }
         else if (item.Node.Stub == true)
         {
             item.Reason = "the capture holds only a stub of it, without its values";
-        }
-        else if (item.Support!.Level == SupportLevel.Unsupported)
-        {
-            item.Unsupported = true;
-            item.Reason = item.Support.Reason;
         }
         else
         {
@@ -241,17 +258,37 @@ internal sealed class ComposePlan
 
     private void ReadRefs(PlanItem item)
     {
-        if (item.Owner is { } owner)
-            item.Needs.Add(new NodeRef("", owner, ""));
         if (!item.HasValues) return;
 
         foreach (var reference in NodeRefs.Of(item.Node!))
         {
-            Decide(reference.Target);
-            item.Uses.Add(reference.Target);
+            if (!reference.Raw)
+            {
+                ClaimCompanion(item, Decide(reference.Target));
+                item.Uses.Add(reference.Target);
+            }
+
             if (item.Action == PlanAction.Create && item.Support!.IsConstruction(reference.Member))
                 item.Needs.Add(reference);
         }
+    }
+
+    /// <summary>
+    /// A new category always brings its own graphics styles, even if one was matched by itself, as
+    /// an outdated earlier table can cause. Only the caller's mapping stands.
+    /// </summary>
+    private void ClaimCompanion(PlanItem owner, PlanItem companion)
+    {
+        if (owner.Action != PlanAction.Create || companion.Action is not (PlanAction.Use or PlanAction.Update)
+            || !_owners.TryGetValue(companion.Key, out var key) || key != owner.Key || _request.Mapping.ContainsKey(companion.Key))
+        {
+            return;
+        }
+
+        Follow(companion, owner.Key);
+        companion.Uses.Add(owner.Key);
+        companion.Reported = true;
+        _unread.Enqueue(companion);
     }
 
     private List<PlanItem> Sort()
@@ -292,7 +329,7 @@ internal sealed class ComposePlan
     }
 
     private List<string> NewNeeds(PlanItem item) =>
-        item.Needs.Select(n => n.Target).Where(t => _items[t].IsNew).Distinct(StringComparer.Ordinal).ToList();
+        item.Needs.Where(n => !n.Raw).Select(n => n.Target).Where(t => _items[t].IsNew).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>
     /// Everything left over is in a cycle or needs something that is, so following one need from

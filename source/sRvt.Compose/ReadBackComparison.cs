@@ -49,9 +49,13 @@ internal static class ReadBackComparison
     private static ValueNode? Find(Dictionary<string, ValueNode>? values, string key) =>
         values is not null && values.TryGetValue(key, out var value) ? value : null;
 
-    private sealed class Comparison(string? capturedName, string? name)
+    /// <param name="probe">Only find out whether there is a difference, without describing it.</param>
+    private sealed class Comparison(string? capturedName, string? name, bool probe = false)
     {
         public List<ValueDifference> Differences { get; } = new();
+
+        /// <summary>Set by a probe, which then stops.</summary>
+        private bool Differs { get; set; }
 
         public void Text(string path, string? expected, string? actual)
         {
@@ -61,11 +65,11 @@ internal static class ReadBackComparison
 
         public void Value(string path, ValueNode? expected, ValueNode? actual)
         {
-            if (!IsCaptured(expected)) return;
+            if (Differs || !IsCaptured(expected)) return;
 
             if (actual is null || expected!.Kind != actual.Kind || !SameType(expected, actual))
             {
-                Differences.Add(new ValueDifference(path, Show(expected), Show(actual)));
+                Add(path, expected, actual);
                 return;
             }
 
@@ -73,13 +77,13 @@ internal static class ReadBackComparison
             {
                 case ValueKinds.Object:
                     foreach (var member in (expected.Members ?? new()).OrderBy(m => m.Key, StringComparer.Ordinal))
-                        Value($"{path}.members['{member.Key}']", member.Value, Find(actual.Members, member.Key));
+                        Value(At(path, "members", member.Key), member.Value, Find(actual.Members, member.Key));
                     break;
 
                 case ValueKinds.Map:
                     var keys = (expected.Entries ?? new()).Keys.Union((actual.Entries ?? new()).Keys, StringComparer.Ordinal);
                     foreach (var key in keys.OrderBy(k => k, StringComparer.Ordinal))
-                        Item($"{path}.entries['{key}']", Find(expected.Entries, key), Find(actual.Entries, key));
+                        Item(At(path, "entries", key), Find(expected.Entries, key), Find(actual.Entries, key));
                     break;
 
                 case ValueKinds.List when expected.Ordered == false:
@@ -91,7 +95,7 @@ internal static class ReadBackComparison
                     var others = actual.Items ?? new();
                     for (var i = 0; i < Math.Max(items.Count, others.Count); i++)
                     {
-                        Item($"{path}.items[{i.ToString(CultureInfo.InvariantCulture)}]",
+                        Item(probe ? path : $"{path}.items[{i.ToString(CultureInfo.InvariantCulture)}]",
                             i < items.Count ? items[i] : null, i < others.Count ? others[i] : null);
                     }
 
@@ -99,7 +103,7 @@ internal static class ReadBackComparison
 
                 default:
                     if (!Same(expected, actual))
-                        Differences.Add(new ValueDifference(path, Show(expected), Show(actual)));
+                        Add(path, expected, actual);
                     break;
             }
         }
@@ -108,7 +112,7 @@ internal static class ReadBackComparison
         private void Item(string path, ValueNode? expected, ValueNode? actual)
         {
             if (expected is null)
-                Differences.Add(new ValueDifference(path, null, Show(actual)));
+                Add(path, null, actual);
             else
                 Value(path, expected, actual);
         }
@@ -118,22 +122,91 @@ internal static class ReadBackComparison
             var written = expected.Where(IsCaptured).ToList();
             var missing = Unmatched(written, actual, CanonicalJson.Serialize, (_, _) => true, out var extra);
 
-            // Equal items are paired first, so that one without type names does not take another's match.
+            // Equal items are paired first, so that a less certain one does not take another's match,
+            // and because pairing by rule alone compares every item with every other.
             missing = Unmatched(missing, extra, i => CanonicalJson.Serialize(Untyped(i)), Fits, out extra);
+            missing = Assigned(missing, extra, out extra);
             foreach (var item in missing)
-                Differences.Add(new ValueDifference(path + ".items", Show(item), null));
+                Add(path + ".items", item, null);
 
             // An item that could not be written may still account for one that is there.
             foreach (var item in extra.Skip(expected.Count - written.Count))
-                Differences.Add(new ValueDifference(path + ".items", null, Show(item)));
+                Add(path + ".items", null, item);
         }
+
+        /// <summary>
+        /// Pairs as many items as the rules allow. One item may fit several others, so a pair is
+        /// changed again when that lets another item find its match.
+        /// </summary>
+        /// <returns>The expected items left over, in order.</returns>
+        private List<ValueNode> Assigned(List<ValueNode> expected, List<ValueNode> actual, out List<ValueNode> extra)
+        {
+            var pairOf = Enumerable.Repeat(-1, expected.Count).ToArray();
+            var takenBy = Enumerable.Repeat(-1, actual.Count).ToArray();
+            var next = 0;
+            for (var start = 0; start < expected.Count; start++)
+            {
+                if (!CanFitAnother(expected[start])) continue;
+
+                var reachedFrom = new Dictionary<int, int>();
+                var unread = new Queue<int>();
+                unread.Enqueue(start);
+                while (unread.Count > 0 && pairOf[start] < 0)
+                {
+                    var item = unread.Dequeue();
+
+                    // Both lists usually have the same order, so the match tends to follow the last one.
+                    for (var step = 0; step < actual.Count; step++)
+                    {
+                        var other = (next + step) % actual.Count;
+                        if (reachedFrom.ContainsKey(other) || !Fits(expected[item], actual[other])) continue;
+
+                        reachedFrom[other] = item;
+                        if (takenBy[other] >= 0)
+                        {
+                            unread.Enqueue(takenBy[other]);
+                            continue;
+                        }
+
+                        next = other + 1;
+                        for (var free = other; free >= 0;)
+                        {
+                            var owner = reachedFrom[free];
+                            var before = pairOf[owner];
+                            (pairOf[owner], takenBy[free]) = (free, owner);
+                            free = owner == start ? -1 : before;
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            extra = actual.Where((_, i) => takenBy[i] < 0).ToList();
+            return expected.Where((_, i) => pairOf[i] < 0).ToList();
+        }
+
+        /// <summary>Whether an item can fit one that is not equal to it, apart from the type names of enums.</summary>
+        private bool CanFitAnother(ValueNode item) =>
+            item.Kind is ValueKinds.Object or ValueKinds.List or ValueKinds.Map
+            || (item.Kind == ValueKinds.String && item.AsString == capturedName);
 
         private bool Fits(ValueNode expected, ValueNode actual)
         {
-            var found = new Comparison(capturedName, name);
+            var found = new Comparison(capturedName, name, probe: true);
             found.Value("", expected, actual);
-            return found.Differences.Count == 0;
+            return !found.Differs;
         }
+
+        private void Add(string path, ValueNode? expected, ValueNode? actual)
+        {
+            if (probe)
+                Differs = true;
+            else
+                Differences.Add(new ValueDifference(path, Show(expected), Show(actual)));
+        }
+
+        private string At(string path, string part, string key) => probe ? path : $"{path}.{part}['{key}']";
 
         private bool Same(ValueNode a, ValueNode b) =>
             Nullable.Equals(a.AsDouble, b.AsDouble)

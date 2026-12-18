@@ -197,6 +197,36 @@ public class ComposerTests
     }
 
     [Fact]
+    public void A_raw_element_id_that_is_needed_to_create_an_object_prevents_it()
+    {
+        var (key, filter) = Filter("f", "Filter", "unused");
+        filter.Members["GetElementFilter"] = ValueNode.FromObject(Db + "ElementParameterFilter",
+            new() { ["GetRuleParameter"] = ValueNode.FromObject(Db + "ElementId", new() { ["Value"] = ValueNode.FromInteger(42) }) });
+
+        var result = Compose(Request(Capture((key, filter)), "f"));
+
+        Entry(result, "f").Outcome.Should().Be(ComposeOutcome.NotCreated);
+        Entry(result, "f").UnmetReferences.Should().ContainSingle().Which.Should().BeEquivalentTo(new UnmetReference(
+            "members['GetElementFilter'].members['GetRuleParameter']", "42", "the capture could not resolve this id", []));
+        _target.Nodes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("BuiltInParameter.ALL_MODEL_MARK", false)]
+    [InlineData("mapped", true)]
+    public void Choosing_a_key_without_a_node_too_changes_nothing_for_what_refers_to_it(string chosen, bool map)
+    {
+        Add(Level("t", "Target"));
+        var request = Request(Capture(Filter("f", "Filter", chosen)), "f", chosen);
+        if (map) request.Mapping[chosen] = "t";
+
+        var result = Compose(request);
+
+        Entry(result, "f").Outcome.Should().Be(ComposeOutcome.Created);
+        Entry(result, chosen).Should().Match<ComposeEntry>(e => e.Outcome == ComposeOutcome.Reused && e.TargetId == (map ? "t" : chosen));
+    }
+
+    [Fact]
     public void A_raw_element_id_is_withheld_and_reported_and_a_workset_is_withheld()
     {
         var (key, node) = Item("a");
@@ -239,6 +269,25 @@ public class ComposerTests
 
         Outcomes(result).Should().Equal(("l1", ComposeOutcome.Created), ("l2", ComposeOutcome.Created));
         _target.Nodes.Values.Select(n => n.Name).Should().BeEquivalentTo("Level 1", "Level 1 (2)", "Level 1 (3)");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void An_object_without_a_name_cannot_be_copied_and_the_rest_continue(string? name)
+    {
+        // Within one document an object is matched by its key, so it needs no name for that.
+        var capture = Capture(Level("l", "x"), Level("m", "M"));
+        capture.Source = "Target";
+        capture.Nodes["l"].Name = name;
+        Add(("l", new Node { Class = Db + "Level", Name = name }));
+        var request = Request(capture, "l", "m");
+        request.Policy = MatchPolicy.CreateCopy;
+
+        var result = Compose(request);
+
+        Outcomes(result).Should().Equal(("l", ComposeOutcome.NotCreated), ("m", ComposeOutcome.Created));
+        Entry(result, "l").Reason.Should().Be("a copy needs a name, and it has none");
     }
 
     [Fact]
@@ -295,6 +344,7 @@ public class ComposerTests
 
         Entry(copy, "Dashed-cut").TargetId.Should().NotBe(Entry(first, "Dashed-cut").TargetId);
         Entry(copy, $"Category:{Lines}/Dashed").TargetId.Should().Be($"Category:{Lines}/Dashed (2)");
+        Stored(copy, "Dashed-projection").Name.Should().Be("Dashed (2)", "a graphics style has the name of its category");
     }
 
     [Fact]
@@ -311,7 +361,109 @@ public class ComposerTests
         Entry(category, $"Category:{Lines}/Dashed").Outcome.Should().Be(ComposeOutcome.CreatedWithDifferences);
     }
 
+    [Theory]
+    [InlineData("configure", MatchPolicy.Reuse)]
+    [InlineData("commit", MatchPolicy.Reuse)]
+    [InlineData("configure", MatchPolicy.CreateCopy)]
+    public void A_graphics_style_that_cannot_be_configured_still_exists_with_its_category(string where, MatchPolicy policy)
+    {
+        var category = $"Category:{Lines}/Dashed";
+        if (policy == MatchPolicy.CreateCopy) Compose(Request(Capture(LineStyle("Dashed")), category));
+        var before = _target.Nodes.Count;
+        var runs = _target.Runs;
+        (where == "configure" ? _target.FailConfigure : _target.FailCommit).Add("Dashed-projection");
+        var request = Request(Capture(LineStyle("Dashed")), category, "Dashed-projection");
+        request.Policy = policy;
+        request.AllOrNothing = true;
+
+        var result = Compose(request);
+        request.Earlier = result.Remap;
+        var again = Compose(request);
+
+        _target.Runs.Should().Be(runs + 1);
+        _target.Nodes.Should().HaveCount(before + 3);
+        var style = Entry(result, "Dashed-projection");
+        style.Outcome.Should().Be(ComposeOutcome.CreatedWithDifferences);
+        style.Reason.Should().Contain("planted in " + where);
+        _target.Nodes[style.TargetId!].Members["GraphicsStyleCategory"].Ref.Should().Be(Entry(result, category).TargetId);
+        result.Remap.Entries["Dashed-projection"].Should().Be(style.TargetId);
+        Entry(result, category).Should().Match<ComposeEntry>(e => e.Outcome == ComposeOutcome.Created && e.UnmetReferences.Count == 0);
+        Entry(again, "Dashed-projection").Should().Match<ComposeEntry>(e => e.Outcome == ComposeOutcome.Reused && e.TargetId == style.TargetId);
+    }
+
+    [Fact]
+    public void A_copy_that_cannot_be_made_does_not_stand_for_the_original()
+    {
+        Compose(Request(Capture(LineStyle("Dashed")), "Dashed-projection"));
+        var request = Request(Capture(LineStyle("Dashed")), "Dashed-projection");
+        request.Policy = MatchPolicy.CreateCopy;
+
+        Entry(Compose(request), "Dashed-projection").Should().Match<ComposeEntry>(
+            e => e.Outcome == ComposeOutcome.NotCreated && e.TargetId == null);
+    }
+
+    [Fact]
+    public void Every_graphics_style_of_a_new_category_is_reported_even_if_the_earlier_table_names_another()
+    {
+        Add(Level("other", "Other"));
+        var request = Request(Capture(LineStyle("Dashed")), "Dashed-cut");
+        request.Earlier = new RemapTable();
+        request.Earlier.Add("Dashed-projection", "other");
+
+        var result = Compose(request);
+
+        Entry(result, "Dashed-projection").Outcome.Should().Be(ComposeOutcome.Created);
+        _target.Nodes.Keys.Should().BeEquivalentTo(result.Entries.Select(e => e.TargetId).Append("other"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_graphics_style_without_a_match_does_not_pull_in_its_category(bool chosen)
+    {
+        var category = $"Category:{Lines}/Dashed";
+        Add((category, new Node { Class = Db + "Category", Name = "Dashed" }));
+        var level = Level("l", "L");
+        level.Item2.Members["Style"] = ValueNode.FromRef("Dashed-projection");
+        var capture = Capture([level, .. LineStyle("Dashed")]);
+        var request = chosen ? Request(capture, "l", "Dashed-projection") : Request(capture, "l");
+        request.PolicyOverrides[category] = MatchPolicy.Update;
+
+        var result = Compose(request);
+
+        Entry(result, "l").Outcome.Should().Be(ComposeOutcome.CreatedWithDifferences);
+        Entry(result, category).Should().Match<ComposeEntry>(e => e.Outcome == ComposeOutcome.NotCreated && e.TargetId == category);
+        _target.Nodes[category].Members.Should().BeEmpty();
+    }
+
     // ---- failures ----
+
+    [Fact]
+    public void An_object_refused_because_of_one_that_is_undone_later_is_tried_again()
+    {
+        _target.RefuseDuplicateNames = true;
+        _target.FailConfigure.Add("a");
+        _target.FailCreate.Add("c");
+
+        var result = Compose(Request(Capture(Level("a", "Level 1"), Level("b", "Level 1"), Level("c", "Level 3")), "a", "b", "c"));
+
+        Outcomes(result).Should().Equal(
+            ("a", ComposeOutcome.NotCreated), ("b", ComposeOutcome.Created), ("c", ComposeOutcome.NotCreated));
+        Entry(result, "c").Reason.Should().Contain("planted in create");
+        _target.Runs.Should().Be(2);
+    }
+
+    [Fact]
+    public void A_scope_that_cannot_be_opened_undoes_the_run_and_the_exception_leaves_compose()
+    {
+        _target.FailBeginObject = true;
+
+        var act = () => Run(Capture(Item("a")), "a");
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("planted in begin");
+        _target.FailBeginObject = false;
+        Run(Capture(Item("a")), "a").Entries.Should().ContainSingle();
+    }
 
     [Theory]
     [InlineData("create")]
@@ -636,6 +788,55 @@ public class ComposerTests
             new ValueDifference("members['Unordered'].items", null, "3"));
     }
 
+    [Fact]
+    public void Items_of_an_unordered_list_match_under_the_rules_of_an_ordered_one()
+    {
+        static ValueNode Pair(ValueNode? a, ValueNode? b)
+        {
+            var members = new Dictionary<string, ValueNode>();
+            if (a is not null) members["a"] = a;
+            if (b is not null) members["b"] = b;
+            return ValueNode.FromObject("Test.Pair", members);
+        }
+
+        static ValueNode Int(int value) => ValueNode.FromInteger(value);
+        static List<ValueDifference> Differences(ValueNode[] expected, ValueNode[] actual, bool ordered) => ReadBackComparison.Compare(
+            new Node { Name = "L (2)", Members = { ["m"] = ValueNode.FromList([.. expected], ordered) } },
+            new Node { Name = "L (2)", Members = { ["m"] = ValueNode.FromList([.. actual], ordered) } }, "L");
+
+        var workset = ValueNode.Denied("workset");
+        ValueNode[] written = [Pair(Int(1), workset), Pair(Int(2), ValueNode.Error("X")), Pair(Int(3), null), Pair(Int(4), ValueNode.FromString("L")), ValueNode.FromString("L")];
+        ValueNode[] read = [Pair(Int(1), Int(7)), Pair(Int(2), Int(8)), Pair(Int(3), Int(9)), Pair(Int(4), ValueNode.FromString("L (2)")), ValueNode.FromString("L (2)")];
+
+        Differences(written, read, ordered: true).Should().BeEmpty();
+        Differences(written, read.Reverse().ToArray(), ordered: false).Should().BeEmpty();
+        Differences([Pair(Int(1), workset)], [Pair(Int(2), Int(7))], ordered: false).Should().HaveCount(2);
+
+        // The first fits both, the second only the one that the first would take.
+        Differences([Pair(workset, workset), Pair(Int(1), workset)], [Pair(Int(1), Int(5)), Pair(Int(2), Int(5))], ordered: false).Should().BeEmpty();
+        Differences([Pair(workset, workset), Pair(Int(1), workset)], [Pair(Int(2), Int(5)), Pair(Int(1), Int(5))], ordered: false).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 40_000)]
+    public void A_long_unordered_list_is_compared_quickly(bool changed, int differences)
+    {
+        const int count = 20_000;
+        static Node Node(int first, int extra) => new()
+        {
+            Members = { ["m"] = ValueNode.FromList(Enumerable.Range(first, count).Select(i => extra == 0
+                ? ValueNode.FromInteger(i)
+                : ValueNode.FromObject("Test.Pair", new() { ["a"] = ValueNode.FromInteger(i), ["w"] = extra == 1 ? ValueNode.Denied("workset") : ValueNode.FromInteger(7) })).ToList(), ordered: false) }
+        };
+        var watch = Stopwatch.StartNew();
+
+        var found = changed ? ReadBackComparison.Compare(Node(0, 0), Node(count, 0), null) : ReadBackComparison.Compare(Node(0, 1), Node(0, 2), null);
+
+        found.Should().HaveCount(differences);
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
+    }
+
     // ---- runs after the first ----
 
     [Fact]
@@ -696,6 +897,32 @@ public class ComposerTests
         thrown.Reason.Should().Be(Entry(result, "m").Reason).And.Contain("No support has been declared");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_unsupported_object_asked_for_alone_is_thrown_also_when_it_is_a_stub_or_ambiguous(bool stub)
+    {
+        if (!stub)
+        {
+            Add(("t1", new Node { Class = Db + "Phase", Name = "P" }));
+            Add(("t2", new Node { Class = Db + "Phase", Name = "P" }));
+        }
+
+        var capture = Capture(("p", new Node { Class = Db + "Phase", Name = "P", Stub = stub ? true : null }));
+
+        var act = () => Composer.ComposeOne(Request(capture, "p"), _target);
+
+        act.Should().Throw<ComposeNotSupportedException>().Which.Reason.Should().Be("The Revit API has no method that creates a phase.");
+    }
+
+    [Fact]
+    public void A_stub_whose_class_is_supported_for_some_kinds_is_reported_as_a_stub()
+    {
+        var capture = Capture(("v", new Node { Class = Db + "ViewPlan", Name = "V", Stub = true }));
+
+        Composer.ComposeOne(Request(capture, "v"), _target).Entries.Single().Reason.Should().Contain("only a stub");
+    }
+
     [Fact]
     public void One_object_is_composed_with_its_dependencies()
     {
@@ -740,6 +967,7 @@ public class ComposerTests
         ComposeSupport.Of(new Node { Class = Db + "Category", Members = { ["Parent"] = ValueNode.FromRef("BuiltInCategory.OST_Walls") } })
             .Level.Should().Be(SupportLevel.Unsupported);
         ComposeSupport.Of(new Node { Class = Db + "Element", Category = "OST_VolumeOfInterest" }).Kind.Should().Be("scope box");
+        ComposeSupport.Of(new Node { Class = Db + "Category", Category = "OST_VolumeOfInterest" }).Kind.Should().Be("undeclared");
         ComposeSupport.Of(new Node { Class = Db + "Phase" }).Kind.Should().Be("phase");
         ComposeSupport.Of(new Node { Class = Db + "ViewPlan", Stub = true }).Kind.Should().Be("undeclared");
     }
