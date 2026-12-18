@@ -34,6 +34,7 @@ try
         "validate" => ValidateCommand(Rest(args)),
         "diff" => Diff(Rest(args)),
         "migrate" => Migrate(Rest(args)),
+        "redact" => Redact(Rest(args)),
         _ => Fail($"unknown command '{args[0]}'.", ExitUsage)
     };
 }
@@ -50,6 +51,10 @@ catch (NotSupportedException ex)
     return Fail(ex.Message, ExitInput);
 }
 catch (IOException ex)
+{
+    return Fail(ex.Message, ExitInput);
+}
+catch (UnauthorizedAccessException ex)
 {
     return Fail(ex.Message, ExitInput);
 }
@@ -75,6 +80,8 @@ static void PrintUsage()
           srvt validate <file>          check structure and cross-references
           srvt diff [--s|--l] <a> <b>   compare two family files
           srvt migrate <file> [-o out]  rewrite as canonical schema v1
+          srvt redact <file> -o <out> [--only cat,cat]
+                                        copy a project capture without known sensitive fields
 
         DIFF MODES
           --l  literal (the default). Compare every recorded aspect, identity included.
@@ -93,7 +100,17 @@ static void PrintUsage()
         (schema v1-v4) and FamilyForge family.json manifests (0.1.0). The format is
         detected from the document, not the file name. show and validate also read
         project captures: a document whose top-level "kind" is set is a capture, one
-        without "kind" is a family file. diff and migrate are family-only.
+        without "kind" is a family file. diff and migrate are family-only; redact is
+        capture-only.
+
+        REDACTION
+          Categories: client, location, organization, path, person, project. All of them
+          unless --only names some. Redacted values are marked, and the copy's warnings
+          name the categories.
+
+          Only known fields are covered. Notes, descriptions, element and view names, and
+          the geometry itself can still identify a project: read the copy before sharing
+          it. docs/REDACTION.md lists what is covered.
 
         EXIT CODES (identical in both diff modes)
           0  success; for diff, no differences were found
@@ -319,5 +336,93 @@ static int Migrate(string[] args)
 
     CanonicalJson.WriteFile(family, output);
     Console.Error.WriteLine($"wrote {output}");
+    return ExitOk;
+}
+
+static int Redact(string[] args)
+{
+    string? input = null;
+    string? output = null;
+    string[]? categories = null;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (args[i] is "-o" or "--out")
+        {
+            if (i + 1 >= args.Length) return Fail("-o needs a path.", ExitUsage);
+            if (output is not null) return Fail("-o is given twice.", ExitUsage);
+            output = args[++i];
+        }
+        else if (args[i] == "--only")
+        {
+            if (i + 1 >= args.Length) return Fail("--only needs a comma-separated list of categories.", ExitUsage);
+            if (categories is not null) return Fail("--only is given twice.", ExitUsage);
+            categories = args[++i].Split(',', StringSplitOptions.TrimEntries);
+        }
+        else if (args[i].StartsWith("-", StringComparison.Ordinal))
+        {
+            // Never taken for a file name: a mistyped --only would otherwise redact something else.
+            return Fail($"unknown option '{args[i]}'.", ExitUsage);
+        }
+        else if (input is null)
+        {
+            input = args[i];
+        }
+        else
+        {
+            return Fail($"unexpected argument '{args[i]}'.", ExitUsage);
+        }
+    }
+
+    if (input is null) return Fail("redact needs an input file.", ExitUsage);
+    if (string.IsNullOrWhiteSpace(output)) return Fail("redact needs -o <out>; it never writes to stdout.", ExitUsage);
+
+    string? unknown = categories?.FirstOrDefault(c => !RedactionCategories.All.Contains(c));
+    if (unknown is not null)
+        return Fail($"unknown category '{unknown}'; the categories are {string.Join(", ", RedactionCategories.All)}.", ExitUsage);
+
+    if (OperatingSystem.IsWindows() && Path.GetFileName(Path.GetFullPath(output)).Contains(':'))
+        return Fail("-o names an alternate data stream, not a file.", ExitUsage);
+
+    if (string.Equals(Path.GetFullPath(input), Path.GetFullPath(output), StringComparison.OrdinalIgnoreCase))
+        return Fail("-o is the input file; redact does not overwrite its input.", ExitUsage);
+
+    if (!CaptureFile.TryRead(input, out var capture, out var json))
+        return Fail("redact works on project captures only; this is not one.", ExitInput);
+
+    // An unknown schema or a malformed graph may hold values in places the policy does not know.
+    int problems = DocumentCaptureValidator.Validate(capture, json).Count;
+    if (problems > 0)
+    {
+        return Fail(
+            $"{input} has {problems.ToString(CultureInfo.InvariantCulture)} validation problem(s), so it was not redacted; "
+            + "srvt validate lists them.",
+            ExitInput);
+    }
+
+    DocumentCapture redacted = CaptureRedactor.Redact(capture, categories: categories);
+
+    // Written beside the output and moved over it, so that an interrupted run cannot leave half a
+    // file that looks finished. The name is short, because the output's own may be as long as names
+    // get; only .gz is kept of it, so that a writer that compresses by name still does.
+    string target = Path.GetFullPath(output);
+    string suffix = target.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? ".gz" : "";
+    string partial = Path.Combine(Path.GetDirectoryName(target) ?? "", Path.GetRandomFileName() + suffix);
+    try
+    {
+        DocumentCaptureFile.Write(redacted, partial);
+
+        // The input is held open meanwhile, so that another spelling of its path (a junction, a
+        // short name) cannot be replaced: the move fails instead.
+        using (new FileStream(input, FileMode.Open, FileAccess.Read, FileShare.Read))
+            File.Move(partial, target, overwrite: true);
+    }
+    finally
+    {
+        File.Delete(partial);
+    }
+
+    Console.Error.WriteLine($"wrote {output}");
+    Console.Error.WriteLine(redacted.Warnings[^1]);
     return ExitOk;
 }

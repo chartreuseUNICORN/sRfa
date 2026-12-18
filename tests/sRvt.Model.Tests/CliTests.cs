@@ -270,7 +270,7 @@ public class CliTests
         return path;
     }
 
-    private static (int Exit, string Stdout, string Stderr) Run(params string[] args)
+    internal static (int Exit, string Stdout, string Stderr) Run(params string[] args)
     {
         var entry = Assembly.Load(new AssemblyName("srvt")).EntryPoint
                     ?? throw new InvalidOperationException("srvt has no entry point.");
