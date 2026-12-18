@@ -183,8 +183,8 @@ fixes is the **envelope and the value encoding**, and that is what `validate` ch
 resolves to a node or a built-in, every `geometry` hash resolves to a blob, and no key is
 duplicated.
 
-**Size.** Projects are large. The canonical serializer is in-memory today. Plan for a streaming
-writer that keeps the same canonical rules, and an optional **split layout**
+**Size.** Projects are large. `CanonicalJson.WriteFile` streams, and writes gzip to a path ending in
+`.gz`; reading still loads the whole document. Plan for an optional **split layout**
 (`<capture>/nodes/<class>/<UniqueId>.json`, `geometry/<sha256>.sat`) that diffs and versions
 far better in git than one multi-megabyte file. Single-file stays the default for small scopes.
 

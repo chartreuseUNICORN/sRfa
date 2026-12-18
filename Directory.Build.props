@@ -16,6 +16,11 @@
     <RepositoryUrl>https://github.com/chartreuseUNICORN/sRfa</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
 
+    <!-- See LICENSE. Directory.Build.targets puts the text in every package and output. -->
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Copyright>Copyright (c) 2026 chartreuseUNICORN</Copyright>
+
     <!-- Reproducible output: the canonical JSON contract is byte-identity-checked, and a
          library that builds differently run-to-run undermines that story. -->
     <Deterministic>true</Deterministic>
