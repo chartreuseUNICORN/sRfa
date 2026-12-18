@@ -114,6 +114,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         return SummaryEquals(a.Summary, b.Summary)
                && ListEquals(a.Solids, b.Solids, BRepEquals)
                && ListEquals(a.Meshes, b.Meshes, MeshEquals)
+               && ListEquals(a.Primitives, b.Primitives, PrimitiveEquals)
                && SatEquals(a.Sat, b.Sat);
     }
 
@@ -146,11 +147,19 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
 
+        return ListEquals(a.Shapes, b.Shapes, PlacedShapeEquals)
+               && BoxEquals(a.Box, b.Box);
+    }
+
+    private static bool PlacedShapeEquals(PlacedShape? a, PlacedShape? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
         return Str(a.Shape, b.Shape)
                && TransformEquals(a.Placement, b.Placement)
                && Str(a.PlacementHash, b.PlacementHash)
-               && a.Modified == b.Modified
-               && BoxEquals(a.Box, b.Box);
+               && ListEquals(a.FaceMaterials, b.FaceMaterials, Str);
     }
 
     private static bool TransformEquals(TransformDef? a, TransformDef? b)
@@ -182,6 +191,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         return Str(a.Kind, b.Kind)
                && ListEquals(a.Edges, b.Edges, EdgeEquals)
                && ListEquals(a.Faces, b.Faces, FaceEquals)
+               && ListEquals(a.BuildOrder, b.BuildOrder, (p, q) => p == q)
                && MeshEquals(a.Fallback, b.Fallback);
     }
 
@@ -191,7 +201,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (a is null || b is null) return false;
 
         return a.Id == b.Id
-               && CurveEquals(a.Curve, b.Curve);
+               && PrimitiveEquals(a.Curve, b.Curve);
     }
 
     private static bool FaceEquals(FaceDef? a, FaceDef? b)
@@ -199,10 +209,9 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
 
-        return SurfaceEquals(a.Surface, b.Surface)
+        return PrimitiveEquals(a.Surface, b.Surface)
                && a.OrientationMatchesSurface == b.OrientationMatchesSurface
                && ListEquals(a.Loops, b.Loops, LoopEquals)
-               && Str(a.Material, b.Material)
                && MeshEquals(a.Mesh, b.Mesh);
     }
 
@@ -232,76 +241,13 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
                && ListEquals(a.Triangles, b.Triangles, (p, q) => p == q);
     }
 
-    private static bool CurveEquals(CurveDef? a, CurveDef? b)
+    private static bool PrimitiveEquals(PrimitiveDef? a, PrimitiveDef? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
 
-        return Str(a.Kind, b.Kind)
-               && ListEquals(a.Points, b.Points, PointEquals)
-               && PointEquals(a.Origin, b.Origin)
-               && PointEquals(a.BasisX, b.BasisX)
-               && PointEquals(a.BasisY, b.BasisY)
-               && PointEquals(a.BasisZ, b.BasisZ)
-               && Dbl(a.Radius, b.Radius)
-               && Dbl(a.RadiusY, b.RadiusY)
-               && Dbl(a.StartParameter, b.StartParameter)
-               && Dbl(a.EndParameter, b.EndParameter)
-               && Dbl(a.Pitch, b.Pitch)
-               && a.Degree == b.Degree
-               && ListEquals(a.Knots, b.Knots, Same)
-               && ListEquals(a.Weights, b.Weights, Same)
-               && ListEquals(a.Tangents, b.Tangents, PointEquals)
-               && ListEquals(a.Parameters, b.Parameters, Same)
-               && a.Periodic == b.Periodic;
-    }
-
-    private static bool SurfaceEquals(SurfaceDef? a, SurfaceDef? b)
-    {
-        if (ReferenceEquals(a, b)) return true;
-        if (a is null || b is null) return false;
-
-        return Str(a.Kind, b.Kind)
-               && PointEquals(a.Origin, b.Origin)
-               && PointEquals(a.BasisX, b.BasisX)
-               && PointEquals(a.BasisY, b.BasisY)
-               && PointEquals(a.BasisZ, b.BasisZ)
-               && Dbl(a.Radius, b.Radius)
-               && Dbl(a.HalfAngle, b.HalfAngle)
-               && CurveEquals(a.Profile, b.Profile)
-               && CurveEquals(a.Rail1, b.Rail1)
-               && CurveEquals(a.Rail2, b.Rail2)
-               && PointEquals(a.RailPoint1, b.RailPoint1)
-               && PointEquals(a.RailPoint2, b.RailPoint2)
-               && a.CountU == b.CountU
-               && a.CountV == b.CountV
-               && ListEquals(a.Points, b.Points, PointEquals)
-               && a.PeriodicU == b.PeriodicU
-               && a.PeriodicV == b.PeriodicV
-               && ListEquals(a.ParametersU, b.ParametersU, Same)
-               && ListEquals(a.ParametersV, b.ParametersV, Same)
-               && ListEquals(a.TangentsU, b.TangentsU, PointEquals)
-               && ListEquals(a.TangentsV, b.TangentsV, PointEquals)
-               && ListEquals(a.MixedDerivatives, b.MixedDerivatives, PointEquals)
-               && a.DegreeU == b.DegreeU
-               && a.DegreeV == b.DegreeV
-               && ListEquals(a.KnotsU, b.KnotsU, Same)
-               && ListEquals(a.KnotsV, b.KnotsV, Same)
-               && ListEquals(a.ControlPoints, b.ControlPoints, PointEquals)
-               && ListEquals(a.Weights, b.Weights, Same)
-               && a.ReverseOrientation == b.ReverseOrientation
-               && UvBoundsEquals(a.Envelope, b.Envelope);
-    }
-
-    private static bool UvBoundsEquals(UvBoundsDef? a, UvBoundsDef? b)
-    {
-        if (ReferenceEquals(a, b)) return true;
-        if (a is null || b is null) return false;
-
-        return Dbl(a.MinU, b.MinU)
-               && Dbl(a.MinV, b.MinV)
-               && Dbl(a.MaxU, b.MaxU)
-               && Dbl(a.MaxV, b.MaxV);
+        return Str(a.Type, b.Type)
+               && DictEquals(a.Members, b.Members, ValueEquals);
     }
 
     private static bool SatEquals(SatBlob? a, SatBlob? b)
@@ -330,9 +276,6 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (double.IsNaN(a.Value) && double.IsNaN(b.Value)) return true;
         return BitConverter.DoubleToInt64Bits(a.Value) == BitConverter.DoubleToInt64Bits(b.Value);
     }
-
-    /// <summary><see cref="Dbl"/> as a list item comparison.</summary>
-    private static bool Same(double a, double b) => Dbl(a, b);
 
     private static bool SameInstant(DateTime? a, DateTime? b)
     {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 
@@ -264,26 +265,61 @@ public static class DocumentCaptureValidator
 
     private static void CheckNodeGeometry(NodeGeometry geometry, string where, Context context)
     {
-        if (geometry.Shape is not null && !context.Geometry.ContainsKey(geometry.Shape))
-            context.Problems.Add($"{where} names shape '{geometry.Shape}', which has no geometry entry.");
+        CheckItems(geometry.Shapes, $"{where}.shapes", context, CheckPlacedShape);
 
-        if (geometry.Placement is null)
+        if (geometry.Box is null) return;
+        if (geometry.Box.Min is null) context.Problems.Add($"{where}.box has no min.");
+        if (geometry.Box.Max is null) context.Problems.Add($"{where}.box has no max.");
+    }
+
+    private static void CheckPlacedShape(PlacedShape placed, string where, Context context)
+    {
+        if (placed.Shape is null)
+            context.Problems.Add($"{where} names no shape.");
+        else if (!context.Geometry.ContainsKey(placed.Shape))
+            context.Problems.Add($"{where} names shape '{placed.Shape}', which has no geometry entry.");
+
+        if (placed.Placement is null)
         {
-            if (geometry.PlacementHash is not null)
-                context.Problems.Add($"{where} has a placementHash but no placement.");
+            context.Problems.Add($"{where} has no placement.");
         }
         else
         {
-            var expected = GeometryHasher.Placement(geometry.Placement);
-            if (!string.Equals(geometry.PlacementHash, expected, StringComparison.Ordinal))
+            var expected = GeometryHasher.Placement(placed.Placement);
+            if (!string.Equals(placed.PlacementHash, expected, StringComparison.Ordinal))
             {
                 context.Problems.Add(
-                    $"{where} has placementHash '{geometry.PlacementHash}', but its placement hashes to '{expected}'.");
+                    $"{where} has placementHash '{placed.PlacementHash}', but its placement hashes to '{expected}'.");
             }
         }
 
-        if (geometry.Modified == false)
-            context.Problems.Add($"{where} has modified false; an unmodified instance omits modified.");
+        if (placed.FaceMaterials is not null)
+            CheckFaceMaterials(placed, placed.FaceMaterials, where, context);
+    }
+
+    private static void CheckFaceMaterials(PlacedShape placed, List<string?> materials, string where, Context context)
+    {
+        for (var i = 0; i < materials.Count; i++)
+        {
+            if (materials[i] is not null)
+                CheckValue(ValueNode.FromRef(materials[i]!), $"{where}.faceMaterials[{i}]", context);
+        }
+
+        if (materials.Count == 1) return;
+
+        // A missing or malformed shape is reported on its own.
+        if (placed.Shape is null || !context.Geometry.TryGetValue(placed.Shape, out var blob)
+            || blob?.Solids is null || blob.Meshes is null)
+        {
+            return;
+        }
+
+        var expected = blob.Solids.Sum(s => s?.Faces?.Count ?? 0) + blob.Meshes.Count;
+        if (materials.Count != expected)
+        {
+            context.Problems.Add(
+                $"{where} has {materials.Count} faceMaterials, but its shape has {expected} faces and meshes; expected 1 or {expected}.");
+        }
     }
 
     private static void CheckBlob(string key, GeometryBlob blob, string where, Context context)
@@ -292,10 +328,11 @@ public static class DocumentCaptureValidator
 
         CheckItems(blob.Solids, $"{where}.solids", context, CheckBRep);
         CheckItems(blob.Meshes, $"{where}.meshes", context, CheckMesh);
+        CheckItems(blob.Primitives, $"{where}.primitives", context, CheckPrimitive);
 
         // A malformed shape has no defined hash, and its own problems already say why.
         if (context.Problems.Count != before) return;
-        if (blob.Solids.Count == 0 && blob.Meshes.Count == 0) return;
+        if (blob.Solids.Count == 0 && blob.Meshes.Count == 0 && blob.Primitives.Count == 0) return;
 
         var expected = GeometryHasher.Shape(blob);
         if (!string.Equals(key, expected, StringComparison.Ordinal))
@@ -307,77 +344,77 @@ public static class DocumentCaptureValidator
         if (!BRepKinds.IsKnown(brep.Kind))
             context.Problems.Add($"{where} has unknown kind '{brep.Kind}'.");
 
-        var edgeIds = new HashSet<int>();
+        var uses = new Dictionary<int, int>();
+        var repeated = false;
         CheckItems(brep.Edges, $"{where}.edges", context, (edge, at, _) =>
         {
-            if (!edgeIds.Add(edge.Id))
+            if (uses.ContainsKey(edge.Id))
+            {
+                repeated = true;
                 context.Problems.Add($"{at} repeats edge id {edge.Id}.");
-            CheckCurve(edge.Curve, $"{at}.curve", context);
+            }
+
+            uses[edge.Id] = 0;
+            if (edge.Curve is null)
+                context.Problems.Add($"{at}.curve is missing.");
+            else
+                CheckPrimitive(edge.Curve, $"{at}.curve", context);
         });
 
-        CheckItems(brep.Faces, $"{where}.faces", context, (face, at, _) => CheckFace(face, edgeIds, at, context));
+        CheckItems(brep.Faces, $"{where}.faces", context, (face, at, _) => CheckFace(face, uses, at, context));
+
+        // With a repeated id, which edge a co-edge means is already undecided.
+        if (!repeated)
+        {
+            foreach (var edge in uses.Where(u => u.Value > 2))
+                context.Problems.Add($"{where} uses edge {edge.Key} {edge.Value} times; an edge has at most two uses.");
+        }
+
+        if (brep.BuildOrder is { } order && brep.Faces is { } faces && !order.OrderBy(i => i).SequenceEqual(Enumerable.Range(0, faces.Count)))
+            context.Problems.Add($"{where}.buildOrder does not name each of the {faces.Count} faces once.");
 
         if (brep.Fallback is not null)
             CheckMesh(brep.Fallback, $"{where}.fallback", context);
     }
 
-    private static void CheckFace(FaceDef face, HashSet<int> edgeIds, string where, Context context)
+    private static void CheckFace(FaceDef face, Dictionary<int, int> uses, string where, Context context)
     {
-        CheckSurface(face.Surface, $"{where}.surface", context);
-
-        var unsupported = face.Surface?.Kind == SurfaceKinds.Unsupported;
-        if (unsupported && face.Mesh is null)
-            context.Problems.Add($"{where} has an unsupported surface but no mesh.");
-        if (!unsupported && face.Mesh is not null)
-            context.Problems.Add($"{where} has a mesh; only a face with an unsupported surface carries one.");
+        if (face.Surface is not null)
+            CheckPrimitive(face.Surface, $"{where}.surface", context);
         if (face.Mesh is not null)
             CheckMesh(face.Mesh, $"{where}.mesh", context);
 
-        if (face.Material is not null)
-            CheckValue(ValueNode.FromRef(face.Material), $"{where}.material", context);
+        if (face.Surface is null && face.Mesh is null)
+            context.Problems.Add($"{where} has neither a surface nor a mesh.");
+        if (face.Surface is not null && face.Mesh is not null)
+            context.Problems.Add($"{where} has both a surface and a mesh; only a face whose surface was not read carries a mesh.");
 
         CheckItems(face.Loops, $"{where}.loops", context, (loop, loopAt, _) =>
             CheckItems(loop.CoEdges, $"{loopAt}.coEdges", context, (coEdge, at, _) =>
             {
-                if (!edgeIds.Contains(coEdge.EdgeId))
+                if (uses.TryGetValue(coEdge.EdgeId, out var count))
+                    uses[coEdge.EdgeId] = count + 1;
+                else
                     context.Problems.Add($"{at} uses edge {coEdge.EdgeId}, which the B-rep does not have.");
             }));
     }
 
-    private static void CheckSurface(SurfaceDef? surface, string where, Context context)
+    /// <summary>Any type, so only what holds for all of them: a type name, and values that are what their kind says.</summary>
+    private static void CheckPrimitive(PrimitiveDef primitive, string where, Context context)
     {
-        if (surface is null)
+        try
         {
-            context.Problems.Add($"{where} is missing.");
+            // The text the hash is taken over, which refuses the first malformed value it meets.
+            GeometryText.Exact.Primitive(primitive, where);
+        }
+        catch (ArgumentException exception)
+        {
+            context.Problems.Add(exception.Message);
             return;
         }
 
-        if (!SurfaceKinds.IsKnown(surface.Kind))
-            context.Problems.Add($"{where} has unknown kind '{surface.Kind}'.");
-
-        if (surface.Profile is not null) CheckCurve(surface.Profile, $"{where}.profile", context);
-        if (surface.Rail1 is not null) CheckCurve(surface.Rail1, $"{where}.rail1", context);
-        if (surface.Rail2 is not null) CheckCurve(surface.Rail2, $"{where}.rail2", context);
-        CheckPoints(surface.Points, $"{where}.points", context);
-        CheckPoints(surface.TangentsU, $"{where}.tangentsU", context);
-        CheckPoints(surface.TangentsV, $"{where}.tangentsV", context);
-        CheckPoints(surface.MixedDerivatives, $"{where}.mixedDerivatives", context);
-        CheckPoints(surface.ControlPoints, $"{where}.controlPoints", context);
-    }
-
-    private static void CheckCurve(CurveDef? curve, string where, Context context)
-    {
-        if (curve is null)
-        {
-            context.Problems.Add($"{where} is missing.");
-            return;
-        }
-
-        if (!CurveKinds.IsKnown(curve.Kind))
-            context.Problems.Add($"{where} has unknown kind '{curve.Kind}'.");
-
-        CheckPoints(curve.Points, $"{where}.points", context);
-        CheckPoints(curve.Tangents, $"{where}.tangents", context);
+        foreach (var member in primitive.Members)
+            CheckValue(member.Value, $"{where}.members['{member.Key}']", context);
     }
 
     private static void CheckMesh(MeshDef mesh, string where, Context context)
@@ -399,13 +436,6 @@ public static class DocumentCaptureValidator
             if (mesh.Triangles[i] < 0 || mesh.Triangles[i] >= count)
                 context.Problems.Add($"{where}.triangles[{i}] is {mesh.Triangles[i]}, but there are {count} vertices.");
         }
-    }
-
-    /// <summary>An optional point list may be absent, but not hold a null.</summary>
-    private static void CheckPoints(List<PointDef>? points, string where, Context context)
-    {
-        if (points is not null)
-            CheckItems(points, where, context, (_, _, _) => { });
     }
 
     /// <summary>Run <paramref name="check"/> on each item, reporting a null list or a null item instead.</summary>

@@ -26,41 +26,70 @@ namespace sRvt;
 /// coincident edges (equal curves) in the same direction with the same surroundings, and no edge has
 /// more than two uses. <c>BRepBuilder</c> refuses the second, and the first is not a valid boundary.
 /// For such input the result is still a correct order, and still the same for the same input, but
-/// can depend on the input's order. Likewise two faces equal to 1e-9 but not to the last bit, or
-/// differing only in <see cref="FaceDef.Material"/>, keep their input order where they tie; the
-/// hash cannot see that, the stored bytes can.
+/// can depend on the input's order. Likewise two faces equal to 1e-9 but not to the last bit keep
+/// their input order where they tie; the hash cannot see that, the stored bytes can.
 /// </para>
 /// <para>
 /// Throws <see cref="ArgumentException"/> for a B-rep or mesh with missing parts or ids that do
-/// not resolve; <see cref="DocumentCaptureValidator"/> says what is wrong with one.
+/// not resolve, naming the value at fault in a curve or surface; <see cref="DocumentCaptureValidator"/>
+/// lists everything that is wrong.
 /// </para>
 /// </remarks>
 public static class BRepCanonicalizer
 {
     /// <summary>The same blob with its solids and meshes each in canonical order, and the lists sorted.</summary>
-    public static GeometryBlob Canonicalize(GeometryBlob blob)
+    public static GeometryBlob Canonicalize(GeometryBlob blob) => Canonicalize(blob, GeometryText.Exact);
+
+    /// <summary>As <see cref="Canonicalize(GeometryBlob)"/>, also telling where everything went, for data kept beside the blob.</summary>
+    public static GeometryBlob Canonicalize(GeometryBlob blob, out CanonicalOrder order) => Canonicalize(blob, GeometryText.Exact, out order);
+
+    internal static GeometryBlob Canonicalize(GeometryBlob blob, GeometryText format) => Canonicalize(blob, format, out _);
+
+    private static GeometryBlob Canonicalize(GeometryBlob blob, GeometryText format, out CanonicalOrder order)
     {
         if (blob is null) throw new ArgumentNullException(nameof(blob));
 
+        var solids = blob.Solids.Select((s, index) => (Ordered: Order(s, format), Index: index))
+            .OrderBy(o => o.Ordered.Text, StringComparer.Ordinal)
+            // Not in the text, and so not in the hash: this only settles which of two equal solids is stored first.
+            .ThenBy(o => o.Ordered.BRep.Fallback is null ? "" : Text(o.Ordered.BRep.Fallback, format), StringComparer.Ordinal)
+            .ToList();
+        var meshes = blob.Meshes.Select((m, index) => (Mesh: Canonicalize(m, format), Index: index))
+            .OrderBy(m => Text(m.Mesh, format), StringComparer.Ordinal)
+            .ToList();
+
+        order = new CanonicalOrder(
+            solids.Select(s => s.Index).ToList(), solids.Select(s => s.Ordered.Faces).ToList(), meshes.Select(m => m.Index).ToList());
         return new GeometryBlob
         {
             Summary = blob.Summary,
-            Solids = blob.Solids.Select(Order).OrderBy(o => o.Text, StringComparer.Ordinal).Select(o => o.BRep).ToList(),
-            Meshes = blob.Meshes.Select(Canonicalize).OrderBy(Text, StringComparer.Ordinal).ToList(),
+            Solids = solids.Select(s => WithCanonicalFallback(s.Ordered.BRep, format)).ToList(),
+            Meshes = meshes.Select(m => m.Mesh).ToList(),
+            Primitives = blob.Primitives.OrderBy(p => Text(p, format), StringComparer.Ordinal).ToList(),
             Sat = blob.Sat
         };
     }
 
     /// <summary>The same B-rep in canonical order, with edge ids equal to their indices.</summary>
-    public static BRepDef Canonicalize(BRepDef brep) => Order(brep).BRep;
+    public static BRepDef Canonicalize(BRepDef brep) =>
+        WithCanonicalFallback(Order(brep, GeometryText.Exact).BRep, GeometryText.Exact);
+
+    private static BRepDef WithCanonicalFallback(BRepDef ordered, GeometryText format)
+    {
+        if (ordered.Fallback is not null)
+            ordered.Fallback = Canonicalize(ordered.Fallback, format);
+        return ordered;
+    }
 
     /// <summary>
     /// The same mesh with each triangle started at its lowest vertex (winding kept), triangles
     /// sorted, and vertices numbered by first use. Unused vertices go last.
     /// </summary>
-    public static MeshDef Canonicalize(MeshDef mesh)
+    public static MeshDef Canonicalize(MeshDef mesh) => Canonicalize(mesh, GeometryText.Exact);
+
+    private static MeshDef Canonicalize(MeshDef mesh, GeometryText format)
     {
-        var triangles = SortedTriangles(mesh, out var points);
+        var triangles = SortedTriangles(mesh, format, out var points);
         var order = new List<int>();
         var renumbered = new Dictionary<int, int>();
         var indices = new List<int>(mesh.Triangles.Count);
@@ -82,14 +111,50 @@ public static class BRepCanonicalizer
         return new MeshDef { Vertices = order.Select(i => mesh.Vertices[i]).ToList(), Triangles = indices };
     }
 
-    /// <summary>The canonical text of a B-rep, which its hash is taken over.</summary>
-    internal static string Text(BRepDef brep) => Order(brep).Text;
+    /// <summary>The canonical text of a blob's shape, which its hash is taken over. The blob need not be in order.</summary>
+    internal static string Text(GeometryBlob blob, GeometryText format)
+    {
+        var text = new StringBuilder();
+        foreach (var solid in blob.Solids.Select(s => Order(s, format).Text).OrderBy(t => t, StringComparer.Ordinal))
+            text.Append(solid);
+        foreach (var mesh in blob.Meshes.Select(m => Text(m, format)).OrderBy(t => t, StringComparer.Ordinal))
+            text.Append("M ").Append(mesh).Append('\n');
+        foreach (var primitive in blob.Primitives.Select(p => Text(p, format)).OrderBy(t => t, StringComparer.Ordinal))
+            text.Append("P ").Append(primitive).Append('\n');
+        return text.ToString();
+    }
+
+    /// <summary>Puts every curve, surface, mesh and primitive of a blob through <paramref name="format"/>, in stored order.</summary>
+    internal static void Visit(GeometryBlob blob, GeometryText format)
+    {
+        foreach (var solid in blob.Solids)
+        {
+            foreach (var edge in solid.Edges)
+                format.Primitive(edge.Curve!, "The curve");
+            for (var i = 0; i < solid.Faces.Count; i++)
+                FaceText(solid.Faces[i], i, format);
+        }
+
+        foreach (var mesh in blob.Meshes)
+            Text(mesh, format);
+        foreach (var primitive in blob.Primitives)
+            Text(primitive, format);
+    }
+
+    private static string Text(PrimitiveDef primitive, GeometryText format) =>
+        format.Primitive(primitive ?? throw new ArgumentException("A primitive is null."), "The primitive");
 
     /// <summary>The canonical text of a mesh: its triangles by coordinates, so shared and split vertices read the same.</summary>
-    internal static string Text(MeshDef mesh) =>
-        string.Join("|", SortedTriangles(mesh, out _).Select(t => t.Text));
+    private static string Text(MeshDef mesh, GeometryText format) =>
+        string.Join("|", SortedTriangles(mesh, format, out _).Select(t => t.Text));
 
-    private static List<(string Text, int[] Vertices)> SortedTriangles(MeshDef mesh, out string[] points)
+    /// <summary>All of a face but its loops.</summary>
+    private static string FaceText(FaceDef face, int index, GeometryText format) =>
+        (face.Surface is null ? "-" : format.Primitive(face.Surface, $"faces[{index}].surface"))
+        + (face.OrientationMatchesSurface ? " +" : " -")
+        + (face.Mesh is null ? "" : " mesh=" + Text(face.Mesh, format));
+
+    private static List<(string Text, int[] Vertices)> SortedTriangles(MeshDef mesh, GeometryText format, out string[] points)
     {
         if (mesh is null) throw new ArgumentNullException(nameof(mesh));
         if (mesh.Vertices is null || mesh.Triangles is null || mesh.Vertices.Contains(null!))
@@ -97,7 +162,7 @@ public static class BRepCanonicalizer
         if (mesh.Triangles.Count % 3 != 0 || mesh.Triangles.Any(i => i < 0 || i >= mesh.Vertices.Count))
             throw new ArgumentException("The mesh has triangle indices that do not resolve.", nameof(mesh));
 
-        var text = mesh.Vertices.Select(GeometryText.Point).ToArray();
+        var text = mesh.Vertices.Select(format.Point).ToArray();
         points = text;
 
         var triangles = new List<(string Text, int[] Vertices)>(mesh.Triangles.Count / 3);
@@ -113,10 +178,10 @@ public static class BRepCanonicalizer
         return triangles.OrderBy(t => t.Text, StringComparer.Ordinal).ToList();
     }
 
-    private static (BRepDef BRep, string Text) Order(BRepDef brep)
+    private static (BRepDef BRep, string Text, IReadOnlyList<int> Faces) Order(BRepDef brep, GeometryText format)
     {
         if (brep is null) throw new ArgumentNullException(nameof(brep));
-        return new Orderer(brep).Run();
+        return new Orderer(brep, format).Run();
     }
 
     /// <summary>
@@ -127,6 +192,7 @@ public static class BRepCanonicalizer
     private sealed class Orderer
     {
         private readonly BRepDef _brep;
+        private readonly GeometryText _format;
         private readonly string[] _edgeText;
         private readonly string[] _faceText;
 
@@ -136,12 +202,13 @@ public static class BRepCanonicalizer
         /// <summary>Per edge, the faces that use it.</summary>
         private readonly List<int>[] _edgeFaces;
 
-        public Orderer(BRepDef brep)
+        public Orderer(BRepDef brep, GeometryText format)
         {
             _brep = brep;
+            _format = format;
             if (brep.Edges is null || brep.Faces is null
                 || brep.Edges.Any(e => e?.Curve is null)
-                || brep.Faces.Any(f => f?.Surface is null || f.Loops is null
+                || brep.Faces.Any(f => f is null || (f.Surface is null && f.Mesh is null) || f.Loops is null
                     || f.Loops.Any(l => l?.CoEdges is null || l.CoEdges.Contains(null!))))
             {
                 throw new ArgumentException("The B-rep has missing parts.", nameof(brep));
@@ -158,11 +225,8 @@ public static class BRepCanonicalizer
             if (brep.Faces.Any(f => f.Loops.Any(l => l.CoEdges.Any(c => !edgeIndex.ContainsKey(c.EdgeId)))))
                 throw new ArgumentException("The B-rep has a co-edge whose edge does not exist.", nameof(brep));
 
-            _edgeText = brep.Edges.Select(e => GeometryText.Curve(e.Curve!)).ToArray();
-            _faceText = brep.Faces.Select(f =>
-                GeometryText.Surface(f.Surface!)
-                + (f.OrientationMatchesSurface ? " +" : " -")
-                + (f.Mesh is null ? "" : " mesh=" + Text(f.Mesh))).ToArray();
+            _edgeText = brep.Edges.Select((e, i) => format.Primitive(e.Curve!, $"edges[{i}].curve")).ToArray();
+            _faceText = brep.Faces.Select((f, i) => FaceText(f, i, format)).ToArray();
             _loops = brep.Faces
                 .Select(f => f.Loops
                     .Select(l => l.CoEdges.Select(c => edgeIndex[c.EdgeId] * 2 + (c.Reversed ? 1 : 0)).ToArray())
@@ -177,7 +241,7 @@ public static class BRepCanonicalizer
             }
         }
 
-        public (BRepDef BRep, string Text) Run()
+        public (BRepDef BRep, string Text, IReadOnlyList<int> Faces) Run()
         {
             var edges = Rank(_edgeText);
             var surfaces = Rank(_faceText);
@@ -365,7 +429,7 @@ public static class BRepCanonicalizer
         private static List<int> NumberEdges(List<int> faces, int[][][] arranged) =>
             faces.SelectMany(f => arranged[f]).SelectMany(l => l).Select(c => c / 2).Distinct().ToList();
 
-        private (BRepDef BRep, string Text) Emit(List<int> faces, int[][][] arranged)
+        private (BRepDef BRep, string Text, IReadOnlyList<int> Faces) Emit(List<int> faces, int[][][] arranged)
         {
             var edges = NumberEdges(faces, arranged);
             edges.AddRange(Enumerable.Range(0, _edgeText.Length)
@@ -388,13 +452,13 @@ public static class BRepCanonicalizer
                     {
                         CoEdges = l.Select(c => new CoEdgeDef { EdgeId = number[c / 2], Reversed = (c & 1) == 1 }).ToList()
                     }).ToList(),
-                    Material = _brep.Faces[face].Material,
-                    Mesh = _brep.Faces[face].Mesh is { } mesh ? Canonicalize(mesh) : null
+                    Mesh = _brep.Faces[face].Mesh is { } mesh ? Canonicalize(mesh, _format) : null
                 }).ToList(),
+                BuildOrder = _brep.BuildOrder?.Select(face => faces.IndexOf(face)).ToList(),
                 Fallback = _brep.Fallback
             };
 
-            return (result, text.ToString());
+            return (result, text.ToString(), faces);
         }
 
         private void AppendBody(StringBuilder text, List<int> faces, List<int> edges, int[][][] arranged)
@@ -435,4 +499,22 @@ public static class BRepCanonicalizer
         /// <summary>Fixed width, so ordinal order is numeric order.</summary>
         private static string Pad(int value) => value.ToString("D10", CultureInfo.InvariantCulture);
     }
+}
+
+/// <summary>Where <see cref="BRepCanonicalizer"/> took each part of a blob from: canonical position to input index.</summary>
+public sealed class CanonicalOrder
+{
+    internal CanonicalOrder(IReadOnlyList<int> solids, IReadOnlyList<IReadOnlyList<int>> faces, IReadOnlyList<int> meshes)
+    {
+        Solids = solids;
+        Faces = faces;
+        Meshes = meshes;
+    }
+
+    public IReadOnlyList<int> Solids { get; }
+
+    /// <summary>Per canonical solid, the input index of each of its faces.</summary>
+    public IReadOnlyList<IReadOnlyList<int>> Faces { get; }
+
+    public IReadOnlyList<int> Meshes { get; }
 }

@@ -12,16 +12,16 @@ namespace sRvt.Model.Tests;
 /// </summary>
 public class GeometryHasherTests
 {
-    internal const string EveryKindHash = "32c17b79759ed663842b3d2f5ff51cdfd4af1e36d96435a81c9f0f42083f22b7";
-    private const string CubeHash = "0b1362f1dff46c74c0e028613d56d77c6d423b5ba9e8c0fa6c88b8a6410695a3";
+    internal const string EveryKindHash = "645004bea0b8decc9be4204e191c3b44d93a6664a76235fa46c6d3e0e90abff1";
+    private const string CubeHash = "de1866d9bd6b04c532e639de80c4732d28c125d0f60765221d71a29f02f608ac";
 
     /// <summary>Computed by a separate script with exact rational arithmetic, not by this library.</summary>
-    private const string NumbersHash = "19af0f2e648317a99efc49ac9c82308b8443bded4143a5ba389d0412077bb622";
+    private const string NumbersHash = "ad050b633554112c4eeaec019033e020cfd521d500f6208b45cf13972bb8447d";
 
     /// <summary>As <see cref="NumbersHash"/>.</summary>
     private const string PlacementHash = "102c3b0a9a32af95e3dbd1d4ce5142298c5f449ae6e473dba8113fce0860fd35";
 
-    private static string Shape(params BRepDef[] solids) => GeometryHasher.Shape(solids, []);
+    private static string Shape(params BRepDef[] solids) => GeometryHasher.Shape(new GeometryBlob { Solids = solids.ToList() });
 
     private static TransformDef Placement() => new TransformDef
     {
@@ -57,7 +57,7 @@ public class GeometryHasherTests
         Shape(new BRepDef
         {
             Kind = BRepKinds.Solid,
-            Edges = { new EdgeDef { Curve = new CurveDef { Kind = CurveKinds.NurbSpline, Knots = numbers } } }
+            Edges = { new EdgeDef { Curve = Primitive("Spline", ("Knots", V(numbers.ToArray()))) } }
         }).Should().Be(NumbersHash);
     }
 
@@ -66,15 +66,16 @@ public class GeometryHasherTests
     {
         Shape(Moved(1e-6)).Should().NotBe(Shape(EveryKind()));
         Shape(Moved(1e-12)).Should().Be(Shape(EveryKind()));
-        Moved(1e-12).Faces.Single(f => f.Surface!.Kind == SurfaceKinds.Nurbs).Surface!.ControlPoints![3].Z
-            .Should().NotBe(0.25, "the stored number keeps the difference");
+        Corner(Moved(1e-12)).AsDouble.Should().NotBe(0.25, "the stored number keeps the difference");
 
         static BRepDef Moved(double by)
         {
             var brep = EveryKind();
-            brep.Faces.Single(f => f.Surface!.Kind == SurfaceKinds.Nurbs).Surface!.ControlPoints![3].Z += by;
+            Corner(brep).AsDouble += by;
             return brep;
         }
+
+        static ValueNode Corner(BRepDef brep) => At(brep.Faces[4].Surface!, "NurbsData", "GetControlPoints", "3", "Z");
     }
 
     [Fact]
@@ -95,8 +96,14 @@ public class GeometryHasherTests
         var hole = CubeWithHole();
         var other = new MeshDef { Vertices = { P(0, 0, 0), P(1, 0, 0), P(0, 1, 0) }, Triangles = { 0, 2, 1 } };
 
-        GeometryHasher.Shape([cube, hole], [Triangle(), other])
-            .Should().Be(GeometryHasher.Shape([hole, cube], [other, Triangle()]));
+        GeometryHasher.Shape(new GeometryBlob
+            {
+                Solids = { cube, hole }, Meshes = { Triangle(), other }, Primitives = { Line(P(0, 0, 0), P(1, 0, 0)), Line(P(0, 0, 0), P(2, 0, 0)) }
+            })
+            .Should().Be(GeometryHasher.Shape(new GeometryBlob
+            {
+                Solids = { hole, cube }, Meshes = { other, Triangle() }, Primitives = { Line(P(0, 0, 0), P(2, 0, 0)), Line(P(0, 0, 0), P(1, 0, 0)) }
+            }));
         Shape(cube, cube).Should().NotBe(Shape(cube), "a second solid counts even when it is the same");
     }
 
@@ -107,7 +114,7 @@ public class GeometryHasherTests
         blob.Summary = new GeometrySummary { Volume = 8 };
         blob.Sat = new SatBlob { Format = "acis-sat" };
         blob.Solids[0].Fallback = Triangle();
-        blob.Solids[0].Faces[0].Material = "BuiltInCategory.OST_Walls";
+        blob.Solids[0].BuildOrder = new List<int> { 5, 4, 3, 2, 1, 0 };
 
         GeometryHasher.Shape(blob).Should().Be(CubeHash);
     }
@@ -120,10 +127,16 @@ public class GeometryHasherTests
             ["kind"] = b => b.Kind = BRepKinds.Solid,
             ["orientation"] = b => b.Faces[0].OrientationMatchesSurface ^= true,
             ["co-edge direction"] = b => b.Faces[0].Loops[0].CoEdges[0].Reversed ^= true,
-            ["co-edge edge"] = b => b.Faces[0].Loops[0].CoEdges[0].EdgeId = 5,
+            ["co-edge edge"] = b => b.Faces[0].Loops[0].CoEdges[0].EdgeId = 3,
             ["face mesh"] = b => b.Faces.Single(f => f.Mesh is not null).Mesh!.Vertices[0].Z = 0.75,
             ["unused edge"] = b => b.Edges.Add(new EdgeDef { Id = 99, Curve = Line(P(0, 0, 0), P(3, 0, 0)) }),
-            ["envelope"] = b => b.Faces[0].Surface!.Envelope!.MaxV = 5
+            ["type"] = b => b.Faces[0].Surface!.Type = "Autodesk.Revit.DB.Surface",
+            ["member"] = b => b.Faces[0].Surface!.Members.Remove("XVec"),
+            ["member name"] = b =>
+            {
+                b.Faces[0].Surface!.Members.Add("U", b.Faces[0].Surface!.Members["XVec"]);
+                b.Faces[0].Surface!.Members.Remove("XVec");
+            }
         };
 
         foreach (var change in changes)
@@ -133,18 +146,52 @@ public class GeometryHasherTests
             Shape(brep).Should().NotBe(EveryKindHash, change.Key);
         }
 
-        GeometryHasher.Shape([EveryKind()], [Triangle()]).Should().NotBe(EveryKindHash, "meshes");
+        GeometryHasher.Shape(new GeometryBlob { Solids = { EveryKind() }, Meshes = { Triangle() } }).Should().NotBe(EveryKindHash, "meshes");
+        GeometryHasher.Shape(new GeometryBlob { Solids = { EveryKind() }, Primitives = { Line(P(0, 0, 0), P(1, 0, 0)) } })
+            .Should().NotBe(EveryKindHash, "primitives");
+    }
+
+    /// <summary>Two values that are not the same value never read the same.</summary>
+    [Fact]
+    public void Values_of_different_kinds_hash_differently()
+    {
+        var values = new[]
+        {
+            V(1), ValueNode.FromInteger(1), ValueNode.FromInteger(1000000000), ValueNode.FromBool(true), ValueNode.FromBool(false),
+            ValueNode.Null(), ValueNode.FromString("1"), ValueNode.FromString("1\",\"b\":\"1"), ValueNode.FromString("n"),
+            ValueNode.FromEnum("1"), ValueNode.FromTypeId("1"), ValueNode.FromRef("1"), ValueNode.FromGeometry("1"),
+            ValueNode.Error("1"), ValueNode.Denied("1"), ValueNode.Truncated("1"), ValueNode.Truncated("1", 5),
+            V(1, 2), V(2, 1), ValueNode.FromList([V(1), V(2)], ordered: false), ValueNode.FromList([V(1, 2)], ordered: true),
+            V(new double[0]), ValueNode.FromMap([]), ValueNode.FromObject("1", []), ValueNode.FromObject("2", []),
+            ValueNode.FromMap(new Dictionary<string, ValueNode> { ["a"] = V(1) }),
+            ValueNode.FromObject("1", new Dictionary<string, ValueNode> { ["a"] = V(1) })
+        };
+
+        values.Select(v => GeometryHasher.Shape(new GeometryBlob { Primitives = { Primitive("T", ("a", v)) } }))
+            .Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void The_order_members_were_read_in_does_not_matter()
+    {
+        var curve = EveryKind().Edges[1].Curve!;
+        var reversed = new PrimitiveDef
+        {
+            Type = curve.Type, Members = curve.Members.Reverse().ToDictionary(m => m.Key, m => m.Value)
+        };
+
+        GeometryHasher.Shape(new GeometryBlob { Primitives = { reversed } })
+            .Should().Be(GeometryHasher.Shape(new GeometryBlob { Primitives = { curve } }));
     }
 
     /// <summary>The validator recomputes hashes from JSON, perhaps on the other runtime.</summary>
     [Fact]
     public void Hashes_survive_json()
     {
-        var blob = new GeometryBlob { Solids = { EveryKind(), CubeWithHole() }, Meshes = { Triangle() } };
+        var blob = new GeometryBlob { Solids = { EveryKind(), CubeWithHole() }, Meshes = { Triangle() }, Primitives = { Line(P(0, 0, 0), P(1, 0, 0)) } };
         var random = new Random(5);
-        blob.Solids[0].Edges[3].Curve!.Knots = Enumerable.Range(0, 2000).Select(_ => (random.NextDouble() - 0.5) * 1e4)
-            .Concat([double.NaN, double.PositiveInfinity, double.NegativeInfinity]).ToList();
-        blob.Solids[0].Edges[1].Curve!.Radius = double.PositiveInfinity;
+        blob.Solids[0].Edges[2].Curve!.Members["Knots"] = V(Enumerable.Range(0, 2000).Select(_ => (random.NextDouble() - 0.5) * 1e4)
+            .Concat([double.NaN, double.PositiveInfinity, double.NegativeInfinity]).ToArray());
 
         var json = CanonicalJson.Serialize(blob);
         var restored = CanonicalJson.Deserialize<GeometryBlob>(json);

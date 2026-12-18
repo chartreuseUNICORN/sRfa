@@ -75,7 +75,7 @@ internal static class SerializeRunner
         report.AppendLine();
         report.Append("  parameters  ").AppendLine(Count(captured.Parameters.Count));
         report.Append("  types       ").AppendLine(Count(captured.Types.Count));
-        report.Append("  connectors  ").AppendLine(Count(captured.Elements.Count));
+        report.Append("  elements    ").AppendLine(Count(captured.Elements.Count));
         report.AppendLine();
 
         try

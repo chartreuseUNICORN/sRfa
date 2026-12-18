@@ -12,7 +12,7 @@ namespace sRvt;
 /// <remarks>
 /// <para>
 /// <b>Flat, not polymorphic.</b> One type with a <see cref="Kind"/> string and nullable per-kind
-/// slots, the same choice <see cref="ParameterValue"/> made and PHASE-4 made for <c>CurveDef</c>:
+/// slots, the same choice <see cref="ParameterValue"/> made:
 /// a <c>$type</c> discriminator has to stay the first property, and the canonical serializer's
 /// recursive ordinal key sort moves it. Only the slots of the node's kind are set; every other
 /// slot is null and therefore omitted by <c>CanonicalJson</c>.

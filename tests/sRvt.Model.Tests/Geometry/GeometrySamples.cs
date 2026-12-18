@@ -12,19 +12,44 @@ internal static class GeometrySamples
 {
     internal static PointDef P(double x, double y, double z) => new PointDef { X = x, Y = y, Z = z };
 
-    internal static CurveDef Line(PointDef start, PointDef end) =>
-        new CurveDef { Kind = CurveKinds.Line, Points = new List<PointDef> { start, end } };
+    /// <summary>A primitive of any type. The type names here are only data; nothing in the model knows them.</summary>
+    internal static PrimitiveDef Primitive(string type, params (string Name, ValueNode Value)[] members) =>
+        new PrimitiveDef { Type = type, Members = members.ToDictionary(m => m.Name, m => m.Value) };
+
+    internal static ValueNode V(double value) => ValueNode.FromDouble(value);
+
+    internal static ValueNode V(PointDef p) => ValueNode.FromObject(
+        "Autodesk.Revit.DB.XYZ",
+        new Dictionary<string, ValueNode> { ["X"] = V(p.X), ["Y"] = V(p.Y), ["Z"] = V(p.Z) });
+
+    internal static ValueNode V(params double[] values) => ValueNode.FromList(values.Select(V).ToList(), ordered: true);
+
+    internal static ValueNode V(params PointDef[] points) => ValueNode.FromList(points.Select(V).ToList(), ordered: true);
+
+    internal static ValueNode V(PrimitiveDef primitive) => ValueNode.FromObject(primitive.Type!, primitive.Members);
+
+    /// <summary>What a member that takes an index reads as.</summary>
+    internal static ValueNode Indexed(params ValueNode[] values) => ValueNode.FromMap(
+        Enumerable.Range(0, values.Length).ToDictionary(i => i.ToString(), i => values[i]));
+
+    internal static PrimitiveDef Line(PointDef start, PointDef end) =>
+        Primitive("Autodesk.Revit.DB.Line", ("GetEndPoint", Indexed(V(start), V(end))));
+
+    /// <summary>The value at a path of member names, map keys and list positions.</summary>
+    internal static ValueNode At(PrimitiveDef primitive, params string[] path) =>
+        path.Skip(1).Aggregate(primitive.Members[path[0]], (value, step) =>
+            value.Items is { } items ? items[int.Parse(step)] : (value.Members ?? value.Entries)![step]);
 
     internal static CoEdgeDef Use(int edge, bool reversed = false) => new CoEdgeDef { EdgeId = edge, Reversed = reversed };
 
     internal static LoopDef Loop(params CoEdgeDef[] coEdges) => new LoopDef { CoEdges = coEdges.ToList() };
 
-    internal static FaceDef Face(SurfaceDef surface, params LoopDef[] loops) =>
+    internal static FaceDef Face(PrimitiveDef surface, params LoopDef[] loops) =>
         new FaceDef { Surface = surface, OrientationMatchesSurface = true, Loops = loops.ToList() };
 
     /// <summary>A unit-frame plane through <paramref name="origin"/> with the given axes.</summary>
-    internal static SurfaceDef Plane(PointDef origin, PointDef x, PointDef y, PointDef z) =>
-        new SurfaceDef { Kind = SurfaceKinds.Plane, Origin = origin, BasisX = x, BasisY = y, BasisZ = z };
+    internal static PrimitiveDef Plane(PointDef origin, PointDef x, PointDef y, PointDef z) => Primitive(
+        "Autodesk.Revit.DB.Plane", ("Origin", V(origin)), ("XVec", V(x)), ("YVec", V(y)), ("Normal", V(z)));
 
     /// <summary>A cube of side 2 at the origin: six congruent faces.</summary>
     internal static BRepDef Cube(double side = 2) => Box(side, false);
@@ -42,7 +67,7 @@ internal static class GeometrySamples
         };
 
         PointDef px = P(1, 0, 0), nx = P(-1, 0, 0), py = P(0, 1, 0), ny = P(0, -1, 0), pz = P(0, 0, 1), nz = P(0, 0, -1);
-        var faces = new List<(SurfaceDef Surface, int[][] Loops)>
+        var faces = new List<(PrimitiveDef Surface, int[][] Loops)>
         {
             (Plane(vertices[0], py, px, nz), hole ? [[0, 3, 2, 1], [8, 9, 10, 11]] : [[0, 3, 2, 1]]),
             (Plane(vertices[4], px, py, pz), hole ? [[4, 5, 6, 7], [12, 15, 14, 13]] : [[4, 5, 6, 7]]),
@@ -128,7 +153,10 @@ internal static class GeometrySamples
         return brep;
     }
 
-    /// <summary>One edge per curve kind and one face per surface kind, every slot used by at least one. Not a real shape.</summary>
+    /// <summary>
+    /// Curves and surfaces that between them hold every kind of value a capture can, a type that does
+    /// not exist, and a face with no surface. Not a real shape.
+    /// </summary>
     internal static BRepDef EveryKind()
     {
         var brep = new BRepDef { Kind = BRepKinds.OpenShell };
@@ -137,11 +165,13 @@ internal static class GeometrySamples
 
         foreach (var surface in Surfaces())
         {
-            var face = Face(surface, Loop(Use(brep.Faces.Count % brep.Edges.Count, brep.Faces.Count % 2 == 1)));
-            face.OrientationMatchesSurface = brep.Faces.Count % 2 == 0;
-            if (surface.Kind == SurfaceKinds.Unsupported)
-                face.Mesh = Triangle();
-            brep.Faces.Add(face);
+            brep.Faces.Add(new FaceDef
+            {
+                Surface = surface,
+                Mesh = surface is null ? Triangle() : null,
+                OrientationMatchesSurface = brep.Faces.Count % 2 == 0,
+                Loops = { Loop(Use(brep.Faces.Count % brep.Edges.Count, brep.Faces.Count % 2 == 1)) }
+            });
         }
 
         return brep;
@@ -153,86 +183,42 @@ internal static class GeometrySamples
         Triangles = { 0, 1, 2 }
     };
 
-    private static IEnumerable<CurveDef> Curves()
+    private static IEnumerable<PrimitiveDef> Curves()
     {
         yield return Line(P(0, 0, 0), P(1.5, 0, 0));
-        yield return new CurveDef
-        {
-            Kind = CurveKinds.Arc, Origin = P(1, 2, 3), BasisX = P(1, 0, 0), BasisY = P(0, 1, 0),
-            Radius = 0.1, StartParameter = 0.25, EndParameter = 1.5
-        };
-        yield return new CurveDef
-        {
-            Kind = CurveKinds.Ellipse, Origin = P(1, 2, 4), BasisX = P(0, 1, 0), BasisY = P(0, 0, 1),
-            Radius = 0.75, RadiusY = 0.5, StartParameter = 0, EndParameter = 2
-        };
-        yield return new CurveDef
-        {
-            Kind = CurveKinds.NurbSpline, Degree = 2,
-            Points = [P(0, 0, 0), P(1, 1.125, 0), P(2, 0, 0)],
-            Knots = [0, 0, 0, 1, 1, 1], Weights = [1, 0.5, 1]
-        };
-        yield return new CurveDef
-        {
-            Kind = CurveKinds.HermiteSpline, Periodic = false,
-            Points = [P(0, 0, 1), P(1, 0.5, 1), P(2, 0, 1)],
-            Tangents = [P(1, 1, 0), P(1, 0, 0), P(1, -1, 0)],
-            Parameters = [0, 1.25, 2.5]
-        };
-        yield return new CurveDef
-        {
-            Kind = CurveKinds.CylindricalHelix, Origin = P(5, 5, 0), BasisX = P(1, 0, 0), BasisZ = P(0, 0, 1),
-            Radius = 2, Pitch = -0.5, StartParameter = 0, EndParameter = 12.5
-        };
-        yield return new CurveDef
-        {
-            Kind = CurveKinds.Unsupported, Points = [P(9, 0, 0), P(9, 1, 0.5), P(9, 2, 0)]
-        };
+        yield return Primitive("Autodesk.Revit.DB.Arc",
+            ("Center", V(P(1, 2, 3))), ("XDirection", V(P(1, 0, 0))), ("YDirection", V(P(0, 1, 0))), ("Radius", V(0.1)),
+            ("GetEndParameter", Indexed(V(0.25), V(1.5))), ("IsBound", ValueNode.FromBool(true)));
+        yield return Primitive("Autodesk.Revit.DB.NurbSpline",
+            ("Degree", ValueNode.FromInteger(2)), ("CtrlPoints", V(P(0, 0, 0), P(1, 1.125, 0), P(2, 0, 0))),
+            ("Knots", V(0, 0, 0, 1, 1, 1)), ("Weights", V(1, 0.5, 1)), ("isRational", ValueNode.FromBool(true)));
+        yield return Primitive("Another.Product.Clothoid",
+            ("Name", ValueNode.FromString("a \"quoted\" \\ name\nin two lines")), ("Tag", ValueNode.FromEnum("Left")),
+            ("Unit", ValueNode.FromTypeId("autodesk.unit.unit:feet-1.0.1")), ("Parent", ValueNode.Null()),
+            ("Style", ValueNode.FromRef(BuiltInRefs.Category("OST_Lines"))), ("Curvature", V(double.PositiveInfinity)),
+            ("Stations", ValueNode.FromList(new List<ValueNode> { V(1), V(2) }, ordered: false)));
+        yield return Primitive("Another.Product.Broken",
+            ("Threw", ValueNode.Error("System.InvalidOperationException")), ("Denied", ValueNode.Denied(ValueReasons.Determinism)),
+            ("Cut", ValueNode.Truncated(ValueReasons.MaxCollectionSize, 5000)), ("Cyclic", ValueNode.Truncated(ValueReasons.Cycle)));
     }
 
-    private static IEnumerable<SurfaceDef> Surfaces()
+    private static IEnumerable<PrimitiveDef?> Surfaces()
     {
-        yield return Framed(SurfaceKinds.Plane, s =>
-            s.Envelope = new UvBoundsDef { MinU = -1, MinV = -2, MaxU = 3, MaxV = 4 });
-        yield return Framed(SurfaceKinds.Cylindrical, s => s.Radius = 0.25);
-        yield return Framed(SurfaceKinds.Conical, s => s.HalfAngle = 0.375);
-        yield return Framed(SurfaceKinds.Revolved, s => s.Profile = Line(P(1, 0, 0), P(2, 0, 3)));
-        yield return new SurfaceDef
-        {
-            Kind = SurfaceKinds.Ruled, Rail1 = Line(P(0, 0, 0), P(1, 0, 0)), Rail2 = Line(P(0, 1, 0), P(1, 1, 1))
-        };
-        yield return new SurfaceDef
-        {
-            Kind = SurfaceKinds.Ruled, RailPoint1 = P(0, 0, 7), Rail2 = Line(P(0, 1, 0), P(1, 1, 1))
-        };
-        yield return new SurfaceDef
-        {
-            Kind = SurfaceKinds.Ruled, Rail1 = Line(P(0, 0, 0), P(1, 0, 0)), RailPoint2 = P(0, 0, 8)
-        };
-        yield return new SurfaceDef
-        {
-            Kind = SurfaceKinds.Hermite, CountU = 2, CountV = 2, PeriodicU = false, PeriodicV = false,
-            Points = [P(0, 0, 0), P(0, 1, 0), P(1, 0, 0), P(1, 1, 0.5)],
-            ParametersU = [0, 1], ParametersV = [0, 1.5],
-            TangentsU = [P(1, 0, 0), P(1, 0, 0), P(1, 0, 0), P(1, 0, 0.5)],
-            TangentsV = [P(0, 1, 0), P(0, 1, 0), P(0, 1, 0.5), P(0, 1, 0.5)],
-            MixedDerivatives = [P(0, 0, 0), P(0, 0, 0), P(0, 0, 0), P(0, 0, 0.5)]
-        };
-        yield return new SurfaceDef
-        {
-            Kind = SurfaceKinds.Nurbs, DegreeU = 1, DegreeV = 1, KnotsU = [0, 0, 1, 1], KnotsV = [0, 0, 2, 2],
-            ControlPoints = [P(0, 0, 0), P(0, 1, 0), P(1, 0, 0), P(1, 1, 0.25)], Weights = [1, 1, 1, 0.5],
-            ReverseOrientation = true
-        };
-        yield return new SurfaceDef { Kind = SurfaceKinds.Unsupported };
-    }
-
-    private static SurfaceDef Framed(string kind, Action<SurfaceDef> set)
-    {
-        var surface = Plane(P(1, 2, 3), P(1, 0, 0), P(0, 1, 0), P(0, 0, 1));
-        surface.Kind = kind;
-        set(surface);
-        return surface;
+        yield return Plane(P(1, 2, 3), P(1, 0, 0), P(0, 1, 0), P(0, 0, 1));
+        yield return Primitive("Autodesk.Revit.DB.CylindricalSurface",
+            ("Origin", V(P(1, 2, 3))), ("Axis", V(P(0, 0, 1))), ("Radius", V(0.25)));
+        yield return Primitive("Autodesk.Revit.DB.RevolvedSurface",
+            ("Origin", V(P(1, 2, 3))), ("Axis", V(P(0, 0, 1))), ("GetProfileCurve", V(Line(P(1, 0, 0), P(2, 0, 3)))));
+        yield return Primitive("Autodesk.Revit.DB.RuledSurface",
+            ("HasFirstProfilePoint", ValueNode.FromBool(true)), ("GetFirstProfilePoint", V(P(0, 0, 7))),
+            ("GetSecondProfileCurve", V(Line(P(0, 1, 0), P(1, 1, 1)))));
+        yield return Primitive("Autodesk.Revit.DB.HermiteSurface",
+            ("NurbsData", ValueNode.FromObject("Autodesk.Revit.DB.NurbsSurfaceData", new Dictionary<string, ValueNode>
+            {
+                ["DegreeU"] = ValueNode.FromInteger(1), ["GetKnotsU"] = V(0, 0, 1, 1),
+                ["GetControlPoints"] = V(P(0, 0, 0), P(0, 1, 0), P(1, 0, 0), P(1, 1, 0.25))
+            })));
+        yield return null;
     }
 
     /// <summary>The same shape the way another read of Revit could give it: edges, faces, loops and loop starts in another order.</summary>
@@ -251,7 +237,6 @@ internal static class GeometrySamples
             {
                 Surface = f.Surface,
                 OrientationMatchesSurface = f.OrientationMatchesSurface,
-                Material = f.Material,
                 Mesh = f.Mesh,
                 Loops = Shuffled(f.Loops, random).Select(l =>
                 {

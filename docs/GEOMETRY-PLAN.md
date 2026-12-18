@@ -45,14 +45,15 @@ confirmed by a numeric comparison of the two shapes (1e-7) before it is called a
 
 ## Data model (`sRvt.Model`, Revit-free)
 
-Flat types with a `Kind` string and nullable slots, as PHASE-4 decided. Lengths are in internal
-units (feet), angles in radians.
+Topology is typed, because it is the same for every solid. Curves and surfaces are not: each is its
+runtime type name and the members reflection read. Lengths are in internal units (feet), angles in
+radians.
 
 | Type | Carries |
 |---|---|
 | `PrimitiveDef` | `Type` (runtime type name) and `Members` (name to `ValueNode`), for every curve and every surface. Replaces the typed `CurveDef` and `SurfaceDef` of the first G1 commit. |
 | `EdgeDef`, `CoEdgeDef`, `LoopDef`, `FaceDef` | as in the project plan. A face whose surface cannot be read carries its triangles. |
-| `BRepDef` | `Kind` (`Solid`, `OpenShell`), edges, faces, and an optional `Fallback` mesh |
+| `BRepDef` | `Kind` (`Solid`, `OpenShell`), edges, faces, an optional `BuildOrder`, and an optional `Fallback` mesh |
 | `MeshDef` | vertices and triangle indices |
 | `TransformDef` | origin, basis X/Y/Z, scale |
 | `GeometryBlob` | `Summary`, `Solids` (a list, because one type often has several), `Meshes`, `Sat`. `Solids` replaces the `Brep` placeholder, which nothing ever wrote. |
@@ -75,6 +76,11 @@ The `Fallback` mesh and the summary are not hashed, because triangulation is not
 content (surface, then loops with their curves). Faces sort by that key, loops rotate to their
 lowest co-edge, and edges are numbered by first use. Faces can tie only if they are identical, so
 the order of a tie cannot matter. This replaces the weaker key that tied 190 times in spike 3.
+
+**Build order.** Revit approximates the area of a planar face with curved edges, and the result
+depends on the order faces are added to `BRepBuilder`. Where the canonical order misses the
+original's volume or area and the original's own order does not, `BuildOrder` keeps the original's.
+It is not hashed, so two captures of one shape can store different build orders.
 
 ## Reading (`sRvt.Geometry`, Revit-facing, packable)
 

@@ -11,6 +11,8 @@ public class BRepCanonicalizerTests
 {
     private const int Iterations = 200;
 
+    private static string Hash(params BRepDef[] solids) => GeometryHasher.Shape(new GeometryBlob { Solids = solids.ToList() });
+
     private static BRepDef Sample(string name) => name switch
     {
         "cube" => Cube(),
@@ -62,14 +64,14 @@ public class BRepCanonicalizerTests
         var random = new Random(20261218);
         var brep = Sample(sample);
         var bytes = CanonicalJson.Serialize(BRepCanonicalizer.Canonicalize(brep));
-        var hash = GeometryHasher.Shape([brep], []);
+        var hash = Hash(brep);
 
         for (var i = 0; i < Iterations; i++)
         {
             var shuffled = Shuffle(brep, random);
 
             CanonicalJson.Serialize(BRepCanonicalizer.Canonicalize(shuffled)).Should().Be(bytes);
-            GeometryHasher.Shape([shuffled], []).Should().Be(hash);
+            Hash(shuffled).Should().Be(hash);
         }
     }
 
@@ -126,7 +128,7 @@ public class BRepCanonicalizerTests
     [Fact]
     public void Identical_faces_joined_differently_are_different_shapes()
     {
-        GeometryHasher.Shape([Ring(6)], []).Should().NotBe(GeometryHasher.Shape([Union(Ring(3), Ring(3))], []));
+        Hash(Ring(6)).Should().NotBe(Hash(Union(Ring(3), Ring(3))));
     }
 
     [Fact]
@@ -136,7 +138,7 @@ public class BRepCanonicalizerTests
         var b = Ring(1);
         b.Edges[0].Curve = Line(P(0, 0, 0), P(1.5, 0, 0));
 
-        GeometryHasher.Shape([a], []).Should().NotBe(GeometryHasher.Shape([b], []));
+        Hash(a).Should().NotBe(Hash(b));
     }
 
     [Fact]
@@ -153,7 +155,6 @@ public class BRepCanonicalizerTests
     public void Nothing_is_lost_and_the_input_is_not_changed()
     {
         var brep = Shuffle(EveryKind(), new Random(2));
-        brep.Faces[0].Material = "BuiltInCategory.OST_Walls";
         brep.Fallback = Triangle();
         brep.Edges.Add(new EdgeDef { Id = 7, Curve = Line(P(8, 8, 8), P(9, 9, 9)) });
         var before = CanonicalJson.Serialize(brep);
@@ -165,8 +166,45 @@ public class BRepCanonicalizerTests
         canonical.Edges.Select(e => e.Curve).Should().BeEquivalentTo(brep.Edges.Select(e => e.Curve));
         canonical.Edges.Last().Curve.Should().BeSameAs(brep.Edges.Last().Curve, "an unused edge goes last");
         canonical.Faces.Should().HaveCount(brep.Faces.Count);
-        canonical.Faces.Single(f => f.Material is not null).Surface.Should().BeSameAs(brep.Faces[0].Surface);
-        canonical.Fallback.Should().BeSameAs(brep.Fallback);
+        canonical.Faces.Should().OnlyContain(
+            f => f.Surface == null || brep.Faces.Any(b => ReferenceEquals(b.Surface, f.Surface)),
+            "a caller finds a face again by its surface object");
+        CanonicalJson.Serialize(canonical.Fallback!).Should().Be(CanonicalJson.Serialize(BRepCanonicalizer.Canonicalize(brep.Fallback)));
+    }
+
+    [Fact]
+    public void The_build_order_names_the_same_faces_after_they_are_sorted()
+    {
+        var brep = CubeWithHole();
+        brep.BuildOrder = new List<int> { 3, 0, 9, 1, 2, 8, 4, 7, 5, 6 };
+        var wanted = brep.BuildOrder.Select(i => brep.Faces[i].Surface).ToList();
+
+        var canonical = BRepCanonicalizer.Canonicalize(brep);
+
+        canonical.Faces.Select(f => f.Surface).Should().NotEqual(brep.Faces.Select(f => f.Surface), "else this shows nothing");
+        canonical.BuildOrder!.Select(i => canonical.Faces[i].Surface).Should().Equal(wanted);
+    }
+
+    [Fact]
+    public void The_fallback_is_stored_in_one_order_and_decides_between_equal_solids()
+    {
+        var random = new Random(4);
+        string? bytes = null;
+
+        for (var i = 0; i < Iterations; i++)
+        {
+            var triangle = Cube();
+            triangle.Fallback = ShuffleMesh(Triangle(), random);
+            var square = Cube();
+            square.Fallback = ShuffleMesh(Square(), random);
+
+            var json = CanonicalJson.Serialize(BRepCanonicalizer.Canonicalize(
+                new GeometryBlob { Solids = Shuffled(new[] { Cube(), triangle, square }, random) }));
+            bytes ??= json;
+            json.Should().Be(bytes);
+            CanonicalJson.Serialize(BRepCanonicalizer.Canonicalize(square).Fallback!)
+                .Should().Be(CanonicalJson.Serialize(BRepCanonicalizer.Canonicalize(Square())));
+        }
     }
 
     [Fact]
@@ -182,7 +220,8 @@ public class BRepCanonicalizerTests
             var blob = new GeometryBlob
             {
                 Solids = Shuffled(solids.Select(s => Shuffle(s, random)), random),
-                Meshes = Shuffled(meshes.Select(m => ShuffleMesh(m, random)), random)
+                Meshes = Shuffled(meshes.Select(m => ShuffleMesh(m, random)), random),
+                Primitives = Shuffled(EveryKind().Edges.Select(e => e.Curve!), random)
             };
 
             var json = CanonicalJson.Serialize(BRepCanonicalizer.Canonicalize(blob));
@@ -228,5 +267,67 @@ public class BRepCanonicalizerTests
         foreach (var brep in new[] { dangling, repeated, missing })
             brep.Invoking(b => BRepCanonicalizer.Canonicalize(b)).Should().Throw<ArgumentException>();
         mesh.Invoking(m => BRepCanonicalizer.Canonicalize(m)).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void A_malformed_value_is_an_argument_error_that_names_it()
+    {
+        var brep = EveryKind();
+        At(brep.Edges[2].Curve!, "CtrlPoints").Items![1] = null!;
+        Message(brep).Should().Be("edges[2].curve.members['CtrlPoints'].items[1] is null.");
+
+        brep = EveryKind();
+        At(brep.Faces[2].Surface!, "GetProfileCurve", "GetEndPoint", "1", "Z").AsDouble = null;
+        Message(brep).Should().Be(
+            "faces[2].surface.members['GetProfileCurve'].members['GetEndPoint'].entries['1'].members['Z'] has kind 'double' but no value.");
+
+        brep = EveryKind();
+        brep.Edges[0].Curve!.Type = "";
+        Message(brep).Should().Be("edges[0].curve has no type.");
+
+        static string Message(BRepDef brep) =>
+            brep.Invoking(b => BRepCanonicalizer.Canonicalize(b)).Should().Throw<ArgumentException>().Which.Message;
+    }
+
+    /// <summary>Materials are kept outside the blob, so they have to be able to follow it.</summary>
+    [Fact]
+    public void The_order_says_where_every_solid_face_and_mesh_came_from()
+    {
+        var random = new Random(5);
+        for (var i = 0; i < 50; i++)
+        {
+            var blob = new GeometryBlob
+            {
+                Solids = Shuffled(new[] { Cube(), Cube(3), CubeWithHole(), EveryKind() }, random).Select(s => Shuffle(s, random)).ToList(),
+                Meshes = Shuffled(new[] { Triangle(), Other() }, random)
+            };
+
+            var canonical = BRepCanonicalizer.Canonicalize(blob, out var order);
+
+            order.Solids.Should().BeEquivalentTo(Enumerable.Range(0, 4));
+            for (var s = 0; s < canonical.Solids.Count; s++)
+            {
+                var source = blob.Solids[order.Solids[s]];
+                order.Faces[s].Should().BeEquivalentTo(Enumerable.Range(0, source.Faces.Count));
+                for (var f = 0; f < canonical.Solids[s].Faces.Count; f++)
+                {
+                    CanonicalJson.Serialize(new FaceDef { Surface = canonical.Solids[s].Faces[f].Surface })
+                        .Should().Be(CanonicalJson.Serialize(new FaceDef { Surface = source.Faces[order.Faces[s][f]].Surface }));
+                }
+            }
+
+            for (var m = 0; m < canonical.Meshes.Count; m++)
+            {
+                CanonicalJson.Serialize(canonical.Meshes[m])
+                    .Should().Be(CanonicalJson.Serialize(BRepCanonicalizer.Canonicalize(blob.Meshes[order.Meshes[m]])));
+            }
+        }
+
+        static MeshDef Other()
+        {
+            var mesh = Triangle();
+            mesh.Vertices[0] = P(9, 9, 9);
+            return mesh;
+        }
     }
 }

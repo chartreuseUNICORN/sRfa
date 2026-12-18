@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -116,31 +115,5 @@ internal sealed class NonFiniteAsStringDoubleConverter : JsonConverter<double>
             writer.WriteStringValue("-Infinity");
         else
             writer.WriteRawValue(InvariantDoubleConverter.Text(value));
-    }
-}
-
-/// <summary>
-/// <see cref="NonFiniteAsStringDoubleConverter"/> for each item of a list: a <c>[JsonConverter]</c>
-/// on a list property replaces the list's converter, not its items'.
-/// </summary>
-internal sealed class NonFiniteAsStringDoubleListConverter : JsonConverter<List<double>>
-{
-    public override List<double> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        if (reader.TokenType != JsonTokenType.StartArray)
-            throw new JsonException("Expected an array of numbers.");
-
-        var values = new List<double>();
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
-            values.Add(NonFiniteAsStringDoubleConverter.ReadValue(ref reader));
-        return values;
-    }
-
-    public override void Write(Utf8JsonWriter writer, List<double> value, JsonSerializerOptions options)
-    {
-        writer.WriteStartArray();
-        foreach (var item in value)
-            NonFiniteAsStringDoubleConverter.WriteValue(writer, item);
-        writer.WriteEndArray();
     }
 }

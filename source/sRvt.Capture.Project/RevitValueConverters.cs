@@ -19,12 +19,18 @@ internal sealed class RevitValueConverter : IValueConverter
     /// <summary>Reason written for a <see cref="Document"/> reached as a value.</summary>
     public const string DocumentReason = "document";
 
-    private readonly CaptureContext _context;
+    private readonly Func<ElementId, ValueNode> _encodeId;
 
-    public RevitValueConverter(CaptureContext context)
+    public RevitValueConverter(Func<ElementId, ValueNode> encodeId)
     {
-        _context = context;
+        _encodeId = encodeId;
     }
+
+#if !SRVT_GEOMETRY // This file is compiled into sRvt.Geometry too, which has no capture context.
+    public RevitValueConverter(CaptureContext context) : this(context.EncodeId)
+    {
+    }
+#endif
 
     public bool TryConvert(object value, [NotNullWhen(true)] out ValueNode? node)
     {
@@ -34,7 +40,7 @@ internal sealed class RevitValueConverter : IValueConverter
             ValueNode ready => ready,
             // The whole document, reachable from every element: never walked.
             Document => ValueNode.Denied(DocumentReason),
-            ElementId id => _context.EncodeId(id),
+            ElementId id => _encodeId(id),
             // Before the walker's scalar path, whose Enum.ToString picks an unspecified alias.
             Enum e => ValueNode.FromEnum(EnumNames.Canonical(e)),
             ForgeTypeId typeId => ValueNode.FromTypeId(typeId.TypeId ?? ""),

@@ -159,6 +159,9 @@ public class GeometryBlob
     /// </summary>
     public List<MeshDef> Meshes { get; set; } = new List<MeshDef>();
 
+    /// <summary>Geometry that bounds nothing: free curves, points and polylines, whatever their type.</summary>
+    public List<PrimitiveDef> Primitives { get; set; } = new List<PrimitiveDef>();
+
     /// <summary>Layer 3, optional: native ACIS interchange, present only if the step 0 spike allows.</summary>
     public SatBlob? Sat { get; set; }
 }

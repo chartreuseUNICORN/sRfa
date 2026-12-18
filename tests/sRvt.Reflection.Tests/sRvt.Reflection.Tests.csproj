@@ -27,6 +27,13 @@
         <Compile Include="..\sRvt.Model.Tests\Geometry\*.cs" Link="Linked\Geometry\%(Filename)%(Extension)" />
     </ItemGroup>
 
+    <!-- HermiteConversionTests, RuledConversionTests: the Revit-free part of sRvt.Geometry, which no headless project can
+         reference either. -->
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Geometry\HermiteConversion.cs" Link="Linked\HermiteConversion.cs" />
+        <Compile Include="..\..\source\sRvt.Geometry\RuledConversion.cs" Link="Linked\RuledConversion.cs" />
+    </ItemGroup>
+
     <!-- ScopeManifestTests: the manifest type is Revit-free but lives in the Revit adapter
          (sRvt.Capture.Project), which no headless project can reference. Its source and the
          checked-in manifest are compiled in here, under the same resource name, so the strict
