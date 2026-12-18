@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Autodesk.Revit.DB;
+using sRvt.Reflection;
 using sRvt.Reflection.Binding;
 using sRvt.Serialization;
 
@@ -397,7 +398,7 @@ public static class GeometryRoundTrip
                         .Select(c => twist.OfPoint(new XYZ(c.Item1 * size, c.Item2 * size, 4 * level)))
                         .ToList();
                     GC.KeepAlive(twist);
-                    loops.Add(CurveLoop.Create(rebuilder.Segments(corners).OfType<Curve>().ToList()));
+                    loops.Add(Held.Call(rebuilder.Segments(corners).OfType<Curve>().ToList(), CurveLoop.Create));
                 }
 
                 using var options = new SolidOptions(ElementId.InvalidElementId, ElementId.InvalidElementId);

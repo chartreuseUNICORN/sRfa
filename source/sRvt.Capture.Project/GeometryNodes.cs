@@ -105,9 +105,10 @@ internal sealed class GeometryNodes
     /// <summary>
     /// The blob to store for a key. The key leaves out the triangles a solid falls back on, so two blobs
     /// with one key can differ in them. That is a warning, as one of the two elements gets the other's.
-    /// Which it is does not depend on the order of the elements: always the one whose text sorts first, also
-    /// among blobs that count as the same. The warning has a tolerance, so it can depend on the order when
-    /// a third blob lies between two that differ.
+    /// Of the blobs that arrive here, it is always the one whose text sorts first, also among blobs that
+    /// count as the same. The reader returns the first record it made for a key where it can, so digits
+    /// below the key's rounding can still depend on the order of the elements. So can the warning, which
+    /// has a tolerance, when a third blob lies between two that differ.
     /// </summary>
     private GeometryBlob Choose(string key, GeometryBlob blob)
     {

@@ -172,6 +172,9 @@ public static class GeometryImporter
             if (lost > 0)
                 result.Problems.Add($"{lost} of the {faces.Count} faces of a free-form element do not show their material" +
                                     (refusals[i] is { } refusal ? ": " + refusal : "."));
+            else if (refusals[i] is { } refused)
+                // Revit can split a face, and only one of its pieces is looked at above.
+                result.Problems.Add("Part of a free-form element could not be given its material: " + refused);
         }
     }
 
