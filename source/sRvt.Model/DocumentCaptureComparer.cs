@@ -189,6 +189,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (a is null || b is null) return false;
 
         return Str(a.Kind, b.Kind)
+               && a.IsVoid == b.IsVoid
                && ListEquals(a.Edges, b.Edges, EdgeEquals)
                && ListEquals(a.Faces, b.Faces, FaceEquals)
                && ListEquals(a.BuildOrder, b.BuildOrder, (p, q) => p == q)

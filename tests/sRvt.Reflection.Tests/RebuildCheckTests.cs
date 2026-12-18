@@ -92,6 +92,27 @@ public class RebuildCheckTests
         choice.Problem.Should().EndWith("so its exact form is used.");
     }
 
+    /// <summary>The distance between a solid and its inverse is nothing, so only the sign tells them apart.</summary>
+    [Fact]
+    public void A_solid_that_comes_out_inside_out_is_replaced_by_its_triangles_and_says_so()
+    {
+        var choice = Choose(new Built(-100, 0), null);
+        choice.UseTriangles.Should().BeTrue();
+        choice.Problem.Should().Be("A solid does not rebuild exactly: it comes out inside out. Its triangles are used instead.");
+
+        Choose(new Built(-100, 0), new Built(101, 0)).Order.Should().BeSameAs(Own, "another order may still give the shape");
+    }
+
+    [Theory]
+    [InlineData(BRepKinds.Solid, null, -2, true)]
+    [InlineData(BRepKinds.Solid, null, 2, false)]
+    [InlineData(BRepKinds.Solid, true, -2, false)]
+    [InlineData(BRepKinds.Solid, true, 2, true)]
+    [InlineData(BRepKinds.Solid, null, 0, false)]
+    [InlineData(BRepKinds.OpenShell, null, -2, false)]
+    public void Only_a_recorded_void_may_have_a_negative_volume(string kind, bool? isVoid, double volume, bool insideOut) =>
+        RebuildCheck.IsInsideOut(new BRepDef { Kind = kind, IsVoid = isVoid }, volume).Should().Be(insideOut);
+
     [Fact]
     public void Triangles_are_used_when_no_order_gives_the_shape()
     {

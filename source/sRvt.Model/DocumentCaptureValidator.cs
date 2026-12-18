@@ -365,6 +365,8 @@ public static class DocumentCaptureValidator
     {
         if (!BRepKinds.IsKnown(brep.Kind))
             context.Problems.Add($"{where} has unknown kind '{brep.Kind}'.");
+        if (brep.IsVoid == true && brep.Kind != BRepKinds.Solid)
+            context.Problems.Add($"{where} is a void but its kind is '{brep.Kind}', not '{BRepKinds.Solid}'.");
 
         var uses = new Dictionary<int, int>();
         var repeated = false;

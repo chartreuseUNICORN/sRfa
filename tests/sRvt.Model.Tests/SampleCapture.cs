@@ -307,6 +307,7 @@ internal static class SampleCapture
 
             // BRepDef
             ["BRepDef.Kind"] = c => Solid(c).Kind = BRepKinds.Solid,
+            ["BRepDef.IsVoid"] = c => Solid(c).IsVoid = true,
             ["BRepDef.Edges"] = c => Solid(c).Edges.Add(new EdgeDef()),
             ["BRepDef.Faces"] = c => Solid(c).Faces.Reverse(),
             ["BRepDef.BuildOrder"] = c => Solid(c).BuildOrder!.Reverse(),

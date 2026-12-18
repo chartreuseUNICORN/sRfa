@@ -20,7 +20,12 @@ a single family cannot tell you which of its properties are typical.
 Split by population, because the two are nearly disjoint and any single percentage over the whole
 library is close to meaningless (see [Two populations](#two-populations)).
 
-| Facet | All (3232) | Model (2093) | Annotation (1139) | Schema slot |
+The last column is the state when the census was taken, in July 2026, before any phase below was done.
+It is kept as the basis of the order. Since then the reader has come to cover most of these facets, and
+G4 of [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md) records the shape of forms. What a capture covers today is
+stated in its own warnings.
+
+| Facet | All (3232) | Model (2093) | Annotation (1139) | Schema slot, July 2026 |
 |---|---|---|---|---|
 | Reference planes | 99.0% | 99.1% | 98.9% | `Elements[]` — **exists, empty** |
 | Dimensions | 91.6% | 98.2% | 79.3% | `Dimensions[]` — **exists, empty** |
@@ -33,7 +38,7 @@ library is close to meaningless (see [Two populations](#two-populations)).
 | Tuned form visibility | 41.3% | 63.8% | 0.0% | **none** |
 | Model arcs | 38.8% | 59.7% | 0.4% | **none** |
 | Connectors | 36.6% | 56.6% | 0.0% | captured |
-| Geometry combinations | 33.0% | **51.0%** | 0.0% | captured: members and resulting shape |
+| Geometry combinations | 33.0% | **51.0%** | 0.0% | **none** |
 | Detail lines | 29.1% | 0.0% | **82.4%** | **none** |
 | Filled regions | 26.7% | 10.3% | 56.7% | **none** |
 | Sweeps | 25.1% | 38.8% | 0.0% | shape exists, cannot hold geometry |

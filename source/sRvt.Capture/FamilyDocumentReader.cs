@@ -1474,19 +1474,22 @@ public static class FamilyDocumentReader
         var table = new GeometryTable("element", reference.Geometry, reference.Warnings);
         foreach (ElementSnapshot snapshot in reference.Elements)
         {
-            // A subcategory is recorded as an element but is not one: its id finds nothing.
-            if (string.IsNullOrEmpty(snapshot.UniqueId) || doc.GetElement(snapshot.UniqueId) is not { } element)
+            if (string.IsNullOrEmpty(snapshot.UniqueId))
                 continue;
 
             table.Add(
                 () => snapshot.UniqueId!,
                 () =>
                 {
+                    // A subcategory is recorded as an element but is not one: its id finds nothing.
+                    if (doc.GetElement(snapshot.UniqueId) is not { } element)
+                        return new GeometryReading(null, new Dictionary<string, GeometryBlob>(), Array.Empty<string>());
+
                     ElementGeometry read = reader.Read(element);
+                    GC.KeepAlive(element);
                     return new GeometryReading(read.Node, read.Blobs, read.Problems);
                 },
                 _ => geometry => snapshot.Geometry = geometry);
-            GC.KeepAlive(element);
         }
 
         reference.Warnings.Add(table.Summary(
@@ -1500,7 +1503,8 @@ public static class FamilyDocumentReader
         reference.Warnings.Add(
             "Capture coverage (sRfa.Capture): the geometry of every element in Elements IS read, at "
             + "fine detail, without the objects Revit hides, and in the family's coordinates. An element "
-            + "without any gave none that way. It is that of one family type only, the one that was current"
+            + "without any gave none that way, or could not be read, and then a warning names it. "
+            + "It is that of one family type only, the one that was current"
             + (string.IsNullOrEmpty(type) ? "" : $" ('{type}')")
             + ". A form is recorded whether or not it is visible, and a void as a solid turned "
             + "inside out, with a negative volume: see the form's Form Visible, Shown In and Is Solid values "

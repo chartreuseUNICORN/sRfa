@@ -79,6 +79,13 @@ public class BRepDef
     /// <summary>One of <see cref="BRepKinds"/>.</summary>
     public string? Kind { get; set; }
 
+    /// <summary>
+    /// True for a solid turned inside out, as Revit gives a void form: its volume is negative, and
+    /// <c>BRepBuilder</c> takes it only as a void. Null (absent from the JSON) for any other. Not
+    /// hashed, because the faces and edges already run the other way.
+    /// </summary>
+    public bool? IsVoid { get; set; }
+
     public List<EdgeDef> Edges { get; set; } = new List<EdgeDef>();
 
     public List<FaceDef> Faces { get; set; } = new List<FaceDef>();

@@ -53,7 +53,7 @@ radians.
 |---|---|
 | `PrimitiveDef` | `Type` (runtime type name) and `Members` (name to `ValueNode`), for every curve and every surface. Replaces the typed `CurveDef` and `SurfaceDef` of the first G1 commit. |
 | `EdgeDef`, `CoEdgeDef`, `LoopDef`, `FaceDef` | as in the project plan. A face whose surface cannot be read carries its triangles. |
-| `BRepDef` | `Kind` (`Solid`, `OpenShell`), edges, faces, an optional `BuildOrder`, and an optional `Fallback` mesh |
+| `BRepDef` | `Kind` (`Solid`, `OpenShell`), `IsVoid` for a solid turned inside out, edges, faces, an optional `BuildOrder`, and an optional `Fallback` mesh |
 | `MeshDef` | vertices and triangle indices |
 | `TransformDef` | origin, basis X/Y/Z, scale |
 | `GeometryBlob` | `Summary`, `Solids` (a list, because one type often has several), `Meshes`, `Sat`. `Solids` replaces the `Brep` placeholder, which nothing ever wrote. |
@@ -71,6 +71,7 @@ normalised. The stored numbers keep full precision. `PlacementHash` is the same 
 | different | either | shape changed |
 
 The `Fallback` mesh and the summary are not hashed, because triangulation is not a stable identity.
+Nor is `IsVoid`, because the faces and edges of a void already run the other way.
 
 **Order.** Revit's face and edge order is not a contract. Each face gets a key from its full rounded
 content (surface, then loops with their curves). Faces sort by that key, loops rotate to their
@@ -94,7 +95,8 @@ It is not hashed, so two captures of one shape can store different build orders.
   relative is always reported, as a warning that names the element and both differences. It does not
   decide which form is used, because Revit's own numbers are approximate for solids with curved edges.
   The distance decides: points inside the faces and along the edges of each solid, measured to the
-  nearest face or edge of the other.
+  nearest face or edge of the other. It cannot tell a solid from its inverse, so a rebuild whose volume
+  has the other sign is never used.
 - A `Fallback` mesh is recorded only where it will be used: the B-rep does not build, or it builds
   with another size and is more than 1e-5 ft (3 micrometres) from its original. So a capture never
   claims to be rebuildable when it is not.
@@ -130,7 +132,9 @@ It is not hashed, so two captures of one shape can store different build orders.
   that geometry was not read; an empty one, that no element has any.
 - It is the geometry of the family type that is current at capture. A warning names the type.
 - A form is recorded whether or not it is visible. A void is a solid turned inside out: its volume is
-  negative, and `BRepBuilder` builds it as a void.
+  negative, its `BRepDef` has `IsVoid`, and `BRepBuilder` builds it as a void. Nothing else is built as
+  one, so a solid that does not build cannot come back as its own inverse. From triangles a void comes
+  back as an ordinary solid, with a positive volume, and the rebuild's reason says so.
 - A form that is joined to another, cut by a void, or the void that cuts, has no geometry. Revit gives the
   result to the `GeomCombination`, which is an element of the capture with the category `Geometry Combination`.
   Its `members` are the UniqueIds of those forms, so a form listed there is drawn by the combination.

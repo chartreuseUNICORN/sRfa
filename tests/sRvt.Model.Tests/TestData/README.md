@@ -81,8 +81,9 @@ reading `res\ME_SingleDuctTerminalUnit_R24.rfa` — the same `.rfa` behind the f
 > 2026-08-06 it adds the `geometry` table and the `geometry` of 6 elements, has a new `capturedUtc`,
 > and has other coverage warnings: 2 new ones, and 2 reworded for forms and filled regions. Nothing
 > else differs. The file went from 196 kB to 570 kB (14 kB to 24 kB zipped).
-> It was taken once more at 22:10 UTC, when the reader began to record geometry combinations. The family
-> has none, so only `capturedUtc` and the text of 2 coverage warnings changed.
+> It was taken twice more that day, last at 22:22 UTC, when the reader began to record geometry combinations
+> and the geometry warning was corrected. The family has no combination, so only `capturedUtc` and the
+> text of 2 coverage warnings changed.
 >
 > Every earlier capture is superseded and must not be restored: the first recorded Revit's raw
 > enumeration order (see below) and is not reproducible at all, the ones after it carry no element

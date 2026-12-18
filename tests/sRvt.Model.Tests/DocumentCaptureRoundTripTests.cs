@@ -132,7 +132,11 @@ public class DocumentCaptureRoundTripTests
 
         var family = SampleFamily.Populated();
         family.Types[0].Values["Width"].AsDouble = -0.0;
-        CanonicalJson.Serialize(family).Should().NotMatchRegex(@": -0\s*[,\n]").And.Contain("\"asDouble\": 0");
+        var json = CanonicalJson.Serialize(family);
+        json.Should().NotMatchRegex(@": -0\s*[,\n]");
+        using var document = JsonDocument.Parse(json);
+        document.RootElement.GetProperty("types")[0].GetProperty("values").GetProperty("Width").GetProperty("asDouble")
+            .GetRawText().Should().Be("0", "the value is written, not left out");
     }
 
     [Fact]

@@ -245,6 +245,7 @@ public class DocumentCaptureValidatorTests
                 Extra(c, ValueNode.FromList([ValueNode.Null(), null!], ordered: true)),
             [".members['Extra'] refers to"] = c => Extra(c, ValueNode.FromRef(Missing)),
             [".solids[0] uses edge 0 3 times; an edge has at most two uses"] = c => UseThrice(Blob(c).Solids[0]),
+            [".solids[0] is a void but its kind is 'OpenShell'"] = c => (Blob(c).Solids[0].Kind, Blob(c).Solids[0].IsVoid) = (BRepKinds.OpenShell, true),
             [".solids[0].buildOrder does not name each of the 6 faces once"] = c => Blob(c).Solids[0].BuildOrder![0] = 0,
             [".solids[0].fallback.triangles[1] is 3, but there are 3 vertices"] = c => Blob(c).Solids[0].Fallback!.Triangles[1] = 3,
             [".meshes[0].triangles[0] is -1"] = c => Blob(c).Meshes[0].Triangles[0] = -1,
