@@ -223,6 +223,25 @@ public class CliTests
     }
 
     [Fact]
+    public void Validate_checks_the_geometry_of_a_family_file()
+    {
+        var family = SampleFamily.Populated();
+        family.Geometry!.Clear();
+        var path = TempFile(CanonicalJson.Serialize(family));
+        try
+        {
+            var (exit, stdout, stderr) = Run("validate", path);
+
+            exit.Should().NotBe(0);
+            (stdout + stderr).Should().Contain($"names shape '{SampleCapture.GeometryHash}', which has no geometry entry.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void A_missing_file_keeps_its_message_and_exit_code()
     {
         var (exit, _, stderr) = Run("show", "no-such-file.json");

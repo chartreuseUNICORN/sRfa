@@ -358,4 +358,115 @@ public class ElementDiffTests
         result.HasChanges.Should().BeFalse();
         result.ElementDiffs.Should().BeEmpty();
     }
+
+    // ---- geometry ----
+
+    /// <summary>One element with one triangle, of a given height and at a given place.</summary>
+    private static FamilyReference WithTriangle(double height, double x)
+    {
+        FamilyReference family = SampleFactory.Baseline();
+        ElementSnapshot form = SampleFactory.Elem("Form", "Extrusion", "uid-1");
+        var blob = new GeometryBlob
+        {
+            Meshes =
+            {
+                new MeshDef
+                {
+                    Vertices =
+                    {
+                        new PointDef { X = 0, Y = 0, Z = 0 }, new PointDef { X = 1, Y = 0, Z = 0 },
+                        new PointDef { X = 0, Y = height, Z = 0 }
+                    },
+                    Triangles = { 0, 1, 2 }
+                }
+            }
+        };
+        var placement = new TransformDef
+        {
+            Origin = new PointDef { X = x, Y = 0, Z = 0 }, BasisX = new PointDef { X = 1, Y = 0, Z = 0 },
+            BasisY = new PointDef { X = 0, Y = 1, Z = 0 }, BasisZ = new PointDef { X = 0, Y = 0, Z = 1 }, Scale = 1
+        };
+        string key = GeometryHasher.Shape(blob);
+        family.Geometry = new Dictionary<string, GeometryBlob> { [key] = blob };
+        form.Geometry = new NodeGeometry
+        {
+            Shapes =
+            {
+                new PlacedShape
+                {
+                    Shape = key, Placement = placement, PlacementHash = GeometryHasher.Placement(placement)
+                }
+            }
+        };
+        family.Elements.Add(form);
+        return family;
+    }
+
+    private static ParameterDiffRow GeometryRow(ElementDiffEntry entry, string what) =>
+        entry.Report.Rows.Single(r => r.ParameterName == "Geometry " + what);
+
+    [Theory]
+    [InlineData(1, 0, GeometryChange.Unchanged)]
+    [InlineData(1, 3, GeometryChange.Moved)]
+    [InlineData(2, 0, GeometryChange.ShapeChanged)]
+    [InlineData(2, 3, GeometryChange.ShapeChangedAndMoved)]
+    public void MatchedGeometry_TellsMovedFromReshaped(double height, double x, GeometryChange expected)
+    {
+        FamilyDiffResult result = FamilyDiffEngine.Compare(WithTriangle(1, 0), WithTriangle(height, x));
+
+        ElementDiffEntry entry = Entry(result, "Extrusion");
+        entry.Kind.Should().Be(RowChangeKind.Unchanged);
+        entry.Geometry.Should().Be(expected);
+        entry.HasChanges.Should().Be(expected != GeometryChange.Unchanged);
+        GeometryRow(entry, "Shape").Cells.Values.Single().Kind.Should()
+            .Be(height == 1 ? CellChangeKind.Unchanged : CellChangeKind.Changed);
+        GeometryRow(entry, "Placement").Cells.Values.Single().Kind.Should()
+            .Be(x == 0 ? CellChangeKind.Unchanged : CellChangeKind.Changed);
+    }
+
+    [Theory]
+    [InlineData(false, RowChangeKind.Removed)]
+    [InlineData(true, RowChangeKind.Added)]
+    public void GeometryOnOneSideOfAMatch_IsGainedOrLost(bool gained, RowChangeKind expected)
+    {
+        FamilyReference with = WithTriangle(1, 0), without = WithTriangle(1, 0);
+        without.Elements[0].Geometry = null;
+        without.Geometry!.Clear();
+
+        ElementDiffEntry entry = Entry(
+            gained ? FamilyDiffEngine.Compare(without, with) : FamilyDiffEngine.Compare(with, without), "Extrusion");
+
+        entry.Geometry.Should().BeNull();
+        entry.HasChanges.Should().BeTrue();
+        GeometryRow(entry, "Shape").Kind.Should().Be(expected);
+        GeometryRow(entry, "Placement").Kind.Should().Be(expected);
+    }
+
+    /// <summary>Every capture from before geometry was read is such a side.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GeometryThatOneCaptureDidNotRead_IsNoDifference(bool oldIsReference)
+    {
+        FamilyReference now = WithTriangle(1, 0), old = WithTriangle(1, 0);
+        old.Elements[0].Geometry = null;
+        old.Geometry = null;
+
+        FamilyDiffResult result = oldIsReference ? FamilyDiffEngine.Compare(old, now) : FamilyDiffEngine.Compare(now, old);
+
+        result.HasChanges.Should().BeFalse();
+        Entry(result, "Extrusion").Report.Rows.Should().NotContain(r => r.ParameterName!.StartsWith("Geometry"));
+    }
+
+    [Fact]
+    public void AnAddedElement_ShowsItsGeometry()
+    {
+        FamilyReference before = WithTriangle(1, 0);
+        before.Elements.Clear();
+
+        ElementDiffEntry entry = Entry(FamilyDiffEngine.Compare(before, WithTriangle(1, 0)), "Extrusion");
+
+        entry.Kind.Should().Be(RowChangeKind.Added);
+        GeometryRow(entry, "Shape").Cells.Values.Single().Kind.Should().Be(CellChangeKind.Added);
+    }
 }

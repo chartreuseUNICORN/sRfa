@@ -83,6 +83,39 @@ public class DocumentCaptureValidatorTests
             $"nodes['{SampleCapture.WallId}'].geometry.shapes[0] names shape '{SampleCapture.GeometryHash}', which has no geometry entry.");
     }
 
+    /// <summary>The face materials it names are in no list of a family capture, which is not a problem.</summary>
+    [Fact]
+    public void Family_geometry_is_valid_with_or_without_a_table()
+    {
+        var family = SampleFamily.Populated();
+        family.Elements[0].Geometry!.Shapes[0].FaceMaterials![0] = Missing;
+        DocumentCaptureValidator.ValidateGeometry(family).Should().BeEmpty();
+
+        DocumentCaptureValidator.ValidateGeometry(new FamilyReference()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Family_geometry_gets_the_checks_of_a_project_capture()
+    {
+        var family = SampleFamily.Populated();
+        var where = $"elements['{family.Elements[0].UniqueId}'].geometry.shapes[0]";
+        family.Geometry!.Clear();
+        DocumentCaptureValidator.ValidateGeometry(family).Should().Equal(
+            $"{where} names shape '{SampleCapture.GeometryHash}', which has no geometry entry.");
+
+        family.Geometry = null;
+        DocumentCaptureValidator.ValidateGeometry(family).Should().ContainSingle("placements without a table dangle too");
+
+        family = SampleFamily.Populated();
+        family.Elements[0].Geometry!.Shapes[0].PlacementHash = "different";
+        family.Geometry!["null"] = null!;
+        family.Geometry[SampleCapture.GeometryHash].Meshes.Clear();
+        var problems = DocumentCaptureValidator.ValidateGeometry(family);
+        problems.Should().Contain(p => p.StartsWith(where) && p.Contains("different"))
+            .And.Contain("geometry['null'] is null.")
+            .And.Contain(p => p.StartsWith($"geometry['{SampleCapture.GeometryHash}']"), "its key is recomputed");
+    }
+
     [Fact]
     public void An_unknown_kind_fails()
     {

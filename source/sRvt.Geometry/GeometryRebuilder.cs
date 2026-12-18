@@ -183,6 +183,15 @@ public sealed class GeometryRebuilder
                     return converted;
                 reason += " With converted curves: " + converted.Reason;
             }
+
+            // A void form is a solid turned inside out, which the builder takes only as a void. The sign
+            // keeps this from passing off a solid that does not build as its own inverse.
+            if (brep.Kind == BRepKinds.Solid)
+            {
+                var inverted = Attempt(() => Exact(brep, faceMaterials, converted: false, BRepType.Void));
+                if (inverted.Route == RebuildRoute.Exact && inverted.Objects[0] is Solid result && Held.Call(result, s => s.Volume) < 0)
+                    return inverted;
+            }
         }
 
         var triangles = brep.Fallback ?? (brep.Faces?.Count > 0 && brep.Faces.TrueForAll(f => f?.Mesh is not null)
@@ -197,14 +206,14 @@ public sealed class GeometryRebuilder
 
     // ---------------------------------------------------------------- exact
 
-    private RebuiltShape Exact(BRepDef brep, IReadOnlyList<ElementId?>? faceMaterials, bool converted)
+    private RebuiltShape Exact(BRepDef brep, IReadOnlyList<ElementId?>? faceMaterials, bool converted, BRepType? type = null)
     {
         if (brep.Edges is null || brep.Faces is null || brep.Faces.Count == 0)
             return Failed("The B-rep has no faces or no edge list.");
         if (brep.Kind is not (BRepKinds.Solid or BRepKinds.OpenShell))
             return Failed($"'{brep.Kind}' is not a kind of B-rep.");
 
-        using var builder = new BRepBuilder(brep.Kind == BRepKinds.Solid ? BRepType.Solid : BRepType.OpenShell);
+        using var builder = new BRepBuilder(type ?? (brep.Kind == BRepKinds.Solid ? BRepType.Solid : BRepType.OpenShell));
         // Family content has edges below Revit's short-curve tolerance. Must come before any geometry.
         builder.SetAllowShortEdges();
 

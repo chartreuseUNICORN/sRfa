@@ -5,7 +5,9 @@ _Companion to [CAPTURE-PLAN.md](CAPTURE-PLAN.md), which ranks the facets, and
 file is the plan for the phase those two identified as the keystone._
 
 **Status: planned, not started, not approved.** Phases 1–3 shipped at `e1573fd` (packages 0.4.0).
-Nothing below has been written.
+Nothing below has been written. The resulting solids of forms are captured by another plan,
+[GEOMETRY-PLAN.md](GEOMETRY-PLAN.md), G4; this one is about the sketches behind them and about geometry
+combinations.
 
 ## What the reference sweep changed before a line was planned
 

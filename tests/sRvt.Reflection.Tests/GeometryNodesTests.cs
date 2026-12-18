@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using sRvt.Capture.Project;
+using sRvt.Geometry;
 using sRvt.Model.Tests;
 using sRvt.Serialization;
 

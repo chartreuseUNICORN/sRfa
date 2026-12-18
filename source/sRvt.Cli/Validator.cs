@@ -9,7 +9,8 @@ namespace sRvt.Cli;
 /// it, so the definition is this: the document parsed, it declares a schema this library knows,
 /// and its internal cross-references hold. That last part is the only interesting one — a family
 /// file is a small graph, and the failure worth catching is a type quoting a parameter that no
-/// longer has a definition, which no amount of JSON schema validation would find.
+/// longer has a definition, which no amount of JSON schema validation would find. Recorded geometry
+/// is checked as in a project capture.
 /// </para>
 /// <para>
 /// <b>What it deliberately does not check.</b> Nothing here is a completeness requirement. A
@@ -116,6 +117,7 @@ internal static class Validator
             }
         }
 
+        problems.AddRange(DocumentCaptureValidator.ValidateGeometry(family));
         return problems;
     }
 }

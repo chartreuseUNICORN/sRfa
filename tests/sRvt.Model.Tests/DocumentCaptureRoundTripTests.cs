@@ -132,7 +132,7 @@ public class DocumentCaptureRoundTripTests
 
         var family = SampleFamily.Populated();
         family.Types[0].Values["Width"].AsDouble = -0.0;
-        CanonicalJson.Serialize(family).Should().NotContain(": -0");
+        CanonicalJson.Serialize(family).Should().NotMatchRegex(@": -0\s*[,\n]").And.Contain("\"asDouble\": 0");
     }
 
     [Fact]

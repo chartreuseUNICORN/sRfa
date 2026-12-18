@@ -15,7 +15,7 @@
 
         <IsPackable>true</IsPackable>
         <PackageId>sRvt.Capture</PackageId>
-        <Description>Reads a live Revit family document into the canonical sRvt model: parameters, types, connectors, reference planes, nested families, curves, dimensions and more.</Description>
+        <Description>Reads a live Revit family document into the canonical sRvt model: parameters, types, connectors, reference planes, nested families, curves, dimensions, geometry and more.</Description>
     </PropertyGroup>
 
     <!-- VERSION: the Revit year is the major, because one source file compiles to ten different
@@ -64,12 +64,14 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- sRvt.Model, and sRvt.Reflection for Held only. Compare is deliberately absent: the
+        <!-- sRvt.Model, sRvt.Geometry for the shapes of the elements, as in the project capture, and
+             sRvt.Reflection for Held. Compare is deliberately absent: the
              round-trip diff is a verification concern that stays in sRvt.Addin, and a short list
              preserves the dependency budget in docs/PLAN.md - every package referenced here
              reaches every add-in that loads this assembly in Revit's shared AppDomain. -->
         <ProjectReference Include="..\sRvt.Model\sRvt.Model.csproj" />
         <ProjectReference Include="..\sRvt.Reflection\sRvt.Reflection.csproj" />
+        <ProjectReference Include="..\sRvt.Geometry\sRvt.Geometry.csproj" />
     </ItemGroup>
 
     <!-- NO logging package. On net48 every add-in shares one AppDomain and binds unify by simple

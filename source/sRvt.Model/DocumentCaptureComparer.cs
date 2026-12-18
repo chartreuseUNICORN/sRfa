@@ -106,7 +106,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
                && a.Count == b.Count;
     }
 
-    private static bool BlobEquals(GeometryBlob? a, GeometryBlob? b)
+    internal static bool BlobEquals(GeometryBlob? a, GeometryBlob? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
@@ -142,7 +142,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         return Dbl(a.X, b.X) && Dbl(a.Y, b.Y) && Dbl(a.Z, b.Z);
     }
 
-    private static bool NodeGeometryEquals(NodeGeometry? a, NodeGeometry? b)
+    internal static bool NodeGeometryEquals(NodeGeometry? a, NodeGeometry? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;

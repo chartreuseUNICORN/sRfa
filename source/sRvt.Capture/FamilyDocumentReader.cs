@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using Autodesk.Revit.DB;
+using sRvt.Geometry;
 using sRvt.Reflection;
 
 namespace sRvt.Capture;
@@ -18,8 +19,8 @@ namespace sRvt.Capture;
 /// definitions, family types with their values, connectors, reference planes, nested family
 /// definitions and instances, shared parameters, model/detail/symbolic curves, author-created
 /// subcategories, dimensions and alignments, family settings, size lookup tables, geometry forms,
-/// filled regions and text notes — each with its parameter associations where one applies. It does
-/// not capture materials or images.
+/// filled regions and text notes — each with its parameter associations where one applies, and with
+/// its geometry where it has any. It does not capture materials or images.
 /// </para>
 /// <para>
 /// The phase 1 additions were chosen by measurement rather than by guess: a census of all 3,232
@@ -120,7 +121,9 @@ public static class FamilyDocumentReader
         // ReadConnectors uses it - names are not unique and may be empty.
         reference.Elements.Sort(CompareElements);
 
+        ReadGeometry(doc, reference);
         RecordCoverage(reference);
+        RecordGeometryCoverage(doc, manager, reference);
 
         // For every call made on them by the readers above. See Held.
         GC.KeepAlive(manager);
@@ -745,11 +748,12 @@ public static class FamilyDocumentReader
         }
         else if (curve is not Line)
         {
-            // Ellipses and splines: 25 families of 3,232. Captured as far as the common surface
-            // allows, and named so the shortfall is visible rather than inferred from a silence.
+            // Ellipses and splines: 25 families of 3,232. These values go as far as the common surface
+            // allows, and the curve is named so the shortfall is visible rather than inferred from a
+            // silence. ReadGeometry records the curve itself when Revit shows it.
             reference.Warnings.Add(
-                $"Curve '{snapshot.UniqueId}' is a {curve.GetType().Name}; its control points were "
-                + "not captured, so it cannot be rebuilt from this record.");
+                $"Curve '{snapshot.UniqueId}' is a {curve.GetType().Name}; its values do not "
+                + "describe it fully, so it can be rebuilt only from its geometry, if it has any here.");
         }
 
         GC.KeepAlive(curve);
@@ -876,13 +880,12 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Geometry forms — identity, subcategory and visibility only.
+    /// Geometry forms — identity, subcategory and visibility. <see cref="ReadGeometry"/> adds the shape.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>This is not a geometry capture.</b> A form's solid is deliberately not read here; that is
-    /// phase 4's job. A form listed here therefore cannot be rebuilt from this record — only
-    /// recognised, restyled and re-hidden if the solid itself is rebuilt some other way.
+    /// <b>What makes the form parametric is not captured</b>: its sketch, path, axis and offsets. The
+    /// resulting solid can be rebuilt from this record, the extrusion or sweep that made it cannot.
     /// </para>
     /// <para>
     /// <b>"Form Visible" and "Form Subcategory" are prefixed, not written as "Visible" and
@@ -954,14 +957,9 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
-    /// Filled regions, recorded by identity, type and boundary counts.
+    /// Filled regions, recorded by identity, type and boundary counts. <see cref="ReadGeometry"/> adds
+    /// the filled face, whose edges are the boundary.
     /// </summary>
-    /// <remarks>
-    /// Their boundary curves are not captured, so a region listed here cannot be rebuilt from this
-    /// record — the same shortfall <see cref="ReadCurveGeometry"/> records for ellipses and
-    /// splines, and recorded the same way: a warning naming the element, so the gap is visible
-    /// rather than inferred from a silence.
-    /// </remarks>
     private static void ReadFilledRegions(Document doc, FamilyManager manager, FamilyReference reference)
     {
         List<FilledRegion> regions = Collect<FilledRegion>(doc);
@@ -989,10 +987,6 @@ public static class FamilyDocumentReader
 
                 ReadElementParameters(element, manager, snapshot, reference);
                 reference.Elements.Add(snapshot);
-
-                reference.Warnings.Add(
-                    $"Filled region '{snapshot.UniqueId}' boundary curves were not captured, so it "
-                    + "cannot be rebuilt from this record.");
             }
             catch (Exception ex)
             {
@@ -1413,6 +1407,83 @@ public static class FamilyDocumentReader
     }
 
     /// <summary>
+    /// The geometry of everything in <see cref="FamilyReference.Elements"/>, as in a project capture: one
+    /// procedure, whatever the element is. Nothing here asks for its class or its coverage category.
+    /// </summary>
+    /// <remarks>
+    /// Runs after the sort, so that the order of its warnings is the order of the elements.
+    /// </remarks>
+    private static void ReadGeometry(Document doc, FamilyReference reference)
+    {
+        reference.Geometry = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
+
+        // One reader for all of them: it tests each distinct shape once.
+        var reader = new GeometryReader();
+        var table = new GeometryTable("element", reference.Geometry, reference.Warnings);
+        foreach (ElementSnapshot snapshot in reference.Elements)
+        {
+            // A subcategory is recorded as an element but is not one: its id finds nothing.
+            if (string.IsNullOrEmpty(snapshot.UniqueId) || doc.GetElement(snapshot.UniqueId) is not { } element)
+                continue;
+
+            table.Add(
+                () => snapshot.UniqueId!,
+                () =>
+                {
+                    ElementGeometry read = reader.Read(element);
+                    return new GeometryReading(read.Node, read.Blobs, read.Problems);
+                },
+                _ => geometry => snapshot.Geometry = geometry);
+            GC.KeepAlive(element);
+        }
+
+        reference.Warnings.Add(table.Summary(
+            $"{table.Elements} of the {reference.Elements.Count} elements of this capture have any"));
+    }
+
+    /// <summary>What a reader of the recorded geometry has to know to show it correctly.</summary>
+    private static void RecordGeometryCoverage(Document doc, FamilyManager manager, FamilyReference reference)
+    {
+        string? type = SafeRead(() => manager.CurrentType.Then(t => t.Name));
+        reference.Warnings.Add(
+            "Capture coverage (sRfa.Capture): the geometry of every element in Elements IS read, at "
+            + "fine detail, without the objects Revit hides, and in the family's coordinates. An element "
+            + "without any gave none that way. It is that of one family type only, the one that was current"
+            + (string.IsNullOrEmpty(type) ? "" : $" ('{type}')")
+            + ". A form is recorded whether or not it is visible, and a void as a solid turned "
+            + "inside out, with a negative volume: see the form's Form Visible, Shown In and Is Solid values "
+            + "before showing it. Face materials are "
+            + "UniqueIds of materials, which this capture does not list.");
+
+        // Found live on Revit 2024: such a form returns no geometry unless hidden objects are asked for,
+        // and then its shape from before it was joined or cut. Only the combination has the result.
+        try
+        {
+            var members = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (GeomCombination combination in Collect<GeomCombination>(doc))
+            {
+                foreach (Element member in Held.Items<Element>(combination.AllMembers))
+                    members.Add(member.UniqueId);
+                GC.KeepAlive(combination);
+            }
+
+            if (members.Count > 0)
+            {
+                reference.Warnings.Add(
+                    $"Partial capture (sRfa.Capture): {members.Count} forms are joined or cut (a geometry "
+                    + "combination). Revit gives the shape of the result to the combination and none to its "
+                    + "members, and the combination is not captured, so these forms have no geometry here and "
+                    + "the family looks incomplete without them: " + string.Join(", ", members) + ".");
+            }
+        }
+        catch (Exception ex)
+        {
+            reference.Warnings.Add(
+                "Failed to look for joined or cut forms, which have no geometry here: " + ex.GetType().FullName + ".");
+        }
+    }
+
+    /// <summary>
     /// State the reader's coverage — both halves of it — so no empty collection has to be guessed at.
     /// </summary>
     /// <remarks>
@@ -1433,14 +1504,9 @@ public static class FamilyDocumentReader
     /// </remarks>
     private static void RecordCoverage(FamilyReference reference)
     {
-        // These name the assembly that produced the capture, which is now sRvt.Capture rather than
-        // sRvt.Addin. The golden at
-        // tests/sRvt.Model.Tests/TestData/Capture/ME_SingleDuctTerminalUnit_R24.family.json still
-        // carries the old text and is knowingly stale: it can only be regenerated by re-capturing
-        // from a live Revit session, and nothing headless runs this reader. The suite stays green
-        // because every assertion matches on a substring that excludes the assembly name
-        // ("ARE read", "Partial capture", "materials and images were not read"). Do not edit the
-        // golden to compensate — regenerate it.
+        // The golden at tests/sRvt.Model.Tests/TestData/Capture/ME_SingleDuctTerminalUnit_R24.family.json
+        // carries these texts. Nothing headless runs this reader, so a change here needs a new capture
+        // from a live Revit session. Do not edit the golden to compensate.
         reference.Warnings.Add(
             "Capture coverage (sRfa.Capture): parameters, types, connectors, reference planes, "
             + "nested family definitions and instances, shared parameters, model/detail/symbolic "
@@ -1451,13 +1517,13 @@ public static class FamilyDocumentReader
             "Partial capture (sRfa.Capture): materials and images were not read, so Elements omits "
             + "them regardless of what the family contains.");
         reference.Warnings.Add(
-            "Partial capture (sRfa.Capture): geometry forms are recorded by identity, subcategory "
-            + "and visibility only. Their solid geometry is not captured, so a form listed here "
-            + "cannot be rebuilt from this record.");
+            "Partial capture (sRfa.Capture): geometry forms are recorded by identity, subcategory, "
+            + "visibility and resulting geometry. Their sketches, paths and offsets are not captured, so "
+            + "a form can be rebuilt from this record as a shape, but not as the same parametric form.");
         reference.Warnings.Add(
-            "Partial capture (sRfa.Capture): filled regions are recorded by identity, type and "
-            + "boundary counts only. Their boundary curves are not captured, so a region listed "
-            + "here cannot be rebuilt from this record.");
+            "Partial capture (sRfa.Capture): filled regions are recorded by identity, type, "
+            + "boundary counts and resulting geometry, whose edges are the boundary. Their sketches are "
+            + "not captured.");
         reference.Warnings.Add(
             "Capture coverage (sRfa.Capture): every element, dimension and dimension endpoint "
             + "records its Revit ElementId alongside its UniqueId. An ElementId is document-scoped "

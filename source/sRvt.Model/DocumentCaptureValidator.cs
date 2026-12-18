@@ -108,18 +108,28 @@ public static class DocumentCaptureValidator
             }
         }
 
-        foreach (var pair in geometry)
-        {
-            var where = $"geometry['{pair.Key}']";
-            if (pair.Value is null)
-            {
-                problems.Add($"{where} is null.");
-                continue;
-            }
+        CheckBlobs(context);
+        return problems;
+    }
 
-            CheckBlob(pair.Key, pair.Value, where, context);
+    /// <summary>
+    /// The geometry checks of a project capture, for a family capture. Its face materials are not
+    /// looked up, because a family capture does not have its materials among its elements.
+    /// </summary>
+    public static List<string> ValidateGeometry(FamilyReference family)
+    {
+        if (family is null) throw new ArgumentNullException(nameof(family));
+
+        var problems = new List<string>();
+        var context = new Context(null, family.Geometry ?? new Dictionary<string, GeometryBlob>(), problems);
+        CheckKeys(context.Geometry.Keys, "geometry", problems);
+        foreach (var element in family.Elements ?? new List<ElementSnapshot>())
+        {
+            if (element?.Geometry is not null)
+                CheckNodeGeometry(element.Geometry, $"elements['{element.UniqueId}'].geometry", context);
         }
 
+        CheckBlobs(context);
         return problems;
     }
 
@@ -260,6 +270,18 @@ public static class DocumentCaptureValidator
                 context.Problems.Add($"{at} ({parameter.Kind} '{parameter.Key}') has no value.");
             else
                 CheckValue(parameter.Value, $"{at}.value", context);
+        }
+    }
+
+    private static void CheckBlobs(Context context)
+    {
+        foreach (var pair in context.Geometry)
+        {
+            var where = $"geometry['{pair.Key}']";
+            if (pair.Value is null)
+                context.Problems.Add($"{where} is null.");
+            else
+                CheckBlob(pair.Key, pair.Value, where, context);
         }
     }
 
@@ -466,7 +488,7 @@ public static class DocumentCaptureValidator
             case ValueKinds.Ref:
                 if (string.IsNullOrEmpty(value.Ref))
                     context.Problems.Add($"{where} is a ref with no target.");
-                else if (!BuiltInRefs.IsBuiltIn(value.Ref) && !context.Nodes.ContainsKey(value.Ref!))
+                else if (context.Nodes is not null && !BuiltInRefs.IsBuiltIn(value.Ref) && !context.Nodes.ContainsKey(value.Ref!))
                     context.Problems.Add($"{where} refers to '{value.Ref}', which is neither a node nor a built-in.");
                 break;
 
@@ -499,14 +521,15 @@ public static class DocumentCaptureValidator
 
     private sealed class Context
     {
-        public Context(Dictionary<string, Node> nodes, Dictionary<string, GeometryBlob> geometry, List<string> problems)
+        public Context(Dictionary<string, Node>? nodes, Dictionary<string, GeometryBlob> geometry, List<string> problems)
         {
             Nodes = nodes;
             Geometry = geometry;
             Problems = problems;
         }
 
-        public Dictionary<string, Node> Nodes { get; }
+        /// <summary>Null when refs cannot be resolved, so that they are not looked up.</summary>
+        public Dictionary<string, Node>? Nodes { get; }
 
         public Dictionary<string, GeometryBlob> Geometry { get; }
 

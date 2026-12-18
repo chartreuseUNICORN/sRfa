@@ -304,9 +304,9 @@ The first phase to add members to `sRfa.Model`, and the first whose cross-tool o
   Two codebases sharing nothing but the Revit API classify all 23 identically.
 - **famref's 4 `Geometry` elements and this capture's 4 `Form` elements are the identical `UniqueId`
   set.** The two tools found the same four elements and disagreed only on what to call the category.
-  `Form` is kept deliberately: this records identity, subcategory and visibility but explicitly *not*
-  geometry, so calling it `Geometry` would name something the capture does not contain. A test pins
-  the correspondence rather than a rename hiding it.
+  `Form` is kept deliberately: it names the element, whose resulting geometry is recorded beside it
+  since G4 of [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md). A test pins the correspondence rather than a rename
+  hiding it.
 
 **The alignment rule was validated before it was written.** Revit reports `NumberOfSegments == 0` for
 a single-segment dimension *and* for an alignment, so segment count alone cannot separate them — but a

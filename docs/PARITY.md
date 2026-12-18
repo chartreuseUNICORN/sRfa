@@ -117,8 +117,11 @@ Census: **13** reference planes.
 |---|---|
 | **Create** | `NewExtrusion(Boolean, CurveArrArray, SketchPlane, Double)`, `NewBlend`, `NewRevolution`, `NewSweep`, `NewSweptBlend`, plus the massing `New*Form` family |
 | **Needs** | solid/void flag, **profile curve arrays**, **sketch plane**, and per type: offsets, axis `Line`, path `CurveArray`, `SweepProfile` |
-| **Captured** | nothing |
-| **Gap** | the schema has **no geometry types at all** |
+| **Captured** | identity, visibility, subcategory, and since G4 of [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md) the resulting solid |
+| **Gap** | the sketch: profile, sketch plane, axis, path |
+
+A captured form can be rebuilt as a shape (a free-form element), not as the same parametric form. The
+rest of this section is about the parametric form, and was written before any geometry was recorded.
 
 **This is a schema limit, not an API limit** — the distinction matters, because no amount of API
 research will fix it. Every form type has a working creator. But `ElementSnapshot` stores forms as a

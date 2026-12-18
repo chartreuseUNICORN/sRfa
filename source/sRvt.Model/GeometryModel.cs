@@ -154,7 +154,7 @@ public class NodeGeometry
 /// <summary>One shape and where it is.</summary>
 public class PlacedShape
 {
-    /// <summary>A <see cref="DocumentCapture.Geometry"/> key.</summary>
+    /// <summary>A <see cref="DocumentCapture.Geometry"/> or <see cref="FamilyReference.Geometry"/> key.</summary>
     public string? Shape { get; set; }
 
     /// <summary>From the shape's coordinates to the model's.</summary>
@@ -172,7 +172,8 @@ public class PlacedShape
     /// </summary>
     /// <remarks>
     /// Here and not on the face, because the blob table is keyed by the shape's hash: elements with
-    /// one shape and different materials share a blob.
+    /// one shape and different materials share a blob. A family capture has no nodes, so there a ref is
+    /// a UniqueId that the file does not resolve.
     /// </remarks>
     public List<string?>? FaceMaterials { get; set; }
 }

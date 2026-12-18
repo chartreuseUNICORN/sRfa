@@ -122,6 +122,21 @@ It is not hashed, so two captures of one shape can store different build orders.
   | indented, gzip | 5.7 |
   | without indentation, gzip | 3.9 |
 
+## In the family capture (`sRvt.Capture`)
+
+- Every element in `Elements` is read the same way, with the same reader and options. The shapes are in
+  `FamilyReference.Geometry` and the placements in `ElementSnapshot.Geometry`, as in a project capture.
+  Both are additions: a file without them still reads, and rewrites to the same bytes. No table means
+  that geometry was not read; an empty one, that no element has any.
+- It is the geometry of the family type that is current at capture. A warning names the type.
+- A form is recorded whether or not it is visible. A void is a solid turned inside out: its volume is
+  negative, and `BRepBuilder` builds it as a void.
+- A form that is joined to another, cut by a void, or the void that cuts, has no geometry. Revit gives the
+  result to the `GeomCombination`, which is not in the capture, so a warning lists these forms.
+- Face materials are UniqueIds that nothing in the file resolves, as materials are not captured.
+- The comparer adds the rows `Geometry Shape` and `Geometry Placement` to a matched element, by the same
+  rules as for a project. They do not cover a change of face material only.
+
 ## Rebuilding (`sRvt.Geometry`)
 
 - `BRepDef` to a solid through `BRepBuilder`. If it has a `Fallback` mesh, that is used instead,
@@ -142,7 +157,9 @@ It is not hashed, so two captures of one shape can store different build orders.
   _Done 2026-12-18. `GeometryCaptureCheckCommand` passes on Snowdon Towers HVAC: 2,737 elements, 769 distinct
   shapes, 124.7 MB as written (4.5 MB zipped), about 84 s a capture._
 - **G4.** Family form solids in `FamilyReference`, in the same `GeometryBlob` shape. This changes
-  what a family capture contains, so the golden is recaptured on purpose, in its own change.
+  what a family capture contains, so the golden is recaptured on purpose.
+  _Done 2026-12-18. The golden family: 6 solids, all rebuilt exactly; 570 kB instead of 196 (24 kB
+  instead of 14 zipped), about 0.17 s a capture instead of 0.05._
 
 ## Bounds
 
