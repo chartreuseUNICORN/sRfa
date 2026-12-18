@@ -59,5 +59,9 @@ public static class SchemaVersions
     /// nothing about the envelope. A document says which one it is by its top-level <c>kind</c>
     /// (see <see cref="DocumentKinds"/>); a document with no <c>kind</c> is a family document.
     /// </summary>
+    /// <remarks>
+    /// docs/FORMAT.md says when this changes. Raising it also needs a step from the old version in
+    /// <see cref="DocumentCaptureUpgrader.Default"/> and a frozen fixture of the new one.
+    /// </remarks>
     public const int DocumentCaptureCurrent = 1;
 }
