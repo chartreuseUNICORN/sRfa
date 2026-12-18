@@ -141,7 +141,7 @@ exists for. That mismatch resolved itself the only way it legitimately could —
 Revit under the current assembly name.
 
 The famref golden of the *same family* records **76 elements and 23 dimensions**, and neither side
-contains the other any more. Diff the two (`srfa diff`, literal) and the engine reports:
+contains the other any more. Diff the two (`srvt diff`, literal) and the engine reports:
 
 | | count | what it is |
 |---|---:|---|
@@ -256,8 +256,8 @@ on two sides and alter the legacy bytes on the third.
 ## `ProjectCapture/` — project-capture envelope, schema 1 (synthetic)
 
 `small.capture.json` is the **one synthetic file here**, and that is deliberate: no project
-capture exists yet (the adapter is plan step 3), and step 2 needs a file to run `srfa show` and
-`srfa validate` against. It is the canonical serialization of `SampleCapture.Populated()` — LF
+capture exists yet (the adapter is plan step 3), and step 2 needs a file to run `srvt show` and
+`srvt validate` against. It is the canonical serialization of `SampleCapture.Populated()` — LF
 only, no BOM, trailing LF — and `CliTests` asserts byte equality with a fresh serialization, so
 the file and the sample cannot drift apart. If the sample changes, regenerate the file with
 `DocumentCaptureFile.Write(SampleCapture.Populated(), path)`; replace it with a real capture once
