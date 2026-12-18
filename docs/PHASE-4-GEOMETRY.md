@@ -61,7 +61,7 @@ M: Creation.Application.NewFamilySymbolProfile(FamilySymbol)  Autodesk.Revit.Cre
 
 and that `CurveLoopsProfile` satisfies the `SweepProfile` parameter — an inheritance fact the
 generated reference cannot express, settled by compiling it at
-`source/sRfa.Addin/Dev/ApiSurfaceProbe.cs:256–258`. **Sweeps and swept blends are reproducible.**
+`source/sRvt.Addin/Dev/ApiSurfaceProbe.cs:256–258`. **Sweeps and swept blends are reproducible.**
 Fixing PARITY.md is step 0.
 
 The useful consequence for the schema: `NewCurveLoopsProfile` takes a `CurveArrArray`, the *same*
@@ -121,9 +121,9 @@ name → display-string entry in `ElementSnapshot.Values` without inventing a co
 `NewExtrusion` cannot be called from display strings. So phase 4 adds types, with
 `SizeTableSnapshot` as the precedent and `DimensionSnapshot` behind it.
 
-**Consequence to plan around, not discover:** this is a `sRfa.Model` change, so the first
+**Consequence to plan around, not discover:** this is a `sRvt.Model` change, so the first
 hot-reload after it lands throws `MissingMethodException` until Revit is restarted. Phases 1 and 2
-never hit this because they touched `sRfa.Addin` alone.
+never hit this because they touched `sRvt.Addin` alone.
 
 ### Flat discrimination, following `ParameterValue`
 

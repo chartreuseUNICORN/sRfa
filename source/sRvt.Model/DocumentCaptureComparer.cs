@@ -1,0 +1,215 @@
+using System;
+using System.Collections.Generic;
+
+namespace sRvt;
+
+/// <summary>
+/// Structural equality for <see cref="DocumentCapture"/> and everything beneath it, including the
+/// recursive <see cref="ValueNode"/>.
+/// </summary>
+/// <remarks>
+/// Same contract as <see cref="FamilyReferenceComparer"/>, deliberately: a round-trip oracle for
+/// a byte-identity format, so strict rather than lenient. Strings compare ordinally, doubles by
+/// the text the writer emits for them (bit pattern, with <c>-0.0</c> = <c>0.0</c> and NaN = NaN),
+/// <see cref="DateTime"/> on ticks <i>and</i> kind, list order is significant, and
+/// dictionaries compare by key ignoring insertion order (the canonical writer sorts keys).
+/// <see cref="DocumentCapture.CapturedUtc"/> is compared, not ignored, because
+/// <see cref="FamilyReferenceComparer"/> compares its <see cref="FamilyReference.CapturedUtc"/>:
+/// this answers "same bytes", and the timestamp is bytes. Null-tolerant throughout.
+/// </remarks>
+public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
+{
+    /// <summary>The shared instance. The comparer is stateless.</summary>
+    public static readonly DocumentCaptureComparer Instance = new DocumentCaptureComparer();
+
+    public bool Equals(DocumentCapture? x, DocumentCapture? y)
+    {
+        if (ReferenceEquals(x, y)) return true;
+        if (x is null || y is null) return false;
+
+        return Str(x.Kind, y.Kind)
+               && x.SchemaVersion == y.SchemaVersion
+               && Str(x.Source, y.Source)
+               && Str(x.RevitVersion, y.RevitVersion)
+               && SameInstant(x.CapturedUtc, y.CapturedUtc)
+               && Str(x.ScopeManifestHash, y.ScopeManifestHash)
+               && DictEquals(x.Nodes, y.Nodes, NodeEquals)
+               && DictEquals(x.Geometry, y.Geometry, BlobEquals)
+               && ListEquals(x.Warnings, y.Warnings, Str);
+    }
+
+    public int GetHashCode(DocumentCapture obj)
+    {
+        if (obj is null) throw new ArgumentNullException(nameof(obj));
+
+        var hash = Seed;
+        hash = Mix(hash, StrHash(obj.Kind));
+        hash = Mix(hash, obj.SchemaVersion);
+        hash = Mix(hash, StrHash(obj.Source));
+        hash = Mix(hash, StrHash(obj.RevitVersion));
+        hash = Mix(hash, obj.CapturedUtc?.Ticks.GetHashCode() ?? 0);
+        hash = Mix(hash, obj.CapturedUtc is null ? -1 : (int)obj.CapturedUtc.Value.Kind);
+        hash = Mix(hash, StrHash(obj.ScopeManifestHash));
+
+        // Counts only, as FamilyReferenceComparer does: consistent with Equals, and cheap.
+        hash = Mix(hash, obj.Nodes?.Count ?? -1);
+        hash = Mix(hash, obj.Geometry?.Count ?? -1);
+        hash = Mix(hash, obj.Warnings?.Count ?? -1);
+        return hash;
+    }
+
+    // ---- per-type comparisons ----
+
+    private static bool NodeEquals(Node? a, Node? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Class, b.Class)
+               && Str(a.Category, b.Category)
+               && Str(a.Name, b.Name)
+               && a.Stub == b.Stub
+               && DictEquals(a.Members, b.Members, ValueEquals)
+               && ListEquals(a.Parameters, b.Parameters, ParameterEquals);
+    }
+
+    private static bool ParameterEquals(ParameterEntry? a, ParameterEntry? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Kind, b.Kind)
+               && Str(a.Key, b.Key)
+               && Str(a.StorageType, b.StorageType)
+               && ValueEquals(a.Value, b.Value)
+               && Str(a.Display, b.Display);
+    }
+
+    private static bool ValueEquals(ValueNode? a, ValueNode? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Kind, b.Kind)
+               && Dbl(a.AsDouble, b.AsDouble)
+               && a.AsInteger == b.AsInteger
+               && a.AsBool == b.AsBool
+               && Str(a.AsString, b.AsString)
+               && Str(a.Ref, b.Ref)
+               && Str(a.TypeName, b.TypeName)
+               && DictEquals(a.Members, b.Members, ValueEquals)
+               && ListEquals(a.Items, b.Items, ValueEquals)
+               && a.Ordered == b.Ordered
+               && DictEquals(a.Entries, b.Entries, ValueEquals)
+               && Str(a.Reason, b.Reason)
+               && a.Count == b.Count;
+    }
+
+    private static bool BlobEquals(GeometryBlob? a, GeometryBlob? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return SummaryEquals(a.Summary, b.Summary)
+               && ValueEquals(a.Brep, b.Brep)
+               && SatEquals(a.Sat, b.Sat);
+    }
+
+    private static bool SummaryEquals(GeometrySummary? a, GeometrySummary? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return a.SolidCount == b.SolidCount
+               && Dbl(a.Volume, b.Volume)
+               && Dbl(a.SurfaceArea, b.SurfaceArea)
+               && PointEquals(a.BoundingBoxMin, b.BoundingBoxMin)
+               && PointEquals(a.BoundingBoxMax, b.BoundingBoxMax)
+               && PointEquals(a.Centroid, b.Centroid)
+               && a.FaceCount == b.FaceCount
+               && a.EdgeCount == b.EdgeCount
+               && DictEquals(a.FaceSurfaceTypes, b.FaceSurfaceTypes, (p, q) => p == q);
+    }
+
+    private static bool PointEquals(PointDef? a, PointDef? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Dbl(a.X, b.X) && Dbl(a.Y, b.Y) && Dbl(a.Z, b.Z);
+    }
+
+    private static bool SatEquals(SatBlob? a, SatBlob? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Format, b.Format)
+               && Str(a.Sha256, b.Sha256)
+               && Str(a.Data, b.Data);
+    }
+
+    // ---- primitives (FamilyReferenceComparer's, for the same reasons, except Dbl) ----
+
+    private static bool Str(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Equal exactly when the writer emits the same text. Bit patterns, except that
+    /// <c>-0.0</c> equals <c>0.0</c> (both are written "0") and every NaN equals every other
+    /// (all are written "NaN"). Unlike <see cref="FamilyReferenceComparer"/>, which stays strict.
+    /// </summary>
+    private static bool Dbl(double? a, double? b)
+    {
+        if (a is null || b is null) return a is null && b is null;
+        if (a.Value == 0 && b.Value == 0) return true;
+        if (double.IsNaN(a.Value) && double.IsNaN(b.Value)) return true;
+        return BitConverter.DoubleToInt64Bits(a.Value) == BitConverter.DoubleToInt64Bits(b.Value);
+    }
+
+    private static bool SameInstant(DateTime? a, DateTime? b)
+    {
+        if (a is null || b is null) return a is null && b is null;
+        return a.Value.Ticks == b.Value.Ticks && a.Value.Kind == b.Value.Kind;
+    }
+
+    private static bool ListEquals<T>(List<T>? a, List<T>? b, Func<T?, T?, bool> item)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+        if (a.Count != b.Count) return false;
+
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (!item(a[i], b[i])) return false;
+        }
+
+        return true;
+    }
+
+    private static bool DictEquals<T>(
+        Dictionary<string, T>? a,
+        Dictionary<string, T>? b,
+        Func<T?, T?, bool> value)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+        if (a.Count != b.Count) return false;
+
+        foreach (var kvp in a)
+        {
+            if (!b.TryGetValue(kvp.Key, out var other)) return false;
+            if (!value(kvp.Value, other)) return false;
+        }
+
+        return true;
+    }
+
+    // ---- hashing (see FamilyReferenceComparer: no System.HashCode on netstandard2.0) ----
+
+    private const int Seed = unchecked((int)2166136261);
+
+    private static int Mix(int hash, int value) => unchecked((hash ^ value) * 16777619);
+
+    private static int StrHash(string? value) =>
+        value is null ? 0 : StringComparer.Ordinal.GetHashCode(value);
+}

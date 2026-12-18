@@ -55,7 +55,7 @@ Backup/
 ## fresh clone by whoever wants the loop, without imposing it on whoever doesn't.
 hotreload.json
 
-## The harness freshness canary, same reasoning. sRfa.Addin.csproj imports this only if it
+## The harness freshness canary, same reasoning. sRvt.Addin.csproj imports this only if it
 ## exists, so its absence is the normal case and costs nothing. Present, it forces a full recompile
 ## on every build - fine for a hot-reload loop, not something to inflict on CI. docs/DEVLOOP.md
 ## says where to get it.

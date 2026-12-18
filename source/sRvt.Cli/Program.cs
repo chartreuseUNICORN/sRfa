@@ -1,0 +1,323 @@
+using System.Globalization;
+using System.Text.Json;
+// Top-level statements compile into the GLOBAL namespace, so sRvt.* is not in scope by
+// virtue of this project's RootNamespace the way it would be in a normal file. All four are needed.
+using sRvt;
+using sRvt.Cli;
+using sRvt.Compare;
+using sRvt.Serialization;
+
+// srvt - read, check, diff and migrate canonical Revit family JSON.
+//
+// EXIT CODES (chosen so `diff` composes in a shell):
+//   0  success; for diff, no differences
+//   1  differences found (diff), or validation problems found (validate)
+//   2  usage error
+//   3  input error - file missing, unreadable, or not a supported format
+
+const int ExitOk = 0;
+const int ExitFindings = 1;
+const int ExitUsage = 2;
+const int ExitInput = 3;
+
+if (args.Length == 0 || IsHelp(args[0]))
+{
+    PrintUsage();
+    return args.Length == 0 ? ExitUsage : ExitOk;
+}
+
+try
+{
+    return args[0].ToLowerInvariant() switch
+    {
+        "show" => Show(Rest(args)),
+        "validate" => ValidateCommand(Rest(args)),
+        "diff" => Diff(Rest(args)),
+        "migrate" => Migrate(Rest(args)),
+        _ => Fail($"unknown command '{args[0]}'.", ExitUsage)
+    };
+}
+catch (FileNotFoundException ex)
+{
+    return Fail(ex.Message, ExitInput);
+}
+catch (JsonException ex)
+{
+    return Fail(ex.Message, ExitInput);
+}
+catch (NotSupportedException ex)
+{
+    return Fail(ex.Message, ExitInput);
+}
+catch (IOException ex)
+{
+    return Fail(ex.Message, ExitInput);
+}
+
+static string[] Rest(string[] args) => args.Skip(1).ToArray();
+
+static bool IsHelp(string arg) =>
+    arg is "-h" or "--help" or "help" or "-?" or "/?";
+
+static int Fail(string message, int code)
+{
+    Console.Error.WriteLine("error: " + message);
+    return code;
+}
+
+static void PrintUsage()
+{
+    Console.WriteLine("""
+        srvt - canonical Revit family JSON
+
+        USAGE
+          srvt show <file>              summarise a family file or project capture
+          srvt validate <file>          check structure and cross-references
+          srvt diff [--s|--l] <a> <b>   compare two family files
+          srvt migrate <file> [-o out]  rewrite as canonical schema v1
+
+        DIFF MODES
+          --l  literal (the default). Compare every recorded aspect, identity included.
+               Elements pair by UniqueId; a drifted ElementId or UniqueId is itself
+               reported, and id-valued parameters compare as raw numbers.
+          --s  structure. Compare the normalized structure and ignore identity drift.
+               Elements pair by category and name, and an id-valued parameter is
+               resolved to the element it points at before being compared.
+
+          Use --s to diff a family rebuilt from a capture against its source, where every
+          UniqueId and ElementId is fresh and --l would report the whole family as
+          removed-and-added. Use --l when the two captures come from one document and you
+          want the renumbering itself to show up.
+
+        Both supported formats are read automatically: FamilyDiff .famref.json sidecars
+        (schema v1-v4) and FamilyForge family.json manifests (0.1.0). The format is
+        detected from the document, not the file name. show and validate also read
+        project captures: a document whose top-level "kind" is set is a capture, one
+        without "kind" is a family file. diff and migrate are family-only.
+
+        EXIT CODES (identical in both diff modes)
+          0  success; for diff, no differences were found
+          1  diff found differences, or validate found problems
+          2  usage error
+          3  input error - missing file, or not a supported format
+
+        NOTES
+          migrate writes to stdout unless -o is given. Prefer -o when the bytes matter:
+          the canonical format is LF-terminated UTF-8 without a BOM, and a console
+          redirect on Windows may not preserve that. -o writes the bytes directly.
+        """);
+}
+
+static int Show(string[] args)
+{
+    if (args.Length != 1) return Fail("show takes exactly one file.", ExitUsage);
+
+    if (CaptureFile.TryRead(args[0], out var capture, out _))
+        return ShowCapture(capture);
+
+    var (family, format) = FamilyFile.Read(args[0]);
+
+    Console.WriteLine($"{family.FamilyName ?? "<unnamed>"}");
+    Console.WriteLine($"  source format   {Describe(format)}");
+    Console.WriteLine($"  schema          v{family.SchemaVersion.ToString(CultureInfo.InvariantCulture)} (canonical)");
+    Console.WriteLine($"  category        {family.Category ?? "<not recorded>"}"
+                      + (family.CategoryId.HasValue
+                          ? $"  (id {family.CategoryId.Value.ToString(CultureInfo.InvariantCulture)})"
+                          : string.Empty));
+    Console.WriteLine($"  revit version   {family.RevitVersion ?? "<not recorded>"}");
+    Console.WriteLine($"  captured        {(family.CapturedUtc.HasValue ? family.CapturedUtc.Value.ToString("O", CultureInfo.InvariantCulture) : "<not recorded>")}");
+    Console.WriteLine($"  source path     {family.SourcePath ?? "<not recorded>"}");
+    Console.WriteLine();
+    Console.WriteLine($"  parameters      {family.Parameters.Count}");
+    Console.WriteLine($"  types           {family.Types.Count}");
+    Console.WriteLine($"  elements        {family.Elements.Count}{ByCategory(family)}");
+    Console.WriteLine($"  dimensions      {family.Dimensions.Count}");
+    Console.WriteLine($"  nested families {family.NestedFamilies.Count}");
+    Console.WriteLine($"  shared params   {family.SharedParameters.Count}");
+
+    if (family.Warnings.Count > 0)
+    {
+        Console.WriteLine();
+        Console.WriteLine($"  {family.Warnings.Count} capture warning(s):");
+        foreach (string warning in family.Warnings)
+            Console.WriteLine("    - " + warning);
+    }
+
+    return ExitOk;
+}
+
+// Guards the family-only verbs: a capture's numeric schemaVersion would otherwise get it read as a
+// famref and summarised as an empty family.
+static bool IsCapture(string path) => CaptureFile.TryRead(path, out _, out _);
+
+static int ShowCapture(DocumentCapture capture)
+{
+    // validate reports an unknown kind as a problem; show has nothing meaningful to summarise.
+    if (capture.Kind != DocumentKinds.Project)
+        return Fail($"document kind '{capture.Kind}' is not supported; expected '{DocumentKinds.Project}'.", ExitInput);
+
+    Console.WriteLine($"{capture.Source ?? "<unnamed>"}");
+    Console.WriteLine($"  kind            {capture.Kind}");
+    Console.WriteLine($"  schema          v{capture.SchemaVersion.ToString(CultureInfo.InvariantCulture)} (document capture)");
+    Console.WriteLine($"  revit version   {capture.RevitVersion ?? "<not recorded>"}");
+    Console.WriteLine($"  captured        {(capture.CapturedUtc.HasValue ? capture.CapturedUtc.Value.ToString("O", CultureInfo.InvariantCulture) : "<not recorded>")}");
+    Console.WriteLine($"  scope manifest  {capture.ScopeManifestHash ?? "<not recorded>"}");
+    Console.WriteLine();
+    Console.WriteLine($"  nodes           {capture.Nodes.Count}{ByClass(capture)}");
+    Console.WriteLine($"  parameters      {capture.Nodes.Values.Sum(n => n?.Parameters?.Count ?? 0)}");
+    Console.WriteLine($"  geometry blobs  {capture.Geometry.Count}");
+
+    if (capture.Warnings.Count > 0)
+    {
+        Console.WriteLine();
+        Console.WriteLine($"  {capture.Warnings.Count} capture warning(s):");
+        foreach (string warning in capture.Warnings)
+            Console.WriteLine("    - " + warning);
+    }
+
+    return ExitOk;
+}
+
+static string ByClass(DocumentCapture capture)
+{
+    if (capture.Nodes.Count == 0) return string.Empty;
+
+    var groups = capture.Nodes.Values
+        .GroupBy(n => n?.Class ?? "<unknown class>", StringComparer.Ordinal)
+        .OrderBy(g => g.Key, StringComparer.Ordinal)
+        .Select(g => $"{g.Key} {g.Count().ToString(CultureInfo.InvariantCulture)}");
+
+    return "  (" + string.Join(", ", groups) + ")";
+}
+
+static string Describe(FamilyFileFormat format) => format switch
+{
+    FamilyFileFormat.ForgeManifest => "FamilyForge manifest 0.1.0 (promoted)",
+    _ => "famref sidecar / canonical (promoted)"
+};
+
+static string ByCategory(FamilyReference family)
+{
+    if (family.Elements.Count == 0) return string.Empty;
+
+    var groups = family.Elements
+        .GroupBy(e => e.Category ?? "<uncategorised>", StringComparer.Ordinal)
+        .OrderBy(g => g.Key, StringComparer.Ordinal)
+        .Select(g => $"{g.Key} {g.Count().ToString(CultureInfo.InvariantCulture)}");
+
+    return "  (" + string.Join(", ", groups) + ")";
+}
+
+static int ValidateCommand(string[] args)
+{
+    if (args.Length != 1) return Fail("validate takes exactly one file.", ExitUsage);
+
+    List<string> problems;
+    if (CaptureFile.TryRead(args[0], out var capture, out var json))
+    {
+        problems = DocumentCaptureValidator.Validate(capture, json);
+    }
+    else
+    {
+        var (family, _) = FamilyFile.Read(args[0]);
+        problems = Validator.Validate(family);
+    }
+
+    if (problems.Count == 0)
+    {
+        Console.WriteLine($"{args[0]}: ok");
+        return ExitOk;
+    }
+
+    Console.WriteLine($"{args[0]}: {problems.Count.ToString(CultureInfo.InvariantCulture)} problem(s)");
+    foreach (string problem in problems)
+        Console.WriteLine("  - " + problem);
+
+    return ExitFindings;
+}
+
+static int Diff(string[] args)
+{
+    string? referencePath = null;
+    string? currentPath = null;
+    DiffMode? mode = null;
+
+    // Flags are recognised in any position, following the shape Migrate uses below.
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--s" or "-s" or "--structure":
+                if (mode == DiffMode.Literal) return Fail("--s and --l are mutually exclusive.", ExitUsage);
+                mode = DiffMode.Structure;
+                break;
+            case "--l" or "-l" or "--literal":
+                if (mode == DiffMode.Structure) return Fail("--s and --l are mutually exclusive.", ExitUsage);
+                mode = DiffMode.Literal;
+                break;
+            default:
+                if (args[i].StartsWith("-", StringComparison.Ordinal))
+                    return Fail($"unknown option '{args[i]}'.", ExitUsage);
+                if (referencePath is null) referencePath = args[i];
+                else if (currentPath is null) currentPath = args[i];
+                else return Fail($"unexpected argument '{args[i]}'.", ExitUsage);
+                break;
+        }
+    }
+
+    if (referencePath is null || currentPath is null) return Fail("diff takes exactly two files.", ExitUsage);
+
+    // Interleaved, file by file, so the first file's error is reported first (as before captures).
+    const string CaptureDiff = "diff compares family files; project captures are not supported yet.";
+    if (IsCapture(referencePath)) return Fail(CaptureDiff, ExitInput);
+    var (reference, _) = FamilyFile.Read(referencePath);
+    if (IsCapture(currentPath)) return Fail(CaptureDiff, ExitInput);
+    var (current, _) = FamilyFile.Read(currentPath);
+
+    FamilyDiffResult result = FamilyDiffEngine.Compare(reference, current, mode ?? DiffMode.Literal);
+    Console.Write(result.ToDisplayText());
+    if (!result.ToDisplayText().EndsWith("\n", StringComparison.Ordinal))
+        Console.WriteLine();
+
+    return result.HasChanges ? ExitFindings : ExitOk;
+}
+
+static int Migrate(string[] args)
+{
+    string? input = null;
+    string? output = null;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (args[i] is "-o" or "--out")
+        {
+            if (i + 1 >= args.Length) return Fail("-o needs a path.", ExitUsage);
+            output = args[++i];
+        }
+        else if (input is null)
+        {
+            input = args[i];
+        }
+        else
+        {
+            return Fail($"unexpected argument '{args[i]}'.", ExitUsage);
+        }
+    }
+
+    if (input is null) return Fail("migrate needs an input file.", ExitUsage);
+
+    if (IsCapture(input))
+        return Fail("migrate rewrites family files; a project capture has nothing to migrate.", ExitInput);
+
+    var (family, _) = FamilyFile.Read(input);
+
+    if (output is null)
+    {
+        Console.Write(CanonicalJson.Serialize(family));
+        return ExitOk;
+    }
+
+    CanonicalJson.WriteFile(family, output);
+    Console.Error.WriteLine($"wrote {output}");
+    return ExitOk;
+}

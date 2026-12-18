@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>sRvt</Name>
+    <Assembly>sRvt.Addin\sRvt.Addin.dll</Assembly>
+    <FullClassName>sRvt.Addin.sRvtApplication</FullClassName>
+    <!-- New ClientId at the sRfa rename (was fc2afca1-624f-4902-b405-2ba3ad09347e).
+         Deliberate: the old RevitFamily.Addin.addin manifest is already deployed on dev
+         machines, and Revit refuses to load two manifests declaring the same ClientId. A
+         fresh id lets the old and new add-ins coexist harmlessly until the stale one is
+         removed - which matters because the assemblies no longer collide by name either. -->
+    <ClientId>9fe68497-0fb4-45eb-ad14-4c8a271a418f</ClientId>
+    <VendorId>srvt</VendorId>
+    <VendorDescription>sRvt — canonical family JSON</VendorDescription>
+  </AddIn>
+</RevitAddIns>
