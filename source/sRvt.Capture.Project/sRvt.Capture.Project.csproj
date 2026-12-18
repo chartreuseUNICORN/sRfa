@@ -1,0 +1,51 @@
+<Project Sdk="Nice3point.Revit.Sdk/6.0.0">
+
+    <!-- The Revit adapter of the project capture (docs/PROJECT-CAPTURE-PLAN.md, "Engine design"):
+         root collectors driven by ScopeManifest.json, the Revit value converters, the ported and
+         new descriptors, and the envelope assembly. The Revit-free engine is sRvt.Reflection; the
+         output contract is DocumentCapture in sRvt.Model. Same ten-configuration shape as
+         sRvt.Capture, which this project copies. -->
+
+    <PropertyGroup>
+        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26</Configurations>
+        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26</Configurations>
+        <RootNamespace>sRvt.Capture.Project</RootNamespace>
+        <AssemblyName>sRvt.Capture.Project</AssemblyName>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$(Configuration.StartsWith('Debug'))">
+        <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$(Configuration.StartsWith('Release'))">
+        <DefineConstants>$(DefineConstants);TRACE</DefineConstants>
+        <Optimize>true</Optimize>
+    </PropertyGroup>
+
+    <!-- Same reason as sRvt.Capture: net8.0-windows class libraries do not copy PackageReference
+         assemblies to the output by default. -->
+    <PropertyGroup>
+        <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- RevitAPI only, PrivateAssets="all": the same reasoning as sRvt.Capture. -->
+        <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" PrivateAssets="all" />
+        <!-- Compile-time only, as in sRvt.Model and sRvt.Reflection: emits the internal
+             NotNullWhen attribute IValueConverter's signature uses, on net48. No runtime assembly. -->
+        <PackageReference Include="PolySharp" Version="1.14.*" PrivateAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\sRvt.Model\sRvt.Model.csproj" />
+        <ProjectReference Include="..\sRvt.Reflection\sRvt.Reflection.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The checked-in scope manifest. Embedded so the capture cannot run against a manifest
+             other than the one whose hash it stamps into the envelope. -->
+        <EmbeddedResource Include="ScopeManifest.json" LogicalName="sRvt.Capture.Project.ScopeManifest.json" />
+    </ItemGroup>
+
+</Project>

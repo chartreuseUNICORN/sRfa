@@ -4,8 +4,8 @@
 verification in `PLAN.md` run headless with `dotnet build` and `dotnet test`. This document is for
 the one case those cannot cover: changing code that has to run *inside* a live Revit session.
 
-That case is `sRfa.Addin`, and it exists precisely because it is the only thing here that can
-answer a question the headless tests cannot — whether `sRfa.Model` and `sRfa.Compare`
+That case is `sRvt.Addin`, and it exists precisely because it is the only thing here that can
+answer a question the headless tests cannot — whether `sRvt.Model` and `sRvt.Compare`
 resolve and execute inside Revit's shared AppDomain, and *which copy of them* did.
 
 ## Why a loop rather than restarts
@@ -30,15 +30,15 @@ adopt. Copy the following to `hotreload.json` if you want the loop.
   "revitVersion": "2024",
   "commands": {
     "serialize": {
-      "assemblyPath": "source/sRfa.Addin/bin/Debug.R{rv}/sRfa.Addin.dll",
-      "fullClassName": "sRfa.Addin.Dev.SerializeHeadlessCommand",
-      "project": "source/sRfa.Addin/sRfa.Addin.csproj",
+      "assemblyPath": "source/sRvt.Addin/bin/Debug.R{rv}/sRvt.Addin.dll",
+      "fullClassName": "sRvt.Addin.Dev.SerializeHeadlessCommand",
+      "project": "source/sRvt.Addin/sRvt.Addin.csproj",
       "configuration": "Debug.R{rv}"
     },
     "serialize-ui": {
-      "assemblyPath": "source/sRfa.Addin/bin/Debug.R{rv}/sRfa.Addin.dll",
-      "fullClassName": "sRfa.Addin.Commands.CaptureDocumentCommand",
-      "project": "source/sRfa.Addin/sRfa.Addin.csproj",
+      "assemblyPath": "source/sRvt.Addin/bin/Debug.R{rv}/sRvt.Addin.dll",
+      "fullClassName": "sRvt.Addin.Commands.CaptureDocumentCommand",
+      "project": "source/sRvt.Addin/sRvt.Addin.csproj",
       "configuration": "Debug.R{rv}"
     }
   },
@@ -52,7 +52,7 @@ Notes on the shape, since it differs from the harness's own sample:
   directly when the configuration name carries the version, so the sample's
   `bin/{configuration}/{tfm}/` would not resolve here.
 - `configuration` is `Debug.R{rv}` with a **dot**, matching `<Configurations>` in
-  `sRfa.Addin.csproj`. The harness sample uses a space (`Debug R{rv}`); both are legal, and
+  `sRvt.Addin.csproj`. The harness sample uses a space (`Debug R{rv}`); both are legal, and
   the value simply has to match the project.
 - There is **no `testRunner` key**. This repository's suite is headless and Revit-free, so
   `dotnet test` is already the right command and routing it through the harness would add a layer
@@ -61,7 +61,7 @@ Notes on the shape, since it differs from the harness's own sample:
 ### The freshness canary
 
 Also copy the harness's `templates\HotReload.targets` to `build\HotReload.targets` in this
-repository. `sRfa.Addin.csproj` imports it **only if it exists**, so it is another opt-in
+repository. `sRvt.Addin.csproj` imports it **only if it exists**, so it is another opt-in
 file, gitignored for the same reason as the config.
 
 Without it `reload-run` exits **6** — not because anything is broken, but because the harness cannot
@@ -84,9 +84,9 @@ dialogs and writes:
 
 | Path | Contents |
 |---|---|
-| `%LOCALAPPDATA%\sRfa\<familyName>.family.json` | the canonical capture |
-| `%LOCALAPPDATA%\sRfa\<familyName>.report.txt` | the run report |
-| `%LOCALAPPDATA%\sRfa\last-run.report.txt` | the same report, at a fixed path |
+| `%LOCALAPPDATA%\sRvt\<familyName>.family.json` | the canonical capture |
+| `%LOCALAPPDATA%\sRvt\<familyName>.report.txt` | the run report |
+| `%LOCALAPPDATA%\sRvt\last-run.report.txt` | the same report, at a fixed path |
 
 Set `REVITFAMILY_OUTPUT` to send the JSON somewhere else. The report still lands at
 `last-run.report.txt` regardless — a fixed location so the result can be read without parsing it out
@@ -104,7 +104,7 @@ useless for unattended iteration, since it blocks on a save dialog.
 
 ## What cannot hot-reload
 
-Command bodies always can. **Ribbon setup cannot** — `sRfaApplication.OnStartup` runs once
+Command bodies always can. **Ribbon setup cannot** — `sRvtApplication.OnStartup` runs once
 during Revit startup, so changing the panel, the buttons or anything else in `IExternalApplication`
 needs a genuine restart. Same for the `.addin` manifest and the shim itself. In practice this is
 rarely a constraint: the interesting code is in the commands.
@@ -117,9 +117,9 @@ the build you just made and the result is void — rebuild and rerun rather than
 Revit 2024 loads every installed add-in into one net48 AppDomain. On this ecosystem's machines that
 is around nine of them, several sharing assemblies with each other.
 
-That matters here more than it usually would, because **`sRfa.Model` is not strong-named**. An
+That matters here more than it usually would, because **`sRvt.Model` is not strong-named**. An
 unsigned assembly is identified by simple name alone — version and path are ignored — so if another
-deployed add-in ships its own copy of `sRfa.Model.dll`, whichever loads first serves them all,
+deployed add-in ships its own copy of `sRvt.Model.dll`, whichever loads first serves them all,
 and this repository's add-in may silently run someone else's build.
 
 Before an iteration session, move unrelated `.addin` manifests into

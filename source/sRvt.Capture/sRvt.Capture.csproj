@@ -1,0 +1,79 @@
+<Project Sdk="Nice3point.Revit.Sdk/6.0.0">
+
+    <!-- The Revit-facing half of the serializer: turns a live family Document into the
+         Revit-free model that sRvt.Model defines. It lived in sRvt.Addin until now, which made
+         it unshippable - that project is IsPackable=false by necessity (it is an add-in, not a
+         library), so any other repo wanting this capture had to copy the file. This project is
+         the same code behind a package boundary; the add-in now consumes it like anyone else,
+         which is also what keeps the two from drifting. -->
+
+    <PropertyGroup>
+        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26</Configurations>
+        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26</Configurations>
+        <RootNamespace>sRvt.Capture</RootNamespace>
+        <AssemblyName>sRvt.Capture</AssemblyName>
+
+        <IsPackable>true</IsPackable>
+        <PackageId>sRvt.Capture</PackageId>
+        <Description>Reads a live Revit family document into the canonical sRvt model: parameters, types, connectors, reference planes, nested families, curves, dimensions and more.</Description>
+    </PropertyGroup>
+
+    <!-- VERSION: the Revit year is the major, because one source file compiles to ten different
+         assemblies and a consumer must be able to ask for the one matching their Revit. This is
+         the Nice3point convention the add-in already consumes ("$(RevitVersion).*"), so a
+         consumer writes the same thing for us:
+
+             <PackageReference Include="sRvt.Capture" Version="$(RevitVersion).*" />
+
+         MUST stay in the csproj BODY. $(RevitVersion) does not exist yet when
+         Directory.Build.props is imported - Microsoft.Common.props imports it long before
+         Nice3point.Revit.Common.props computes RevitVersion from $(Configuration). Put this
+         there and the version silently becomes ".0.1.0"; the .nupkg filename is where you see
+         it. Bump CaptureVersion, never Version. -->
+    <PropertyGroup>
+        <CaptureVersion>0.1.0</CaptureVersion>
+        <Version>$(RevitVersion).$(CaptureVersion)</Version>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$(Configuration.StartsWith('Debug'))">
+        <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$(Configuration.StartsWith('Release'))">
+        <DefineConstants>$(DefineConstants);TRACE</DefineConstants>
+        <Optimize>true</Optimize>
+    </PropertyGroup>
+
+    <!-- Same reason as sRvt.Addin: net8.0-windows class libraries (R25/R26) do NOT copy
+         PackageReference assemblies to the output by default, so a net8.0 deploy would be
+         missing System.Text.Json and its closure while the net48 deploy silently worked. -->
+    <PropertyGroup>
+        <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- RevitAPI only: FamilyDocumentReader touches Autodesk.Revit.DB and nothing else, so
+             RevitAPIUI would be dead weight.
+
+             PrivateAssets="all" is the deliberate part. A consumer of this package necessarily
+             already references the Revit API - they cannot obtain the Document they hand us
+             without it - so flowing our choice of Revit API package to them would impose it on
+             a dependency they have already made for themselves, and would conflict outright
+             with anyone using the Autodesk-published or a hand-rolled reference assembly. -->
+        <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" PrivateAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- sRvt.Model and nothing else. Compare is deliberately absent: the round-trip diff is
+             a verification concern that stays in sRvt.Addin, and keeping Capture on Model alone
+             preserves the dependency budget in docs/PLAN.md - every package referenced here
+             reaches every add-in that loads this assembly in Revit's shared AppDomain. -->
+        <ProjectReference Include="..\sRvt.Model\sRvt.Model.csproj" />
+    </ItemGroup>
+
+    <!-- NO logging package. On net48 every add-in shares one AppDomain and binds unify by simple
+         name with whichever copy loaded first; RfaTest measured Serilog.Sinks.File 6.0 binding to
+         another add-in's 7.0 and throwing MissingMethodException inside OnStartup, which killed
+         the ribbon on Revit 2024. This library reports through FamilyReference.Warnings only. -->
+
+</Project>

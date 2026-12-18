@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <RootNamespace>sRvt.Cli</RootNamespace>
+        <AssemblyName>srvt</AssemblyName>
+        <IsPackable>false</IsPackable>
+        <InvariantGlobalization>true</InvariantGlobalization>
+        <!-- Enabled here but not in Model/Compare: those two are netstandard2.0 libraries whose
+             sources are also link-compiled into consumer projects that disable it, so they carry
+             explicit usings. Nothing link-compiles an exe. -->
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <!-- The dependency budget that binds Model and Compare does NOT apply here: this runs in its
+         own process and never enters Revit's AppDomain (docs/PLAN.md, "Dependency rules"). It
+         nevertheless takes no package references at all - argument parsing this small does not
+         justify one, and a zero-dependency CLI is one less thing to keep pinned. -->
+    <ItemGroup>
+        <ProjectReference Include="..\sRvt.Compare\sRvt.Compare.csproj" />
+    </ItemGroup>
+
+</Project>

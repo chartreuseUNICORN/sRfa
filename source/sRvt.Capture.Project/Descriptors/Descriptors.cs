@@ -1,0 +1,246 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Visual;
+using sRvt.Reflection.Abstractions.Configuration;
+using sRvt.Reflection.Abstractions.Decomposition;
+
+namespace sRvt.Capture.Project.Descriptors;
+
+/// <summary>
+/// Maps (object, hierarchy level) to the descriptor for that level: the
+/// <see cref="sRvt.Reflection.Walker.WalkerOptions.TypeResolver"/> of the project capture.
+/// </summary>
+internal static class RevitDescriptorResolver
+{
+    public static Descriptor Resolve(object? value, Type? level)
+    {
+        if (value is null || level is null)
+            return null!;
+
+        if (level == typeof(Element) && value is Element element)
+            return new ElementDescriptor(element);
+        if (level == typeof(Category) && value is Category category)
+            return new CategoryDescriptor(category);
+        if (level == typeof(Units) && value is Units units)
+            return new UnitsDescriptor(units);
+        if (level == typeof(AssetProperties) && value is AssetProperties properties)
+            return new AssetPropertiesDescriptor(properties);
+        if (level == typeof(AssetProperty) && value is AssetProperty property)
+            return new AssetPropertyDescriptor(property);
+
+        return null!;
+    }
+}
+
+/// <summary>Keyed variants that keep a null result and record a throwing key as an error, per key.</summary>
+internal static class Keyed
+{
+    public static IVariant Build(IEnumerable<KeyValuePair<string, Func<object?>>> sources)
+    {
+        var values = Variants.Values<object>(8);
+        foreach (var source in sources)
+        {
+            object value;
+            try
+            {
+                value = source.Value() switch
+                {
+                    null => ValueNode.Null(),
+                    // The vendored collection drops an empty collection; keep it as an empty list.
+                    ICollection { Count: 0 } => ValueNode.FromList(new List<ValueNode>(), ordered: true),
+                    var result => result
+                };
+            }
+            catch (Exception exception)
+            {
+                value = ValueNode.Error(exception.GetType().FullName ?? exception.GetType().Name);
+            }
+
+            values.Add(value, source.Key);
+        }
+
+        return values.Consume();
+    }
+
+    public static KeyValuePair<string, Func<object?>> Entry(string key, Func<object?> source) => new(key, source);
+}
+
+/// <summary>
+/// sRvt's own. <see cref="Element"/>-level policy: the document is never walked, and the
+/// parameter collections are disabled because parameters are captured as the node's own
+/// <c>parameters</c> list (docs/PROJECT-CAPTURE-PLAN.md, "Parameters").
+/// </summary>
+/// <remarks>
+/// The three external-reference getters are disabled on an element that is not an external file
+/// reference: on the Snowdon Towers capture each threw InvalidOperationException on every walked
+/// element (885 error values, no information).
+/// </remarks>
+internal sealed class ElementDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly Element _element;
+
+    public ElementDescriptor(Element element)
+    {
+        _element = element;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(Element.Document)).Disable();
+        configuration.Member(nameof(Element.Parameters)).Disable();
+        configuration.Member(nameof(Element.ParametersMap)).Disable();
+        configuration.Member(nameof(Element.GetOrderedParameters)).Disable();
+
+        if (!IsExternalFileReference())
+        {
+            configuration.Member(nameof(Element.GetExternalFileReference)).Disable();
+            configuration.Member(nameof(Element.GetExternalResourceReferences)).Disable();
+            // A string, not nameof: Revit 2022's Element has no GetExternalResourceReferencesExpanded.
+            configuration.Member("GetExternalResourceReferencesExpanded").Disable();
+        }
+    }
+
+    private bool IsExternalFileReference()
+    {
+        try
+        {
+            return _element.IsExternalFileReference();
+        }
+        catch (Exception)
+        {
+            // Unknown: leave the getters enabled, so whatever they do is recorded.
+            return true;
+        }
+    }
+}
+
+/// <summary>
+/// Ported from RevitLookup <c>CategoryDescriptor</c> (see THIRD-PARTY.md): the three
+/// <see cref="GraphicsStyleType"/>-parametric members, expanded over projection and cut and keyed
+/// by the enum member name instead of display text. The active-view members
+/// (<c>Visible</c>, <c>AllowsVisibilityControl</c>) are not ported: they depend on UI state.
+/// </summary>
+internal sealed class CategoryDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly Category _category;
+
+    public CategoryDescriptor(Category category)
+    {
+        _category = category;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(Category.GetLineWeight)).Resolve(() => OverStyleTypes(t => _category.GetLineWeight(t)));
+        configuration.Member(nameof(Category.GetLinePatternId)).Resolve(() => OverStyleTypes(t => _category.GetLinePatternId(t)));
+        configuration.Member(nameof(Category.GetGraphicsStyle)).Resolve(() => OverStyleTypes(t => _category.GetGraphicsStyle(t)));
+    }
+
+    private static IVariant OverStyleTypes(Func<GraphicsStyleType, object?> read) =>
+        Keyed.Build(new[]
+        {
+            Keyed.Entry(nameof(GraphicsStyleType.Projection), () => read(GraphicsStyleType.Projection)),
+            Keyed.Entry(nameof(GraphicsStyleType.Cut), () => read(GraphicsStyleType.Cut))
+        });
+}
+
+/// <summary>
+/// Ported from RevitLookup <c>UnitsDescriptor</c> (see THIRD-PARTY.md):
+/// <see cref="Units.GetFormatOptions"/> expanded over specs, keyed by the spec's
+/// <see cref="ForgeTypeId.TypeId"/>. Upstream enumerates the static properties of
+/// <c>SpecTypeId</c>; this uses <see cref="UnitUtils.GetAllMeasurableSpecs"/>, the set the plan
+/// names, which is the API's own list rather than whatever properties a version declares.
+/// </summary>
+internal sealed class UnitsDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly Units _units;
+
+    public UnitsDescriptor(Units units)
+    {
+        _units = units;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(Units.GetFormatOptions)).Resolve(() =>
+        {
+            var entries = new List<KeyValuePair<string, Func<object?>>>();
+            foreach (var spec in UnitUtils.GetAllMeasurableSpecs())
+            {
+                var captured = spec;
+                entries.Add(Keyed.Entry(captured.TypeId, () => _units.GetFormatOptions(captured)));
+            }
+
+            return Keyed.Build(entries);
+        });
+    }
+}
+
+/// <summary>
+/// Ported from RevitLookup <c>AssetPropertiesDescriptor</c> (see THIRD-PARTY.md):
+/// <see cref="AssetProperties.Get(int)"/> expanded over <see cref="AssetProperties.Size"/>, keyed
+/// by each property's <see cref="AssetProperty.Name"/> instead of its index, so a reordering of
+/// the asset's properties is not a change. Upstream's <c>FindByName</c> resolution (the same
+/// range again) is dropped: it would duplicate every property.
+/// </summary>
+/// <remarks>
+/// <see cref="DeniedPropertyNames"/> are written as <c>denied/determinism</c>: the
+/// <c>thumbnail</c> string of an appearance asset is the path of a PNG in the temp folder of
+/// whoever last rendered the material's preview (on Snowdon Towers, 24 values of the form
+/// <c>C:/Users/&lt;someone&gt;/AppData/Local/Temp/MaterialThumbnails_PID_&lt;pid&gt;/&lt;hash&gt;.png</c>):
+/// machine- and process-local, not design data, and personal.
+/// </remarks>
+internal sealed class AssetPropertiesDescriptor : Descriptor, IDescriptorConfigurator
+{
+    /// <summary>Asset property names denied for determinism, matched ordinally.</summary>
+    public static readonly IReadOnlyCollection<string> DeniedPropertyNames = new[] { "thumbnail" };
+
+    private readonly AssetProperties _properties;
+
+    public AssetPropertiesDescriptor(AssetProperties properties)
+    {
+        _properties = properties;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(AssetProperties.Get)).Resolve(() =>
+        {
+            var entries = new List<KeyValuePair<string, Func<object?>>>();
+            for (var i = 0; i < _properties.Size; i++)
+            {
+                var property = _properties.Get(i);
+                var name = property?.Name ?? "#" + i;
+                if (property is not null && ((ICollection<string>)DeniedPropertyNames).Contains(name))
+                    entries.Add(Keyed.Entry(name, () => ValueNode.Denied(ValueReasons.Determinism)));
+                else
+                    entries.Add(Keyed.Entry(name, () => property));
+            }
+
+            return Keyed.Build(entries);
+        });
+    }
+}
+
+/// <summary>
+/// sRvt's own. <see cref="AssetProperty"/>-level policy, from the first Snowdon Towers capture:
+/// <c>IsEditable</c> threw InvalidOperationException on every property of every asset read
+/// outside an <c>AppearanceAssetEditScope</c> (4,909 error values, no information), and
+/// <c>GetSingleConnectedAsset</c> repeats the first item of <c>GetAllConnectedProperties</c>,
+/// doubling every connected texture asset.
+/// </summary>
+internal sealed class AssetPropertyDescriptor : Descriptor, IDescriptorConfigurator
+{
+    public AssetPropertyDescriptor(AssetProperty property)
+    {
+        _ = property;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(AssetProperty.IsEditable)).Disable();
+        configuration.Member(nameof(AssetProperty.GetSingleConnectedAsset)).Disable();
+    }
+}

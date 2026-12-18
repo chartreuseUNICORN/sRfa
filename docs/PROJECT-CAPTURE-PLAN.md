@@ -58,7 +58,7 @@ everything else by plain reflection. That is policy, not paths.
 1. **First-loaded-wins.** Anyone with RevitLookup installed already has a `LookupEngine.dll` in
    Revit's AppDomain. On net48 a second copy under the same simple name binds to whichever loaded
    first — the same hazard DEVLOOP.md and the FamilyDiff incident in PLAN.md already documented.
-   Vendoring under a renamed namespace and assembly (`sRfa.Reflection`) removes the collision.
+   Vendoring under a renamed namespace and assembly (`sRvt.Reflection`) removes the collision.
 2. **Dependency budget.** On net48 the package references `System.Text.Json` **10.0.12**; this
    ecosystem pins **8.0.5** inside Revit. The engine source does not actually use STJ, so the
    vendored copy drops the reference.
@@ -75,7 +75,7 @@ has **no** descriptors for `ParameterFilterElement`, `FilterRule`, `Material`, `
 covers their parameterless members, but their parametric members need new descriptors that we
 write.
 
-**Licensing.** Both repos are MIT. Keep their `LICENSE` text in `source/sRfa.Reflection/THIRD-PARTY.md`
+**Licensing.** Both repos are MIT. Keep their `LICENSE` text in `source/sRvt.Reflection/THIRD-PARTY.md`
 and record the upstream commit each file was taken from, so later upstream fixes can be diffed in.
 
 **Language-level risk.** LookupEngine uses recent C# (extension blocks, `init`) plus the `Polyfill`
@@ -86,10 +86,10 @@ before anything depends on it.
 
 ### Two halves, so most of it tests headlessly
 
-- **`sRfa.Reflection` (Revit-free core).** The vendored engine, the recursive walker, the value
+- **`sRvt.Reflection` (Revit-free core).** The vendored engine, the recursive walker, the value
   encoder and the policy model. It walks *any* object graph, so it is unit-tested against POCO
   fixture graphs with `dotnet test`, exactly as `Model` and `Compare` are today.
-- **`sRfa.Capture.Project` (Revit adapter).** The ported descriptors, the Revit value converters
+- **`sRvt.Capture.Project` (Revit adapter).** The ported descriptors, the Revit value converters
   (`ElementId`, `ForgeTypeId`, `XYZ`, `Color` …), the root collectors and the B-rep reader. This is
   the only part that needs a live session.
 
@@ -159,7 +159,7 @@ The display string is kept as an optional extra, because it depends on project u
 
 ## Schema
 
-A new envelope in `sRfa.Model`, **not** an extension of `FamilyReference`:
+A new envelope in `sRvt.Model`, **not** an extension of `FamilyReference`:
 
 ```
 DocumentCapture
@@ -357,7 +357,7 @@ commands in `source/sRfa.Addin/Dev/`. Spike 2 was repeated on Revit 2025 (the ne
    `ConvertTemporaryHideIsolateToPermanent` with `DetailLevel = Fine` produced real geometry.
    Layer 3 stays optional; it is not dropped.
 
-### Step 1 — `sRfa.Reflection`, Revit-free
+### Step 1 — `sRvt.Reflection`, Revit-free
 
 Vendor the engine under the new namespace, drop the diagnosers and STJ reference, add the recursive
 walker, cycle guard, budget and the `ValueNode` encoder.
@@ -365,10 +365,10 @@ walker, cycle guard, budget and the `ValueNode` encoder.
 say so*, an unordered set serialises identically under shuffled input, a throwing getter yields
 `error` and does not abort the walk.
 
-### Step 2 — the envelope in `sRfa.Model`
+### Step 2 — the envelope in `sRvt.Model`
 
 `DocumentCapture`, `Node`, `ValueNode`, `ParameterEntry`, `GeometryBlob`; comparer and mutation-map
-entries; `validate` rules; `srfa show`/`validate` learn the new kind. A `sRfa.Model` change, so
+entries; `validate` rules; `srvt show`/`validate` learn the new kind. A `sRvt.Model` change, so
 **restart Revit** before the next harness run (PHASE-4 note).
 **Verify:** round-trip and determinism tests; a hand-built capture with a dangling `ref` fails
 `validate`.
@@ -459,7 +459,7 @@ not its symbol's summary.
 
 ### Step 7 — geometry Layer 2 (exact B-rep), then Layer 3 if the spike allows
 
-`SurfaceDef`, `EdgeDef`, `CoEdgeDef`, `LoopDef`, `FaceDef`, `BRepDef` in `sRfa.Model` (restart
+`SurfaceDef`, `EdgeDef`, `CoEdgeDef`, `LoopDef`, `FaceDef`, `BRepDef` in `sRvt.Model` (restart
 Revit after), the reader in the adapter, and the canonical face/edge ordering.
 **Verify:** two captures are byte-identical; every captured B-rep rebuilds through `BRepBuilder`
 to a solid whose volume and area match Layer 1 within tolerance; the tessellation-only count is
@@ -468,7 +468,7 @@ order before canonicalisation and confirm it does not.
 
 ### Step 8 — graph diff
 
-`sRfa.Compare` gains a node-graph diff: match by `UniqueId`, fall back to class + name (the
+`sRvt.Compare` gains a node-graph diff: match by `UniqueId`, fall back to class + name (the
 equivalent of today's structure mode), report member-level changes and broken references.
 **Verify:** the controlled edits from steps 4–6 each produce exactly one reported change; a
 self-diff of a full capture reports none.
