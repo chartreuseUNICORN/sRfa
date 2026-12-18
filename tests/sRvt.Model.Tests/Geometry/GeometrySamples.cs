@@ -193,7 +193,7 @@ internal static class GeometrySamples
             ("Degree", ValueNode.FromInteger(2)), ("CtrlPoints", V(P(0, 0, 0), P(1, 1.125, 0), P(2, 0, 0))),
             ("Knots", V(0, 0, 0, 1, 1, 1)), ("Weights", V(1, 0.5, 1)), ("isRational", ValueNode.FromBool(true)));
         yield return Primitive("Another.Product.Clothoid",
-            ("Name", ValueNode.FromString("a \"quoted\" \\ name\nin two lines")), ("Tag", ValueNode.FromEnum("Left")),
+            ("Name", ValueNode.FromString("a \"quoted\" \\ name\nin two lines")), ("Tag", ValueNode.FromEnum("Autodesk.Revit.DB.HorizontalAlign", "Left")),
             ("Unit", ValueNode.FromTypeId("autodesk.unit.unit:feet-1.0.1")), ("Parent", ValueNode.Null()),
             ("Style", ValueNode.FromRef(BuiltInRefs.Category("OST_Lines"))), ("Curvature", V(double.PositiveInfinity)),
             ("Stations", ValueNode.FromList(new List<ValueNode> { V(1), V(2) }, ordered: false)));

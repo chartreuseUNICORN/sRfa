@@ -62,7 +62,7 @@ internal static class SampleCapture
                     }),
                     ["Geometry"] = ValueNode.FromGeometry(GeometryHash),
                     ["Layers"] = ValueNode.FromList(
-                        [ValueNode.FromString("Finish"), ValueNode.FromEnum("Structure"), ValueNode.FromRef(LevelId)],
+                        [ValueNode.FromString("Finish"), ValueNode.FromEnum("Autodesk.Revit.DB.MaterialFunctionAssignment", "Structure"), ValueNode.FromRef(LevelId)],
                         ordered: true),
                     ["Overrides"] = ValueNode.FromMap(new Dictionary<string, ValueNode>
                     {
@@ -141,7 +141,7 @@ internal static class SampleCapture
                 Name = "Generic - 200mm",
                 Members =
                 {
-                    ["Kind"] = ValueNode.FromEnum("Basic"),
+                    ["Kind"] = ValueNode.FromEnum("Autodesk.Revit.DB.WallKind", "Basic"),
                     ["WidthParameter"] = ValueNode.FromRef(BuiltInRefs.Parameter("WALL_ATTR_WIDTH_PARAM"))
                 }
             },
@@ -181,6 +181,37 @@ internal static class SampleCapture
                     Data = "QUNJUyBTQVQ="
                 }
             }
+        },
+
+        // The numbers are made up, like the rest of the sample.
+        Types = new Dictionary<string, TypeDef>
+        {
+            ["Autodesk.Revit.DB.Element"] = new TypeDef(),
+            ["Autodesk.Revit.DB.ElementType"] = new TypeDef { Base = "Autodesk.Revit.DB.Element" },
+            ["Autodesk.Revit.DB.Level"] = new TypeDef { Base = "Autodesk.Revit.DB.Element" },
+            ["Autodesk.Revit.DB.Wall"] = new TypeDef { Base = "Autodesk.Revit.DB.Element" },
+            ["Autodesk.Revit.DB.WallType"] = new TypeDef { Base = "Autodesk.Revit.DB.ElementType" },
+            ["Autodesk.Revit.DB.WallKind"] = new TypeDef { Values = new Dictionary<string, long> { ["Basic"] = 0 } },
+            ["Autodesk.Revit.DB.MaterialFunctionAssignment"] = new TypeDef { Values = new Dictionary<string, long> { ["Structure"] = 1 } },
+            ["Autodesk.Revit.DB.BuiltInCategory"] = new TypeDef
+            {
+                Values = new Dictionary<string, long> { ["OST_Walls"] = -2000011, ["OST_Doors"] = -2000023 }
+            },
+            ["Autodesk.Revit.DB.BuiltInParameter"] = new TypeDef
+            {
+                Values = new Dictionary<string, long> { ["WALL_ATTR_WIDTH_PARAM"] = -1001000, ["ELEM_TYPE_PARAM"] = -1002050 }
+            }
+        },
+
+        Coverage = new CaptureCoverage
+        {
+            Classes =
+            {
+                ["Autodesk.Revit.DB.Wall"] = new ClassCoverage { Present = 9, Captured = 1, GeometryOnly = 3 },
+                ["Autodesk.Revit.DB.WallType"] = new ClassCoverage { Present = 1, Captured = 1 },
+                ["Autodesk.Revit.DB.Level"] = new ClassCoverage { Present = 4, Stub = 1 }
+            },
+            NotCaptured = { new NotCapturedArea { Area = "family internals", Reason = "A family is a document of its own." } }
         },
 
         Warnings =
@@ -224,6 +255,26 @@ internal static class SampleCapture
             ["DocumentCapture.Nodes"] = c => c.Nodes["another-unique-id"] = new Node(),
             ["DocumentCapture.Geometry"] = c => c.Geometry["another-hash"] = new GeometryBlob(),
             ["DocumentCapture.Warnings"] = c => c.Warnings.Add("another warning"),
+            ["DocumentCapture.Types"] = c => c.Types = null,
+            ["DocumentCapture.Coverage"] = c => c.Coverage = null,
+
+            // TypeDef
+            ["TypeDef.Base"] = c => c.Types!["Autodesk.Revit.DB.Wall"].Base = null,
+            ["TypeDef.Values"] = c => c.Types!["Autodesk.Revit.DB.WallKind"].Values!["Basic"] = 7,
+
+            // CaptureCoverage
+            ["CaptureCoverage.Classes"] = c => c.Coverage!.Classes.Remove("Autodesk.Revit.DB.Wall"),
+            ["CaptureCoverage.NotCaptured"] = c => c.Coverage!.NotCaptured.Clear(),
+
+            // ClassCoverage
+            ["ClassCoverage.Present"] = c => c.Coverage!.Classes["Autodesk.Revit.DB.Wall"].Present++,
+            ["ClassCoverage.Captured"] = c => c.Coverage!.Classes["Autodesk.Revit.DB.Wall"].Captured++,
+            ["ClassCoverage.GeometryOnly"] = c => c.Coverage!.Classes["Autodesk.Revit.DB.Wall"].GeometryOnly++,
+            ["ClassCoverage.Stub"] = c => c.Coverage!.Classes["Autodesk.Revit.DB.Level"].Stub++,
+
+            // NotCapturedArea
+            ["NotCapturedArea.Area"] = c => c.Coverage!.NotCaptured[0].Area = "another area",
+            ["NotCapturedArea.Reason"] = c => c.Coverage!.NotCaptured[0].Reason = "another reason",
 
             // Node
             ["Node.Class"] = c => Wall(c).Class = "Autodesk.Revit.DB.FamilyInstance",

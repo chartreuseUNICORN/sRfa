@@ -64,6 +64,8 @@ dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24
 ```powershell
 dotnet run --project source/sRvt.Cli -- show model.project.json
 dotnet run --project source/sRvt.Cli -- validate model.project.json
+dotnet run --project source/sRvt.Cli -- coverage model.project.json
+dotnet run --project source/sRvt.Cli -- redact model.project.json -o model.redacted.json
 dotnet run --project source/sRvt.Cli -- diff before.family.json after.family.json
 dotnet run --project source/sRvt.Cli -- migrate old.famref.json -o new.family.json
 ```

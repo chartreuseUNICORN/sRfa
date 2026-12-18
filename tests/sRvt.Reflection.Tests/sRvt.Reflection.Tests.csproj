@@ -42,7 +42,7 @@
         <Compile Include="..\..\source\sRvt.Geometry\FaceMaterials.cs" Link="Linked\FaceMaterials.cs" />
     </ItemGroup>
 
-    <!-- SpecKeysTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests: the Revit-free part of the project
+    <!-- SpecKeysTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests, CoverageCountTests: the Revit-free part of the project
          capture, linked for the same reason as the manifest below. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Capture.Project\SpecKeys.cs" Link="Linked\SpecKeys.cs" />
@@ -50,6 +50,7 @@
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryTally.cs" Link="Linked\GeometryTally.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureDifference.cs" Link="Linked\CaptureDifference.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureSize.cs" Link="Linked\CaptureSize.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CoverageCount.cs" Link="Linked\CoverageCount.cs" />
     </ItemGroup>
 
     <!-- ScopeManifestTests: the manifest type is Revit-free but lives in the Revit adapter

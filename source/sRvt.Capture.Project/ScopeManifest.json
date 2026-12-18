@@ -44,5 +44,11 @@
     "maxDepth": 10,
     "maxCollectionSize": 1000
   },
-  "geometry": true
+  "geometry": true,
+  "notCaptured": [
+    { "area": "family internals", "reason": "A family is a document of its own; capture it as a family file." },
+    { "area": "worksharing state", "reason": "Who owns or edits an element changes without the design changing." },
+    { "area": "linked model contents", "reason": "A linked model is another document; capture it by itself." },
+    { "area": "view-specific graphics", "reason": "Some of it has no member in the Revit API that can be read." }
+  ]
 }

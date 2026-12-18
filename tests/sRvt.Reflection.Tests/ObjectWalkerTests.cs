@@ -465,7 +465,7 @@ public class ObjectWalkerTests
         node.Members["Infinite"].AsString.Should().Be("-Infinity");
         node.Members["Single"].AsDouble.Should().Be(0.5);
         node.Members["Big"].AsInteger.Should().Be(long.MaxValue);
-        node.Members["Shade"].Should().BeEquivalentTo(new { Kind = ValueKinds.Enum, AsString = "Dark" });
+        node.Members["Shade"].Should().BeEquivalentTo(new { Kind = ValueKinds.Enum, AsString = "Dark", TypeName = "sRvt.Reflection.Tests.ObjectWalkerTests+Shade" });
         node.Members["Nothing"].Kind.Should().Be(ValueKinds.Null);
         node.Members["Flag"].AsBool.Should().BeTrue();
         node.Members["Lookup"].Kind.Should().Be(ValueKinds.Map);
