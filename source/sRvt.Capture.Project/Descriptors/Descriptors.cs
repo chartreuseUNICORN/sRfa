@@ -14,7 +14,7 @@ namespace sRvt.Capture.Project.Descriptors;
 /// </summary>
 internal static class RevitDescriptorResolver
 {
-    public static Descriptor Resolve(object? value, Type? level)
+    public static Descriptor Resolve(object? value, Type? level, CaptureContext context)
     {
         if (value is null || level is null)
             return null!;
@@ -24,7 +24,7 @@ internal static class RevitDescriptorResolver
         if (level == typeof(Category) && value is Category category)
             return new CategoryDescriptor(category);
         if (level == typeof(Units) && value is Units units)
-            return new UnitsDescriptor(units);
+            return new UnitsDescriptor(units, context.SpecProblems);
         if (level == typeof(AssetProperties) && value is AssetProperties properties)
             return new AssetPropertiesDescriptor(properties);
         if (level == typeof(AssetProperty) && value is AssetProperty property)
@@ -149,17 +149,19 @@ internal sealed class CategoryDescriptor : Descriptor, IDescriptorConfigurator
 /// <summary>
 /// Ported from RevitLookup <c>UnitsDescriptor</c> (see THIRD-PARTY.md):
 /// <see cref="Units.GetFormatOptions"/> expanded over specs, keyed by the spec's
-/// <see cref="ForgeTypeId.TypeId"/>. Upstream enumerates the static properties of
+/// <see cref="ForgeTypeId.TypeId"/> without its version (<see cref="SpecKeys"/>). Upstream enumerates the static properties of
 /// <c>SpecTypeId</c>; this uses <see cref="UnitUtils.GetAllMeasurableSpecs"/>, the set the plan
 /// names, which is the API's own list rather than whatever properties a version declares.
 /// </summary>
 internal sealed class UnitsDescriptor : Descriptor, IDescriptorConfigurator
 {
     private readonly Units _units;
+    private readonly ICollection<string> _problems;
 
-    public UnitsDescriptor(Units units)
+    public UnitsDescriptor(Units units, ICollection<string> problems)
     {
         _units = units;
+        _problems = problems;
     }
 
     public void Configure(IMemberConfigurator configuration)
@@ -167,11 +169,8 @@ internal sealed class UnitsDescriptor : Descriptor, IDescriptorConfigurator
         configuration.Member(nameof(Units.GetFormatOptions)).Resolve(() =>
         {
             var entries = new List<KeyValuePair<string, Func<object?>>>();
-            foreach (var spec in UnitUtils.GetAllMeasurableSpecs())
-            {
-                var captured = spec;
-                entries.Add(Keyed.Entry(captured.TypeId, () => _units.GetFormatOptions(captured)));
-            }
+            foreach (var spec in SpecKeys.Assign(UnitUtils.GetAllMeasurableSpecs(), s => s.TypeId, _problems))
+                entries.Add(Keyed.Entry(spec.Key, () => _units.GetFormatOptions(spec.Value)));
 
             return Keyed.Build(entries);
         });

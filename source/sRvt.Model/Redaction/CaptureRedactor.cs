@@ -184,6 +184,12 @@ public static class CaptureRedactor
         private readonly Dictionary<Node, HashSet<string>> _own = new();
 
         private readonly Lazy<List<Regex>> _prosePatterns;
+        /// <summary>Whether the geometry of a node was dropped.</summary>
+        private bool _unplaced;
+
+        /// <summary>Old to new key of every shape that a text was removed from, or the mark if it is gone.</summary>
+        private readonly Dictionary<string, string> _renamed = new(StringComparer.Ordinal);
+
         private Regex? _filePattern;
         private Regex? _ownPattern;
 
@@ -201,10 +207,9 @@ public static class CaptureRedactor
         public void Run(DocumentCapture capture)
         {
             var nodes = (capture.Nodes ?? new Dictionary<string, Node>()).Values.Where(n => n is not null).ToList();
-            var breps = (capture.Geometry ?? new Dictionary<string, GeometryBlob>()).Values
-                .Where(g => g?.Brep is not null).ToList();
 
             // Every swept value first: it can be repeated in a node that comes before its own.
+            var shapes = capture.Geometry ?? new Dictionary<string, GeometryBlob>();
             foreach (var node in nodes)
             {
                 _own[node] = NewSet();
@@ -218,8 +223,8 @@ public static class CaptureRedactor
                     Collect(parameter.Value, node);
                 }
             }
-            foreach (var blob in breps)
-                Collect(blob.Brep, null);
+            foreach (var primitive in shapes.Values.SelectMany(Primitives))
+                CollectMembers(primitive.Type, primitive.Members, null);
             Sweep(Rule("envelope source"), capture.Source, null);
 
             _filePattern = FileNames();
@@ -229,8 +234,10 @@ public static class CaptureRedactor
                 RedactNode(node);
             }
             _ownPattern = null;
-            foreach (var blob in breps)
-                blob.Brep = Redact(blob.Brep!);
+            var dropped = DropUnused(shapes, nodes);
+            RedactShapes(shapes, nodes);
+            foreach (var key in dropped)
+                _renamed[key] = Redacted;
 
             RedactSource(capture);
             RedactWarnings(capture);
@@ -415,6 +422,12 @@ public static class CaptureRedactor
             else if (IsSensitive(node.Name))
                 node.Name = Redacted;
 
+            if (node.Geometry is not null && Rule("nodeGeometry " + SimpleName(node.Class)) is not null)
+            {
+                node.Geometry = null;
+                _unplaced = true;
+            }
+
             RedactMembers(node.Class, node.Members);
 
             foreach (var parameter in Parameters(node).ToList())
@@ -496,6 +509,201 @@ public static class CaptureRedactor
             return empty ? WithoutPathLabels(value!) : ValueNode.Denied(Redacted);
         }
 
+        // ---- shapes ----
+
+        /// <summary>
+        /// A shape can be in model coordinates itself, so once a node's geometry is dropped, only the
+        /// shapes that the remaining nodes use are kept. Nothing kept can then name one that is gone.
+        /// Returns the keys of the others.
+        /// </summary>
+        private List<string> DropUnused(Dictionary<string, GeometryBlob> shapes, List<Node> nodes)
+        {
+            if (!_unplaced) return new List<string>();
+
+            var used = new HashSet<string>(
+                InnerFirst(shapes, nodes.SelectMany(n => Placed(n).Concat(Named(Values(n))))), StringComparer.Ordinal);
+            var dropped = shapes.Keys.Where(key => !used.Contains(key)).ToList();
+            foreach (var key in dropped)
+                shapes.Remove(key);
+            return dropped;
+        }
+
+        /// <summary>
+        /// These shapes and all they name, each once and after the ones it names. In a cycle, which no
+        /// valid capture has, one comes before a shape it names.
+        /// </summary>
+        private static List<string> InnerFirst(Dictionary<string, GeometryBlob> shapes, IEnumerable<string> keys)
+        {
+            var order = new List<string>();
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            // Not recursive: a chain of shapes can be as long as the file.
+            var next = new Stack<(string Key, bool NamedAreDone)>(keys.Select(key => (key, false)));
+            while (next.Count > 0)
+            {
+                var (key, namedAreDone) = next.Pop();
+                if (namedAreDone)
+                {
+                    order.Add(key);
+                }
+                else if (shapes.TryGetValue(key, out var shape) && visited.Add(key))
+                {
+                    next.Push((key, true));
+                    foreach (var named in Named(Values(shape)))
+                        next.Push((named, false));
+                }
+            }
+            return order;
+        }
+
+        private static IEnumerable<string> Placed(Node node) =>
+            (node.Geometry?.Shapes ?? new List<PlacedShape>()).Where(s => s?.Shape is not null).Select(s => s.Shape!);
+
+        private static IEnumerable<string> Named(IEnumerable<ValueNode> values) =>
+            values.Where(v => v.Kind == ValueKinds.Geometry && v.Ref is not null).Select(v => v.Ref!);
+
+        private static IEnumerable<ValueNode> Values(Node node) =>
+            (node.Members?.Values ?? Enumerable.Empty<ValueNode>())
+            .Concat(Parameters(node).Select(p => p.Value!))
+            .SelectMany(WithNested);
+
+        private static IEnumerable<ValueNode> Values(GeometryBlob shape) =>
+            Primitives(shape).SelectMany(p => p.Members?.Values ?? Enumerable.Empty<ValueNode>()).SelectMany(WithNested);
+
+        /// <summary>
+        /// Curves and surfaces are whatever reflection read, so they can hold text. A shape's key is the
+        /// hash of them: one that changes gets its new key everywhere, because the old one would be a
+        /// hash of what was removed.
+        /// </summary>
+        private void RedactShapes(Dictionary<string, GeometryBlob> shapes, List<Node> nodes)
+        {
+            var changed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var shape in shapes)
+            {
+                foreach (var primitive in Primitives(shape.Value))
+                {
+                    var before = HashedText(primitive);
+                    RedactMembers(primitive.Type, primitive.Members);
+                    if (IsPath(primitive.Type)) primitive.Type = Redacted;
+                    if (HashedText(primitive) != before) changed.Add(shape.Key);
+                }
+            }
+            if (changed.Count == 0) return;
+
+            // A shape can name another one, whose key is then part of its own hash.
+            var orders = new Dictionary<string, CanonicalOrder>(StringComparer.Ordinal);
+            foreach (var key in InnerFirst(shapes, shapes.Keys))
+            {
+                foreach (var value in Values(shapes[key]).Where(v => NewKey(v) != v.Ref))
+                {
+                    value.Ref = NewKey(value);
+                    changed.Add(key);
+                }
+                if (changed.Contains(key) && PutInOrder(key)) _renamed[key] = GeometryHasher.Shape(shapes[key]);
+            }
+
+            // One that was there already can be what another has become, with its faces in another order.
+            foreach (var key in _renamed.Values.Where(key => shapes.ContainsKey(key) && !orders.ContainsKey(key)).Distinct().ToList())
+                PutInOrder(key);
+
+            foreach (var node in nodes)
+            {
+                foreach (var value in Values(node))
+                    value.Ref = NewKey(value);
+
+                var placed = node.Geometry?.Shapes?.Where(s => s?.Shape is not null && orders.ContainsKey(s.Shape)).ToList();
+                if (placed is null || placed.Count == 0) continue;
+                foreach (var shape in placed)
+                {
+                    shape.FaceMaterials = InOrder(shape.FaceMaterials, orders[shape.Shape!]);
+                    shape.Shape = NewKey(shape.Shape);
+                }
+                node.Geometry!.Shapes = GeometryHasher.Order(node.Geometry.Shapes);
+            }
+
+            // Shapes that differed only in what was removed are now one, and stored once.
+            foreach (var renamed in _renamed)
+            {
+                var shape = shapes[renamed.Key];
+                shapes.Remove(renamed.Key);
+                if (!shapes.ContainsKey(renamed.Value)) shapes.Add(renamed.Value, shape);
+            }
+
+            // Equal shapes then have their faces in the same order. False for a malformed shape, which
+            // has no hash and never had a valid key.
+            bool PutInOrder(string key)
+            {
+                try
+                {
+                    shapes[key] = BRepCanonicalizer.Canonicalize(shapes[key], out var order);
+                    orders[key] = order;
+                    return true;
+                }
+                catch (ArgumentException)
+                {
+                    return false;
+                }
+            }
+        }
+
+        private string? NewKey(ValueNode value) => value.Kind == ValueKinds.Geometry ? NewKey(value.Ref) : value.Ref;
+
+        private string? NewKey(string? key) => key is not null && _renamed.TryGetValue(key, out var renamed) ? renamed : key;
+
+        /// <summary>One material per face, solid by solid, then one per mesh; or one for all of them.</summary>
+        private static List<string?>? InOrder(List<string?>? materials, CanonicalOrder order)
+        {
+            var faces = order.Faces.Sum(f => f.Count);
+            if (materials is null || materials.Count == 1 || materials.Count != faces + order.Meshes.Count) return materials;
+
+            // Where each solid's faces start, in the order the materials are in now.
+            var starts = new int[order.Solids.Count];
+            var next = 0;
+            foreach (var (solid, position) in order.Solids.Select((solid, position) => (solid, position)).OrderBy(s => s.solid))
+            {
+                starts[position] = next;
+                next += order.Faces[position].Count;
+            }
+
+            return order.Faces.SelectMany((solid, position) => solid.Select(face => materials[starts[position] + face]))
+                .Concat(order.Meshes.Select(mesh => materials[faces + mesh]))
+                .ToList();
+        }
+
+        private static IEnumerable<PrimitiveDef> Primitives(GeometryBlob? shape)
+        {
+            if (shape is null) return Enumerable.Empty<PrimitiveDef>();
+
+            var solids = (shape.Solids ?? new List<BRepDef>()).Where(s => s is not null).ToList();
+            return solids.SelectMany(s => s.Edges ?? new List<EdgeDef>()).Select(e => e?.Curve)
+                .Concat(solids.SelectMany(s => s.Faces ?? new List<FaceDef>()).Select(f => f?.Surface))
+                .Concat(shape.Primitives ?? new List<PrimitiveDef>())
+                .Where(p => p is not null)
+                .Select(p => p!);
+        }
+
+        /// <summary>What the shape's hash is taken over, or null when the primitive is malformed.</summary>
+        private static string? HashedText(PrimitiveDef primitive)
+        {
+            try
+            {
+                return GeometryText.Exact.Primitive(primitive, "");
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        private static IEnumerable<ValueNode> WithNested(ValueNode? value)
+        {
+            if (value is null) return Enumerable.Empty<ValueNode>();
+
+            return new[] { value }
+                .Concat((value.Members?.Values ?? Enumerable.Empty<ValueNode>()).SelectMany(WithNested))
+                .Concat((value.Items ?? Enumerable.Empty<ValueNode>()).SelectMany(WithNested))
+                .Concat((value.Entries?.Values ?? Enumerable.Empty<ValueNode>()).SelectMany(WithNested));
+        }
+
         private void RedactSource(DocumentCapture capture)
         {
             var rule = Rule("envelope source");
@@ -517,6 +725,9 @@ public static class CaptureRedactor
         {
             // A path has no reliable end in prose, so it takes the whole entry with it.
             if (IsPath(warning)) return Redacted;
+
+            foreach (var shape in _renamed)
+                warning = warning.Replace(shape.Key, shape.Value);
 
             // "Contoso: person" must not come out as an entry that claims person was redacted, and a
             // cut must not leave something the next run would take for a path.

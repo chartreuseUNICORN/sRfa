@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Reflection;
 using sRvt.Serialization;
 
@@ -152,7 +153,17 @@ public class RedactionTests
                 Parameter(ParameterKinds.Project, "Shown", ValueNode.FromInteger(1), AbsolutePath())
             }
         };
-        capture.Geometry["hash"] = new GeometryBlob { Brep = ValueNode.FromString(AbsolutePath()) };
+
+        // Text in each place a shape can hold it, and a box and placement that say where a base point is.
+        var shape = Shape(AbsolutePath(), AbsolutePath(), AbsolutePath());
+        capture.Geometry[GeometryHasher.Shape(shape)] = shape;
+        double Coordinate() => Number().AsDouble!.Value;
+        PointDef Point() => GeometrySamples.P(Coordinate(), Coordinate(), Coordinate());
+        capture.Nodes["node-BasePoint"].Geometry = new NodeGeometry
+        {
+            Shapes = { Placed(GeometryHasher.Shape(shape), Point()) },
+            Box = new BoxDef { Min = Point(), Max = Point() }
+        };
         capture.Warnings.Add("could not read " + AbsolutePath());
 
         planted = values;
@@ -647,6 +658,356 @@ public class RedactionTests
         redacted.Nodes[OtherId].Members["Error"].Kind.Should().Be(ValueKinds.Error);
     }
 
+    // ---- geometry ----
+
+    private static PrimitiveDef Noted(PrimitiveDef primitive, string text)
+    {
+        primitive.Members["Note"] = ValueNode.FromObject("Autodesk.Revit.DB.Anything",
+            new Dictionary<string, ValueNode> { ["Text"] = ValueNode.FromString(text) });
+        return primitive;
+    }
+
+    /// <summary>A cube and a free line, with a text on one edge, on one face and on the line.</summary>
+    private static GeometryBlob Shape(string edge, string face, string free)
+    {
+        var cube = GeometrySamples.Cube();
+        Noted(cube.Edges[3].Curve!, edge);
+        Noted(cube.Faces[2].Surface!, face);
+        return BRepCanonicalizer.Canonicalize(new GeometryBlob
+        {
+            Solids = { cube },
+            Primitives = { Noted(GeometrySamples.Line(GeometrySamples.P(0, 0, 0), GeometrySamples.P(1, 0, 0)), free) }
+        });
+    }
+
+    private static PlacedShape Placed(string shape, PointDef origin, params string?[] materials)
+    {
+        var placement = new TransformDef
+        {
+            Origin = origin,
+            BasisX = GeometrySamples.P(1, 0, 0), BasisY = GeometrySamples.P(0, 1, 0), BasisZ = GeometrySamples.P(0, 0, 1),
+            Scale = 1
+        };
+        return new PlacedShape
+        {
+            Shape = shape, Placement = placement, PlacementHash = GeometryHasher.Placement(placement),
+            FaceMaterials = materials.Length == 0 ? null : materials.ToList()
+        };
+    }
+
+    /// <summary>
+    /// A shape's key is the hash of what it holds, so a key that outlived a removed text would be a
+    /// hash of that text, and the copy would not validate.
+    /// </summary>
+    [Fact]
+    public void A_text_removed_from_a_shape_gives_the_shape_a_new_key_everywhere()
+    {
+        var shape = Shape(@"C:\Users\ada\a.png", "Contoso Holdings", @"C:\Users\ada\b.png");
+        var key = GeometryHasher.Shape(shape);
+        var holder = new GeometryBlob
+        {
+            Primitives = { GeometrySamples.Primitive("Autodesk.Revit.DB.Holder", ("Held", ValueNode.FromGeometry(key))) }
+        };
+        var holderKey = GeometryHasher.Shape(holder);
+        var capture = Info(("ClientName", "Contoso Holdings"));
+        capture.Geometry[key] = shape;
+        capture.Geometry[holderKey] = holder;
+        capture.Nodes[OtherId] = new Node
+        {
+            Members = { ["Geometry"] = ValueNode.FromList([ValueNode.FromGeometry(key)], ordered: true) },
+            Parameters = { Parameter(ParameterKinds.Project, "Shape", ValueNode.FromGeometry(holderKey)) },
+            Geometry = new NodeGeometry
+            {
+                Shapes = GeometryHasher.Order([Placed(key, GeometrySamples.P(1, 2, 3)), Placed(holderKey, GeometrySamples.P(1, 2, 3))])
+            }
+        };
+        capture.Warnings.Add($"geometry: shape {key} has other triangles in some elements than in others.");
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty("otherwise the check below proves nothing");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var text = CanonicalJson.Serialize(redacted);
+        DocumentCaptureValidator.Validate(redacted, text).Should().BeEmpty();
+        text.Should().NotContain("ada").And.NotContain("Contoso").And.NotContain(key).And.NotContain(holderKey);
+        redacted.Geometry.Should().HaveCount(2);
+        redacted.Warnings[0].Should().Contain(redacted.Nodes[OtherId].Members["Geometry"].Items![0].Ref);
+        redacted.Geometry.Values.Single(b => b.Solids.Count == 1).Solids[0].Faces.Should().HaveCount(6);
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(text);
+    }
+
+    /// <summary>
+    /// Shapes that differ only in a removed text are one shape afterwards. A material belongs to a face
+    /// by position, so it has to follow its face into the order of the shape that is kept.
+    /// </summary>
+    [Fact]
+    public void Shapes_that_become_equal_are_stored_once_and_keep_the_material_of_each_face()
+    {
+        const int faces = 12;
+        var capture = new DocumentCapture();
+        var materials = Enumerable.Range(0, faces + 1).Select(i => "material" + i.ToString("D2", CultureInfo.InvariantCulture)).ToArray();
+        foreach (var material in materials)
+            capture.Nodes[material] = new Node { Class = "Autodesk.Revit.DB.Material", Stub = true };
+
+        // Two cubes and a mesh. Each face has a number that stays, and a text that sorts the faces and
+        // the cubes one way in the first element and the other way in the second.
+        IEnumerable<string> MaterialsByFace(GeometryBlob blob) => blob.Solids.SelectMany(s => s.Faces)
+            .Select(f => materials[(int)f.Surface!.Members["Number"].AsDouble!.Value]).Append(materials[faces]);
+
+        foreach (var (id, reversed) in new[] { ("a", false), ("b", true) })
+        {
+            var blob = new GeometryBlob
+            {
+                Solids = { GeometrySamples.Cube(), GeometrySamples.Cube() },
+                Meshes =
+                {
+                    new MeshDef
+                    {
+                        Vertices = { GeometrySamples.P(0, 0, 0), GeometrySamples.P(1, 0, 0), GeometrySamples.P(0, 1, 0) },
+                        Triangles = { 0, 1, 2 }
+                    }
+                }
+            };
+            foreach (var (face, number) in blob.Solids.SelectMany(s => s.Faces).Select((face, number) => (face, number)))
+            {
+                var place = reversed ? faces - 1 - number : number;
+                face.Surface!.Members["Number"] = ValueNode.FromDouble(number);
+                face.Surface.Members["AAA"] = ValueNode.FromString(@"C:\x\" + place.ToString("D2", CultureInfo.InvariantCulture));
+            }
+
+            blob = BRepCanonicalizer.Canonicalize(blob);
+            var key = GeometryHasher.Shape(blob);
+            capture.Geometry[key] = blob;
+            capture.Nodes[id] = new Node
+            {
+                Geometry = new NodeGeometry { Shapes = { Placed(key, GeometrySamples.P(0, 0, 0), MaterialsByFace(blob).ToArray()) } }
+            };
+        }
+        capture.Geometry.Should().HaveCount(2);
+        capture.Nodes["a"].Geometry!.Shapes[0].FaceMaterials.Should().Equal(
+            capture.Nodes["b"].Geometry!.Shapes[0].FaceMaterials!.Take(faces).Reverse().Append(materials[faces]),
+            "otherwise the order is not tested");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        DocumentCaptureValidator.Validate(redacted).Should().BeEmpty();
+        var kept = redacted.Geometry.Should().ContainSingle().Subject;
+        foreach (var id in new[] { "a", "b" })
+        {
+            var placed = redacted.Nodes[id].Geometry!.Shapes.Should().ContainSingle().Subject;
+            placed.Shape.Should().Be(kept.Key);
+            placed.FaceMaterials.Should().Equal(MaterialsByFace(kept.Value));
+        }
+    }
+
+    [Fact]
+    public void Geometry_without_text_is_left_alone()
+    {
+        var capture = SampleCapture.Populated();
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        CanonicalJson.Serialize(redacted.Geometry).Should().Be(CanonicalJson.Serialize(capture.Geometry));
+        CanonicalJson.Serialize(redacted.Nodes[SampleCapture.WallId].Geometry!)
+            .Should().Be(CanonicalJson.Serialize(capture.Nodes[SampleCapture.WallId].Geometry!));
+        DocumentCaptureValidator.Validate(redacted).Should().BeEmpty();
+    }
+
+    /// <summary>A base point's box is its position, which the same category removes from its members.</summary>
+    [Theory]
+    [InlineData("location", false)]
+    [InlineData("client", true)]
+    public void The_geometry_of_a_base_point_goes_with_its_position(string category, bool kept)
+    {
+        var capture = SampleCapture.Populated();
+        capture.Nodes[SampleCapture.WallId].Class = "Autodesk.Revit.DB.BasePoint";
+
+        var redacted = CaptureRedactor.Redact(capture, categories: new[] { category });
+
+        (redacted.Nodes[SampleCapture.WallId].Geometry is not null).Should().Be(kept);
+        DocumentCaptureValidator.Validate(redacted).Should().BeEmpty();
+    }
+
+    /// <summary>A shape can be in model coordinates itself, so one that only a base point used goes too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_shape_that_only_a_base_point_used_goes_with_it(bool shared)
+    {
+        var capture = new DocumentCapture();
+        var inner = new GeometryBlob { Solids = { GeometrySamples.Cube(7000001.5) } };
+        var innerKey = GeometryHasher.Shape(inner);
+        var outer = new GeometryBlob
+        {
+            Primitives = { GeometrySamples.Primitive("Autodesk.Revit.DB.Holder", ("Held", ValueNode.FromGeometry(innerKey))) }
+        };
+        var outerKey = GeometryHasher.Shape(outer);
+        capture.Geometry[innerKey] = inner;
+        capture.Geometry[outerKey] = outer;
+        NodeGeometry Geometry() => new NodeGeometry { Shapes = { Placed(outerKey, GeometrySamples.P(0, 0, 0)) } };
+        capture.Nodes["base"] = new Node { Class = "Autodesk.Revit.DB.BasePoint", Geometry = Geometry() };
+        if (shared) capture.Nodes["wall"] = new Node { Class = "Autodesk.Revit.DB.Wall", Geometry = Geometry() };
+        capture.Warnings.Add($"geometry: shape {innerKey} has other triangles in some elements than in others.");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var text = CanonicalJson.Serialize(redacted);
+        redacted.Geometry.Should().HaveCount(shared ? 2 : 0);
+        text.Contains(innerKey).Should().Be(shared);
+        DocumentCaptureValidator.Validate(redacted, text).Should().BeEmpty();
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(text);
+    }
+
+    private static GeometryBlob Naming(params string[] keys) => new GeometryBlob
+    {
+        Primitives =
+        {
+            GeometrySamples.Primitive("Autodesk.Revit.DB.Holder",
+                keys.Select((key, i) => ("Held" + i, ValueNode.FromGeometry(key))).ToArray())
+        }
+    };
+
+    private static string Add(DocumentCapture capture, GeometryBlob blob)
+    {
+        var key = GeometryHasher.Shape(blob);
+        capture.Geometry[key] = blob;
+        return key;
+    }
+
+    private static GeometryBlob LineWithText() => new GeometryBlob
+    {
+        Primitives = { Noted(GeometrySamples.Line(GeometrySamples.P(0, 0, 0), GeometrySamples.P(1, 0, 0)), @"C:\Users\ada\a.png") }
+    };
+
+    /// <summary>The shape of a base point is not kept because a shape that nothing places names it.</summary>
+    [Fact]
+    public void A_shape_no_element_uses_goes_with_the_base_point_shape_it_names()
+    {
+        var capture = new DocumentCapture();
+        var shape = Add(capture, new GeometryBlob { Solids = { GeometrySamples.Cube(7000001.5) } });
+        Add(capture, Naming(shape));
+        var kept = Add(capture, new GeometryBlob { Solids = { GeometrySamples.Cube() } });
+        capture.Nodes["base"] = new Node
+        {
+            Class = "Autodesk.Revit.DB.BasePoint",
+            Geometry = new NodeGeometry { Shapes = { Placed(shape, GeometrySamples.P(0, 0, 0)) } }
+        };
+        capture.Nodes["wall"] = new Node { Geometry = new NodeGeometry { Shapes = { Placed(kept, GeometrySamples.P(0, 0, 0)) } } };
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty("otherwise the check below proves nothing");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        DocumentCaptureValidator.Validate(redacted).Should().BeEmpty();
+        redacted.Geometry.Keys.Should().Equal(kept);
+    }
+
+    /// <summary>Each shape names the one below twice, so there are 2^60 ways down.</summary>
+    [Fact]
+    public async Task Shared_shapes_are_visited_once()
+    {
+        var capture = new DocumentCapture();
+        Add(capture, LineWithText());
+        var key = Add(capture, new GeometryBlob { Solids = { GeometrySamples.Cube() } });
+        for (var i = 0; i < 60; i++)
+            key = Add(capture, Naming(key, key));
+
+        var redaction = Task.Run(() => CaptureRedactor.Redact(capture));
+
+        (await Task.WhenAny(redaction, Task.Delay(TimeSpan.FromSeconds(20)))).Should().BeSameAs(redaction);
+        DocumentCaptureValidator.Validate(await redaction).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_long_chain_of_shapes_is_renamed_to_the_end()
+    {
+        var capture = new DocumentCapture();
+        var key = Add(capture, LineWithText());
+        for (var i = 0; i < 20000; i++)
+            key = Add(capture, Naming(key));
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        DocumentCaptureValidator.Validate(redacted).Should().BeEmpty();
+        redacted.Geometry.Keys.Should().HaveCount(20001).And.NotIntersectWith(capture.Geometry.Keys);
+    }
+
+    /// <summary>No shape can hold its own hash, so this never validates; it still has to end, and to lose the text.</summary>
+    [Fact]
+    public void Shapes_that_name_each_other_still_lose_their_text()
+    {
+        var capture = new DocumentCapture();
+        foreach (var (key, named) in new[] { ("one", "two"), ("two", "one"), ("self", "self") })
+        {
+            capture.Geometry[key] = LineWithText();
+            capture.Geometry[key].Primitives.AddRange(Naming(named).Primitives);
+        }
+
+        CanonicalJson.Serialize(CaptureRedactor.Redact(capture)).Should().NotContain("ada");
+    }
+
+    /// <summary>
+    /// The key does not depend on the order of the faces, so a shape that is in the file already, with
+    /// its faces in any order, can be what another one becomes.
+    /// </summary>
+    [Fact]
+    public void A_shape_that_becomes_one_already_there_keeps_the_material_of_each_face_of_both()
+    {
+        const int faces = 12;
+        var materials = Enumerable.Range(0, faces).Select(i => "material" + i.ToString("D2", CultureInfo.InvariantCulture)).ToArray();
+        IEnumerable<string> MaterialsByFace(GeometryBlob blob) => blob.Solids.SelectMany(s => s.Faces)
+            .Select(f => materials[(int)f.Surface!.Members["Number"].AsDouble!.Value]);
+
+        var capture = new DocumentCapture();
+        foreach (var material in materials)
+            capture.Nodes[material] = new Node { Class = "Autodesk.Revit.DB.Material", Stub = true };
+        void Place(string id, GeometryBlob blob) => capture.Nodes[id] = new Node
+        {
+            Geometry = new NodeGeometry
+            {
+                Shapes = { Placed(Add(capture, blob), GeometrySamples.P(0, 0, 0), MaterialsByFace(blob).ToArray()) }
+            }
+        };
+
+        var marked = new GeometryBlob { Solids = { GeometrySamples.Cube(), GeometrySamples.Cube() } };
+        foreach (var (face, number) in marked.Solids.SelectMany(s => s.Faces).Select((face, number) => (face, number)))
+        {
+            face.Surface!.Members["Number"] = ValueNode.FromDouble(number);
+            face.Surface.Members["AAA"] = ValueNode.FromString(@"C:\x\" + number.ToString("D2", CultureInfo.InvariantCulture));
+        }
+        Place("marked", BRepCanonicalizer.Canonicalize(marked));
+
+        // What the first becomes, stored back to front.
+        var twin = CaptureRedactor.Redact(capture).Geometry.Values.Single();
+        twin.Solids.Reverse();
+        foreach (var solid in twin.Solids)
+            solid.Faces.Reverse();
+        Place("twin", twin);
+        DocumentCaptureValidator.Validate(capture).Should().BeEmpty("otherwise the check below proves nothing");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var text = CanonicalJson.Serialize(redacted);
+        DocumentCaptureValidator.Validate(redacted, text).Should().BeEmpty();
+        var kept = redacted.Geometry.Should().ContainSingle().Subject.Value;
+        foreach (var id in new[] { "marked", "twin" })
+            redacted.Nodes[id].Geometry!.Shapes[0].FaceMaterials.Should().Equal(MaterialsByFace(kept), id);
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(text);
+    }
+
+    /// <summary>The geometry warnings name an element by UniqueId, which is kept, and can quote Revit.</summary>
+    [Fact]
+    public void A_geometry_warning_keeps_its_element_and_loses_the_removed_values()
+    {
+        var capture = Info(("ClientName", "Contoso"));
+        capture.Warnings.Add($"node {SampleCapture.WallId}: geometry: The geometry is missing: IOException: Contoso_Tower is locked");
+        capture.Warnings.Add($"node {SampleCapture.WallId}: geometry: The geometry is missing: IOException: C:\\Users\\ada\\a.rvt");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        redacted.Warnings[0].Should().Be(
+            $"node {SampleCapture.WallId}: geometry: The geometry is missing: IOException: redacted_Tower is locked");
+        redacted.Warnings[1].Should().Be("redacted");
+    }
+
     // ---- drop ----
 
     [Fact]
@@ -697,6 +1058,9 @@ public class RedactionTests
     [InlineData("\"category\":\"path\",\"action\":\"drop\",\"text\":\"absolutePath\"", "*only replace*")]
     [InlineData("\"category\":\"path\",\"action\":\"drop\",\"envelope\":\"source\",\"sweep\":\"all\"", "*sweep 'all'*")]
     [InlineData("\"category\":\"path\",\"action\":\"replace\",\"text\":\"absolutePath\",\"sweep\":\"value\"", "*sweep on a text*")]
+    [InlineData("\"category\":\"location\",\"action\":\"replace\",\"nodeGeometry\":\"X\"", "*only drop*")]
+    [InlineData("\"category\":\"location\",\"action\":\"drop\",\"nodeGeometry\":\"DB.X\"", "*simple type name*")]
+    [InlineData("\"category\":\"location\",\"action\":\"drop\",\"nodeGeometry\":\"X\",\"sweep\":\"value\"", "*sweep on a*")]
     [InlineData("\"category\":\"path\",\"action\":\"drop\",\"envelop\":\"source\"", "*envelop*")]
     [InlineData("\"category\":\"path\",\"Category\":\"client\",\"action\":\"drop\",\"envelope\":\"source\"", "*duplicate property*")]
     public void A_bad_rule_fails_the_load(string rule, string message)
@@ -748,7 +1112,8 @@ public class RedactionTests
         {
             "DocumentCapture.Source", "DocumentCapture.Warnings", "Node.Name", "Node.Members", "ParameterEntry.Display",
             "ValueNode.AsString", "ValueNode.Members", "ValueNode.Entries",
-            "ValueNode.Reason", "ValueNode.TypeName" // absolute paths only
+            "PrimitiveDef.Members",
+            "ValueNode.Reason", "ValueNode.TypeName", "PrimitiveDef.Type" // absolute paths only
         };
         var structure = new[]
         {
@@ -756,6 +1121,9 @@ public class RedactionTests
             "DocumentCapture.Nodes", "DocumentCapture.Geometry", "Node.Class", "Node.Category",
             "ParameterEntry.Kind", "ParameterEntry.Key", "ParameterEntry.StorageType",
             "ValueNode.Kind", "ValueNode.Ref",
+            "BRepDef.Kind", // one of BRepKinds, or the capture does not validate
+            "PlacedShape.Shape", "PlacedShape.PlacementHash", // the first is renamed with its shape
+            "PlacedShape.FaceMaterials", // refs, like ValueNode.Ref
             "GeometrySummary.FaceSurfaceTypes", "SatBlob.Format", "SatBlob.Sha256", "SatBlob.Data"
         };
 

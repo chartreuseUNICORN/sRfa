@@ -262,3 +262,9 @@ only, no BOM, trailing LF — and `CliTests` asserts byte equality with a fresh 
 the file and the sample cannot drift apart. If the sample changes, regenerate the file with
 `DocumentCaptureFile.Write(SampleCapture.Populated(), path)`; replace it with a real capture once
 step 3 produces one.
+
+Its wall has a placement and a shape, and the shape holds one edge of every curve kind and one face
+of every surface kind (docs/GEOMETRY-PLAN.md), so every geometry slot appears at least once. It is
+not a real solid and must not be used to test rebuilding. The geometry key and the placement hash
+are real hashes, which `srvt validate` recomputes. The expected values are the constants in
+`SampleCapture`, so a change to the sample's geometry means updating those too.

@@ -25,7 +25,7 @@ reflected member, the built-in parameter that repeats it, and that parameter's d
 | `person` | Project information: author. `EDITED_BY`. Sheet approved, checked, designed and drawn by. Revision issued by and issued to |
 | `organization` | Project information: organization name and description |
 | `project` | Project information: name, building name, number, issue date, status. Sheet issue date. The IFC project, building and site GUIDs |
-| `location` | Project information: address, postal code. Everything on `SiteLocation` that places it (latitude, longitude, place name, coordinate system, time zone, weather station, elevation). The same position on `SunAndShadowSettings` (latitude, longitude, time zone, location name). The name and transforms of each `ProjectLocation`. The positions and coordinate parameters of the base points |
+| `location` | Project information: address, postal code. Everything on `SiteLocation` that places it (latitude, longitude, place name, coordinate system, time zone, weather station, elevation). The same position on `SunAndShadowSettings` (latitude, longitude, time zone, location name). The name and transforms of each `ProjectLocation`. The positions, coordinate parameters and geometry of the base points |
 | `path` | The capture's `source`. The file name of a linked Revit model, CAD file, image, point cloud or topography link: the name of the type and of its instances, and the parameters that repeat it. Absolute paths, as described below |
 
 A member rule also applies when its type is met as an object nested inside another element.
@@ -39,8 +39,24 @@ environment variable (`%APPDATA%\...`), or an address with a scheme other than `
 without a slash (`D:Jobs`) and `%ProgramFiles(x86)%` are not recognized.
 
 This is checked in string values, display strings, node names, `source`, warnings, and the `reason`,
-`typeName`, type id and enum text of a value. It is **not** checked in dictionary keys, parameter keys,
-class names or category names.
+`typeName`, type id and enum text of a value, in elements and in curves and surfaces. It is **not** checked
+in dictionary keys, parameter keys, class names or category names.
+
+### Geometry
+
+Shapes, boxes and placements are kept, except those of the base points. They are in the model's own
+coordinates. What ties those to a place on earth (the base points, the transforms of each
+`ProjectLocation`, the site) is removed by `location`, and a base point's box would repeat the position
+removed from its members. See "What is not covered" for models drawn at real coordinates.
+
+When the geometry of a base point is removed, only the shapes that the remaining elements use stay in the
+file, whether an element uses them directly or through another shape. A shape that no element uses goes,
+even if another unused shape names it.
+
+Curves and surfaces hold whatever members Revit gives them, so they go through the same rules as
+elements. No text is expected there. If one is removed, the shape gets a new key, because the key is a
+hash of what the shape holds, and everything that names the shape follows. Shapes that differed only in
+the removed text become one.
 
 ### The same value somewhere else
 
@@ -86,8 +102,8 @@ that a true entry is dropped when the file is redacted again under a policy that
 A blank field is marked like a filled one. The removed values, their lengths and their hashes are not
 recorded. Redacting a file again with the same categories gives identical bytes.
 
-A rule with the action `drop` removes the member or parameter instead. The checked-in policy only uses
-`replace`.
+A rule with the action `drop` removes the member, parameter or geometry instead. The checked-in policy
+uses it only for the geometry of the base points, which then looks as if none was captured.
 
 ## What is not covered
 
@@ -109,9 +125,11 @@ A rule with the action `drop` removes the member or parameter instead. The check
 - **Relative paths,** such as `Contoso\Textures\oak.png`.
 - **Geometry and other numbers.** The shape and size of a building can identify it. Coordinates are
   removed from the fields above only. Embedded ACIS data is not opened.
+- **Models and drawings at real coordinates.** A model built far from its origin at survey coordinates, or
+  an imported drawing that uses them, still has them in its boxes, placements and shapes.
 - **Identity.** `UniqueId`s are kept because the graph is built from them, so anyone who has the
-  original model can match the copy to it. The capture time, the Revit version and the scope manifest
-  hash are kept.
+  original model can match the copy to it. Warnings name elements by `UniqueId` too. The
+  capture time, the Revit version and the scope manifest hash are kept.
 
 `srvt redact` refuses a file that does not pass `srvt validate`, and any schema version it does not
 know, because such a file may hold values in places the policy does not cover. Anything in the file
@@ -126,11 +144,12 @@ A rule has a `category`, an `action` (`replace` or `drop`) and exactly one selec
 | `"envelope": "source"` | the envelope field |
 | `"class"` + `"member"` | a member of a node or nested object of that type (simple type name) |
 | `"nodeName"` | the name of nodes of that class |
+| `"nodeGeometry"` | the box, placements and materials of nodes of that class; `drop` only |
 | `"parameterKind"` + `"parameterKey"` | a parameter on any node, including the `key#2` form of a repeated one |
 | `"text": "absolutePath"` | any string containing an absolute path |
 
 Loading fails on an unknown category, action, property or version, and on two rules with the same
-selector. `"sweep": "value"` or `"fileName"` is optional on every selector but `text`. A caller with its own fields can pass `RedactionPolicy.Parse(json)`.
+selector. `"sweep": "value"` or `"fileName"` is optional on every selector but `text` and `nodeGeometry`. A caller with its own fields can pass `RedactionPolicy.Parse(json)`.
 
 Add the slot to `RedactionTests` with the rule: a test removes each rule in turn and expects a planted
 value to survive.

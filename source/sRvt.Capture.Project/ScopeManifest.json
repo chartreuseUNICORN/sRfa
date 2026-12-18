@@ -43,5 +43,6 @@
   "budget": {
     "maxDepth": 10,
     "maxCollectionSize": 1000
-  }
+  },
+  "geometry": true
 }

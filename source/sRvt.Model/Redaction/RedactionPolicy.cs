@@ -143,7 +143,7 @@ public sealed class RedactionPolicy
 
 /// <summary>
 /// One rule: a category, an action and exactly one selector — <see cref="Envelope"/>,
-/// <see cref="Class"/> with <see cref="Member"/>, <see cref="NodeName"/>,
+/// <see cref="Class"/> with <see cref="Member"/>, <see cref="NodeName"/>, <see cref="NodeGeometry"/>,
 /// <see cref="ParameterKind"/> with <see cref="ParameterKey"/>, or <see cref="Text"/>.
 /// </summary>
 public sealed class RedactionRule
@@ -169,6 +169,12 @@ public sealed class RedactionRule
 
     /// <summary>Simple type name of nodes whose <see cref="Node.Name"/> is sensitive.</summary>
     public string? NodeName { get; set; }
+
+    /// <summary>
+    /// Simple type name of nodes whose <see cref="Node.Geometry"/> says where they are, when that is
+    /// sensitive. Only dropped: geometry has no form that marks it as removed.
+    /// </summary>
+    public string? NodeGeometry { get; set; }
 
     /// <summary>One of <see cref="ParameterKinds"/>, on a node of any class.</summary>
     public string? ParameterKind { get; set; }
@@ -196,17 +202,24 @@ public sealed class RedactionRule
         if (Envelope is not null) selectors.Add("envelope " + Envelope);
         if (isMember) selectors.Add("member " + Class + "." + Member);
         if (NodeName is not null) selectors.Add("nodeName " + NodeName);
+        if (NodeGeometry is not null) selectors.Add("nodeGeometry " + NodeGeometry);
         if (isParameter) selectors.Add("parameter " + ParameterKind + " " + ParameterKey);
         if (Text is not null) selectors.Add("text " + Text);
 
         if (selectors.Count != 1)
-            problem = "must name exactly one of envelope, class and member, nodeName, parameterKind and parameterKey, and text.";
+            problem = "must name exactly one of envelope, class and member, nodeName, nodeGeometry, parameterKind and parameterKey, and text.";
         else if (Envelope is not null && Envelope != "source")
             problem = $"has envelope '{Envelope}'; the only envelope field is 'source'.";
         else if (isMember && (!IsSimpleName(Class) || string.IsNullOrWhiteSpace(Member)))
             problem = "needs both class, a simple type name, and member.";
         else if (NodeName is not null && !IsSimpleName(NodeName))
             problem = "needs nodeName to be a simple type name.";
+        else if (NodeGeometry is not null && !IsSimpleName(NodeGeometry))
+            problem = "needs nodeGeometry to be a simple type name.";
+        else if (NodeGeometry is not null && Action == RedactionActions.Replace)
+            problem = "has action 'replace' on a nodeGeometry selector, which can only drop.";
+        else if (NodeGeometry is not null && Sweep is not null)
+            problem = "has sweep on a nodeGeometry selector, which holds no text.";
         else if (isParameter && (!ParameterKinds.IsKnown(ParameterKind) || string.IsNullOrWhiteSpace(ParameterKey)))
             problem = "needs both a known parameterKind and a parameterKey.";
         else if (Text is not null && Text != AbsolutePath)
@@ -244,7 +257,7 @@ public static class RedactionCategories
 /// <summary>The <see cref="RedactionRule.Action"/> strings.</summary>
 public static class RedactionActions
 {
-    /// <summary>Remove the member or parameter; null the envelope field or node name.</summary>
+    /// <summary>Remove the member, parameter or geometry; null the envelope field or node name.</summary>
     public const string Drop = "drop";
 
     /// <summary>Put a visible mark in its place: see <see cref="CaptureRedactor.Redacted"/>.</summary>

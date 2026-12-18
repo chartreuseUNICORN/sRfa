@@ -102,6 +102,10 @@
         <!-- The project-capture adapter (step 3 of docs/PROJECT-CAPTURE-PLAN.md), driven by the
              dev command Dev/ProjectCaptureCommand. -->
         <ProjectReference Include="..\sRvt.Capture.Project\sRvt.Capture.Project.csproj" />
+
+        <!-- Geometry in both directions (docs/GEOMETRY-PLAN.md), driven by the dev command
+             Dev/GeometryRoundTripCommand. -->
+        <ProjectReference Include="..\sRvt.Geometry\sRvt.Geometry.csproj" />
     </ItemGroup>
 
     <!-- NO logging package. On net48 every add-in shares one AppDomain and binds unify by simple

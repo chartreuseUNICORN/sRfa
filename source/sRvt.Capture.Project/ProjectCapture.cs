@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
 using sRvt.Capture.Project.Descriptors;
+using sRvt.Geometry;
+using sRvt.Reflection;
 using sRvt.Reflection.Walker;
 
 namespace sRvt.Capture.Project;
@@ -23,6 +25,13 @@ namespace sRvt.Capture.Project;
 /// the capture growing into the whole model. Stubs are counted in the warnings.
 /// </para>
 /// <para>
+/// <b>Geometry.</b> Every element that is not a type and has geometry gets it on its node, whatever its
+/// class and whether or not a root yields it (docs/GEOMETRY-PLAN.md, step G3). One that no root yields
+/// gets a node with class, category, name, geometry and one member, <see cref="Element.GetTypeId"/>,
+/// encoded as the walker would. It is not walked and has no parameters.
+/// <see cref="ScopeManifest.Geometry"/> turns all of this off.
+/// </para>
+/// <para>
 /// <b>Determinism.</b> Nothing in the envelope depends on time except <see cref="DocumentCapture.CapturedUtc"/>,
 /// which the caller supplies. Warnings carry counts and member names, never timings.
 /// </para>
@@ -35,13 +44,17 @@ public static class ProjectCapture
     /// <summary>How many example paths a budget or error warning lists.</summary>
     private const int ExamplePaths = 20;
 
+    /// <summary>The area of a node that is there only because the element has geometry.</summary>
+    private const string GeometryArea = "geometry";
+
     /// <summary>Capture <paramref name="document"/> with the checked-in manifest.</summary>
     public static DocumentCapture Capture(Document document, DateTime capturedUtc) =>
         Capture(document, ScopeManifest.LoadDefault(), capturedUtc, out _, out _);
 
     /// <summary>
     /// Capture <paramref name="document"/> under <paramref name="manifest"/>.
-    /// <paramref name="nodeAreas"/> receives each node key's scope-table area (<c>stub</c> for stubs).
+    /// <paramref name="nodeAreas"/> receives each node key's scope-table area (<c>stub</c> for stubs,
+    /// <c>geometry</c> for elements that are there only because they have geometry).
     /// <paramref name="rootFailures"/> receives one line per root that threw, or that yielded no
     /// nodes without being <see cref="ScopeRoot.Optional"/>; a non-empty list means the capture is
     /// incomplete and the caller must fail. Each line is also in the warnings.
@@ -73,10 +86,11 @@ public static class ProjectCapture
                 }
                 else if (root.Source == ScopeSources.Categories)
                 {
-                    foreach (Category category in document.Settings.Categories)
+                    var settings = Held.Call(document, d => d.Settings);
+                    foreach (var category in Held.Items<Category>(Held.Call(settings, s => s.Categories)))
                     {
                         AddCategory(nodes, areas, walker, category, area, omitted, warnings);
-                        foreach (Category sub in category.SubCategories)
+                        foreach (var sub in Held.Items<Category>(Held.Call(category, c => c.SubCategories)))
                             AddCategory(nodes, areas, walker, sub, area, omitted, warnings);
                     }
                 }
@@ -100,6 +114,25 @@ public static class ProjectCapture
                 failures.Add($"root {root}: 0 nodes, and the root is not optional.");
         }
 
+        var shapes = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
+        if (manifest.Geometry)
+        {
+            try
+            {
+                AddGeometry(nodes, shapes, areas, context, warnings);
+            }
+            catch (Exception exception)
+            {
+                var failure = $"geometry: failed with {exception.GetType().FullName}; the elements after the failure have none.";
+                warnings.Add(failure);
+                failures.Add(failure);
+            }
+        }
+        else
+        {
+            warnings.Add("geometry: off in the scope manifest.");
+        }
+
         AddStubs(nodes, areas, context, warnings);
         AddPolicyWarnings(manifest, omitted, nodes, context, warnings);
         if (failures.Count > 0)
@@ -110,10 +143,11 @@ public static class ProjectCapture
         return new DocumentCapture
         {
             Source = StableSource(document),
-            RevitVersion = document.Application.VersionNumber,
+            RevitVersion = Held.Call(document.Application, a => a.VersionNumber),
             CapturedUtc = DateTime.SpecifyKind(capturedUtc, DateTimeKind.Utc),
             ScopeManifestHash = manifest.ComputeHash(),
             Nodes = nodes,
+            Geometry = shapes,
             Warnings = warnings
         };
     }
@@ -130,7 +164,7 @@ public static class ProjectCapture
         try
         {
             if (document.IsWorkshared && document.GetWorksharingCentralModelPath() is { } central)
-                name = System.IO.Path.GetFileName(ModelPathUtils.ConvertModelPathToUserVisiblePath(central));
+                name = System.IO.Path.GetFileName(Held.Call(central, ModelPathUtils.ConvertModelPathToUserVisiblePath));
         }
         catch (Exception)
         {
@@ -163,7 +197,7 @@ public static class ProjectCapture
         {
             MaxDepth = manifest.Budget.MaxDepth,
             MaxCollectionSize = manifest.Budget.MaxCollectionSize,
-            TypeResolver = RevitDescriptorResolver.Resolve,
+            TypeResolver = (value, level) => RevitDescriptorResolver.Resolve(value, level, context),
             DeterminismDenyList = new HashSet<string>(manifest.DeterminismDenyList, StringComparer.Ordinal),
             IsUnorderedMember = (type, member) => unorderedMembers.Contains(type.Name + "." + member),
             IsUnorderedCollection = type => unorderedTypes.Contains(type.Name),
@@ -202,15 +236,17 @@ public static class ProjectCapture
 
             yield return element;
         }
+
+        GC.KeepAlive(collector);
     }
 
     /// <summary>Compared by value, not name: the manifest may spell any alias of the category.</summary>
     private static bool HasParentCategory(Element element, string parent)
     {
-        var category = element is GraphicsStyle style ? style.GraphicsStyleCategory : element.Category;
-        var parentCategory = category?.Parent;
+        var category = Held.Call(element, e => e is GraphicsStyle style ? style.GraphicsStyleCategory : e.Category);
+        var parentCategory = category is null ? null : Held.Call(category, c => c.Parent);
         return parentCategory is not null &&
-               CaptureContext.IdValue(parentCategory.Id) == Convert.ToInt64(Enum.Parse(typeof(BuiltInCategory), parent), CultureInfo.InvariantCulture);
+               CaptureContext.IdValue(Held.Call(parentCategory, c => c.Id)) == Convert.ToInt64(Enum.Parse(typeof(BuiltInCategory), parent), CultureInfo.InvariantCulture);
     }
 
     private static void AddNode(Dictionary<string, Node> nodes, Dictionary<string, string> areas, string key, string area, Func<Node> build)
@@ -228,6 +264,7 @@ public static class ProjectCapture
         var key = CaptureContext.CategoryKey(category);
         AddNode(nodes, areas, key, area, () => Walked(walker, category, omitted, typeof(Category).FullName!,
             CaptureContext.BuiltInCategoryName(category.Id), SafeName(() => category.Name), warnings, key));
+        GC.KeepAlive(category);
     }
 
     private static void AddElement(Dictionary<string, Node> nodes, Dictionary<string, string> areas, ObjectWalker walker,
@@ -241,7 +278,53 @@ public static class ProjectCapture
             node.Parameters = ParameterReader.Read(element, context, warnings, key);
             return node;
         });
+        GC.KeepAlive(element);
     }
+
+    /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
+    private static void AddGeometry(Dictionary<string, Node> nodes, Dictionary<string, GeometryBlob> shapes,
+        Dictionary<string, string> areas, CaptureContext context, List<string> warnings)
+    {
+        // One reader for all of them: it tests each distinct shape once.
+        var reader = new GeometryReader();
+        var geometry = new GeometryNodes(nodes, shapes, warnings);
+        using var collector = new FilteredElementCollector(context.Document).WhereElementIsNotElementType();
+        foreach (var element in collector)
+        {
+            string? key = null;
+            if (geometry.Add(() => key = element.UniqueId, () => ReadGeometry(reader, element, context), () => GeometryNode(element, context)))
+                areas[key!] = GeometryArea;
+            GC.KeepAlive(element);
+        }
+
+        warnings.Add(geometry.Summary());
+    }
+
+    private static GeometryReading ReadGeometry(GeometryReader reader, Element element, CaptureContext context)
+    {
+        var read = reader.Read(element);
+
+        // The reader names a material by UniqueId. Reaching it here gives one outside the roots a stub.
+        var materials = read.Node?.Shapes.SelectMany(s => s.FaceMaterials ?? new List<string?>()).Distinct() ?? Array.Empty<string?>();
+        foreach (var material in materials)
+        {
+            if (material is not null && context.Document.GetElement(material) is { } target)
+                context.NodeKey(target);
+        }
+
+        return new GeometryReading(read.Node, read.Blobs, read.Problems);
+    }
+
+    private static Node GeometryNode(Element element, CaptureContext context) => new()
+    {
+        Class = element.GetType().FullName,
+        Category = ElementCategory(element),
+        Name = SafeName(() => element.Name),
+        Members = new Dictionary<string, ValueNode>(StringComparer.Ordinal)
+        {
+            [nameof(Element.GetTypeId)] = context.EncodeId(element.GetTypeId())
+        }
+    };
 
     private static Node Walked(ObjectWalker walker, object root, ISet<string> omitted, string className, string? category,
         string? name, List<string> warnings, string key)
@@ -263,8 +346,8 @@ public static class ProjectCapture
     {
         try
         {
-            var category = element.Category;
-            return category is null ? null : CaptureContext.BuiltInCategoryName(category.Id);
+            var category = Held.Call(element, e => e.Category);
+            return category is null ? null : CaptureContext.BuiltInCategoryName(Held.Call(category, c => c.Id));
         }
         catch (Exception)
         {
@@ -358,6 +441,9 @@ public static class ProjectCapture
             warnings.Add("error: " + path);
 
         warnings.Add($"denied: {scan.Denied.Values.Sum()} values{Counts(scan.Denied)}.");
+
+        foreach (var problem in context.SpecProblems)
+            warnings.Add("units: " + problem);
 
         if (context.UnresolvedIds > 0)
             warnings.Add($"element ids: {context.UnresolvedIds} positive ids resolved to neither an element nor a category; written as ElementId objects with their raw value.");

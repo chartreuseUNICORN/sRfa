@@ -84,7 +84,13 @@ internal sealed class InvariantNonNullableDoubleConverter : JsonConverter<double
 /// </remarks>
 internal sealed class NonFiniteAsStringDoubleConverter : JsonConverter<double>
 {
-    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        ReadValue(ref reader);
+
+    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options) =>
+        WriteValue(writer, value);
+
+    internal static double ReadValue(ref Utf8JsonReader reader)
     {
         if (reader.TokenType != JsonTokenType.String)
             return reader.GetDouble();
@@ -99,7 +105,7 @@ internal sealed class NonFiniteAsStringDoubleConverter : JsonConverter<double>
         };
     }
 
-    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+    internal static void WriteValue(Utf8JsonWriter writer, double value)
     {
         if (double.IsNaN(value))
             writer.WriteStringValue("NaN");
