@@ -9,6 +9,8 @@
     { "area": "projectSettings", "class": "GlobalParameter", "optional": true },
     { "area": "projectSettings", "category": "OST_ProjectBasePoint" },
     { "area": "projectSettings", "category": "OST_SharedBasePoint" },
+    { "area": "levels", "class": "Level", "optional": true },
+    { "area": "levels", "class": "LevelType", "optional": true },
     { "area": "objectStyles", "source": "categories" },
     { "area": "lineStyles", "class": "GraphicsStyle", "categoryParent": "OST_Lines" },
     { "area": "lineStyles", "class": "LinePatternElement" },

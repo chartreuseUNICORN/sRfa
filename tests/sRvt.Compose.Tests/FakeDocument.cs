@@ -20,6 +20,12 @@ internal sealed class FakeDocument : IComposeExecutor
     public HashSet<string> FailCommit { get; } = [];
     public bool FailRunCommit { get; set; }
 
+    /// <summary>Makes a failed commit leave its work behind.</summary>
+    public bool FailUndo { get; set; }
+
+    /// <summary>What committing an object's scope warns about, by source key.</summary>
+    public Dictionary<string, string[]> Warn { get; } = new(StringComparer.Ordinal);
+
     public bool FailBeginObject { get; set; }
     public bool RefuseDuplicateNames { get; set; }
 
@@ -45,11 +51,11 @@ internal sealed class FakeDocument : IComposeExecutor
         return new Scope(this, () => FailRunCommit);
     }
 
-    public IComposeScope BeginObject(string sourceKey)
+    public IObjectScope BeginObject(string sourceKey)
     {
         _depth.Should().Be(1, "an object's scope is inside the run's and no other");
         if (FailBeginObject) throw new InvalidOperationException("planted in begin");
-        return new Scope(this, () => FailCommit.Contains(sourceKey));
+        return new Scope(this, () => FailCommit.Contains(sourceKey), Warn.TryGetValue(sourceKey, out var warnings) ? warnings : []);
     }
 
     public CreatedObject Create(ComposeStep step)
@@ -114,15 +120,19 @@ internal sealed class FakeDocument : IComposeExecutor
         Nodes[id] = node;
     }
 
-    private sealed class Scope : IComposeScope
+    private sealed class Scope : IObjectScope
     {
         private readonly FakeDocument _document;
         private readonly Func<bool> _failCommit;
         private readonly int _start;
+        private readonly string[] _warnings;
         private bool _closed;
 
-        public Scope(FakeDocument document, Func<bool> failCommit)
+        public IReadOnlyList<string> Warnings { get; private set; } = [];
+
+        public Scope(FakeDocument document, Func<bool> failCommit, string[]? warnings = null)
         {
+            _warnings = warnings ?? [];
             _document = document;
             _failCommit = failCommit;
             _start = document._undo.Count;
@@ -133,11 +143,18 @@ internal sealed class FakeDocument : IComposeExecutor
         {
             if (_failCommit())
             {
+                if (_document.FailUndo)
+                {
+                    Close();
+                    throw new ComposeUndoException("planted in undo");
+                }
+
                 RollBack();
                 throw new InvalidOperationException("planted in commit");
             }
 
             Close();
+            Warnings = _warnings;
         }
 
         public void RollBack()

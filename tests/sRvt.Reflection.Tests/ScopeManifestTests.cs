@@ -19,6 +19,16 @@ public class ScopeManifestTests
         manifest.Roots.Should().Contain(r => r.Class == "GraphicsStyle" && r.CategoryParent == "OST_Lines");
     }
 
+    /// <summary>The type as well: a stub of it lacks the family name that finds it in another document.</summary>
+    [Fact]
+    public void Levels_are_captured_in_full_with_their_types_and_a_document_may_have_none()
+    {
+        var levels = ScopeManifest.LoadDefault().Roots.Where(r => r.Area == "levels").ToList();
+
+        levels.Select(r => r.Class).Should().Equal("Level", "LevelType");
+        levels.Should().OnlyContain(r => r.Optional);
+    }
+
     [Fact]
     public void Properties_match_case_insensitively()
     {

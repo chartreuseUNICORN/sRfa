@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using sRvt.Identity;
 
@@ -24,10 +25,35 @@ public sealed record CreatedObject(string TargetId, IReadOnlyDictionary<string, 
 /// <summary>Work that is kept or undone as one.</summary>
 public interface IComposeScope
 {
-    /// <summary>Keep the work, unless an enclosing scope is rolled back. If this throws, the work must already be undone.</summary>
+    /// <summary>
+    /// Keep the work, unless an enclosing scope is rolled back. If this throws, the work must already
+    /// be undone; if it could not be, throw <see cref="ComposeUndoException"/>.
+    /// </summary>
     void Commit();
 
+    /// <exception cref="ComposeUndoException">The work could not be undone.</exception>
     void RollBack();
+}
+
+/// <summary>
+/// Work that failed could not be undone, so the state of the target is unknown. It is never reported
+/// as the failure of one object: it leaves <see cref="Composer"/>, and no result is returned.
+/// </summary>
+public sealed class ComposeUndoException : Exception
+{
+    public ComposeUndoException(string message, Exception? inner = null) : base(message, inner)
+    {
+    }
+}
+
+/// <summary>The work on one object.</summary>
+public interface IObjectScope : IComposeScope
+{
+    /// <summary>
+    /// What the target warned about when the work was committed; asked for only after
+    /// <see cref="IComposeScope.Commit"/>. An error is not a warning: it makes the commit throw.
+    /// </summary>
+    IReadOnlyList<string> Warnings { get; }
 }
 
 /// <summary>The target document: <see cref="Composer"/> decides what happens, and this does it.</summary>
@@ -77,11 +103,13 @@ public interface IComposeScope
 /// <see cref="IComposeScope.Commit"/> throw is reported for the object, or for the run. Anything
 /// thrown by <see cref="BeginRun"/>, <see cref="BeginObject"/>, <see cref="IComposeScope.RollBack"/>,
 /// <see cref="Target"/> or <see cref="NamesInUse"/> leaves <see cref="Composer"/>, and no result is
-/// returned. An open run is rolled back first.
+/// returned. So does a <see cref="ComposeUndoException"/> from anywhere. Composer first tries to
+/// roll back an open run; if that fails too, the run stays open and the document is in an unknown state.
 /// </para>
 /// <para>
-/// In Revit, a run can be a <c>TransactionGroup</c> with a <c>Transaction</c> for each object, or a
-/// <c>Transaction</c> with a <c>SubTransaction</c> for each. Neither has been tried.
+/// In Revit, <c>sRvt.Compose.Revit</c> makes a run a <c>TransactionGroup</c> and each object's work a
+/// <c>Transaction</c>: Revit reports failures only when a transaction is committed, so with a
+/// <c>SubTransaction</c> for each object they could not be told apart by object.
 /// </para>
 /// </remarks>
 public interface IComposeExecutor
@@ -94,10 +122,12 @@ public interface IComposeExecutor
 
     IComposeScope BeginRun();
 
-    IComposeScope BeginObject(string sourceKey);
+    IObjectScope BeginObject(string sourceKey);
 
     /// <summary>
-    /// Make the object from what its creation method needs, and nothing more. The members in
+    /// Make the object from what its creation method needs, give it its name, and nothing more. The
+    /// name cannot wait: Revit numbers new objects itself, and could give one the name that another
+    /// is to have. The members in
     /// <see cref="SupportRow.ConstructionMembers"/> have their targets; others may not yet.
     /// </summary>
     CreatedObject Create(ComposeStep step);

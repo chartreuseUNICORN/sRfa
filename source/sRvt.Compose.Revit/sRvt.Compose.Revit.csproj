@@ -1,0 +1,52 @@
+<Project Sdk="Nice3point.Revit.Sdk/6.0.0">
+
+    <!-- The Revit side of Compose (docs/RECONSTRUCTION-PLAN.md): sRvt.Compose decides what happens, and
+         this does it in an open document. Same ten-configuration shape and the same versioning as
+         sRvt.Geometry. -->
+
+    <PropertyGroup>
+        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26</Configurations>
+        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26</Configurations>
+        <RootNamespace>sRvt.Compose.Revit</RootNamespace>
+        <AssemblyName>sRvt.Compose.Revit</AssemblyName>
+
+        <IsPackable>true</IsPackable>
+        <PackageId>sRvt.Compose.Revit</PackageId>
+        <Description>Creates chosen objects of an sRvt capture in an open Revit document, finding the methods for it by reflection.</Description>
+    </PropertyGroup>
+
+    <!-- MUST stay in the csproj BODY: $(RevitVersion) does not exist in Directory.Build.props.
+         Bump ComposeRevitVersion, never Version. -->
+    <PropertyGroup>
+        <ComposeRevitVersion>0.1.0</ComposeRevitVersion>
+        <Version>$(RevitVersion).$(ComposeRevitVersion)</Version>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$(Configuration.StartsWith('Debug'))">
+        <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$(Configuration.StartsWith('Release'))">
+        <DefineConstants>$(DefineConstants);TRACE</DefineConstants>
+        <Optimize>true</Optimize>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- RevitAPI only, PrivateAssets="all": the same reasoning as sRvt.Capture. -->
+        <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" PrivateAssets="all" />
+        <!-- Compile-time only, as in sRvt.Capture.Project. -->
+        <PackageReference Include="PolySharp" Version="1.14.*" PrivateAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\sRvt.Model\sRvt.Model.csproj" />
+        <ProjectReference Include="..\sRvt.Reflection\sRvt.Reflection.csproj" />
+        <ProjectReference Include="..\sRvt.Compose\sRvt.Compose.csproj" />
+        <ProjectReference Include="..\sRvt.Capture.Project\sRvt.Capture.Project.csproj" />
+    </ItemGroup>
+
+</Project>

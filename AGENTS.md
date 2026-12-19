@@ -11,6 +11,7 @@ rules of the format. Both apply to you. Read the entry in
 dotnet test tests/sRvt.Model.Tests/sRvt.Model.Tests.csproj
 dotnet test tests/sRvt.Compare.Tests/sRvt.Compare.Tests.csproj
 dotnet test tests/sRvt.Reflection.Tests/sRvt.Reflection.Tests.csproj
+dotnet test tests/sRvt.Compose.Tests/sRvt.Compose.Tests.csproj
 dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24 -p:SkipAddinDeploy=true
 ```
 

@@ -16,4 +16,12 @@
         <ProjectReference Include="..\..\source\sRvt.Compose\sRvt.Compose.csproj" />
     </ItemGroup>
 
+    <!-- RevitSideTests: no headless project can reference sRvt.Compose.Revit, so what can be checked
+         without Revit is compiled in. RevitScopes.cs compiles against RevitStubs.cs. -->
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Compose.Revit\PendingValues.cs" Link="Linked\PendingValues.cs" />
+        <Compile Include="..\..\source\sRvt.Compose.Revit\CheckSummary.cs" Link="Linked\CheckSummary.cs" />
+        <Compile Include="..\..\source\sRvt.Compose.Revit\RevitScopes.cs" Link="Linked\RevitScopes.cs" />
+    </ItemGroup>
+
 </Project>

@@ -102,6 +102,23 @@ and the report's most useful section is at the end.
 `serialize-ui` runs the ribbon command instead, dialogs and all. Useful for checking the human path;
 useless for unattended iteration, since it blocks on a save dialog.
 
+### Checking Compose
+
+`sRvt.Addin.Dev.ComposeCheckCommand` composes the levels of a capture into new documents, which it
+closes without saving: once, again with the returned remap, with one planted failure, and all or
+nothing. Add it to `commands` in `hotreload.json` in the same shape as `serialize`. It reads:
+
+| Variable | Meaning | Without it |
+|---|---|---|
+| `SRVT_COMPOSE_SOURCE` | a project capture with at least two levels the new document lacks | the active project is captured, without geometry |
+| `SRVT_COMPOSE_REPORT` | where the report goes | `%LOCALAPPDATA%\sRvt\compose-check.txt` |
+
+Revit sees a variable only if it was set before Revit started. The report's first line starts with
+`PASS` or `FAIL` and counts the differences and unmet references. Those are listed and do not fail the
+check, except a wrong name, elevation or type. The command itself always succeeds, because Revit shows a
+failed command's message in a dialog. The first line ends with the time the check started: if it is not
+the time of your run, the report could not be written and this is an older one.
+
 ## What cannot hot-reload
 
 Command bodies always can. **Ribbon setup cannot** — `sRvtApplication.OnStartup` runs once

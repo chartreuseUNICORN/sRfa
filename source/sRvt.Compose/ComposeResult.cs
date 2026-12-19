@@ -5,7 +5,10 @@ namespace sRvt.Compose;
 
 public enum ComposeOutcome
 {
-    /// <summary>Created, and every captured value that could be checked reads back the same.</summary>
+    /// <summary>
+    /// Created, and every captured value that could be checked reads back the same. The values in
+    /// <see cref="SupportRow.NotComparable"/> are neither written nor checked.
+    /// </summary>
     Created,
 
     /// <summary>Created, but see <see cref="ComposeEntry.Differences"/>, <see cref="ComposeEntry.UnmetReferences"/> and <see cref="ComposeEntry.Reason"/>.</summary>
@@ -40,6 +43,7 @@ public sealed record UnmetReference(string Path, string SourceKey, string Reason
 /// <param name="Chosen">False for a dependency that had to be created.</param>
 /// <param name="Limitations">What is never restored for this kind of object.</param>
 /// <param name="Candidates">The target objects to choose from when the match is ambiguous.</param>
+/// <param name="Warnings">What the target warned about. A warning alone does not change the outcome.</param>
 public sealed record ComposeEntry(
     string SourceKey,
     string? Class,
@@ -51,7 +55,8 @@ public sealed record ComposeEntry(
     IReadOnlyList<ValueDifference> Differences,
     IReadOnlyList<UnmetReference> UnmetReferences,
     IReadOnlyList<string> Candidates,
-    string? Reason);
+    string? Reason,
+    IReadOnlyList<string> Warnings);
 
 /// <param name="Entries">
 /// One entry for each chosen key and for each dependency that had to be created or that a policy

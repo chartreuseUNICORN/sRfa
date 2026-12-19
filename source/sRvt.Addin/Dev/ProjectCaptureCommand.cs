@@ -9,7 +9,7 @@ namespace sRvt.Addin.Dev;
 
 /// <summary>
 /// Step 3 of docs\PROJECT-CAPTURE-PLAN.md: captures the active project document twice in one run
-/// (project settings, object styles, line styles, text styles, materials, filters), writes
+/// (project settings, object styles, line styles, text styles, materials, filters, levels), writes
 /// <c>%LOCALAPPDATA%\sRvt\project-capture.json</c> and <c>project-capture-2.json</c> canonically,
 /// compares their bytes, validates the first, and writes the report to
 /// <c>%LOCALAPPDATA%\sRvt\project-capture.txt</c>. Development-only; no transaction and no model
