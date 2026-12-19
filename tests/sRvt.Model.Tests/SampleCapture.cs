@@ -214,6 +214,16 @@ internal static class SampleCapture
             NotCaptured = { new NotCapturedArea { Area = "family internals", Reason = "A family is a document of its own." } }
         },
 
+        Scope = new CaptureScope
+        {
+            AllElements = true,
+            Geometry = GeometryLevels.Full,
+            Selection = new ScopeSelection
+            {
+                Classes = ["Wall"], Categories = ["OST_Walls"], Views = ["view-unique-id"], UniqueIds = ["element-unique-id"]
+            }
+        },
+
         Warnings =
         {
             "Wall 60f91daf-...-0001fd0c: member Secret was disabled by a descriptor."
@@ -257,6 +267,18 @@ internal static class SampleCapture
             ["DocumentCapture.Warnings"] = c => c.Warnings.Add("another warning"),
             ["DocumentCapture.Types"] = c => c.Types = null,
             ["DocumentCapture.Coverage"] = c => c.Coverage = null,
+            ["DocumentCapture.Scope"] = c => c.Scope = null,
+
+            // CaptureScope
+            ["CaptureScope.AllElements"] = c => c.Scope!.AllElements = false,
+            ["CaptureScope.Geometry"] = c => c.Scope!.Geometry = GeometryLevels.Summary,
+            ["CaptureScope.Selection"] = c => c.Scope!.Selection = null,
+
+            // ScopeSelection
+            ["ScopeSelection.Classes"] = c => c.Scope!.Selection!.Classes = null,
+            ["ScopeSelection.Categories"] = c => c.Scope!.Selection!.Categories!.Add("OST_Doors"),
+            ["ScopeSelection.Views"] = c => c.Scope!.Selection!.Views = [],
+            ["ScopeSelection.UniqueIds"] = c => c.Scope!.Selection!.UniqueIds![0] = "another",
 
             // TypeDef
             ["TypeDef.Base"] = c => c.Types!["Autodesk.Revit.DB.Wall"].Base = null,

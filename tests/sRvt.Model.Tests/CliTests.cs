@@ -38,6 +38,7 @@ public class CliTests
             "  revit version   2025",
             "  captured        2026-07-23T12:57:58.2860283Z",
             "  scope manifest  c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+            "  scope           all elements, geometry full, selected by 1 classes, 1 categories, 1 views, 1 uniqueIds",
             "",
             "  nodes           3  (Autodesk.Revit.DB.Level 1, Autodesk.Revit.DB.Wall 1, Autodesk.Revit.DB.WallType 1)",
             "  parameters      4",

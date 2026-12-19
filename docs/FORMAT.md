@@ -23,10 +23,12 @@ It goes up by one when a file written under the new rules could be **misread** u
 It does not change when a capture simply contains more: a new element class, member, parameter or
 warning is data. A new optional field does not need a new number either, as long as ignoring it is
 safe and its absence means "not recorded". Geometry came into version 1 this way, and after it the
-type name of an enum value, `types` and `coverage`. *Tests:*
+type name of an enum value, `types`, `coverage`, `scope` and shapes that are only a summary. *Tests:*
 `The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_unchanged`,
 `The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_unchanged`,
-`A_file_without_types_and_coverage_has_null_for_both_and_does_not_gain_them`.
+`A_file_without_types_and_coverage_has_null_for_both_and_does_not_gain_them`,
+`The_frozen_v1_scope_fixture_reads_validates_and_is_written_back_unchanged`,
+`A_file_without_a_scope_has_null_for_it_and_does_not_gain_one`.
 
 A change to the number comes with an upgrade step in `DocumentCaptureUpgrader.Default` and a frozen
 fixture, `TestData/ProjectCapture/Versions/v<N>.capture.json`, that is never edited afterwards.
@@ -196,9 +198,19 @@ The rest of `present` is outside the scope of the capture. That number is not st
 Categories and units are nodes but not elements, so they are not counted.
 
 `notCaptured` lists what a capture with the same scope can never hold, each with an `area` and a `reason`.
-It is copied from the scope manifest.
+It is not complete (see "Known losses" below). It is copied from the scope manifest. Elements that the manifest excludes have an entry. So have members
+that it denies, because reading them is unsafe or does not repeat, or because they tell about the API object and
+not the model (`IsReadOnly`, `IsModifiable`); that entry's `members` names those the
+capture met, and no object in the file has them.
 
-One more entry has `members`, the API methods that were left out because they are not stored state, such
+The entry "objects that are not of the model" names the members that gave an object whose type is not in the
+`Autodesk` namespace, itself or in a collection. Such an object is `denied` with the reason `unsupported`, and the
+rest of the collection is recorded. It can be an object that describes code, a bitmap or a stream, but also a
+`Uri`, a `Tuple`, a `ValueTuple`, a `DictionaryEntry`, or an object of an add-in's class that derives from a Revit
+one. Not denied are what has a kind of its own (`bool`, text, numbers, enums, `Guid`, dates, `TimeSpan`, and
+`Type` as its name), lists and dictionaries, and `KeyValuePair`. What is in those follows the same rule.
+
+One more entry lists in `members` the API methods that were left out because they are not stored state, such
 as `Autodesk.Revit.DB.Element.CanBeLocked`. A method is recorded only if its class has a setter for it
 (`GetX` and `SetX`), if the capture has its own way to read it, or if `keptMethods` in the scope manifest
 lists it. A method in `members` was left out of at least one object. `members` is optional.
@@ -206,8 +218,62 @@ lists it. A method in `members` was left out of at least one object. `members` i
 This did not need a new version: a member that is absent has always meant "not recorded". Captures made
 before the rule have more members and stay valid.
 
+**Known losses.** A capture of every element (`scope.allElements`) is still not the complete state of the model. The
+losses that also apply to the default scope are in its `notCaptured` too:
+
+- **Getters with parameters.** The walker cannot choose an argument, so such a method is read only where the
+  capture has its own way to. Nothing in the file marks the others. The known ones are in `notCaptured`:
+  - visibility and overrides of categories, filters, elements, links and worksets in a view, and the color fill
+    scheme of a view (`View.GetCategoryOverrides`, `View.GetFilterOverrides` and others);
+  - extents, leaders and bubbles of levels and grids in a view (`DatumPlane.GetCurvesInView` and others);
+  - the data of add-ins in extensible storage (`Element.GetEntity`), and the position of the project
+    (`ProjectLocation.GetProjectPosition`);
+  - the rules of a routing preference (`RoutingPreferenceManager.GetRule`);
+  - the levels and offsets of a view range, and how a phase filter shows each status;
+  - the texts of table cells.
+- **The value of a schedule filter.** There is one getter for each type of value (`GetDoubleValue` and others),
+  and none is read. The field and the kind of comparison are in the file.
+- **The entries of a color fill scheme,** with their colors. `ColorFillScheme.GetEntries` recalculates them when
+  it is called, so it is denied.
+- **What Revit calculates for a system,** such as flow, flow direction and the system type of a connector, is
+  denied too. Parameters with such values are still read.
+
 A file without `coverage` does not say that it holds everything. `srvt coverage <file>` prints the section,
 or says that it is not recorded.
+
+## `scope`: what the capture was asked to read
+
+Optional. `scopeManifestHash` identifies the scope, and this section says what it was:
+
+| Field | Meaning |
+|---|---|
+| `allElements` | whether every element was to be read in full, or only the areas of the manifest |
+| `geometry` | `none`, `summary` or `full` |
+| `selection` | which elements were read. Absent: the capture was not narrowed |
+
+`selection` has up to four lists: `classes` (derived classes included), `categories`, `views` (what each
+view shows, and the view itself) and `uniqueIds`. An element is selected if it matches one entry of **every** list
+that is there. Categories, units and whatever a selected element refers to are in the file as before, the
+last as stubs. So a missing element may only mean that it was not selected, and two captures of one model
+with different selections differ without a change to the model. The numbers in `coverage` still count the
+whole document.
+
+**A file without `scope` does not record it.** It may have been narrowed or not. All captures made before
+the section was added read the areas of their manifest, not narrowed, with geometry `full` or `none`.
+
+With geometry `summary`, an entry of `geometry` has its `summary` and no solids, meshes or primitives. Its key is
+the hash of the whole shape, so it equals the key in a full capture, and placements and boxes are
+complete. `faceMaterials` is as in a full capture when one entry stands for all faces or no face has a material.
+When the faces differ it is an empty list, because the faces it would list are not in the file: the materials
+are lost, and the first readers of version 1 accept the file. A comparison cannot say that such materials are the same:
+`GeometryChanges.Classify` gives `MaterialsNotCompared` in place of `Unchanged`, and `DocumentCaptureComparer.Content` calls a
+full node and its summary different. `Content` calls two summaries equal, because they hold the same. A reader cannot compute the key again or rebuild the shape. Two shapes with different keys count as
+different, also where a full capture would show that only the rounding differs. `validate` reports
+shapes that do not fit `scope.geometry`. *Tests:* `tests/sRvt.Model.Tests/CaptureScopeTests.cs`.
+
+`DocumentCaptureComparer.Content` ignores `scope` and `scopeManifestHash`: they say what was asked, not what the
+document holds. If two scopes gave different nodes, `coverage` or `warnings`, the captures still differ. `Instance` compares
+everything. *Test:* `Everything_counts_as_content_but_the_display_and_what_was_asked_for`.
 
 ## Not in the format
 

@@ -1,8 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Visual;
+using sRvt.Reflection;
 using sRvt.Reflection.Abstractions.Configuration;
 using sRvt.Reflection.Abstractions.Decomposition;
 
@@ -29,6 +32,14 @@ internal static class RevitDescriptorResolver
             return new AssetPropertiesDescriptor(properties);
         if (level == typeof(AssetProperty) && value is AssetProperty property)
             return new AssetPropertyDescriptor(property);
+        if (level == typeof(Curve) && value is Curve curve)
+            return new CurveDescriptor(curve);
+        if (level == typeof(Connector) && value is Connector connector)
+            return new ConnectorDescriptor(connector, context);
+        if (level == typeof(ScheduleDefinition) && value is ScheduleDefinition schedule)
+            return new ScheduleDefinitionDescriptor(schedule);
+        if (level == typeof(ScheduleField) && value is ScheduleField)
+            return new ScheduleFieldDescriptor();
 
         return null!;
     }
@@ -241,5 +252,91 @@ internal sealed class AssetPropertyDescriptor : Descriptor, IDescriptorConfigura
     {
         configuration.Member(nameof(AssetProperty.IsEditable)).Disable();
         configuration.Member(nameof(AssetProperty.GetSingleConnectedAsset)).Disable();
+    }
+}
+
+/// <summary>
+/// sRvt's own. The ends of a bound curve, as the geometry records them: without them a line has only a
+/// length. An unbound curve has no ends.
+/// </summary>
+internal sealed class CurveDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly Curve _curve;
+
+    public CurveDescriptor(Curve curve)
+    {
+        _curve = curve;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        if (!_curve.IsBound)
+            return;
+
+        configuration.Member(nameof(Curve.GetEndPoint)).Resolve(() => OverEnds(i => _curve.GetEndPoint(i)));
+        configuration.Member(nameof(Curve.GetEndParameter)).Resolve(() => OverEnds(i => _curve.GetEndParameter(i)));
+    }
+
+    private static IVariant OverEnds(Func<int, object?> read) =>
+        Keyed.Build(new[] { Keyed.Entry("0", () => read(0)), Keyed.Entry("1", () => read(1)) });
+}
+
+/// <summary>
+/// sRvt's own. What a connector is connected to is named by owner and id. Walked as connectors, the set
+/// leads through the whole network, with new objects at each step that the cycle guard cannot know.
+/// </summary>
+internal sealed class ConnectorDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly Connector _connector;
+    private readonly CaptureContext _context;
+
+    public ConnectorDescriptor(Connector connector, CaptureContext context)
+    {
+        _connector = connector;
+        _context = context;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(Connector.ConnectorManager)).Disable();
+        configuration.Member(nameof(Connector.AllRefs)).Resolve(() =>
+            (object)Held.Items<Connector>(_connector.AllRefs).Select(Named).ToList());
+    }
+
+    private ValueNode Named(Connector connector)
+    {
+        var owner = Held.Call(connector, c => c.Owner);
+        return ValueNode.FromObject(typeof(Connector).FullName!, new Dictionary<string, ValueNode>(StringComparer.Ordinal)
+        {
+            [nameof(Connector.Id)] = ValueNode.FromInteger(Held.Call(connector, c => c.Id)),
+            [nameof(Connector.Owner)] = owner is null ? ValueNode.Null() : ValueNode.FromRef(_context.NodeKey(owner)!)
+        });
+    }
+}
+
+/// <summary>sRvt's own. The columns of a schedule, keyed by their index, which is their order.</summary>
+internal sealed class ScheduleDefinitionDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly ScheduleDefinition _schedule;
+
+    public ScheduleDefinitionDescriptor(ScheduleDefinition schedule)
+    {
+        _schedule = schedule;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(ScheduleDefinition.GetField)).Resolve(() => Keyed.Build(
+            Enumerable.Range(0, _schedule.GetFieldCount()).Select(i =>
+                Keyed.Entry(i.ToString(CultureInfo.InvariantCulture), () => _schedule.GetField(i)))));
+    }
+}
+
+/// <summary>sRvt's own. The way back to the definition would walk it again for every field.</summary>
+internal sealed class ScheduleFieldDescriptor : Descriptor, IDescriptorConfigurator
+{
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(ScheduleField.Definition)).Disable();
     }
 }

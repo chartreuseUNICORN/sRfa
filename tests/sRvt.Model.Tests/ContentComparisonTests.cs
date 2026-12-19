@@ -35,13 +35,18 @@ public class ContentComparisonTests
     }
 
     [Fact]
-    public void Everything_else_still_counts_as_content()
+    public void Everything_counts_as_content_but_the_display_and_what_was_asked_for()
     {
-        foreach (var mutation in SampleCapture.Mutations.Where(m => m.Key != "ParameterEntry.Display"))
+        foreach (var mutation in SampleCapture.Mutations)
         {
             var changed = SampleCapture.Populated();
             mutation.Value(changed);
-            DocumentCaptureComparer.Content.Equals(SampleCapture.Populated(), changed).Should().BeFalse(mutation.Key);
+            var ignored = mutation.Key is "ParameterEntry.Display" or "DocumentCapture.ScopeManifestHash" or "DocumentCapture.Scope"
+                          || mutation.Key.StartsWith("CaptureScope.") || mutation.Key.StartsWith("ScopeSelection.");
+            var content = DocumentCaptureComparer.Content;
+            content.Equals(SampleCapture.Populated(), changed).Should().Be(ignored, mutation.Key);
+            if (ignored)
+                content.GetHashCode(changed).Should().Be(content.GetHashCode(SampleCapture.Populated()), mutation.Key);
         }
     }
 

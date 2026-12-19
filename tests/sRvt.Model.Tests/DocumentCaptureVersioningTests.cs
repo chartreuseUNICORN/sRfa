@@ -87,6 +87,35 @@ public class DocumentCaptureVersioningTests
         CanonicalJson.Serialize(capture).Should().Be(text);
     }
 
+    /// <summary>The scope, and shapes of which there is only a summary, which v1 gained without a new number too.</summary>
+    [Fact]
+    public void The_frozen_v1_scope_fixture_reads_validates_and_is_written_back_unchanged()
+    {
+        var text = File.ReadAllText(Path.Combine(Fixtures, "Versions", "v1-scope.capture.json")).Replace("\r\n", "\n");
+
+        var capture = DocumentCaptureFile.Parse(text);
+
+        DocumentCaptureValidator.Validate(capture, text).Should().BeEmpty();
+        capture.Scope!.AllElements.Should().BeTrue();
+        capture.Scope.Geometry.Should().Be(GeometryLevels.Summary);
+        capture.Scope.Selection!.Classes.Should().Equal("Wall");
+        capture.Scope.Selection.Views.Should().BeNull();
+        capture.Geometry.Should().ContainSingle().Which.Value.IsSummaryOnly().Should().BeTrue();
+        CanonicalJson.Serialize(capture).Should().Be(text);
+    }
+
+    [Theory]
+    [InlineData("v1.capture.json")]
+    [InlineData("v1-geometry.capture.json")]
+    [InlineData("v1-types-coverage.capture.json")]
+    public void A_file_without_a_scope_has_null_for_it_and_does_not_gain_one(string fixture)
+    {
+        var capture = DocumentCaptureFile.Read(Path.Combine(Fixtures, "Versions", fixture));
+
+        capture.Scope.Should().BeNull("absent means not recorded");
+        CanonicalJson.Serialize(capture).Should().NotContain("\"scope\"");
+    }
+
     [Theory]
     [InlineData("v1.capture.json")]
     [InlineData("v1-geometry.capture.json")]

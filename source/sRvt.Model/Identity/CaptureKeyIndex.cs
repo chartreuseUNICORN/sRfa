@@ -121,6 +121,17 @@ public sealed class CaptureKeyIndex : ITargetIndex
     public IReadOnlyList<string> Find(LogicalKey key) =>
         _byKey.TryGetValue(key, out var nodeKeys) ? nodeKeys : Array.Empty<string>();
 
+    /// <summary>What <see cref="Find"/> gives, without <paramref name="nodeKey"/>.</summary>
+    internal IReadOnlyList<string> FindOthers(LogicalKey key, string nodeKey)
+    {
+        if (!_byKey.TryGetValue(key, out var nodeKeys))
+            return Array.Empty<string>();
+
+        // Each list was filled in ordinal order.
+        var index = nodeKeys.BinarySearch(nodeKey, StringComparer.Ordinal);
+        return index < 0 ? nodeKeys : nodeKeys.Count == 1 ? Array.Empty<string>() : new AllBut(nodeKeys, index);
+    }
+
     public IReadOnlyList<string> FindUnidentified(string className, string name) =>
         _unidentified.TryGetValue((className, name), out var nodeKeys) ? nodeKeys : Array.Empty<string>();
 

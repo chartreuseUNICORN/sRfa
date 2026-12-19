@@ -16,7 +16,13 @@ public enum GeometryChange
     /// <summary>Different shape, same placement.</summary>
     ShapeChanged,
 
-    ShapeChangedAndMoved
+    ShapeChangedAndMoved,
+
+    /// <summary>
+    /// Same shape and placement, but a summary left out the materials of the faces
+    /// (<see cref="PlacedShape.FaceMaterials"/> is empty), so whether those changed is not known.
+    /// </summary>
+    MaterialsNotCompared
 }
 
 /// <summary>Compares the geometry of one element across two captures (docs/GEOMETRY-PLAN.md, "Hashes").</summary>
@@ -30,7 +36,9 @@ public static class GeometryChanges
 
     /// <summary>
     /// Compares hashes, and nothing else. A node that has geometry in only one capture was not changed
-    /// but gained or lost it, so the caller decides that case first.
+    /// but gained or lost it, so the caller decides that case first. Materials are not compared: where both
+    /// nodes list them the caller can, and where one could not the result is never
+    /// <see cref="GeometryChange.Unchanged"/> but <see cref="GeometryChange.MaterialsNotCompared"/>.
     /// </summary>
     public static GeometryChange Classify(NodeGeometry before, NodeGeometry after) =>
         Classify(before, after, (_, _) => false, (_, _) => false);
@@ -38,7 +46,8 @@ public static class GeometryChanges
     /// <summary>
     /// As <see cref="Classify(NodeGeometry, NodeGeometry)"/>, but where a hash differs the two shapes are
     /// compared by <see cref="SameShape"/>, and the two placements by their numbers within
-    /// <see cref="Tolerance"/>, before it counts as a change.
+    /// <see cref="Tolerance"/>, before it counts as a change. Where either shape is only a summary the
+    /// hash decides alone, so noise at a rounding boundary can then count as a change.
     /// </summary>
     /// <param name="beforeShapes">The <see cref="DocumentCapture.Geometry"/> or <see cref="FamilyReference.Geometry"/> table <paramref name="before"/> names.</param>
     /// <param name="afterShapes">The same for <paramref name="after"/>.</param>
@@ -59,13 +68,15 @@ public static class GeometryChanges
 
     /// <summary>
     /// Whether two shapes have the same topology and every number within <see cref="Tolerance"/>,
-    /// whatever order either is in. Summaries, build orders and fallback meshes are not compared.
+    /// whatever order either is in. Summaries, build orders and fallback meshes are not compared, so a
+    /// shape of which there is only a summary is never the same as another: only its hash can say so.
     /// </summary>
     /// <exception cref="ArgumentException">A shape is malformed; see <see cref="BRepCanonicalizer"/>.</exception>
     public static bool SameShape(GeometryBlob a, GeometryBlob b)
     {
         if (a is null) throw new ArgumentNullException(nameof(a));
         if (b is null) throw new ArgumentNullException(nameof(b));
+        if (a.IsSummaryOnly() || b.IsSummaryOnly()) return false;
 
         // Numbers of either shape that lie close together get one name. With those names in place of
         // the numbers, two shapes that are the same have the same canonical text.
@@ -149,7 +160,7 @@ public static class GeometryChanges
         var equalCount = before.Shapes.Count == after.Shapes.Count;
 
         if (equalCount && Pairs((a, b) => HashedShape(a, b) && HashedPlace(a, b), (a, b) => Place(a, b) && Shape(a, b)))
-            return GeometryChange.Unchanged;
+            return LeavesOutMaterials(before) || LeavesOutMaterials(after) ? GeometryChange.MaterialsNotCompared : GeometryChange.Unchanged;
         if (equalCount && Pairs(HashedShape, Shape))
             return GeometryChange.Moved;
 
@@ -210,6 +221,9 @@ public static class GeometryChanges
             return false;
         }
     }
+
+    /// <summary>Whether a summary left out the materials of any shape's faces, so that they cannot be compared.</summary>
+    public static bool LeavesOutMaterials(NodeGeometry geometry) => geometry.Shapes.Exists(s => s.FaceMaterials is { Count: 0 });
 
     private static bool HashedShape(PlacedShape a, PlacedShape b) => string.Equals(a.Shape, b.Shape, StringComparison.Ordinal);
 

@@ -1210,6 +1210,24 @@
   },
   "revitVersion": "2025",
   "schemaVersion": 1,
+  "scope": {
+    "allElements": true,
+    "geometry": "full",
+    "selection": {
+      "categories": [
+        "OST_Walls"
+      ],
+      "classes": [
+        "Wall"
+      ],
+      "uniqueIds": [
+        "element-unique-id"
+      ],
+      "views": [
+        "view-unique-id"
+      ]
+    }
+  },
   "scopeManifestHash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
   "source": "C:\\projects\\small.rvt",
   "types": {

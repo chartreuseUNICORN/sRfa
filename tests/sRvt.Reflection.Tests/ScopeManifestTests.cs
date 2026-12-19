@@ -80,8 +80,10 @@ public class ScopeManifestTests
     {
         var areas = ScopeManifest.LoadDefault().NotCaptured;
 
-        areas.Should().HaveCount(4).And.OnlyContain(a => a.Reason!.EndsWith("."));
-        areas.Select(a => a.Area).Should().Equal("family internals", "worksharing state", "linked model contents", "view-specific graphics");
+        areas.Should().HaveCount(6).And.OnlyContain(a => a.Reason!.EndsWith("."));
+        areas.Select(a => a.Area).Should().Equal("family internals", "worksharing state", "linked model contents", "view-specific graphics",
+            "levels and grids in views", "data of add-ins and the project position");
+        areas.SelectMany(a => a.Members ?? []).Should().Contain(["Autodesk.Revit.DB.DatumPlane.GetCurvesInView", "Autodesk.Revit.DB.Element.GetEntity"]);
     }
 
     [Theory]
@@ -102,11 +104,11 @@ public class ScopeManifestTests
     [Fact]
     public void Geometry_is_on_unless_the_manifest_turns_it_off()
     {
-        ScopeManifest.LoadDefault().Geometry.Should().BeTrue();
-        ScopeManifest.Parse("""{ "roots": [] }""").Geometry.Should().BeTrue();
+        ScopeManifest.LoadDefault().Geometry.Should().Be(GeometryLevel.Full);
+        ScopeManifest.Parse("""{ "roots": [] }""").Geometry.Should().Be(GeometryLevel.Full);
 
         var off = ScopeManifest.Parse("""{ "roots": [], "geometry": false }""");
-        off.Geometry.Should().BeFalse();
+        off.Geometry.Should().Be(GeometryLevel.None);
         off.ComputeHash().Should().NotBe(ScopeManifest.Parse("""{ "roots": [] }""").ComputeHash());
     }
 
@@ -131,5 +133,124 @@ public class ScopeManifestTests
         var act = () => ScopeManifest.Parse(json);
 
         act.Should().Throw<FormatException>().WithMessage($"*{expected}*");
+    }
+
+    [Theory]
+    [InlineData("true", GeometryLevel.Full)]
+    [InlineData("\"full\"", GeometryLevel.Full)]
+    [InlineData("\"summary\"", GeometryLevel.Summary)]
+    [InlineData("\"none\"", GeometryLevel.None)]
+    [InlineData("false", GeometryLevel.None)]
+    public void Geometry_has_three_levels_and_still_reads_true_and_false(string json, object level)
+    {
+        var manifest = ScopeManifest.Parse("{ \"geometry\": " + json + " }");
+
+        manifest.Geometry.Should().Be((GeometryLevel)level);
+        ScopeManifest.Parse(sRvt.Serialization.CanonicalJson.Serialize(manifest)).Geometry.Should().Be((GeometryLevel)level);
+    }
+
+    [Theory]
+    [InlineData("\"fine\"")]
+    [InlineData("1")]
+    [InlineData("null")]
+    public void Another_geometry_level_fails_the_load(string json)
+    {
+        var act = () => ScopeManifest.Parse("{ \"geometry\": " + json + " }");
+
+        act.Should().Throw<FormatException>();
+    }
+
+    /// <summary>A file names the manifest it was written under by this hash, so new optional parts must not change it. A change to the manifest itself does.</summary>
+    [Fact]
+    public void The_hash_of_a_manifest_without_the_new_parts_is_what_it_was()
+    {
+        ScopeManifest.LoadDefault().ComputeHash().Should().Be("95bfcddc282128ed3c22ca597298536b578d06ea6a7897ca95f04a8fb3236dc3");
+        ScopeManifest.LoadWide().ComputeHash().Should().Be("b8dd1475957beae497562c432b49fc0853d46f864ff68ea558eb5e6adfa36eec");
+    }
+
+    [Fact]
+    public void Every_narrowing_changes_the_hash()
+    {
+        var hashes = new[]
+        {
+            "{ }", """{ "geometry": "summary" }""", """{ "selection": { "classes": [ "Wall" ] } }""",
+            """{ "selection": { "categories": [ "Wall" ] } }""", """{ "selection": { "views": [ "Wall" ] } }""",
+            """{ "selection": { "uniqueIds": [ "Wall" ] } }"""
+        }.Select(json => ScopeManifest.Parse(json).ComputeHash());
+
+        hashes.Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void The_wide_manifest_is_the_default_one_and_every_other_element()
+    {
+        var normal = ScopeManifest.LoadDefault();
+        var wide = ScopeManifest.LoadWide();
+
+        wide.Roots.Take(normal.Roots.Count).Should().BeEquivalentTo(normal.Roots, o => o.WithStrictOrdering(), "an area keeps its name");
+        wide.Roots.Skip(normal.Roots.Count).Should().ContainSingle().Which.Source.Should().Be(ScopeSources.Elements);
+        wide.DeterminismDenyList.Should().Equal(normal.DeterminismDenyList);
+        wide.KeptMethods!.Select(k => k.Member).Should().Contain(normal.KeptMethods!.Select(k => k.Member)).And.Contain("Group.GetMemberIds");
+        wide.UnorderedMembers.Should().Contain(normal.UnorderedMembers).And.OnlyHaveUniqueItems();
+        wide.UnorderedCollectionTypes.Should().Contain(normal.UnorderedCollectionTypes).And.OnlyHaveUniqueItems();
+        wide.Excluded!.Select(e => e.Reason).Concat(wide.DeniedMembers!.Select(d => d.Reason)).Concat(wide.KeptMethods!.Select(k => k.Reason))
+            .Should().OnlyContain(r => r!.EndsWith("."));
+        wide.DeniedMembers!.SelectMany(d => d.Members!).Should().Contain(["PanelScheduleTemplate.GetTableData", "View.TemporaryViewModes"])
+            .And.NotIntersectWith(wide.KeptMethods!.Select(k => k.Member!));
+
+        wide.NotCaptured.Should().HaveCountGreaterThan(normal.NotCaptured.Count);
+        wide.NotCaptured.SelectMany(a => a.Members ?? []).Should().OnlyHaveUniqueItems().And.Contain([
+            "Autodesk.Revit.DB.View.GetCategoryOverrides", "Autodesk.Revit.DB.View.GetFilterOverrides",
+            "Autodesk.Revit.DB.RoutingPreferenceManager.GetRule", "Autodesk.Revit.DB.ScheduleFilter.GetDoubleValue"]);
+
+        wide.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = true, Geometry = "full" });
+        normal.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = false, Geometry = "full" });
+        wide.ComputeHash().Should().NotBe(normal.ComputeHash());
+    }
+
+    [Fact]
+    public void What_Revit_calculates_is_denied_and_what_it_stores_is_not()
+    {
+        ScopeManifest.LoadWide().DeniedMembers!.SelectMany(d => d.Members!).Should()
+            .Contain([
+                "Connector.Flow", "Connector.Direction", "Connector.DuctSystemType", "Connector.PipeSystemType", "Connector.ElectricalSystemType",
+                "MechanicalSystem.IsWellConnected", "PipingSystem.IsWellConnected", "ElectricalSystem.Length", "ElectricalSystem.VoltageDrop",
+                "ColorFillScheme.GetEntries",
+                "APIObject.IsReadOnly", "AssetProperty.IsReadOnly", "Element.IsModifiable", "Dimension.AreReferencesAvailable"])
+            .And.NotContain([
+                "MEPSystem.IsMultipleNetwork", "EnergyDataSettings.ReportsFolder", "PrintSetting.PrintParameters",
+                "SunAndShadowSettings.ActiveFrame", "SunAndShadowSettings.ActiveFrameTime"]);
+    }
+
+    [Theory]
+    [InlineData("""{ "selection": { } }""", "selection has no list")]
+    [InlineData("""{ "selection": { "classes": [] } }""", "selection.classes is empty")]
+    [InlineData("""{ "selection": { "categories": [ "" ] } }""", "selection.categories has an entry without a name")]
+    [InlineData("""{ "selection": { "class": [ "Wall" ] } }""", "class")]
+    [InlineData("""{ "excluded": [ null ] }""", "excluded?0? is null")]
+    [InlineData("""{ "excluded": [ { "area": "a", "reason": "r" } ] }""", "excluded?0? has no class")]
+    [InlineData("""{ "excluded": [ { "area": "a", "class": "Wall" } ] }""", "excluded?0? has no reason")]
+    [InlineData("""{ "deniedMembers": [ null ] }""", "deniedMembers?0? is null")]
+    [InlineData("""{ "deniedMembers": [ { "area": "a", "members": [ "T.X" ] } ] }""", "deniedMembers?0? has no reason")]
+    [InlineData("""{ "deniedMembers": [ { "area": "a", "reason": "r" } ] }""", "deniedMembers?0? has no members")]
+    [InlineData("""{ "deniedMembers": [ { "area": "a", "reason": "r", "members": [ "T.X", "T.X" ] } ] }""", "deniedMembers?0? repeats member 'T.X'")]
+    [InlineData("""{ "notCaptured": [ { "area": "a", "reason": "r" } ], "deniedMembers": [ { "area": "a", "reason": "r", "members": [ "T.X" ] } ] }""", "deniedMembers?0? repeats area 'a'")]
+    public void What_narrows_a_capture_is_complete_or_fails_the_load(string json, string expected)
+    {
+        var act = () => ScopeManifest.Parse(json);
+
+        act.Should().Throw<FormatException>().WithMessage($"*{expected}*");
+    }
+
+    [Fact]
+    public void An_exclusion_is_for_the_class_itself()
+    {
+        var any = new ExcludedElements { Class = "Wall" };
+        any.Matches("Autodesk.Revit.DB.Wall", () => true).Should().BeTrue();
+        any.Matches("Autodesk.Revit.DB.WallType", () => true).Should().BeFalse();
+
+        var bare = new ExcludedElements { Class = "Autodesk.Revit.DB.Element", WithoutCategory = true };
+        bare.Matches("Autodesk.Revit.DB.Element", () => false).Should().BeTrue();
+        bare.Matches("Autodesk.Revit.DB.Element", () => true).Should().BeFalse();
     }
 }

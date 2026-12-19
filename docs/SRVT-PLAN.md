@@ -18,6 +18,7 @@ stop saying "family". This file plans both and proposes when each lands.
 | Ribbon panel (`sRfaApplication.cs`) | panel "sRfa" with the two buttons | button names say "Family" |
 | `FamilyDocumentReader` (`sRfa.Capture`) | the typed family reader | throws unless `IsFamilyDocument`; correct for what it is, stays family-only |
 | Dev `ProjectCaptureCommand` | double project capture | refuses family documents |
+| Dev `WideCaptureCommand` | the same for every element, see [DEVLOOP.md](DEVLOOP.md) | refuses family documents |
 | CLI `show`, `validate` | detect the file kind by the top-level `kind` key | already agnostic |
 | CLI `diff`, `migrate` | family files only | refuse project captures |
 

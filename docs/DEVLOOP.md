@@ -102,6 +102,44 @@ and the report's most useful section is at the end.
 `serialize-ui` runs the ribbon command instead, dialogs and all. Useful for checking the human path;
 useless for unattended iteration, since it blocks on a save dialog.
 
+### Capturing every element
+
+`sRvt.Addin.Dev.WideCaptureCommand` captures the active project twice with `ScopeManifest.LoadWide()`, then
+200 of the elements once more by a selection, and compares. Add it to `commands` in `hotreload.json` in the
+same shape as `serialize`. It writes to `%LOCALAPPDATA%\sRvt\wide`; read `project-capture.txt` there. Besides
+the verdict it has the time of each area, the slowest classes and members, nodes, shapes, file size and memory. The
+time of a member is that of its own call, without the members then read from its result.
+
+**Close the harness's gate first.** The harness calls `Execute` itself, so `[Transaction(ReadOnly)]` does
+nothing there. This command and `ProjectCaptureCommand` have the harness's `[HarnessQuery]` marker instead,
+which it finds by name:
+
+| Gate | What happens |
+|---|---|
+| closed | the command runs in a transaction that is always rolled back, and cannot start one of its own |
+| open | no protection. `WideCaptureCommand` refuses to run; `ProjectCaptureCommand` runs |
+
+Both refuse a document with unsaved changes, because `IsModified` could not then show that the capture changed
+something. Not yet known: whether `IsModified` shows a change while that transaction is still open.
+
+The two files are compared as they are read, whatever their size, and the first difference is reported with its
+path. The single elements are compared whatever the size too. Two steps need whole files in memory: reading the
+first file back, and, when the files differ, reading both to list the differences by member.
+
+A check that throws, for example because a file is too large or is not valid JSON, is a `check failed : FAIL` line
+with the reason. The report is then `FAIL`, and the results of the other checks stay. If the first file cannot be
+read back, no sRvt tool can read it.
+
+Each capture may take 15 minutes (`WideCaptureCommand.Limit`). One that takes longer is dropped and no other is
+started. The report is then `FAIL`, with the times so far and the number of elements left. The limit is checked
+between members, so one slow call into Revit can pass it.
+
+**The CLI stops waiting before the command ends.** `reload-run` waits 120 seconds by default and never more than
+10 minutes, whatever `--timeout` says. It then reports a timeout and may blame a dialog, while the command goes on
+in Revit. Do not retry: wait until `project-capture.txt` is written, which is the last thing the command does, and
+check that its time is after the start of your run. A report that says `ABORTED` or `timed out` also names the JSON
+files that are left from an earlier run.
+
 ### Checking Compose
 
 `sRvt.Addin.Dev.ComposeCheckCommand` composes the levels of a capture into new documents, which it

@@ -15,6 +15,7 @@ namespace sRvt.Addin.Dev;
 /// <c>%LOCALAPPDATA%\sRvt\project-capture.txt</c>. Development-only; no transaction and no model
 /// change. It overwrites its output.
 /// </summary>
+[RvtDevHarness.HarnessQuery]
 [Transaction(TransactionMode.Manual)]
 public class ProjectCaptureCommand : ExternalCommand
 {
@@ -34,19 +35,21 @@ public class ProjectCaptureCommand : ExternalCommand
         }
 
         string report;
+        DateTime started = DateTime.UtcNow;
         try
         {
+            ProjectCaptureRun.RequireUnmodified(doc);
             ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, DefaultDirectory, ScopeManifest.LoadDefault());
             report = run.ToReport();
             ErrorMessage = $"nodes {run.NodeCount}; byte-identical {(run.Identical ? "yes" : "no")}; " +
-                           $"validator problems {run.Problems.Count}; root failures {run.RootFailures.Count}; " +
+                           $"validator problems {run.Problems.Count}; failed checks {run.FailedChecks.Count}; root failures {run.RootFailures.Count}; " +
                            $"warnings {run.WarningCount}; {run.TotalMs} ms";
             if (!run.Passed)
                 Result = Autodesk.Revit.UI.Result.Failed;
         }
         catch (Exception ex)
         {
-            report = "PROJECT CAPTURE ABORTED: " + ex.GetType().FullName + ": " + ex.Message + Environment.NewLine + ex.StackTrace;
+            report = ProjectCaptureRun.AbortedReport("PROJECT CAPTURE", ex, DefaultDirectory, started);
             ErrorMessage = report.Length > 1000 ? report.Substring(0, 1000) : report;
             Result = Autodesk.Revit.UI.Result.Failed;
         }

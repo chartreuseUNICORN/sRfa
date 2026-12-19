@@ -220,4 +220,30 @@ public class GeometryNodesTests
 
         new[] { Key(null), Key(1), Key(2) }.Should().OnlyHaveUniqueItems();
     }
+
+    [Fact]
+    public void A_summary_keeps_the_key_and_the_numbers_and_drops_the_shape()
+    {
+        var blob = new GeometryBlob { Summary = new GeometrySummary { Volume = 2 }, Solids = { GeometrySamples.EveryKind() } };
+
+        var summary = GeometryNodes.Summaries(new Dictionary<string, GeometryBlob> { ["k"] = blob }).Should().ContainSingle().Which;
+
+        summary.Key.Should().Be("k");
+        summary.Value.IsSummaryOnly().Should().BeTrue();
+        summary.Value.Summary!.Volume.Should().Be(2);
+    }
+
+    [Fact]
+    public void The_placements_of_a_summary_list_no_material_for_each_face()
+    {
+        static PlacedShape Placed(string shape, params string?[]? materials) =>
+            new() { Shape = shape, Placement = new TransformDef(), PlacementHash = "p", FaceMaterials = materials?.ToList() };
+        var full = new NodeGeometry { Box = new BoxDef(), Shapes = { Placed("a", "m", null), Placed("b", "m"), Placed("c", null) } };
+
+        var summary = GeometryNodes.Summarized(full)!;
+
+        summary.Should().BeEquivalentTo(new NodeGeometry { Box = new BoxDef(), Shapes = { Placed("a"), Placed("b", "m"), Placed("c", null) } });
+        full.Shapes[0].FaceMaterials.Should().HaveCount(2, "the reader's own list is not changed");
+        GeometryNodes.Summarized(null).Should().BeNull();
+    }
 }

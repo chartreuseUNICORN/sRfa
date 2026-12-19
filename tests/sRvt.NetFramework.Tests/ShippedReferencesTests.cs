@@ -19,20 +19,13 @@ namespace sRvt.NetFramework.Tests;
 /// </summary>
 public sealed class ShippedReferencesTests(ShippedReferencesTests.Addin addin) : IClassFixture<ShippedReferencesTests.Addin>
 {
-    /// <summary>Still to be moved into sRvt.Model. Remove an entry when that is done, and add none.</summary>
-    private static readonly string[] Known =
-    [
-        "sRvt.Capture.Project: ProjectCaptureRun",
-        "sRvt.Capture.Project: ScopeManifest",
-    ];
-
     [Fact]
     public void Only_sRvt_Model_uses_the_json_set_in_the_add_in_for_NET_Framework()
     {
         var shipped = Directory.GetFiles(addin.Folder, "sRvt*.dll").Where(f => Path.GetFileName(f) != "sRvt.Model.dll").ToList();
 
         shipped.Select(Path.GetFileName).Should().Contain(["sRvt.Addin.dll", "sRvt.Capture.Project.dll"]);
-        shipped.SelectMany(f => Uses(f, IsInSet)).Should().BeEquivalentTo(Known);
+        shipped.SelectMany(f => Uses(f, IsInSet)).Should().BeEmpty();
     }
 
     /// <summary>

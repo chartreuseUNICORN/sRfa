@@ -402,6 +402,65 @@ public class KeyResolverTests
         MatchPolicies.FreeName("N1", new HashSet<string>(names, StringComparer.Ordinal)).Should().Be("N1 (2)", "another comparison must not be trusted");
     }
 
+    /// <summary>
+    /// Counts bytes, not time: a list for each of n nodes that share a key takes four times as many for 2n.
+    /// The nodes are identified by a key, by nothing but class and name, and by neither in a class with a rule.
+    /// </summary>
+    [Theory]
+    [InlineData("Material")]
+    [InlineData("Wall")]
+    [InlineData("PropertySetElement")]
+    public void The_work_grows_with_the_number_of_nodes_that_share_a_key_and_not_with_its_square(string className)
+    {
+        Allocated(100);
+
+        Allocated(8000).Should().BeLessThan(3 * Allocated(4000));
+
+        long Allocated(int count)
+        {
+            var source = StyleCapture.With(Enumerable.Range(0, count)
+                .Select(i => ($"s{i:d5}", StyleCapture.Named(className, null, "Same"))).ToArray());
+            var target = new AnsweringIndex(Enumerable.Range(0, count).Select(i => $"t{i:d5}").ToArray());
+            var resolver = new KeyResolver(new CaptureKeyIndex(source), target);
+
+            var candidates = 0L;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < count; i++)
+                candidates += resolver.Resolve($"s{i:d5}").Candidates.Count;
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            candidates.Should().Be((long)count * count);
+            return allocated;
+        }
+    }
+
+    [Fact]
+    public void Each_of_several_objects_with_one_key_names_the_others()
+    {
+        var source = Patterns(("a", "Dash"), ("b", "Dash"), ("c", "Dash"), ("d", "Dot"));
+        var resolver = new KeyResolver(source, Patterns());
+
+        resolver.Resolve("a").SourceDuplicates.Should().Equal("b", "c");
+        resolver.Resolve("b").SourceDuplicates.Should().Equal("a", "c");
+        resolver.Resolve("c").SourceDuplicates.Should().Equal("a", "b");
+        resolver.Resolve("d").SourceDuplicates.Should().BeEmpty();
+
+        var others = resolver.Resolve("b").SourceDuplicates;
+        (others.Count, others[0], others[1]).Should().Be((2, "a", "c"));
+        FluentActions.Invoking(() => others[2]).Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    /// <summary>Every search by name finds all of <paramref name="ids"/>, and so does every key but an instance's.</summary>
+    private sealed class AnsweringIndex(string[] ids) : ITargetIndex
+    {
+        public IReadOnlyList<string> Find(LogicalKey key) => key.Kind == LogicalKeyKind.Instance ? [] : ids;
+
+        public IReadOnlyList<string> FindUnidentified(string className, string name) => ids;
+
+        public IReadOnlyList<string> FindIdentified(string className, string name) => ids;
+
+        public bool Contains(string targetId) => ids.Contains(targetId);
+    }
+
     private sealed class UnsortedIndex(params string[] ids) : ITargetIndex
     {
         public IReadOnlyList<string> Find(LogicalKey key) => ids;

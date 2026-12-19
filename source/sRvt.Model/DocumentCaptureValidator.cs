@@ -19,7 +19,7 @@ namespace sRvt;
 /// built-in (<see cref="BuiltInRefs"/>), every <c>geometry</c> value's hash resolves to a
 /// <see cref="DocumentCapture.Geometry"/> entry, and no key is duplicated. Recorded geometry must
 /// be well formed, and every stored hash must equal the one recomputed from what it names. The type
-/// table and the coverage are optional; see <see cref="TypesAndCoverageCheck"/>.
+/// table, the coverage and the scope are optional; see <see cref="TypesAndCoverageCheck"/>.
 /// </para>
 /// <para>
 /// <b>Duplicate keys need the source text.</b> Once deserialized into a dictionary a repeated

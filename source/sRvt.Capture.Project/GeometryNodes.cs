@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using sRvt.Geometry;
 
 namespace sRvt.Capture.Project;
@@ -47,6 +48,37 @@ internal sealed class GeometryNodes
             };
         });
         return _added != before;
+    }
+
+    /// <summary>The shapes without what they are made of (<see cref="GeometryLevels.Summary"/>), under the same keys.</summary>
+    public static Dictionary<string, GeometryBlob> Summaries(IReadOnlyDictionary<string, GeometryBlob> blobs)
+    {
+        var summaries = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
+        foreach (var pair in blobs)
+            summaries.Add(pair.Key, new GeometryBlob { Summary = pair.Value.Summary });
+        return summaries;
+    }
+
+    /// <summary>
+    /// The placements for <see cref="Summaries"/>. A list with a material for each face is left empty, because
+    /// the faces are not there. One entry, for every face, stays.
+    /// </summary>
+    public static NodeGeometry? Summarized(NodeGeometry? geometry)
+    {
+        if (geometry is null)
+            return null;
+
+        return new NodeGeometry
+        {
+            Box = geometry.Box,
+            Shapes = GeometryHasher.Order(geometry.Shapes.Select(s => new PlacedShape
+            {
+                Shape = s.Shape,
+                Placement = s.Placement,
+                PlacementHash = s.PlacementHash,
+                FaceMaterials = s.FaceMaterials is { Count: > 1 } ? new List<string?>() : s.FaceMaterials
+            }))
+        };
     }
 
     /// <summary>One line of counts for the warnings.</summary>

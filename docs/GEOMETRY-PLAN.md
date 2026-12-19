@@ -111,8 +111,9 @@ It is not hashed, so two captures of one shape can store different build orders.
 - A type or face material that no root yields gets a stub, so every `ref` resolves.
 - What the reader reports becomes the warning `node <UniqueId>: geometry: <problem>`. An element that
   throws is named the same way and the next one is read.
-- `"geometry": false` in the scope manifest turns all of it off. The default is on, also for a
-  manifest that does not mention it.
+- `"geometry"` in the scope manifest is `"none"`, `"summary"` or `"full"`; `false` and `true` still mean
+  the first and the last. The default is full, also for a manifest that does not mention it. A summary
+  keeps boxes, placements, sizes and hashes and leaves out the shapes and the materials of single faces. Revit still has to compute them.
 - **Size.** Measured on a synthetic capture: the earlier Snowdon Towers capture (11.7 MB), 2737
   added nodes (4.9 MB) and 97.9 MB of recorded shapes, repeated from 16 real ones. Not yet measured on a real capture;
   the live check reports it.
@@ -142,7 +143,8 @@ It is not hashed, so two captures of one shape can store different build orders.
   has no geometry itself.
 - Face materials are UniqueIds that nothing in the file resolves, as materials are not captured.
 - The comparer adds the rows `Geometry Shape` and `Geometry Placement` to a matched element, by the same
-  rules as for a project. They do not cover a change of face material only.
+  rules as for a project. They do not cover a change of face material only. Where a summary left the materials
+  out, the row `Geometry Materials` says `NotCompared`, and the result counts as different.
 
 ## Rebuilding (`sRvt.Geometry`)
 

@@ -23,8 +23,11 @@ internal sealed class CaptureContext
 
     public Document Document { get; }
 
-    /// <summary>Elements reached as values, by UniqueId.</summary>
-    public Dictionary<string, Element> ReachedElements { get; } = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The stub of each element reached as a value, by UniqueId. The stub and not the element: a capture
+    /// of everything reaches most of the document.
+    /// </summary>
+    public Dictionary<string, Node> ReachedElements { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Categories reached as values, by key.</summary>
     public Dictionary<string, Category> ReachedCategories { get; } = new(StringComparer.Ordinal);
@@ -40,6 +43,26 @@ internal sealed class CaptureContext
 
     /// <summary>What <see cref="sRvt.Reflection.Walker.WalkerOptions.MethodLeftOut"/> reported.</summary>
     public SortedSet<string> MethodsLeftOut { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>What <see cref="sRvt.Reflection.Walker.WalkerOptions.MemberDenied"/> reported: the members by the entry that denies them.</summary>
+    public Dictionary<string, SortedSet<string>> MembersDenied { get; } = new(StringComparer.Ordinal);
+
+    public void Denied(string entry, string member)
+    {
+        if (!MembersDenied.TryGetValue(entry, out var members))
+            MembersDenied[entry] = members = new SortedSet<string>(StringComparer.Ordinal);
+        members.Add(member);
+    }
+
+    /// <summary>What <see cref="sRvt.Reflection.Walker.WalkerOptions.NotOpened"/> reported: the types by the member that gave them.</summary>
+    public SortedDictionary<string, SortedSet<string>> NotOpened { get; } = new(StringComparer.Ordinal);
+
+    public void Closed(string member, string type)
+    {
+        if (!NotOpened.TryGetValue(member, out var types))
+            NotOpened[member] = types = new SortedSet<string>(StringComparer.Ordinal);
+        types.Add(type);
+    }
 
     public static long IdValue(ElementId id)
     {
@@ -104,7 +127,18 @@ internal sealed class CaptureContext
         {
             case Element element:
                 var uniqueId = element.UniqueId;
-                ReachedElements[uniqueId] = element;
+                if (!ReachedElements.ContainsKey(uniqueId))
+                {
+                    ReachedElements.Add(uniqueId, new Node
+                    {
+                        Class = element.GetType().FullName,
+                        Category = ProjectCapture.ElementCategory(element),
+                        Name = ProjectCapture.SafeName(() => element.Name),
+                        Stub = true
+                    });
+                }
+
+                GC.KeepAlive(element);
                 return uniqueId;
 
             case Category category:

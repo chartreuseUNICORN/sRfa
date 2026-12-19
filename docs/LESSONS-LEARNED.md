@@ -51,7 +51,8 @@ being true. Leave out anything private.
 - **Do:** let `sRvt.Model` reference only `System.Text.Json` of the pinned set. `RelaxedEscaping` sets the
   encoder without naming its type, and a test checks the references. The other
   shipped assemblies reference none of the set, because another add-in with the same `System.Text.Json`
-  version can then get our copy and fail. `ShippedReferencesTests` lists the two types still to move.
+  version can then get our copy and fail. They use `CanonicalJson` and `JsonText` of `sRvt.Model`, and
+  `ShippedReferencesTests` fails on any other use, an attribute such as `[JsonIgnore]` included.
 
 ### An assembly handler disappears after `OnStartup`
 
@@ -134,6 +135,33 @@ being true. Leave out anything private.
   that may see those internals sees them beside the real ones in .NET 8 (seen December 2026, when
   `sRvt.Compose` was opened to `sRvt.Compose.Revit`).
 - **Do:** make the one member public, and build R25 or R26 as well as R24.
+
+### A method with parameters is missing without a trace
+
+- **Why:** the walker cannot choose arguments, so it leaves such a method out, and `coverage` does not say
+  so. `ScheduleDefinition.GetField` is one: without a descriptor a schedule has no columns.
+- **Do:** when you add a class, search its API for getters with parameters. Read them, or name them in
+  `notCaptured` of `ScopeManifest.json`, or of `ScopeManifest.Wide.json` if only that one reads the class.
+
+### An API object can lead into .NET itself
+
+- **You see:** a capture that is many times too large, with `typeName`s such as
+  `System.Reflection.RuntimeAssembly`.
+- **Why:** `StructuralSection` can be enumerated, and its items are the `PropertyInfo` of its own properties.
+  From there the walk reached methods, modules and assemblies: 1.56 of 1.86 GB, from 6 sections
+  (first capture of every element, December 2026).
+- **Do:** set `WalkerOptions.ModelNamespace`. Do not extend a list of classes.
+
+### `IsReadOnly` tells about the object in memory
+
+- **Why:** `APIObject.IsReadOnly` of the curves in `Zone.Boundary` was false in the first capture and true in
+  the second, with no edit between (December 2026).
+- **Do:** put such members under "state of the API object" in `ScopeManifest.Wide.json`.
+
+### The harness ignores Revit's transaction attribute
+
+- **Why:** it calls the command's `Execute` directly, so `[Transaction(ReadOnly)]` protects nothing there.
+- **Do:** mark a command that only reads with `[RvtDevHarness.HarnessQuery]`, and run it with the gate closed.
 
 ### Every type-specific branch is a gap
 

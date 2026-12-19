@@ -175,7 +175,7 @@ public class PlacedShape
     /// An entry is null for a face with none. One entry stands for every face when they all agree;
     /// otherwise there is one per face of <see cref="GeometryBlob.Solids"/>, solid by solid in the
     /// blob's order, then one per mesh of <see cref="GeometryBlob.Meshes"/>. Null when no face has a
-    /// material.
+    /// material. Empty when the faces differ and the blob is only a summary, so that they cannot be listed.
     /// </summary>
     /// <remarks>
     /// Here and not on the face, because the blob table is keyed by the shape's hash: elements with

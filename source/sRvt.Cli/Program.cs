@@ -11,7 +11,7 @@ using sRvt.Serialization;
 //
 // EXIT CODES (chosen so `diff` composes in a shell):
 //   0  success; for diff, no differences
-//   1  differences found (diff), or validation problems found (validate)
+//   1  differences, or data that could not be compared (diff), or validation problems (validate)
 //   2  usage error
 //   3  input error - file missing, unreadable, or not a supported format
 
@@ -126,7 +126,7 @@ static void PrintUsage()
 
         EXIT CODES (identical in both diff modes)
           0  success; for diff, no differences were found
-          1  diff found differences, or validate found problems
+          1  diff found differences or data it could not compare, or validate found problems
           2  usage error
           3  input error - missing file, or not a supported format
 
@@ -257,6 +257,12 @@ static int ShowCapture(DocumentCapture capture)
     Console.WriteLine($"  revit version   {capture.RevitVersion ?? "<not recorded>"}");
     Console.WriteLine($"  captured        {(capture.CapturedUtc.HasValue ? capture.CapturedUtc.Value.ToString("O", CultureInfo.InvariantCulture) : "<not recorded>")}");
     Console.WriteLine($"  scope manifest  {capture.ScopeManifestHash ?? "<not recorded>"}");
+    if (capture.Scope is { } scope)
+    {
+        var selected = scope.Selection?.Given().Select(l => $"{l.Value.Count} {l.Key}").ToList();
+        Console.WriteLine($"  scope           {(scope.AllElements ? "all elements" : "the areas of the manifest")}, "
+                          + $"geometry {scope.Geometry}{(selected is null ? "" : ", selected by " + string.Join(", ", selected))}");
+    }
     Console.WriteLine();
     Console.WriteLine($"  nodes           {capture.Nodes.Count}{ByClass(capture)}");
     Console.WriteLine($"  parameters      {capture.Nodes.Values.Sum(n => n?.Parameters?.Count ?? 0)}");
