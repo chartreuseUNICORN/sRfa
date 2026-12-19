@@ -77,6 +77,24 @@
     { "area": "family internals", "reason": "A family is a document of its own; capture it as a family file." },
     { "area": "worksharing state", "reason": "Who owns or edits an element changes without the design changing." },
     { "area": "linked model contents", "reason": "A linked model is another document; capture it by itself." },
-    { "area": "view-specific graphics", "reason": "Some of it has no member in the Revit API that can be read." }
+    { "area": "view-specific graphics", "reason": "Some of it has no member in the Revit API that can be read." },
+    {
+      "area": "levels and grids in views",
+      "reason": "The API gives it only for one view at a time, and the capture does not ask for each yet.",
+      "members": [
+        "Autodesk.Revit.DB.DatumPlane.GetCurvesInView",
+        "Autodesk.Revit.DB.DatumPlane.GetDatumExtentTypeInView",
+        "Autodesk.Revit.DB.DatumPlane.GetLeader",
+        "Autodesk.Revit.DB.DatumPlane.IsBubbleVisibleInView"
+      ]
+    },
+    {
+      "area": "data of add-ins and the project position",
+      "reason": "The API gives it only for one schema or one point, and the capture does not read it yet.",
+      "members": [
+        "Autodesk.Revit.DB.Element.GetEntity",
+        "Autodesk.Revit.DB.ProjectLocation.GetProjectPosition"
+      ]
+    }
   ]
 }

@@ -2,6 +2,7 @@
 // step 1.
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -59,6 +60,8 @@ namespace sRvt.Reflection.Walker;
 /// methods that would be read by default, one without a setter that is not listed is left out. One
 /// without a setter that layer 2 denies is left out too, instead of leaving a marker on every
 /// object. Each is reported to <see cref="WalkerOptions.MethodLeftOut"/>.</item>
+/// <item><b>Denied by the caller</b> (<see cref="WalkerOptions.DeniedMembers"/>) — checked right after
+/// layer 1: never invoked, no marker, reported to <see cref="WalkerOptions.MemberDenied"/>.</item>
 /// <item><b>Budget</b> — depth and collection size, always recorded as <c>truncated</c>.</item>
 /// </list>
 /// <para>
@@ -171,7 +174,7 @@ public sealed class ObjectWalker
                         return converted;
                 }
             }
-            catch (Exception exception)
+            catch (Exception exception) when (!IsStop(exception))
             {
                 return Error(exception);
             }
@@ -208,7 +211,7 @@ public sealed class ObjectWalker
                         return EncodeObject(value, type, depth);
                 }
             }
-            catch (Exception exception)
+            catch (Exception exception) when (!IsStop(exception))
             {
                 // A policy callback, a type resolver or a descriptor's Configure threw: the value
                 // it was deciding about becomes the error, not the walk.
@@ -220,6 +223,10 @@ public sealed class ObjectWalker
                     _path.Remove(value);
             }
         }
+
+        /// <summary>An exception that stops the walk, where any other becomes a value.</summary>
+        private bool IsStop(Exception exception) =>
+            exception is OperationCanceledException && options.Cancellation.IsCancellationRequested;
 
         private bool IsUnorderedType(Type type)
         {
@@ -286,7 +293,7 @@ public sealed class ObjectWalker
                     (enumerator as IDisposable)?.Dispose();
                 }
             }
-            catch (Exception exception)
+            catch (Exception exception) when (!IsStop(exception))
             {
                 return Error(exception);
             }
@@ -328,7 +335,7 @@ public sealed class ObjectWalker
                     (enumerator as IDisposable)?.Dispose();
                 }
             }
-            catch (Exception exception)
+            catch (Exception exception) when (!IsStop(exception))
             {
                 return Error(exception);
             }
@@ -387,7 +394,7 @@ public sealed class ObjectWalker
 
                 foreach (var property in level.Shape.Properties)
                 {
-                    if (members.ContainsKey(property.Name))
+                    if (members.ContainsKey(property.Name) || leftOut.Contains(property.Name))
                         continue;
 
                     ReadMember(levels, i, property.Name, property.Parameters, property.Type, isMethod: false,
@@ -430,6 +437,7 @@ public sealed class ObjectWalker
         private void ReadMember(List<Level> levels, int index, string name, ParameterInfo[] parameters, Type returnType,
             bool isMethod, Func<object?> reflect, Dictionary<string, ValueNode> members, ISet<string> leftOut, int depth)
         {
+            options.Cancellation.ThrowIfCancellationRequested();
             var levelType = levels[index].Type;
             var isDerived = isMethod && options.KeptMethods is not null && !HasSetter(levels, name);
 
@@ -449,6 +457,20 @@ public sealed class ObjectWalker
                 {
                     if (i == index || levels[i].Shape.QualifiedNames.ContainsKey(name))
                         chain.Add(levels[i]);
+                }
+
+                // Before layer 2: never invoked, and no marker.
+                if (options.DeniedMembers is { Count: > 0 } denied)
+                {
+                    foreach (var level in chain)
+                    {
+                        if (ListedAs(denied, level.Shape, name) is not { } entry)
+                            continue;
+
+                        leftOut.Add(name);
+                        options.MemberDenied?.Invoke(entry, TypeNames.Format(level.Type) + "." + name);
+                        return;
+                    }
                 }
 
                 // Layer 2: a deny anywhere in the chain wins.
@@ -496,7 +518,7 @@ public sealed class ObjectWalker
                     return;
                 }
             }
-            catch (Exception exception)
+            catch (Exception exception) when (!IsStop(exception))
             {
                 // A registration predicate threw.
                 members[name] = Error(exception);
@@ -540,7 +562,23 @@ public sealed class ObjectWalker
         {
             try
             {
-                var result = evaluate();
+                object? result;
+                if (options.MemberRead is { } read)
+                {
+                    var start = Stopwatch.GetTimestamp();
+                    try
+                    {
+                        result = evaluate();
+                    }
+                    finally
+                    {
+                        read(level, memberName, Stopwatch.GetTimestamp() - start);
+                    }
+                }
+                else
+                {
+                    result = evaluate();
+                }
 
                 if (result is IVariantsCollection and IEnumerable variants)
                     return EncodeVariants(variants, depth + 1);
@@ -551,7 +589,7 @@ public sealed class ObjectWalker
                 var unordered = options.IsUnorderedMember?.Invoke(level, memberName) == true;
                 return Encode(result, depth + 1, isRoot: false, unordered);
             }
-            catch (Exception exception)
+            catch (Exception exception) when (!IsStop(exception))
             {
                 return Error(exception);
             }
@@ -574,15 +612,20 @@ public sealed class ObjectWalker
 
         private bool IsDeterminismDenied(TypeShape level, string name) => IsListed(options.DeterminismDenyList, level, name);
 
-        private static bool IsListed(ISet<string> list, TypeShape level, string name)
+        private static bool IsListed(ISet<string> list, TypeShape level, string name) => ListedAs(list, level, name) is not null;
+
+        /// <summary>The entry of the list that names the member, or null.</summary>
+        private static string? ListedAs(ISet<string> list, TypeShape level, string name)
         {
             if (list.Contains(name))
-                return true;
+                return name;
 
             // An extension's name is not among the type's own.
             if (!level.QualifiedNames.TryGetValue(name, out var qualified))
                 qualified = TypeShape.Qualify(level.Type, name);
-            return list.Contains(qualified.Short) || (qualified.Full is not null && list.Contains(qualified.Full));
+            if (list.Contains(qualified.Short))
+                return qualified.Short;
+            return qualified.Full is not null && list.Contains(qualified.Full) ? qualified.Full : null;
         }
     }
 

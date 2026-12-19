@@ -5,13 +5,32 @@ using System.Linq;
 
 namespace sRvt;
 
-/// <summary>The part of <see cref="DocumentCaptureValidator"/> for the two optional sections.</summary>
+/// <summary>The part of <see cref="DocumentCaptureValidator"/> for the three optional sections.</summary>
 internal static class TypesAndCoverageCheck
 {
     public static void Run(DocumentCapture capture, List<string> problems)
     {
         if (capture.Types is not null) CheckTypes(capture, capture.Types, problems);
         if (capture.Coverage is not null) CheckCoverage(capture.Coverage, problems);
+        if (capture.Scope is not null) CheckScope(capture, capture.Scope, problems);
+    }
+
+    /// <summary>What the scope says of the geometry must be so.</summary>
+    private static void CheckScope(DocumentCapture capture, CaptureScope scope, List<string> problems)
+    {
+        var shapes = (capture.Geometry ?? new Dictionary<string, GeometryBlob>()).Values.Where(b => b is not null).ToList();
+        var summaries = shapes.Count(b => b.IsSummaryOnly());
+        if (!GeometryLevels.IsKnown(scope.Geometry))
+            problems.Add($"scope.geometry is '{scope.Geometry}'; it is '{GeometryLevels.None}', '{GeometryLevels.Summary}' or '{GeometryLevels.Full}'.");
+        else if (scope.Geometry == GeometryLevels.None && shapes.Count > 0)
+            problems.Add($"scope.geometry is 'none', but there are {shapes.Count} geometry entries.");
+        else if (scope.Geometry == GeometryLevels.Summary && summaries < shapes.Count)
+            problems.Add($"scope.geometry is 'summary', but {shapes.Count - summaries} geometry entries hold a shape.");
+        else if (scope.Geometry == GeometryLevels.Full && summaries > 0)
+            problems.Add($"scope.geometry is 'full', but {summaries} geometry entries are only a summary.");
+
+        foreach (var problem in scope.Selection?.Problems() ?? Enumerable.Empty<string>())
+            problems.Add("scope." + problem);
     }
 
     /// <summary>

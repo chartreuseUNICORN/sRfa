@@ -1,0 +1,255 @@
+{
+  "roots": [
+    { "area": "elements", "source": "elements" }
+  ],
+  "excluded": [
+    {
+      "area": "elements without a class or a category",
+      "class": "Element",
+      "withoutCategory": true,
+      "reason": "The API has neither a class nor a category for them, so nothing says what they are."
+    }
+  ],
+  "notCaptured": [
+    {
+      "area": "overrides in views",
+      "reason": "The API gives it only for one category, filter, element, link or workset at a time, and the capture does not ask for each yet.",
+      "members": [
+        "Autodesk.Revit.DB.Element.IsHidden",
+        "Autodesk.Revit.DB.View.GetCategoryHidden",
+        "Autodesk.Revit.DB.View.GetCategoryOverrides",
+        "Autodesk.Revit.DB.View.GetColorFillSchemeId",
+        "Autodesk.Revit.DB.View.GetElementOverrides",
+        "Autodesk.Revit.DB.View.GetFilterOverrides",
+        "Autodesk.Revit.DB.View.GetFilterVisibility",
+        "Autodesk.Revit.DB.View.GetIsFilterEnabled",
+        "Autodesk.Revit.DB.View.GetLinkOverrides",
+        "Autodesk.Revit.DB.View.GetWorksetVisibility"
+      ]
+    },
+    {
+      "area": "values that need an argument or a check first",
+      "reason": "The API gives it only for an argument, such as an index, or for one type of value, and the capture does not read it yet. The list has the known ones and is not complete.",
+      "members": [
+        "Autodesk.Revit.DB.PhaseFilter.GetPhaseStatusPresentation",
+        "Autodesk.Revit.DB.PlanViewRange.GetLevelId",
+        "Autodesk.Revit.DB.PlanViewRange.GetOffset",
+        "Autodesk.Revit.DB.RoutingPreferenceManager.GetRule",
+        "Autodesk.Revit.DB.ScheduleFilter.GetDoubleValue",
+        "Autodesk.Revit.DB.ScheduleFilter.GetElementIdValue",
+        "Autodesk.Revit.DB.ScheduleFilter.GetIntegerValue",
+        "Autodesk.Revit.DB.ScheduleFilter.GetStringValue",
+        "Autodesk.Revit.DB.TableSectionData.GetCellText"
+      ]
+    }
+  ],
+  "deniedMembers": [
+    {
+      "area": "members that need a transaction or recalculate",
+      "reason": "Reading one opens a transaction or recalculates what it returns, and a capture changes nothing.",
+      "members": [
+        "PanelScheduleTemplate.GetTableData",
+        "ColorFillScheme.GetEntries"
+      ]
+    },
+    {
+      "area": "session state",
+      "reason": "It is what one user sees or has loaded at the moment, and is not design data.",
+      "members": [
+        "View.TemporaryViewModes",
+        "View.RevealConstraintsMode",
+        "View.GetWorksharingDisplayMode",
+        "View3D.GetOrientation",
+        "SpatialFieldManager.CurrentMeasurement",
+        "Form.IsInXRayMode",
+        "RevitLinkType.LocallyUnloaded",
+        "ImageType.Status",
+        "PointCloudType.FoundStatus"
+      ]
+    },
+    {
+      "area": "settings of the machine",
+      "reason": "It is a folder of the machine on which the analysis runs.",
+      "members": [
+        "ViewSystemsAnalysisReport.SystemsAnalysisOutputFolder"
+      ]
+    },
+    {
+      "area": "network calculations",
+      "reason": "Revit calculates it from the system or the circuit, and it is not stored with the element.",
+      "members": [
+        "Connector.Flow",
+        "Connector.Demand",
+        "Connector.PressureDrop",
+        "Connector.Coefficient",
+        "Connector.VelocityPressure",
+        "Connector.Direction",
+        "Connector.DuctSystemType",
+        "Connector.PipeSystemType",
+        "Connector.ElectricalSystemType",
+        "MEPSystem.PressureLossOfCriticalPath",
+        "MEPSystem.SectionsCount",
+        "MechanicalSystem.IsWellConnected",
+        "PipingSystem.IsWellConnected",
+        "ElectricalSystem.Length",
+        "ElectricalSystem.VoltageDrop"
+      ]
+    },
+    {
+      "area": "ways back to the owner",
+      "reason": "It leads back to what was just read, so the same data would be written again at every step.",
+      "members": [
+        "Connector.ConnectorManager",
+        "ConnectorManager.Owner",
+        "ConnectorManager.UnusedConnectors",
+        "ScheduleField.Definition"
+      ]
+    },
+    {
+      "area": "shells and helper objects",
+      "reason": "It is geometry that the capture records in its own way, or an object of the API without stored state.",
+      "members": [
+        "Room.ClosedShell",
+        "Space.ClosedShell",
+        "FamilyInstance.ExtensionUtility",
+        "PointCloudInstance.GetSelectionFilter"
+      ]
+    },
+    {
+      "area": "state of the API object",
+      "reason": "It says what a program may do with the object, not what the object is.",
+      "members": [
+        "IsValidObject",
+        "Element.IsTransient",
+        "ElementType.CanBeCopied",
+        "ElementType.CanBeDeleted",
+        "ElementType.CanBeRenamed"
+      ]
+    }
+  ],
+  "keptMethods": [
+    { "member": "Group.GetMemberIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "LinearArray.GetOriginalMemberIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "LinearArray.GetCopiedMemberIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "RadialArray.GetOriginalMemberIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "RadialArray.GetCopiedMemberIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "BeamSystem.GetBeamIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "Family.GetFamilySymbolIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "FamilyInstance.GetSubComponentIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "Wall.GetStackedWallMemberIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "Sketch.GetAllElements", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "Stairs.GetStairsRuns", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "Stairs.GetStairsLandings", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "Stairs.GetStairsSupports", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "Stairs.GetAssociatedRailings", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "MultistoryStairs.GetAllStairsIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "Railing.GetHandRails", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "Toposolid.GetSubDivisionIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "AnalyticalPanel.GetAnalyticalOpeningsIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "CurtainGrid.GetPanelIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "CurtainGrid.GetMullionIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "CurtainGrid.GetUGridLineIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "CurtainGrid.GetVGridLineIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "AreaReinforcement.GetBoundaryCurveIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "PathReinforcement.GetCurveElementIds", "reason": "It says which elements belong to it; no setter of that name exists." },
+    { "member": "IndependentTag.GetTaggedElementIds", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "IndependentTag.GetTaggedReferences", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "Part.GetSourceElementIds", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "WallSweep.GetHostIds", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "Rebar.GetShapeId", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "Rebar.GetAllRebarShapeIds", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "AreaReinforcement.GetHostId", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "PathReinforcement.GetHostId", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "StructuralConnectionHandler.GetConnectedElementIds", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "Wire.GetMEPSystems", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "PanelScheduleView.GetPanel", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "PanelScheduleView.GetTemplate", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "PanelScheduleSheetInstance.GetSchedule", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "RevisionCloud.GetSheetIds", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "ViewSheet.GetAllPlacedViews", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "ViewSheet.GetAllViewports", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "ViewSheet.GetAllRevisionIds", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "View.GetPrimaryViewId", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "View.GetDependentViewIds", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "View.GetCalloutParentId", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "View.GetOrderedFilters", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "View.GetTemplateParameterIds", "reason": "It names what the element is made from, placed on or shows, and nothing else does." },
+    { "member": "FilledRegion.GetBoundaries", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "FaceSplitter.GetBoundaries", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "SketchPlane.GetPlane", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "ReferencePlane.GetPlane", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "StairsRun.GetStairsPath", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "StairsRun.GetFootprintBoundary", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "StairsLanding.GetStairsPath", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "StairsLanding.GetFootprintBoundary", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "WallSweep.GetWallSweepInfo", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "TopographySurface.GetPoints", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "AnalyticalElement.GetCurve", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "AnalyticalElement.GetTransform", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "BoundaryConditions.GetBoundaryConditionsType", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "BoundaryConditions.GetCurve", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "BoundaryConditions.GetLoops", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "StructuralConnectionHandler.GetOrigin", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "Viewport.GetBoxOutline", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "TextNote.GetLeaders", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "AnnotationSymbol.GetLeaders", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "RevisionCloud.GetSketchCurves", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "View3D.GetSavedOrientation", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "Segment.GetSizes", "reason": "It is the table of sizes that the segment offers." }
+  ],
+  "unorderedMembers": [
+    "AssemblyInstance.GetMemberIds",
+    "BeamSystem.GetBeamIds",
+    "Connector.AllRefs",
+    "CurtainGrid.GetMullionIds",
+    "CurtainGrid.GetPanelIds",
+    "CurtainGrid.GetUGridLineIds",
+    "CurtainGrid.GetVGridLineIds",
+    "DisplacementElement.GetDisplacedElementIds",
+    "DividedPath.GetIntersectingElements",
+    "ElectricalDemandFactorDefinition.GetValues",
+    "FamilyInstance.GetCopingIds",
+    "FamilyInstance.GetSubComponentIds",
+    "IndependentTag.GetTaggedElementIds",
+    "LinearArray.GetCopiedMemberIds",
+    "LinearArray.GetOriginalMemberIds",
+    "Part.GetSourceElementIds",
+    "PartMaker.GetSourceElementIds",
+    "RadialArray.GetCopiedMemberIds",
+    "RadialArray.GetOriginalMemberIds",
+    "RouteAnalysisSettings.GetIgnoredCategoryIds",
+    "Segment.GetSizes",
+    "Stairs.GetAssociatedRailings",
+    "Stairs.GetStairsLandings",
+    "Stairs.GetStairsRuns",
+    "Stairs.GetStairsSupports",
+    "Truss.Members",
+    "View.GetDependentViewIds",
+    "View.GetNonControlledTemplateParameterIds",
+    "ViewSheet.GetAdditionalRevisionIds",
+    "ViewSheet.GetAllViewports"
+  ],
+  "unorderedCollectionTypes": [
+    "ConnectorSet",
+    "CorrectionFactorSet",
+    "CurtainGridSet",
+    "DistributionSysTypeSet",
+    "GeomCombinationSet",
+    "GroundConductorSizeSet",
+    "GroupSet",
+    "InsulationTypeSet",
+    "MEPBuildingConstructionSet",
+    "SpaceSet",
+    "TemperatureRatingTypeSet",
+    "ViewSet",
+    "VoltageTypeSet",
+    "WireConduitTypeSet",
+    "WireMaterialTypeSet",
+    "WireSizeSet",
+    "WireTypeSet"
+  ],
+  "budget": {
+    "maxDepth": 10,
+    "maxCollectionSize": 10000
+  }
+}

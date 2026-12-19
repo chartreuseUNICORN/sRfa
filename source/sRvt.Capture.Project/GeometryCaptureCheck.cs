@@ -64,10 +64,10 @@ public sealed class GeometryCaptureCheck
         CheckUnits(first);
         ReportSize(run);
 
-        manifest.Geometry = false;
+        manifest.Geometry = GeometryLevel.None;
         var off = Capture(first, manifest);
         Expect(off.Geometry.Count == 0 && off.Nodes.Values.All(n => n.Geometry is null), "with geometry off there is none");
-        manifest.Geometry = true;
+        manifest.Geometry = GeometryLevel.Full;
 
         CheckMove(first, manifest, instance);
         Expect(Serialize(Capture(first, manifest)) == text, "after the rollback the capture is the first one again");

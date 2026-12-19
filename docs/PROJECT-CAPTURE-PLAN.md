@@ -304,6 +304,27 @@ _Superseded by [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md): every element that has geom
 
 Non-template views, sheets, rooms, MEP systems and links are explicitly out of the first manifest.
 
+### Every element (added 2026-12-18)
+
+`ScopeManifest.Wide.json` holds only what is added to `ScopeManifest.json`, so the two cannot drift apart.
+`ScopeManifest.LoadWide()` merges them: lists are appended, and other values replace those of the default.
+It stays separate until a run in Revit has measured its time and size. It adds:
+
+- **The root `elements`**: every element that no root before it yielded, types included.
+- **`excluded`**: elements that are not read, by exact class, with a reason.
+- **`deniedMembers`**: members that are never called, with a reason for each group. They need a transaction,
+  recalculate, show a state of the session or the machine, or lead back to where the walk came from.
+- **More `keptMethods`** and unordered members, for the classes that are new.
+
+Both lists show in `coverage` ([FORMAT.md](FORMAT.md)). The API was reviewed for 2022 to 2026 by
+reflection over the reference assemblies and the documentation, not in Revit.
+
+`selection` narrows either manifest by `classes`, `categories`, `views` and `uniqueIds`. It is data, so the
+manifest's hash covers it. A name that the API or the document does not have fails the capture, and so does a
+type that is not a class of element, `INVALID` or an obsolete category.
+
+Known gaps are in [FORMAT.md](FORMAT.md), "Known losses". `notCaptured` in the manifest names them in each file.
+
 ## Steps
 
 Ordered so the build and tests are green after each, in this repo's existing style.

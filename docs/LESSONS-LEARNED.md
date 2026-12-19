@@ -90,6 +90,18 @@ being true. Leave out anything private.
   `sRvt.Compose` was opened to `sRvt.Compose.Revit`).
 - **Do:** make the one member public, and build R25 or R26 as well as R24.
 
+### A method with parameters is missing without a trace
+
+- **Why:** the walker cannot choose arguments, so it leaves such a method out, and `coverage` does not say
+  so. `ScheduleDefinition.GetField` is one: without a descriptor a schedule has no columns.
+- **Do:** when you add a class, search its API for getters with parameters. Read them, or name them in
+  `notCaptured` of `ScopeManifest.json`, or of `ScopeManifest.Wide.json` if only that one reads the class.
+
+### The harness ignores Revit's transaction attribute
+
+- **Why:** it calls the command's `Execute` directly, so `[Transaction(ReadOnly)]` protects nothing there.
+- **Do:** mark a command that only reads with `[RvtDevHarness.HarnessQuery]`, and run it with the gate closed.
+
 ### Every type-specific branch is a gap
 
 - **Why:** an early geometry design had one branch per curve and surface type, and left out walls,

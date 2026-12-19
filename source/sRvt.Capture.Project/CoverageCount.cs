@@ -11,12 +11,6 @@ namespace sRvt.Capture.Project;
 /// </summary>
 internal sealed class CoverageCount
 {
-    /// <summary>Nodes that are not elements, so no count of elements can include them.</summary>
-    private static readonly HashSet<string> NotElements = new(StringComparer.Ordinal)
-    {
-        "Autodesk.Revit.DB.Category", "Autodesk.Revit.DB.Units"
-    };
-
     private const string LeftOutArea = "methods that are not stored state";
 
     private const string LeftOutReason =
@@ -64,7 +58,7 @@ internal sealed class CoverageCount
         var missed = 0;
         foreach (var pair in nodes)
         {
-            if (pair.Value.Class is not { Length: > 0 } nodeClass || NotElements.Contains(nodeClass)) continue;
+            if (pair.Value.Class is not { Length: > 0 } nodeClass || CaptureDifference.NotElements.Contains(nodeClass)) continue;
 
             if (!_classByKey.TryGetValue(pair.Key, out var name))
             {
@@ -98,6 +92,28 @@ internal sealed class CoverageCount
         if (!_classes.TryGetValue(name, out var counts))
             _classes[name] = counts = new ClassCoverage();
         return counts;
+    }
+
+    /// <summary>
+    /// The areas of a manifest that a capture ran into: what it excludes, and the members it denies, by
+    /// the names that the walker reported.
+    /// </summary>
+    /// <param name="manifest">The manifest of the capture.</param>
+    /// <param name="denied">The members by the entry of the manifest that denies them.</param>
+    public static List<NotCapturedArea> Areas(ScopeManifest manifest, IReadOnlyDictionary<string, SortedSet<string>> denied)
+    {
+        var areas = new List<NotCapturedArea>(manifest.NotCaptured);
+        if (manifest.Roots.Any(r => r.Source == ScopeSources.Elements))
+            areas.AddRange((manifest.Excluded ?? new()).Select(e => new NotCapturedArea { Area = e.Area, Reason = e.Reason }));
+        foreach (var group in manifest.DeniedMembers ?? new())
+        {
+            var members = group.Members!.SelectMany(m => denied.TryGetValue(m, out var found) ? found : Enumerable.Empty<string>())
+                .Distinct(StringComparer.Ordinal).OrderBy(m => m, StringComparer.Ordinal).ToList();
+            if (members.Count > 0)
+                areas.Add(new NotCapturedArea { Area = group.Area, Reason = group.Reason, Members = members });
+        }
+
+        return areas;
     }
 
     private static string Text(int count) => count.ToString(CultureInfo.InvariantCulture);

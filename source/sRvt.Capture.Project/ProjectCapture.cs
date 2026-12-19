@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using Autodesk.Revit.DB;
 using sRvt.Capture.Project.Descriptors;
 using sRvt.Geometry;
@@ -29,7 +31,12 @@ namespace sRvt.Capture.Project;
 /// class and whether or not a root yields it (docs/GEOMETRY-PLAN.md, step G3). One that no root yields
 /// gets a node with class, category, name, geometry and one member, <see cref="Element.GetTypeId"/>,
 /// encoded as the walker would. It is not walked and has no parameters.
-/// <see cref="ScopeManifest.Geometry"/> turns all of this off.
+/// <see cref="ScopeManifest.Geometry"/> turns all of this off, or leaves out the shapes themselves.
+/// </para>
+/// <para>
+/// <b>Every element.</b> The root <see cref="ScopeSources.Elements"/> gives each element that no root
+/// before it yielded a node of its own, types included, except <see cref="ScopeManifest.Excluded"/>.
+/// <see cref="ScopeManifest.Selection"/> narrows this root, the class and category roots, and the geometry.
 /// </para>
 /// <para>
 /// <b>Coverage and types.</b> Every element is counted once by class, and the type table is built from
@@ -49,7 +56,12 @@ public static class ProjectCapture
     private const int ExamplePaths = 20;
 
     /// <summary>The area of a node that is there only because the element has geometry.</summary>
-    private const string GeometryArea = "geometry";
+    internal const string GeometryArea = "geometry";
+
+    internal const string StubArea = "stub";
+
+    /// <summary>How many elements that could not be read are named.</summary>
+    private const int NamedFailures = 20;
 
     /// <summary>Capture <paramref name="document"/> with the checked-in manifest.</summary>
     public static DocumentCapture Capture(Document document, DateTime capturedUtc) =>
@@ -63,24 +75,53 @@ public static class ProjectCapture
     /// nodes without being <see cref="ScopeRoot.Optional"/>; a non-empty list means the capture is
     /// incomplete and the caller must fail. Each line is also in the warnings.
     /// </summary>
+    /// <param name="document">The document to read.</param>
+    /// <param name="manifest">What to read.</param>
+    /// <param name="capturedUtc">The time to record.</param>
+    /// <param name="nodeAreas">See above.</param>
+    /// <param name="rootFailures">See above.</param>
+    /// <param name="cancellation">Checked between elements and between members. One call into Revit is never interrupted.</param>
+    /// <exception cref="OperationCanceledException">The capture was stopped, and there is none.</exception>
     public static DocumentCapture Capture(Document document, ScopeManifest manifest, DateTime capturedUtc,
-        out Dictionary<string, string> nodeAreas, out List<string> rootFailures)
+        out Dictionary<string, string> nodeAreas, out List<string> rootFailures, CancellationToken cancellation = default) =>
+        Capture(document, manifest, capturedUtc, null, out nodeAreas, out rootFailures, cancellation);
+
+    /// <summary>As the overload without <paramref name="timings"/>, which receives how long each part took. Null measures nothing.</summary>
+    public static DocumentCapture Capture(Document document, ScopeManifest manifest, DateTime capturedUtc, CaptureTimings? timings,
+        out Dictionary<string, string> nodeAreas, out List<string> rootFailures, CancellationToken cancellation = default)
     {
         if (document is null) throw new ArgumentNullException(nameof(document));
         if (manifest is null) throw new ArgumentNullException(nameof(manifest));
 
         var context = new CaptureContext(document);
-        var walker = new ObjectWalker(BuildOptions(manifest, context));
+        var options = BuildOptions(manifest, context);
+        options.Cancellation = cancellation;
+        if (timings is not null)
+        {
+            options.MemberRead = timings.Member;
+            timings.Elements = Count(document, manifest.Geometry != GeometryLevel.None, out var withGeometry);
+            timings.GeometryElements = withGeometry;
+        }
+
+        var walker = new ObjectWalker(options);
         var omitted = new SortedSet<string>(StringComparer.Ordinal);
         var nodes = new Dictionary<string, Node>(StringComparer.Ordinal);
         var areas = new Dictionary<string, string>(StringComparer.Ordinal);
         var warnings = new List<string>();
         var failures = new List<string>();
 
+        var start = Stopwatch.GetTimestamp();
+        var selection = ReadSelection(document, manifest, failures);
+        if (selection is not null)
+            timings?.Area("selection", Stopwatch.GetTimestamp() - start);
+        warnings.AddRange(failures);
+
         foreach (var root in manifest.Roots)
         {
+            cancellation.ThrowIfCancellationRequested();
             var area = root.Area ?? "unassigned";
             var before = nodes.Count;
+            start = Stopwatch.GetTimestamp();
             try
             {
                 if (root.Source == ScopeSources.Units)
@@ -98,34 +139,48 @@ public static class ProjectCapture
                             AddCategory(nodes, areas, walker, sub, area, omitted, warnings);
                     }
                 }
+                else if (root.Source == ScopeSources.Elements)
+                {
+                    AddElements(nodes, areas, walker, context, manifest, selection, area, omitted, warnings, failures, timings, cancellation);
+                }
                 else
                 {
                     foreach (var element in Collect(document, root))
-                        AddElement(nodes, areas, walker, context, element, area, omitted, warnings);
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        if (IsSelected(selection, element))
+                            AddElement(nodes, areas, walker, context, element, area, omitted, warnings, timings);
+                    }
                 }
             }
-            catch (Exception exception)
+            catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
             {
                 var failure = $"root {root}: failed with {exception.GetType().FullName}; {nodes.Count - before} nodes captured before the failure.";
                 warnings.Add(failure);
                 failures.Add(failure);
                 continue;
             }
+            finally
+            {
+                timings?.Area(area + ": " + root, Stopwatch.GetTimestamp() - start);
+            }
 
             var count = nodes.Count - before;
             warnings.Add($"root {root}: {count} nodes.");
-            if (count == 0 && !root.Optional)
+            // A selection may leave any root of elements without one.
+            if (count == 0 && !root.Optional && (selection is null || root.Source is ScopeSources.Units or ScopeSources.Categories))
                 failures.Add($"root {root}: 0 nodes, and the root is not optional.");
         }
 
         var shapes = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
-        if (manifest.Geometry)
+        if (manifest.Geometry != GeometryLevel.None)
         {
+            using var geometryTime = timings?.Measure("geometry");
             try
             {
-                AddGeometry(nodes, shapes, areas, context, warnings);
+                AddGeometry(nodes, shapes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, warnings, timings, cancellation);
             }
-            catch (Exception exception)
+            catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
             {
                 var failure = $"geometry: failed with {exception.GetType().FullName}; the elements after the failure have none.";
                 warnings.Add(failure);
@@ -137,9 +192,11 @@ public static class ProjectCapture
             warnings.Add("geometry: off in the scope manifest.");
         }
 
+        cancellation.ThrowIfCancellationRequested();
+        using var restTime = timings?.Measure("stubs, coverage and types");
         AddStubs(nodes, areas, context, warnings);
         AddPolicyWarnings(manifest, omitted, nodes, context, warnings);
-        var coverage = ReadCoverage(document, manifest, nodes, areas, context.MethodsLeftOut, warnings);
+        var coverage = ReadCoverage(document, manifest, nodes, areas, context, warnings, cancellation);
         if (failures.Count > 0)
             warnings.Add($"root failures: {failures.Count}; the capture is incomplete.");
 
@@ -154,6 +211,7 @@ public static class ProjectCapture
             Nodes = nodes,
             Geometry = shapes,
             Coverage = coverage,
+            Scope = manifest.ToScope(),
             Warnings = warnings
         };
         capture.Types = TypeTable.Build(capture, ResolveType, warnings);
@@ -165,34 +223,170 @@ public static class ProjectCapture
     /// the rest of the capture is complete without it.
     /// </summary>
     private static CaptureCoverage? ReadCoverage(Document document, ScopeManifest manifest, Dictionary<string, Node> nodes,
-        Dictionary<string, string> areas, ICollection<string> leftOut, List<string> warnings)
+        Dictionary<string, string> areas, CaptureContext context, List<string> warnings, CancellationToken cancellation)
     {
+        var leftOut = context.MethodsLeftOut;
+        var notCaptured = CoverageCount.Areas(manifest, context.MembersDenied);
         try
         {
-            // A collector needs a filter. These two together pass everything.
-            using var notTypes = new ElementIsElementTypeFilter(true);
-            using var types = new ElementIsElementTypeFilter(false);
-            using var everything = new LogicalOrFilter(notTypes, types);
-            using var collector = new FilteredElementCollector(document).WherePasses(everything);
-
             var count = new CoverageCount();
-            foreach (var element in collector)
+            foreach (var element in Everything(document))
             {
+                cancellation.ThrowIfCancellationRequested();
                 count.Add(() => element.UniqueId, () => element.GetType().FullName);
                 GC.KeepAlive(element);
             }
 
-            return count.Finish(nodes, key => areas.TryGetValue(key, out var area) && area == GeometryArea, manifest.NotCaptured, leftOut, warnings);
+            return count.Finish(nodes, key => areas.TryGetValue(key, out var area) && area == GeometryArea, notCaptured, leftOut, warnings);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
         {
             warnings.Add($"coverage: failed with {exception.GetType().FullName}; it is not recorded.");
             // The section would have listed them.
-            foreach (var member in leftOut)
+            foreach (var member in leftOut.Concat(notCaptured.SelectMany(a => a.Members ?? new List<string>())))
                 warnings.Add("left out: " + member);
             return null;
         }
     }
+
+    /// <param name="document">The document.</param>
+    /// <param name="geometry">Whether geometry is read at all.</param>
+    /// <param name="withGeometry">The elements that are asked for it.</param>
+    private static int Count(Document document, bool geometry, out int withGeometry)
+    {
+        using var notTypes = new FilteredElementCollector(document).WhereElementIsNotElementType();
+        using var types = new FilteredElementCollector(document).WhereElementIsElementType();
+        var count = notTypes.GetElementCount();
+        withGeometry = geometry ? count : 0;
+        return count + types.GetElementCount();
+    }
+
+    /// <summary>Every element of the document, types included, by ascending id.</summary>
+    private static IEnumerable<Element> Everything(Document document)
+    {
+        // A collector needs a filter. These two together pass everything.
+        using var notTypes = new ElementIsElementTypeFilter(true);
+        using var types = new ElementIsElementTypeFilter(false);
+        using var everything = new LogicalOrFilter(notTypes, types);
+        using var collector = new FilteredElementCollector(document).WherePasses(everything);
+        foreach (var element in collector)
+            yield return element;
+    }
+
+    /// <summary>
+    /// The elements that no root before this one yielded. One that cannot be read does not stop the rest:
+    /// it has no node, and is a failure.
+    /// </summary>
+    private static void AddElements(Dictionary<string, Node> nodes, Dictionary<string, string> areas, ObjectWalker walker,
+        CaptureContext context, ScopeManifest manifest, ElementSelection? selection, string area, ISet<string> omitted,
+        List<string> warnings, List<string> failures, CaptureTimings? timings, CancellationToken cancellation)
+    {
+        var excluded = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var failed = 0;
+        foreach (var element in Everything(context.Document))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try
+            {
+                if (nodes.ContainsKey(element.UniqueId) || !IsSelected(selection, element))
+                    continue;
+
+                var className = element.GetType().FullName!;
+                var rule = manifest.Excluded?.Find(e => e.Matches(className, () => Held.Call(element, x => x.Category) is not null));
+                if (rule is not null)
+                {
+                    excluded[rule.Area!] = excluded.TryGetValue(rule.Area!, out var n) ? n + 1 : 1;
+                    continue;
+                }
+
+                AddElement(nodes, areas, walker, context, element, area, omitted, warnings, timings);
+            }
+            catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
+            {
+                if (++failed > NamedFailures)
+                    continue;
+
+                var failure = $"element {SafeName(() => element.UniqueId)} ({element.GetType().FullName}): not read, {exception.GetType().FullName}.";
+                warnings.Add(failure);
+                failures.Add(failure);
+            }
+            finally
+            {
+                GC.KeepAlive(element);
+            }
+        }
+
+        foreach (var pair in excluded)
+            warnings.Add($"excluded: {pair.Value} elements, {pair.Key}.");
+        if (failed > NamedFailures)
+        {
+            var failure = $"elements: {failed} were not read; the first {NamedFailures} are named.";
+            warnings.Add(failure);
+            failures.Add(failure);
+        }
+    }
+
+    /// <summary>
+    /// Null when the manifest has none. A name that the API or the document does not have is a failure,
+    /// and matches nothing.
+    /// </summary>
+    private static ElementSelection? ReadSelection(Document document, ScopeManifest manifest, List<string> failures)
+    {
+        if (manifest.Selection is not { } selection)
+            return null;
+
+        foreach (var name in selection.Classes ?? new List<string>())
+        {
+            if (!ElementSelection.IsElementClass(typeof(Element).Assembly.GetType(ScopeManifest.FullClassName(name), throwOnError: false), typeof(Element)))
+                failures.Add($"selection: '{name}' is not a class of element in RevitAPI.");
+        }
+
+        foreach (var id in selection.UniqueIds ?? new List<string>())
+        {
+            if (document.GetElement(id) is null)
+                failures.Add($"selection: the document has no element '{id}'.");
+        }
+
+        return new ElementSelection(selection, Category, () => (selection.Views ?? new List<string>()).SelectMany(InView).ToList());
+
+        string Category(string name)
+        {
+            if (ElementSelection.IsCategoryName<BuiltInCategory>(name))
+            {
+                var category = (BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), name);
+                // False for the obsolete ones, which no element has.
+                if (Autodesk.Revit.DB.Category.IsBuiltInCategoryValid(category))
+                    return EnumNames.Canonical(category);
+            }
+
+            failures.Add($"selection: '{name}' is not the name of a category.");
+            return name;
+        }
+
+        List<string> InView(string id)
+        {
+            var shown = new List<string>();
+            if (document.GetElement(id) is not View view)
+            {
+                failures.Add($"selection: the document has no view '{id}'.");
+            }
+            else if (!FilteredElementCollector.IsViewValidForElementIteration(document, view.Id))
+            {
+                failures.Add($"selection: the view '{id}' cannot say what it shows.");
+            }
+            else
+            {
+                using var collector = new FilteredElementCollector(document, view.Id);
+                foreach (var element in collector)
+                    shown.Add(Held.Call(element, e => e.UniqueId));
+            }
+
+            return shown;
+        }
+    }
+
+    private static bool IsSelected(ElementSelection? selection, Element element) =>
+        selection is null || selection.Contains(Held.Call(element, e => e.UniqueId), element.GetType(), () => ElementCategory(element));
 
     /// <summary>The Revit API first: almost every name is from there.</summary>
     private static Type? ResolveType(string name) =>
@@ -249,6 +443,8 @@ public static class ProjectCapture
             DeterminismDenyList = new HashSet<string>(manifest.DeterminismDenyList, StringComparer.Ordinal),
             KeptMethods = manifest.KeptMethods is null ? null : new HashSet<string>(manifest.KeptMethods.Select(k => k.Member!), StringComparer.Ordinal),
             MethodLeftOut = member => context.MethodsLeftOut.Add(member),
+            DeniedMembers = manifest.DeniedMembers is null ? null : new HashSet<string>(manifest.DeniedMembers.SelectMany(g => g.Members!), StringComparer.Ordinal),
+            MemberDenied = context.Denied,
             IsUnorderedMember = (type, member) => unorderedMembers.Contains(type.Name + "." + member),
             IsUnorderedCollection = type => unorderedTypes.Contains(type.Name),
             NodeKey = context.NodeKey
@@ -262,8 +458,7 @@ public static class ProjectCapture
         FilteredElementCollector collector;
         if (root.Class is not null)
         {
-            var name = root.Class.Contains(".") ? root.Class : "Autodesk.Revit.DB." + root.Class;
-            var type = typeof(Element).Assembly.GetType(name, throwOnError: false)
+            var type = typeof(Element).Assembly.GetType(ScopeManifest.FullClassName(root.Class), throwOnError: false)
                        ?? throw new ArgumentException($"class '{root.Class}' is not a type in RevitAPI.");
             collector = new FilteredElementCollector(document).OfClass(type);
         }
@@ -318,10 +513,23 @@ public static class ProjectCapture
     }
 
     private static void AddElement(Dictionary<string, Node> nodes, Dictionary<string, string> areas, ObjectWalker walker,
-        CaptureContext context, Element element, string area, ISet<string> omitted, List<string> warnings)
+        CaptureContext context, Element element, string area, ISet<string> omitted, List<string> warnings, CaptureTimings? timings)
     {
         var key = element.UniqueId;
-        AddNode(nodes, areas, key, area, () => ElementNode(walker, context, element, key, omitted, warnings, out _));
+        AddNode(nodes, areas, key, area, () =>
+        {
+            var start = Stopwatch.GetTimestamp();
+            try
+            {
+                var node = ElementNode(walker, context, element, key, omitted, warnings, out _);
+                timings?.ElementRead();
+                return node;
+            }
+            finally
+            {
+                timings?.Class(element.GetType().FullName!, Stopwatch.GetTimestamp() - start);
+            }
+        });
         GC.KeepAlive(element);
     }
 
@@ -338,26 +546,48 @@ public static class ProjectCapture
 
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
     private static void AddGeometry(Dictionary<string, Node> nodes, Dictionary<string, GeometryBlob> shapes,
-        Dictionary<string, string> areas, CaptureContext context, List<string> warnings)
+        Dictionary<string, string> areas, CaptureContext context, ElementSelection? selection, bool summary, List<string> warnings,
+        CaptureTimings? timings, CancellationToken cancellation)
     {
-        // One reader for all of them: it tests each distinct shape once.
-        var reader = new GeometryReader();
+        // One reader for all of them: it tests each distinct shape once. A summary has nothing to rebuild.
+        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = !summary });
         var geometry = new GeometryNodes(nodes, shapes, warnings);
         using var collector = new FilteredElementCollector(context.Document).WhereElementIsNotElementType();
         foreach (var element in collector)
         {
+            cancellation.ThrowIfCancellationRequested();
+            timings?.GeometryRead();
+            if (!SafeSelected(element))
+                continue;
+
             string? key = null;
-            if (geometry.Add(() => key = element.UniqueId, () => ReadGeometry(reader, element, context), () => GeometryNode(element, context)))
+            if (geometry.Add(() => key = element.UniqueId, () => ReadGeometry(reader, element, context, summary), () => GeometryNode(element, context)))
                 areas[key!] = GeometryArea;
             GC.KeepAlive(element);
         }
 
         warnings.Add(geometry.Summary());
+
+        // One that cannot be asked goes on to the table, which warns of it.
+        bool SafeSelected(Element element)
+        {
+            try
+            {
+                return IsSelected(selection, element);
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
     }
 
-    private static GeometryReading ReadGeometry(GeometryReader reader, Element element, CaptureContext context)
+    private static GeometryReading ReadGeometry(GeometryReader reader, Element element, CaptureContext context, bool summary)
     {
-        var read = reader.Read(element);
+        var full = reader.Read(element);
+        var read = summary
+            ? new GeometryReading(GeometryNodes.Summarized(full.Node), GeometryNodes.Summaries(full.Blobs), full.Problems)
+            : new GeometryReading(full.Node, full.Blobs, full.Problems);
 
         // The reader names a material by UniqueId. Reaching it here gives one outside the roots a stub.
         var materials = read.Node?.Shapes.SelectMany(s => s.FaceMaterials ?? new List<string?>()).Distinct() ?? Array.Empty<string?>();
@@ -367,7 +597,7 @@ public static class ProjectCapture
                 context.NodeKey(target);
         }
 
-        return new GeometryReading(read.Node, read.Blobs, read.Problems);
+        return read;
     }
 
     private static Node GeometryNode(Element element, CaptureContext context) => new()
@@ -397,7 +627,7 @@ public static class ProjectCapture
         };
     }
 
-    private static string? ElementCategory(Element element)
+    internal static string? ElementCategory(Element element)
     {
         try
         {
@@ -410,7 +640,7 @@ public static class ProjectCapture
         }
     }
 
-    private static string? SafeName(Func<string?> read)
+    internal static string? SafeName(Func<string?> read)
     {
         try
         {
@@ -438,10 +668,9 @@ public static class ProjectCapture
             if (nodes.ContainsKey(pair.Key))
                 continue;
 
-            var element = pair.Value;
-            var className = element.GetType().FullName!;
-            nodes[pair.Key] = new Node { Class = className, Category = ElementCategory(element), Name = SafeName(() => element.Name), Stub = true };
-            areas[pair.Key] = "stub";
+            var className = pair.Value.Class!;
+            nodes[pair.Key] = pair.Value;
+            areas[pair.Key] = StubArea;
             byClass[className] = byClass.TryGetValue(className, out var n) ? n + 1 : 1;
             elementStubs++;
         }
@@ -459,7 +688,7 @@ public static class ProjectCapture
                 Name = SafeName(() => category.Name),
                 Stub = true
             };
-            areas[pair.Key] = "stub";
+            areas[pair.Key] = StubArea;
             categoryStubs++;
         }
 

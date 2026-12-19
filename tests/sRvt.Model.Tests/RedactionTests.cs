@@ -658,6 +658,23 @@ public class RedactionTests
         redacted.Nodes[OtherId].Members["Error"].Kind.Should().Be(ValueKinds.Error);
     }
 
+    [Theory]
+    [InlineData(@"C:\Users\ada\Reports", false)]
+    [InlineData(@"\\server\ada\Reports", false)]
+    [InlineData(@".\Reports", true)]
+    public void The_default_policy_hides_the_folder_of_the_energy_reports_unless_it_is_relative(string folder, bool kept)
+    {
+        var capture = Info();
+        capture.Nodes[OtherId] = new Node
+        {
+            Class = "Autodesk.Revit.DB.Analysis.EnergyDataSettings", Members = { ["ReportsFolder"] = ValueNode.FromString(folder) }
+        };
+
+        var value = CaptureRedactor.Redact(capture).Nodes[OtherId].Members["ReportsFolder"];
+
+        value.Kind.Should().Be(kept ? ValueKinds.String : ValueKinds.Denied);
+    }
+
     // ---- geometry ----
 
     private static PrimitiveDef Noted(PrimitiveDef primitive, string text)
@@ -1160,6 +1177,8 @@ public class RedactionTests
             "PlacedShape.FaceMaterials", // refs, like ValueNode.Ref
             "CaptureCoverage.Classes", // class names, like Node.Class
             "NotCapturedArea.Members", // names from the API
+            "CaptureScope.Geometry", "ScopeSelection.Classes", "ScopeSelection.Categories", // the same
+            "ScopeSelection.Views", "ScopeSelection.UniqueIds", // UniqueIds, like the keys of nodes
             "GeometrySummary.FaceSurfaceTypes", "SatBlob.Format", "SatBlob.Sha256", "SatBlob.Data"
         };
 

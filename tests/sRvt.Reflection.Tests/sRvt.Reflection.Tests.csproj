@@ -51,6 +51,11 @@
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureDifference.cs" Link="Linked\CaptureDifference.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureSize.cs" Link="Linked\CaptureSize.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CoverageCount.cs" Link="Linked\CoverageCount.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ElementSelection.cs" Link="Linked\ElementSelection.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureTimings.cs" Link="Linked\CaptureTimings.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureReport.cs" Link="Linked\CaptureReport.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureLimit.cs" Link="Linked\CaptureLimit.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\Dev\HarnessQueryAttribute.cs" Link="Linked\HarnessQueryAttribute.cs" />
     </ItemGroup>
 
     <!-- ScopeManifestTests: the manifest type is Revit-free but lives in the Revit adapter
@@ -60,6 +65,7 @@
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Capture.Project\ScopeManifest.cs" Link="Linked\ScopeManifest.cs" />
         <EmbeddedResource Include="..\..\source\sRvt.Capture.Project\ScopeManifest.json" LogicalName="sRvt.Capture.Project.ScopeManifest.json" Link="Linked\ScopeManifest.json" />
+        <EmbeddedResource Include="..\..\source\sRvt.Capture.Project\ScopeManifest.Wide.json" LogicalName="sRvt.Capture.Project.ScopeManifest.Wide.json" Link="Linked\ScopeManifest.Wide.json" />
     </ItemGroup>
 
 </Project>

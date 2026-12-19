@@ -257,6 +257,12 @@ static int ShowCapture(DocumentCapture capture)
     Console.WriteLine($"  revit version   {capture.RevitVersion ?? "<not recorded>"}");
     Console.WriteLine($"  captured        {(capture.CapturedUtc.HasValue ? capture.CapturedUtc.Value.ToString("O", CultureInfo.InvariantCulture) : "<not recorded>")}");
     Console.WriteLine($"  scope manifest  {capture.ScopeManifestHash ?? "<not recorded>"}");
+    if (capture.Scope is { } scope)
+    {
+        var selected = scope.Selection?.Given().Select(l => $"{l.Value.Count} {l.Key}").ToList();
+        Console.WriteLine($"  scope           {(scope.AllElements ? "all elements" : "the areas of the manifest")}, "
+                          + $"geometry {scope.Geometry}{(selected is null ? "" : ", selected by " + string.Join(", ", selected))}");
+    }
     Console.WriteLine();
     Console.WriteLine($"  nodes           {capture.Nodes.Count}{ByClass(capture)}");
     Console.WriteLine($"  parameters      {capture.Nodes.Values.Sum(n => n?.Parameters?.Count ?? 0)}");

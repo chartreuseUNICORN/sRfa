@@ -74,6 +74,9 @@ public class DocumentCapture
     /// <summary>How much of the document this file holds. Null (absent from the JSON) when not recorded.</summary>
     public CaptureCoverage? Coverage { get; set; }
 
+    /// <summary>What the capture was asked to read. Null (absent from the JSON) when not recorded.</summary>
+    public CaptureScope? Scope { get; set; }
+
     public List<string> Warnings { get; set; } = new List<string>();
 }
 
@@ -173,6 +176,13 @@ public class GeometryBlob
 
     /// <summary>Layer 3, optional: native ACIS interchange, present only if the step 0 spike allows.</summary>
     public SatBlob? Sat { get; set; }
+
+    /// <summary>
+    /// Whether this says what the shape measures but not what it is (<see cref="GeometryLevels.Summary"/>).
+    /// Its key is the hash of the shape that was read, and cannot be computed from this.
+    /// </summary>
+    public bool IsSummaryOnly() =>
+        Summary is not null && !(Solids?.Count > 0) && !(Meshes?.Count > 0) && !(Primitives?.Count > 0) && Sat is null;
 }
 
 /// <summary>

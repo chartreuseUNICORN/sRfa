@@ -95,4 +95,32 @@ public class CoverageCountTests
         areas[1].Reason.Should().NotBeNullOrEmpty();
         areas[1].Members.Should().Equal("A.CanX", "B.GetY");
     }
+
+    /// <summary>Only what the capture ran into: a denied member of a class that the document has none of is not missing.</summary>
+    [Fact]
+    public void What_the_manifest_excludes_and_denies_becomes_an_area_with_the_members_met()
+    {
+        var manifest = ScopeManifest.Parse("""
+            {
+              "roots": [ { "source": "elements" } ],
+              "notCaptured": [ { "area": "a", "reason": "r" } ],
+              "excluded": [ { "area": "b", "class": "Wall", "reason": "s" } ],
+              "deniedMembers": [
+                { "area": "c", "reason": "t", "members": [ "T.Y", "X", "T.Z" ] },
+                { "area": "d", "reason": "u", "members": [ "T.W" ] }
+              ]
+            }
+            """);
+        var denied = new Dictionary<string, SortedSet<string>> { ["X"] = ["N.U.X", "N.T.X"], ["T.Y"] = ["N.T.Y"] };
+
+        CoverageCount.Areas(manifest, denied).Should().BeEquivalentTo(new[]
+        {
+            new NotCapturedArea { Area = "a", Reason = "r" },
+            new NotCapturedArea { Area = "b", Reason = "s" },
+            new NotCapturedArea { Area = "c", Reason = "t", Members = ["N.T.X", "N.T.Y", "N.U.X"] }
+        }, o => o.WithStrictOrdering());
+
+        manifest.Roots.Clear();
+        CoverageCount.Areas(manifest, denied).Select(a => a.Area).Should().Equal(["a", "c"], "nothing is excluded from a capture that never looks for every element");
+    }
 }

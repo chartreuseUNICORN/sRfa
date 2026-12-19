@@ -555,4 +555,54 @@ public class ObjectWalkerTests
     {
         Walk(new Shelf()).Members!.Keys.Should().Contain(["CanMove", "Count", "GetArea", "GetItems"]);
     }
+
+    // ---- members the caller denies ----
+
+    private class Valve
+    {
+        public int Reads;
+        public int Flow { get { Reads++; return 1; } }
+        public virtual int Width => 2;
+        public bool IsOpen { get { Reads++; return true; } }
+        public int GetDepth() { Reads++; return 3; }
+        public void SetDepth(int value) => Reads = value;
+    }
+
+    private sealed class SmallValve : Valve
+    {
+        public override int Width => 4;
+    }
+
+    [Fact]
+    public void A_denied_member_is_never_invoked_and_leaves_no_marker()
+    {
+        var reported = new List<string>();
+        var valve = new SmallValve();
+
+        var node = Walk(valve, new WalkerOptions
+        {
+            DeniedMembers = new HashSet<string>(StringComparer.Ordinal) { "Valve.Flow", "IsOpen", "Valve.GetDepth", "Valve.Width", "Other.Reads" },
+            MemberDenied = (entry, member) => reported.Add(entry + " " + member.Substring(member.LastIndexOfAny(['.', '+'], member.LastIndexOf('.') - 1) + 1))
+        });
+
+        node.Members!.Should().BeEmpty("Width is denied for the derived class too, and SmallValve.Width is not read in its place");
+        valve.Reads.Should().Be(0);
+        reported.Should().BeEquivalentTo("Valve.Flow Valve.Flow", "IsOpen Valve.IsOpen", "Valve.GetDepth Valve.GetDepth", "Valve.Width Valve.Width");
+    }
+
+    [Fact]
+    public void Every_call_is_timed_and_a_failed_one_too()
+    {
+        var read = new List<string>();
+
+        Walk(new Throwing(), new WalkerOptions { MemberRead = (type, member, ticks) => read.Add(type.Name + "." + member + (ticks >= 0)) });
+
+        read.Should().BeEquivalentTo("Throwing.FineTrue", "Throwing.FailsTrue");
+    }
+
+    private sealed class Throwing
+    {
+        public int Fine => 1;
+        public int Fails => throw new InvalidOperationException();
+    }
 }

@@ -27,7 +27,12 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
     /// <summary>
     /// Compares what the captures say of the document: without <see cref="ParameterEntry.Display"/>,
     /// which depends on the language and the units shown, and with unit and spec ids in any version
-    /// (<see cref="TypeIds"/>). Names still count, because most are the user's own.
+    /// (<see cref="TypeIds"/>). A shape equals its own summary (<see cref="GeometryBlob.IsSummaryOnly"/>),
+    /// because the key is the shape's hash. A node whose face materials a summary left out does not equal the node
+    /// that lists them, because they may have changed. Two summaries that both left them out are equal:
+    /// <see cref="GeometryChanges.Classify(NodeGeometry, NodeGeometry)"/> tells that case apart. Names still count, because most are the user's own.
+    /// <see cref="DocumentCapture.Scope"/> and <see cref="DocumentCapture.ScopeManifestHash"/> do not: they say
+    /// what was asked. What another scope left out or added still counts, as do coverage and warnings.
     /// </summary>
     public static readonly DocumentCaptureComparer Content = new DocumentCaptureComparer(content: true);
 
@@ -45,11 +50,12 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
                && Str(x.Source, y.Source)
                && Str(x.RevitVersion, y.RevitVersion)
                && SameInstant(x.CapturedUtc, y.CapturedUtc)
-               && Str(x.ScopeManifestHash, y.ScopeManifestHash)
+               && (_content || Str(x.ScopeManifestHash, y.ScopeManifestHash))
                && DictEquals(x.Nodes, y.Nodes, NodeEquals)
-               && DictEquals(x.Geometry, y.Geometry, BlobEquals)
+               && DictEquals(x.Geometry, y.Geometry, KeyedBlobEquals)
                && DictEquals(x.Types, y.Types, TypeDefEquals)
                && CoverageEquals(x.Coverage, y.Coverage)
+               && (_content || ScopeEquals(x.Scope, y.Scope))
                && ListEquals(x.Warnings, y.Warnings, Str);
     }
 
@@ -64,13 +70,16 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         hash = Mix(hash, StrHash(obj.RevitVersion));
         hash = Mix(hash, obj.CapturedUtc?.Ticks.GetHashCode() ?? 0);
         hash = Mix(hash, obj.CapturedUtc is null ? -1 : (int)obj.CapturedUtc.Value.Kind);
-        hash = Mix(hash, StrHash(obj.ScopeManifestHash));
+        if (!_content)
+            hash = Mix(hash, StrHash(obj.ScopeManifestHash));
 
         // Counts only, as FamilyReferenceComparer does: consistent with Equals, and cheap.
         hash = Mix(hash, obj.Nodes?.Count ?? -1);
         hash = Mix(hash, obj.Geometry?.Count ?? -1);
         hash = Mix(hash, obj.Types?.Count ?? -1);
         hash = Mix(hash, obj.Coverage?.Classes?.Count ?? -1);
+        if (!_content)
+            hash = Mix(hash, StrHash(obj.Scope?.Geometry));
         hash = Mix(hash, obj.Warnings?.Count ?? -1);
         return hash;
     }
@@ -92,6 +101,25 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
 
         return DictEquals(a.Classes, b.Classes, ClassCoverageEquals)
                && ListEquals(a.NotCaptured, b.NotCaptured, NotCapturedEquals);
+    }
+
+    private static bool ScopeEquals(CaptureScope? a, CaptureScope? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return a.AllElements == b.AllElements && Str(a.Geometry, b.Geometry) && SelectionEquals(a.Selection, b.Selection);
+    }
+
+    private static bool SelectionEquals(ScopeSelection? a, ScopeSelection? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return ListEquals(a.Classes, b.Classes, Str)
+               && ListEquals(a.Categories, b.Categories, Str)
+               && ListEquals(a.Views, b.Views, Str)
+               && ListEquals(a.UniqueIds, b.UniqueIds, Str);
     }
 
     private static bool ClassCoverageEquals(ClassCoverage? a, ClassCoverage? b)
@@ -171,6 +199,10 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         var pairs = TypeIds.Pair(a.Keys, b.Keys);
         return a.All(e => pairs.TryGetValue(e.Key, out var other) && ValueEquals(e.Value, b[other], content: true));
     }
+
+    /// <summary>Two blobs under one key.</summary>
+    private bool KeyedBlobEquals(GeometryBlob? a, GeometryBlob? b) =>
+        (_content && a is not null && b is not null && a.IsSummaryOnly() != b.IsSummaryOnly()) || BlobEquals(a, b);
 
     internal static bool BlobEquals(GeometryBlob? a, GeometryBlob? b)
     {

@@ -67,6 +67,28 @@ public sealed class WalkerOptions
     public Action<string>? MethodLeftOut { get; set; }
 
     /// <summary>
+    /// Members that are never invoked, in the form of <see cref="DeterminismDenyList"/>. They leave no
+    /// marker on the object, so whoever sets this has to say elsewhere that they are missing: each is
+    /// reported to <see cref="MemberDenied"/>. Before every descriptor. Null denies nothing.
+    /// </summary>
+    public ISet<string>? DeniedMembers { get; set; }
+
+    /// <summary>
+    /// Receives the entry of <see cref="DeniedMembers"/> that matched and the member, as
+    /// <c>Namespace.Type.Member</c> of the level that the entry names, once for every object.
+    /// </summary>
+    public Action<string, string>? MemberDenied { get; set; }
+
+    /// <summary>
+    /// Receives each member that was read, the level that declares it, and how long the call itself took,
+    /// in <see cref="System.Diagnostics.Stopwatch"/> ticks. What the walk does with the value is not in it.
+    /// </summary>
+    public Action<Type, string, long>? MemberRead { get; set; }
+
+    /// <summary>Stops the walk before the next member, with an <see cref="System.OperationCanceledException"/>.</summary>
+    public System.Threading.CancellationToken Cancellation { get; set; }
+
+    /// <summary>
     /// Marks a member's collection value as unordered: (declaring type of the member, member name).
     /// Unordered lists are sorted by the canonical JSON text of each item. Sets (<c>ISet&lt;T&gt;</c>)
     /// are unordered without being marked.
