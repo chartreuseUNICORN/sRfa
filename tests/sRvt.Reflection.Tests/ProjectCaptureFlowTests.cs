@@ -1,0 +1,297 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using sRvt.Addin;
+using sRvt.Capture.Project;
+using sRvt.Serialization;
+
+namespace sRvt.Reflection.Tests;
+
+/// <summary>
+/// The order of Capture Document for a project, and that no value to be removed leaves the process:
+/// not in the file, the suggested name, a dialog or an error.
+/// </summary>
+public sealed class ProjectCaptureFlowTests : IDisposable
+{
+    private const string Client = "Contoso Holdings";
+    private const string Author = "Ada Lovelace";
+    private const string Address = "12 Example Street";
+    private const string Model = "Contoso Tower";
+    private const string ImagePath = @"C:\Users\ada\Pictures\logo.png";
+    private static readonly string[] Planted = { "Contoso", "Ada", "ada", "Example Street", "Pictures", "logo" };
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "sRvt-flow-" + Guid.NewGuid().ToString("N"));
+    private readonly List<string> _shown = new();
+    private readonly List<string> _suggested = new();
+    private readonly CaptureChoices _choices = new() { Remove = true };
+    private readonly List<string> _rootFailures = new();
+    private Func<DocumentCapture> _capture = Project;
+    private int _reads;
+
+    private string Target => Path.Combine(_folder, "out.project.json");
+    private string Shown => string.Join("\n", _shown);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
+    }
+
+    private static DocumentCapture Project() => new()
+    {
+        Source = Model, RevitVersion = "2024", ScopeManifestHash = new string('a', 64),
+        CapturedUtc = new DateTime(2026, 12, 18, 0, 0, 0, DateTimeKind.Utc),
+        Warnings = { $"{Model}: {Client} was read." },
+        Nodes =
+        {
+            ["info"] = new Node
+            {
+                Class = "Autodesk.Revit.DB.ProjectInfo", Name = "Project Information",
+                Members =
+                {
+                    ["ClientName"] = ValueNode.FromString(Client), ["Author"] = ValueNode.FromString(Author),
+                    ["Address"] = ValueNode.FromString(Address)
+                }
+            },
+            ["other"] = new Node
+            {
+                Class = "Autodesk.Revit.DB.Material", Name = Client,
+                Members = { ["Picture"] = ValueNode.FromString(ImagePath), ["Kept"] = ValueNode.FromString("Concrete") }
+            }
+        }
+    };
+
+    private void Run(Func<string, string?>? ask = null, Func<CaptureChoices?>? choose = null) =>
+        new ProjectCaptureFlow(
+            choose ?? (() => _choices),
+            (ScopeManifest _, CancellationToken _, out List<string> failures) =>
+            {
+                _reads++;
+                failures = _rootFailures;
+                return _capture();
+            },
+            name =>
+            {
+                _suggested.Add(name);
+                return ask is null ? Target : ask(name);
+            },
+            (instruction, content) => _shown.Add(instruction + "\n" + content)).Run();
+
+    private void NothingWritten() => Directory.Exists(_folder).Should().BeFalse();
+
+    private void NothingPlantedIn(string text)
+    {
+        foreach (var value in Planted) text.Should().NotContain(value);
+    }
+
+    [Fact]
+    public void What_is_to_be_removed_is_in_no_output()
+    {
+        Run();
+
+        var written = File.ReadAllText(Target);
+        NothingPlantedIn(written);
+        NothingPlantedIn(Shown);
+        _suggested.Should().Equal("redacted");
+        Directory.GetFiles(_folder).Should().Equal(Target);
+        written.Should().Contain("Concrete").And.Contain("redacted: client, location, organization, path, person, project");
+        DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(written), written).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_report_says_what_was_read_what_went_and_the_limits()
+    {
+        _choices.Shapes = GeometryLevel.Summary;
+        _choices.Categories.Remove("person");
+
+        Run();
+
+        Shown.Should().Contain("project settings and types").And.Contain("outline only")
+            .And.Contain("  1  Client name").And.Contain("  1  other texts that repeated")
+            .And.Contain("Not removed: People").And.Contain(CaptureChoices.RemovalLimits)
+            .And.NotContain(_folder);
+        File.ReadAllText(Target).Should().Contain(Author).And.NotContain(Client);
+    }
+
+    [Fact]
+    public void The_suggested_name_is_neutral_also_when_the_name_of_the_model_stays()
+    {
+        _choices.Categories.Clear();
+        _choices.Categories.Add("person");
+
+        Run();
+
+        _suggested.Should().Equal("redacted");
+        File.ReadAllText(Target).Should().Contain(Model);
+    }
+
+    [Fact]
+    public void Without_the_removal_the_file_is_the_capture_and_the_report_says_so()
+    {
+        _choices.Remove = false;
+
+        Run();
+
+        File.ReadAllText(Target).Should().Be(CanonicalJson.Serialize(Project()));
+        _suggested.Should().Equal(Model);
+        Shown.Should().Contain("Wrote " + Target).And.Contain("Nothing was removed");
+    }
+
+    [Theory]
+    [InlineData("a/b:c", "a_b_c")]
+    [InlineData("", "project")]
+    [InlineData(null, "project")]
+    public void Without_the_removal_the_suggested_name_is_one_a_file_can_have(string? source, string expected)
+    {
+        _choices.Remove = false;
+        _capture = () => { var capture = Project(); capture.Source = source; return capture; };
+
+        Run(_ => null);
+
+        _suggested.Should().Equal(expected);
+    }
+
+    [Fact]
+    public void Cancelling_the_choices_reads_nothing_and_says_nothing()
+    {
+        Run(choose: () => null);
+
+        _reads.Should().Be(0);
+        _shown.Should().BeEmpty();
+        _suggested.Should().BeEmpty();
+        NothingWritten();
+    }
+
+    [Fact]
+    public void Cancelling_the_save_writes_nothing_and_says_nothing()
+    {
+        Run(_ => null);
+
+        _shown.Should().BeEmpty();
+        NothingWritten();
+    }
+
+    [Fact]
+    public void Removing_nothing_at_all_is_refused_before_reading()
+    {
+        _choices.Categories.Clear();
+
+        Run();
+
+        _reads.Should().Be(0);
+        NothingWritten();
+        Shown.Should().Contain("Nothing was captured");
+    }
+
+    [Fact]
+    public void When_the_redaction_fails_nothing_is_written_and_the_error_has_no_message()
+    {
+        // The redactor refuses a category it does not know, and quotes it.
+        _choices.Categories.Add(Client);
+
+        Run();
+
+        NothingWritten();
+        _suggested.Should().BeEmpty();
+        Shown.Should().Contain("Capture failed").And.Contain("Redact");
+        NothingPlantedIn(Shown);
+    }
+
+    [Fact]
+    public void When_reading_fails_the_error_has_its_types_and_stack_but_no_message()
+    {
+        _capture = () => throw new InvalidOperationException(Client, new IOException(ImagePath));
+
+        Run();
+
+        NothingWritten();
+        Shown.Should().Contain("System.InvalidOperationException").And.Contain("System.IO.IOException").And.Contain("ProjectCaptureFlow");
+        NothingPlantedIn(Shown);
+    }
+
+    [Fact]
+    public void Without_the_removal_an_error_keeps_its_message()
+    {
+        _choices.Remove = false;
+        _capture = () => throw new InvalidOperationException(Client);
+
+        Run();
+
+        Shown.Should().Contain(Client);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_incomplete_read_is_refused_and_quoted_only_without_the_removal(bool remove)
+    {
+        _choices.Remove = remove;
+        _rootFailures.Add("root " + Client);
+
+        Run();
+
+        NothingWritten();
+        _suggested.Should().BeEmpty();
+        Shown.Should().Contain("root failures  1").And.Contain("not run, because the capture is incomplete");
+        Shown.Contains(Client).Should().Be(!remove);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_capture_the_validator_refuses_is_not_written_and_quoted_only_without_the_removal(bool remove)
+    {
+        _choices.Remove = remove;
+        _capture = () =>
+        {
+            var capture = Project();
+            capture.Nodes["other"].Members["Broken"] = ValueNode.FromRef("Contoso missing");
+            return capture;
+        };
+
+        Run();
+
+        NothingWritten();
+        _suggested.Should().BeEmpty();
+        Shown.Should().Contain("validator      1 problem(s)");
+        Shown.Contains("Contoso").Should().Be(!remove);
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_written_is_reported_without_its_path()
+    {
+        Directory.CreateDirectory(_folder);
+        var taken = Path.Combine(_folder, Model);
+        Directory.CreateDirectory(taken);
+
+        Run(_ => taken);
+
+        Shown.Should().Contain("Write failed");
+        NothingPlantedIn(Shown);
+        Shown.Should().NotContain(_folder);
+    }
+
+    [Fact]
+    public void A_read_past_the_limit_is_stopped_and_writes_nothing()
+    {
+        _choices.EveryElement = true;
+        _choices.EveryElementLimit = TimeSpan.FromMilliseconds(20);
+        var stopped = false;
+        new ProjectCaptureFlow(() => _choices,
+            (ScopeManifest _, CancellationToken stop, out List<string> failures) =>
+            {
+                failures = new List<string>();
+                stopped = stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
+                stop.ThrowIfCancellationRequested();
+                return Project();
+            },
+            name => { _suggested.Add(name); return Target; },
+            (instruction, content) => _shown.Add(instruction + "\n" + content)).Run();
+
+        stopped.Should().BeTrue();
+        _suggested.Should().BeEmpty();
+        Shown.Should().Contain("Capture stopped").And.Contain("Reading took longer than");
+        NothingWritten();
+    }
+}

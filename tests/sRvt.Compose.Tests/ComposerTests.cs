@@ -928,6 +928,21 @@ public class ComposerTests
         result.Remap.Entries.Keys.Should().BeEquivalentTo("l", "other");
     }
 
+    /// <summary>In the next redacted file the same key can be another drawing.</summary>
+    [Fact]
+    public void The_new_table_drops_an_earlier_entry_whose_key_lost_a_name()
+    {
+        Add(Level("t", "Elsewhere"));
+        var source = Capture(Level("l", "Level 1"));
+        source.Warnings.Add("redacted: path");
+        var request = Request(source, "l");
+        request.Earlier = new RemapTable();
+        request.Earlier.Add("Category:/redacted", "t");
+        request.Earlier.Add("other", "t");
+
+        Compose(request).Remap.Entries.Keys.Should().BeEquivalentTo("l", "other");
+    }
+
     // ---- support levels ----
 
     [Fact]

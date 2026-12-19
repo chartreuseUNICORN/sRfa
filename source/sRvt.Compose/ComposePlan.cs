@@ -97,7 +97,7 @@ internal sealed class ComposePlan
         Order = Sort();
 
         EarlierEntries = (request.Earlier?.Entries ?? new Dictionary<string, string>())
-            .Where(e => BuiltInRefs.IsBuiltIn(e.Value) || target.Contains(e.Value))
+            .Where(e => (BuiltInRefs.IsBuiltIn(e.Value) || target.Contains(e.Value)) && _resolver.IsStable(e.Key, e.Value))
             .ToList();
     }
 
@@ -107,7 +107,7 @@ internal sealed class ComposePlan
     /// <summary>What to create, follow or update, each after what it needs; ties by ordinal key.</summary>
     public IReadOnlyList<PlanItem> Order { get; }
 
-    /// <summary>The entries of the caller's earlier table whose objects still exist.</summary>
+    /// <summary>The entries of the caller's earlier table whose objects still exist and are still the same ones.</summary>
     public IReadOnlyList<KeyValuePair<string, string>> EarlierEntries { get; }
 
     private PlanItem Decide(string key)

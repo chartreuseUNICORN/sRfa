@@ -56,7 +56,8 @@ public sealed record Resolution(
 /// A caller's mapping to a target that does not exist is <see cref="ResolutionOutcome.None"/>, not a
 /// reason to look further: the caller asked for that object. An earlier entry whose target is gone
 /// is skipped, because the object was probably deleted since. Record each run in a new
-/// <see cref="RemapTable"/>, so that replacing such an entry is not a conflict.
+/// <see cref="RemapTable"/>, so that replacing such an entry is not a conflict. An entry that
+/// <see cref="IsStable"/> refuses is skipped too, and the reason says so.
 /// </para>
 /// <para>
 /// A built-in resolves to itself without asking the target. Whether the target's Revit release
@@ -96,9 +97,27 @@ public sealed class KeyResolver
         _earlier = earlier;
     }
 
+    /// <summary>
+    /// Whether an entry of an earlier table still means the same two objects. Not when a name in either
+    /// key was redacted: those keys are numbered anew each time a capture is redacted.
+    /// </summary>
+    public bool IsStable(string sourceKey, string targetId) =>
+        !_source.IsRenumbered(sourceKey) && (_target as CaptureKeyIndex)?.IsRenumbered(targetId) != true;
+
     /// <param name="sourceKey">A node key of the source capture, or any <c>ref</c> in it.</param>
     public Resolution Resolve(string sourceKey)
     {
+        var resolution = ResolveNow(sourceKey, out var refused);
+        if (!refused) return resolution;
+
+        const string note = "an entry of the earlier table was not used, because redaction numbers keys without a name anew";
+        return resolution with { Reason = resolution.Reason is null ? note : resolution.Reason + "; " + note };
+    }
+
+    /// <param name="refused">Whether an earlier entry was there and could not be relied on.</param>
+    private Resolution ResolveNow(string sourceKey, out bool refused)
+    {
+        refused = false;
         var (key, fallbackReason) = _source.KeyOf(sourceKey);
         var duplicates = _source.FindOthers(key, sourceKey);
 
@@ -110,7 +129,11 @@ public sealed class KeyResolver
         }
 
         if (_earlier is not null && _earlier.TryGet(sourceKey, out var recorded) && Exists(recorded))
-            return Match(MatchedBy.EarlierRemap, recorded, duplicates);
+        {
+            if (IsStable(sourceKey, recorded!))
+                return Match(MatchedBy.EarlierRemap, recorded!, duplicates);
+            refused = true;
+        }
 
         if (key.Kind == LogicalKeyKind.BuiltIn)
             return Match(MatchedBy.BuiltIn, sourceKey, duplicates);
@@ -126,7 +149,12 @@ public sealed class KeyResolver
             return Match(MatchedBy.LogicalKey, found[0], duplicates);
 
         if (found.Count == 0 && unidentified.Count == 0)
-            return None($"the target has nothing with key {key}", duplicates);
+        {
+            // Only a capture can have lost names. A document still has them.
+            var redacted = (_target as CaptureKeyIndex)?.RedactedOfClass(_source.NodeAt(sourceKey)?.Class) ?? 0;
+            return None($"the target has nothing with key {key}"
+                + (redacted == 0 ? "" : $", but {redacted} of the same class lost a name to redaction and could be it"), duplicates);
+        }
 
         var reason = $"{found.Count} objects in the target have key {key}";
         if (unidentified.Count > 0)
