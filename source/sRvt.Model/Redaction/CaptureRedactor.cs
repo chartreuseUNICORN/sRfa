@@ -89,7 +89,13 @@ public static class CaptureRedactor
     /// </exception>
     /// <exception cref="FormatException">The policy is invalid.</exception>
     public static DocumentCapture Redact(
-        DocumentCapture capture, RedactionPolicy? policy = null, IEnumerable<string>? categories = null)
+        DocumentCapture capture, RedactionPolicy? policy = null, IEnumerable<string>? categories = null) =>
+        Redact(capture, policy, categories, out _);
+
+    /// <summary>As the other overload.</summary>
+    /// <param name="counts">How much was removed, for a report. It holds no text of the capture.</param>
+    public static DocumentCapture Redact(
+        DocumentCapture capture, RedactionPolicy? policy, IEnumerable<string>? categories, out RedactionCounts counts)
     {
         if (capture is null) throw new ArgumentNullException(nameof(capture));
 
@@ -117,7 +123,10 @@ public static class CaptureRedactor
         }
 
         var copy = CanonicalJson.Deserialize<DocumentCapture>(CanonicalJson.Serialize(capture));
-        new Pass(policy, chosen).Run(copy);
+        var pass = new Pass(policy, chosen);
+        pass.Run(copy);
+        counts = new RedactionCounts(
+            chosen.ToDictionary(c => c, c => pass.Counts.TryGetValue(c, out var n) ? n : 0, StringComparer.Ordinal), pass.Repeats);
         NameCategories(copy, chosen, c => available.Contains(c) && ChangesNothing(copy, policy, c));
         return copy;
     }
@@ -181,6 +190,10 @@ public static class CaptureRedactor
         private readonly Dictionary<Node, HashSet<string>> _own = new();
 
         private readonly Lazy<List<Regex>> _prosePatterns;
+
+        /// <summary>Old to new key of every category node whose key named something that was removed.</summary>
+        private readonly Dictionary<string, string> _renamedNodes = new(StringComparer.Ordinal);
+
         /// <summary>Whether the geometry of a node was dropped.</summary>
         private bool _unplaced;
 
@@ -189,6 +202,9 @@ public static class CaptureRedactor
 
         private Regex? _filePattern;
         private Regex? _ownPattern;
+
+        /// <summary>The name a rule removes from the node being redacted. Its parameters can repeat it under a key every element has.</summary>
+        private string? _ownName;
 
         public Pass(RedactionPolicy policy, HashSet<string> categories)
         {
@@ -200,6 +216,17 @@ public static class CaptureRedactor
             _prosePatterns = new Lazy<List<Regex>>(ProsePatterns);
             _redactPaths = Rule("text " + RedactionRule.AbsolutePath) is not null;
         }
+
+        /// <summary>Fields marked or dropped under a rule, and texts removed for a path in them, by category.</summary>
+        public Dictionary<string, int> Counts { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Texts removed because they repeat a removed value.</summary>
+        public int Repeats { get; private set; }
+
+        private void Count(RedactionRule rule) => Count(rule.Category!);
+
+        private void Count(string category) =>
+            Counts[category] = Counts.TryGetValue(category, out var n) ? n + 1 : 1;
 
         public void Run(DocumentCapture capture)
         {
@@ -225,12 +252,18 @@ public static class CaptureRedactor
             Sweep(Rule("envelope source"), capture.Source, null);
 
             _filePattern = FileNames();
+            RenameCategories(capture);
             foreach (var node in nodes)
             {
                 _ownPattern = WholeWords(_own[node]);
+                _ownName = string.IsNullOrWhiteSpace(node.Name) || node.Name == Redacted
+                    || Rule("nodeName " + SimpleName(node.Class)) is null
+                    ? null
+                    : Normalize(node.Name!);
                 RedactNode(node);
             }
             _ownPattern = null;
+            _ownName = null;
             var dropped = DropUnused(shapes, nodes);
             RedactShapes(shapes, nodes);
             // Unless another shape has become the same one, which puts the key back in the file.
@@ -238,6 +271,7 @@ public static class CaptureRedactor
                 _renamed[key] = Redacted;
 
             RedactSource(capture);
+            RedactScope(capture.Scope);
             RedactWarnings(capture);
             RedactTypes(capture);
             foreach (var area in capture.Coverage?.NotCaptured ?? new List<NotCapturedArea>())
@@ -381,10 +415,19 @@ public static class CaptureRedactor
 
         private bool IsPath(string? text) => _redactPaths && text is not null && AbsolutePath.IsMatch(text);
 
-        private bool IsSensitive(string? text) =>
+        private bool IsSensitive(string? text) => IsPath(text) || IsRepeat(text);
+
+        private bool IsRepeat(string? text) =>
             text is not null
-            && (IsPath(text) || _values.Contains(Normalize(text))
+            && (_values.Contains(Normalize(text)) || (_ownName is not null && Normalize(text) == _ownName)
                 || _filePattern?.IsMatch(text) == true || _ownPattern?.IsMatch(text) == true);
+
+        /// <summary>For a text that <see cref="IsSensitive"/> is about to remove.</summary>
+        private void CountText(string? text)
+        {
+            if (IsPath(text)) Count(RedactionCategories.Path);
+            else Repeats++;
+        }
 
         /// <summary>
         /// Two values can overlap ("Acme Tower" and "Tower North" in "Acme Tower North"), so every
@@ -418,18 +461,100 @@ public static class CaptureRedactor
             .Select(p => new Regex(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
             .ToList();
 
+        // ---- categories without a built-in name ----
+
+        private const string CategoryKey = "Category:";
+
+        /// <summary>
+        /// The key of such a category is made of its own name and its parents', and the category of an
+        /// imported drawing is called after the file. So the key says again what the name said. Every
+        /// removed name gets its own mark, because two categories cannot share a key.
+        /// </summary>
+        private void RenameCategories(DocumentCapture capture)
+        {
+            var nodes = capture.Nodes;
+            if (nodes is null) return;
+
+            var patterns = new List<string>();
+            if (_values.Count > 0) patterns.Add("(?<=/)(?:" + AnyOf(_values) + ")(?=/|$)");
+            if (_filePattern is not null) patterns.Add(_filePattern.ToString());
+            var pattern = patterns.Count == 0
+                ? null
+                : new Regex(string.Join("|", patterns), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+            var marks = new Dictionary<string, string>(StringComparer.Ordinal);
+            string MarkFor(string name)
+            {
+                if (!marks.TryGetValue(name, out var mark))
+                    marks[name] = mark = marks.Count == 0 ? Redacted : Redacted + "#" + (marks.Count + 1);
+                return mark;
+            }
+
+            foreach (var key in nodes.Keys.Where(k => k.StartsWith(CategoryKey, StringComparison.Ordinal))
+                         .OrderBy(k => k, StringComparer.Ordinal).ToList())
+            {
+                // A path has slashes of its own, so nothing says where the name of a parent ends.
+                var renamed = IsPath(key)
+                    ? CategoryKey + "/" + MarkFor(key)
+                    : pattern?.Replace(key, m => MarkFor(m.Value)) ?? key;
+                if (renamed == key) continue;
+
+                var free = renamed;
+                for (var n = 2; nodes.ContainsKey(free); n++)
+                    free = renamed + "#" + n;
+                nodes.Add(free, nodes[key]);
+                nodes.Remove(key);
+                _renamedNodes[key] = free;
+            }
+        }
+
+        private string NewNodeKey(string key) => _renamedNodes.TryGetValue(key, out var renamed) ? renamed : key;
+
         // ---- redacting ----
+
+        /// <summary>
+        /// The scope should hold only names from the API and UniqueIds, but nothing stops a caller
+        /// putting something else there. A class or a category is vocabulary, so like a reason it is
+        /// checked for paths only.
+        /// </summary>
+        private void RedactScope(CaptureScope? scope)
+        {
+            if (scope is null) return;
+
+            if (IsPath(scope.Geometry)) scope.Geometry = Redacted;
+            RedactList(scope.Selection?.Classes, IsPath);
+            RedactList(scope.Selection?.Categories, IsPath);
+            RedactList(scope.Selection?.Views, IsSensitive);
+            RedactList(scope.Selection?.UniqueIds, IsSensitive);
+
+            void RedactList(List<string>? list, Func<string?, bool> isSensitive)
+            {
+                for (var i = 0; i < (list?.Count ?? 0); i++)
+                {
+                    if (!isSensitive(list![i])) continue;
+                    CountText(list[i]);
+                    list[i] = Redacted;
+                }
+            }
+        }
 
         private void RedactNode(Node node)
         {
             var nameRule = Rule("nodeName " + SimpleName(node.Class));
             if (nameRule is not null)
-                node.Name = nameRule.Action == RedactionActions.Drop ? null : Redacted;
-            else if (IsSensitive(node.Name))
-                node.Name = Redacted;
-
-            if (node.Geometry is not null && Rule("nodeGeometry " + SimpleName(node.Class)) is not null)
             {
+                if (node.Name != Redacted) Count(nameRule);
+                node.Name = nameRule.Action == RedactionActions.Drop ? null : Redacted;
+            }
+            else if (IsSensitive(node.Name))
+            {
+                CountText(node.Name);
+                node.Name = Redacted;
+            }
+
+            if (node.Geometry is not null && Rule("nodeGeometry " + SimpleName(node.Class)) is { } geometryRule)
+            {
+                Count(geometryRule);
                 node.Geometry = null;
                 _unplaced = true;
             }
@@ -441,19 +566,27 @@ public static class CaptureRedactor
                 var rule = RuleFor(parameter);
                 if (rule?.Action == RedactionActions.Drop)
                 {
+                    Count(rule);
                     node.Parameters.Remove(parameter);
                     continue;
                 }
 
                 var before = parameter.Value;
                 if (rule is not null)
-                    parameter.Value = Mark(before);
+                    parameter.Value = Mark(before, rule);
                 else if (before is not null)
                     parameter.Value = Redact(before);
 
                 // Display says the value again, in words.
-                if (rule is not null || !ReferenceEquals(before, parameter.Value) || IsSensitive(parameter.Display))
+                if (rule is not null || !ReferenceEquals(before, parameter.Value))
+                {
                     parameter.Display = null;
+                }
+                else if (IsSensitive(parameter.Display))
+                {
+                    CountText(parameter.Display);
+                    parameter.Display = null;
+                }
             }
         }
 
@@ -465,9 +598,12 @@ public static class CaptureRedactor
             {
                 var rule = RuleFor(type, name);
                 if (rule?.Action == RedactionActions.Drop)
+                {
+                    Count(rule);
                     members.Remove(name);
+                }
                 else if (rule is not null)
-                    members[name] = Mark(members[name]);
+                    members[name] = Mark(members[name], rule);
                 else if (members[name] is { } value)
                     members[name] = Redact(value);
             }
@@ -477,7 +613,12 @@ public static class CaptureRedactor
         private ValueNode Redact(ValueNode value)
         {
             if (IsText(value) ? IsSensitive(value.AsString) : IsPath(value.AsString))
+            {
+                CountText(value.AsString);
                 return ValueNode.Denied(Redacted);
+            }
+            if (value.Kind == ValueKinds.Ref && value.Ref is not null)
+                value.Ref = NewNodeKey(value.Ref);
 
             RedactMembers(value.TypeName, value.Members);
 
@@ -491,6 +632,12 @@ public static class CaptureRedactor
             {
                 if (value.Entries![key] is { } entry)
                     value.Entries[key] = Redact(entry);
+
+                // A map can have categories as its keys.
+                var renamed = NewNodeKey(key);
+                if (renamed == key) continue;
+                value.Entries.Add(renamed, value.Entries[key]);
+                value.Entries.Remove(key);
             }
 
             return WithoutPathLabels(value);
@@ -505,14 +652,16 @@ public static class CaptureRedactor
         }
 
         /// <summary>A value the capture itself denied holds nothing, so it keeps the true reason it is missing.</summary>
-        private ValueNode Mark(ValueNode? value)
+        private ValueNode Mark(ValueNode? value, RedactionRule rule)
         {
             var empty = value is
             {
                 Kind: ValueKinds.Denied, AsString: null, AsDouble: null, AsInteger: null, AsBool: null,
                 Ref: null, TypeName: null, Members: null, Items: null, Entries: null, Count: null
             };
-            return empty ? WithoutPathLabels(value!) : ValueNode.Denied(Redacted);
+            if (empty) return WithoutPathLabels(value!);
+            Count(rule);
+            return ValueNode.Denied(Redacted);
         }
 
         // ---- shapes ----
@@ -731,7 +880,10 @@ public static class CaptureRedactor
         {
             var rule = Rule("envelope source");
             if (rule is not null)
+            {
+                if (capture.Source is not null && capture.Source != Redacted) Count(rule);
                 capture.Source = rule.Action == RedactionActions.Drop ? null : Redacted;
+            }
             else if (capture.Source is not null)
                 capture.Source = IsPath(capture.Source) ? Redacted : CutFromProse(capture.Source);
         }
@@ -781,4 +933,23 @@ public static class CaptureRedactor
             return TryReadMarker(kept, out _) || IsPath(kept) ? Redacted : kept;
         }
     }
+}
+
+/// <summary>How much <see cref="CaptureRedactor"/> removed. Numbers and category names only, so a report can show all of it.</summary>
+public sealed class RedactionCounts
+{
+    internal RedactionCounts(IReadOnlyDictionary<string, int> byCategory, int repeats)
+    {
+        ByCategory = byCategory;
+        Repeats = repeats;
+    }
+
+    /// <summary>
+    /// For every category redacted, the fields that were marked or dropped, blank ones included. Under
+    /// <c>path</c> also the other texts removed for an absolute path in them. Zero when there was nothing.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> ByCategory { get; }
+
+    /// <summary>Other texts in the elements that were removed because they repeat a removed value.</summary>
+    public int Repeats { get; }
 }

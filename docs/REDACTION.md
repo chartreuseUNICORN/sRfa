@@ -9,7 +9,14 @@ srvt redact tower.project.json -o tower.redacted.json --only client,person
 ```
 
 The library call is `CaptureRedactor.Redact(capture, policy, categories)` in `sRvt.Model`. It returns
-a redacted copy and leaves its argument alone.
+a redacted copy and leaves its argument alone. An overload also gives the number of fields removed in each
+category, without any text of the capture.
+
+In Revit, **Capture Document** offers the same for a project, with the categories as check boxes. It
+removes them in memory, before anything is written. The suggested file name is then always `redacted`, because
+the model's name can hold the client's. The report leaves out the path, and an error or a refusal leaves out
+its details, because they can quote the model. The save dialog still opens in the model's folder. A family
+file has no redaction.
 
 **This is not anonymization.** It removes known fields. Read "What is not covered" before you send a
 redacted file to anyone.
@@ -22,11 +29,11 @@ reflected member, the built-in parameter that repeats it, and that parameter's d
 | Category | Fields |
 |---|---|
 | `client` | Project information: client name |
-| `person` | Project information: author. `EDITED_BY`. Sheet approved, checked, designed and drawn by. Revision issued by and issued to |
-| `organization` | Project information: organization name and description |
+| `person` | Project information: author. `EDITED_BY`. Sheet approved, checked, designed and drawn by. Revision issued by and issued to. The creator of a markup |
+| `organization` | Project information: organization name and description. The IFC organization |
 | `project` | Project information: name, building name, number, issue date, status. Sheet issue date. The IFC project, building and site GUIDs |
-| `location` | Project information: address, postal code. Everything on `SiteLocation` that places it (latitude, longitude, place name, coordinate system, time zone, weather station, elevation). The same position on `SunAndShadowSettings` (latitude, longitude, time zone, location name). The name and transforms of each `ProjectLocation`. The positions, coordinate parameters and geometry of the base points |
-| `path` | The capture's `source`. The file name of a linked Revit model, CAD file, image, point cloud or topography link: the name of the type and of its instances, and the parameters that repeat it. Absolute paths, as described below |
+| `location` | Project information: address, postal code. Everything on `SiteLocation` that places it (latitude, longitude, place name, coordinate system, time zone, weather station, elevation), and its name. The same position on `SunAndShadowSettings` (latitude, longitude, time zone, location name). The name and transforms of each `ProjectLocation`. The positions, coordinate parameters and geometry of the base points and the internal origin. The offset of a point cloud type. The values of spot elevations and spot coordinates, the structural elevations at survey height, the location parameter of an energy analysis, and the weather file of a systems analysis |
+| `path` | The capture's `source`. The file name of a linked Revit model, CAD file, image, point cloud or topography link: the name of the type and of its instances, and the parameters that repeat it. The background image of a view. The folder of the energy and systems analysis reports, whatever it looks like, and the workflow file. The pattern, line type and seed files of the DWG, DXF and DGN export settings, and the file name of the PDF ones. Absolute paths, as described below |
 
 A member rule also applies when its type is met as an object nested inside another element.
 
@@ -40,17 +47,26 @@ without a slash (`D:Jobs`) and `%ProgramFiles(x86)%` are not recognized.
 
 This is checked in string values, display strings, node names, `source`, warnings, and the `reason`,
 `typeName`, type id and enum text of a value, in elements and in curves and surfaces. It is also checked
-in the type names of `types`, and in the areas and reasons of `coverage`. It is **not** checked in other
+in the type names of `types`, in the areas and reasons of `coverage`, and in `scope`. It is **not** checked in other
 dictionary keys, parameter keys, class names or category names, also where `types` repeats them.
+
+### The scope and the keys of categories
+
+`scope` should hold only ids, classes and categories, but nothing stops a caller from putting something else
+there. An entry of `views` or `uniqueIds` that is a removed value becomes `redacted`.
+
+A category without a built-in name has its own name in its node key (`Category:/Tower.dwg`), and an imported
+drawing makes a category called after its file. A removed file name or `value` sweep is replaced in those keys
+by `redacted`, `redacted#2` and so on, and every reference to them follows.
 
 ### Geometry
 
-Shapes, boxes and placements are kept, except those of the base points. They are in the model's own
+Shapes, boxes and placements are kept, except those of the base points and the internal origin. They are in the model's own
 coordinates. What ties those to a place on earth (the base points, the transforms of each
 `ProjectLocation`, the site) is removed by `location`, and a base point's box would repeat the position
 removed from its members. See "What is not covered" for models drawn at real coordinates.
 
-When the geometry of a base point is removed, only the shapes that the remaining elements use stay in the
+When the geometry of one of these points is removed, only the shapes that the remaining elements use stay in the
 file, whether an element uses them directly or through another shape. A shape that no element uses goes,
 even if another unused shape names it.
 
@@ -90,6 +106,9 @@ After the first extension this stops before a name of one or two characters, bec
 
 The placeholders in `sweepIgnore` ("TBD", Revit's "Project Name") are never looked for elsewhere.
 
+A node name that a rule removes goes from the other fields of the same node where it is the whole text, also
+without a `sweep`: a site repeats its name in a parameter that every element has.
+
 The sweep can remove an unrelated value that happens to be equal: with a client called Autodesk, a
 material whose manufacturer is "Autodesk" loses its manufacturer.
 
@@ -111,16 +130,20 @@ A blank field is marked like a filled one. The removed values, their lengths and
 recorded. Redacting a file again with the same categories gives identical bytes.
 
 A rule with the action `drop` removes the member, parameter or geometry instead. The checked-in policy
-uses it only for the geometry of the base points, which then looks as if none was captured.
+uses it only for the geometry of the base points and the internal origin, which then looks as if none was captured.
 
 ## What is not covered
 
 - **Free text.** Descriptions, comments, notes and keywords can hold anything, and a longer text that
   mentions the client is left as it is.
 - **Names.** Materials, types, views, sheets, levels, filters, phases, worksets and categories keep
-  their names. "Contoso lobby wall" stays.
-- **Custom parameters.** The firm's own shared and project parameters are not known to the policy. A
-  "Project Manager" parameter stays unless its value equals a swept one. A parameter's own name stays.
+  their names. "Contoso lobby wall" stays. So does a 3D view called after a user, such as `{3D - ada}`.
+- **Heights.** A level keeps its elevation and its project elevation. Their difference can give the height of
+  the survey point.
+- **Revisions and markups.** Dates, descriptions, notes and history stay. Only the people are removed.
+- **Web addresses,** such as the URL of a type or a material.
+- **Custom parameters.** The firm's own shared and project parameters, also those of a title block, are not
+  known to the policy. A "Project Manager" parameter stays unless its value equals a swept one. A parameter's own name stays.
 - **People, dates and places that are not swept.** The name of whoever drew a sheet is removed from
   that parameter, and stays in a comment that repeats it. See the table above.
 - **Other spellings.** An address typed on one line instead of two, or an accent stored as a separate
@@ -129,7 +152,7 @@ uses it only for the geometry of the base points, which then looks as if none wa
   material textures lose their absolute paths, but a bare file name stays.
 - **Sun angles.** An altitude and azimuth with a date and time still narrow down where the project is.
 - **The reason a value is missing.** `reason` and `typeName` are checked for absolute paths only.
-- **Dictionary keys,** including asset property names.
+- **Dictionary keys,** including asset property names, except the keys of categories described above.
 - **Relative paths,** such as `Contoso\Textures\oak.png`.
 - **What kind of model it is.** The counts by class in `coverage` describe the whole document, also the
   elements that are not in the capture.

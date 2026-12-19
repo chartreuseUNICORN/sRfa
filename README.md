@@ -62,6 +62,11 @@ dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24
 **In Revit.** Open a family or project and press **Capture Document**. A family gives
 `<name>.family.json`, and a project gives `<name>.project.json`.
 
+For a project, a dialog first asks what to read (project settings and types, or every element), how much of
+the shapes to keep, and whether to remove client, people, paths and location before the file is written. A
+family has no such choice. Revit does not respond while it reads, and reading every element stops after a
+time limit that the dialog names.
+
 **From the command line.** Run these from the repository root:
 
 ```powershell
@@ -106,7 +111,8 @@ With Nice3point.Revit.Toolkit, call it before `OnStartup`, for example in a stat
 the toolkit removes handlers that were added inside `OnStartup`.
 
 Before you share a capture, read it: it can hold client names, addresses and file paths from the
-model.
+model. Removing them in the dialog or with `srvt redact` covers known fields only:
+[REDACTION.md](docs/REDACTION.md) says what stays.
 
 ## Documentation
 

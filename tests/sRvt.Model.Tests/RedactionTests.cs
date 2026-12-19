@@ -34,10 +34,11 @@ public class RedactionTests
         ("SiteLocation", new[]
         {
             "Elevation", "GeoCoordinateSystemDefinition", "GeoCoordinateSystemId", "GetCoordinateDescription",
-            "GetEPSGCode", "GetGeolocationBase", "Latitude", "Longitude", "PlaceName", "TimeZone", "WeatherStationName"
+            "GetEPSGCode", "GetGeolocationBase", "Latitude", "Longitude", "Name", "PlaceName", "TimeZone", "WeatherStationName"
         }),
         ("ProjectLocation", new[] { "Name", "GetTransform", "GetTotalTransform" }),
         ("BasePoint", new[] { "Position", "SharedPosition" }),
+        ("InternalOrigin", new[] { "Position", "SharedPosition" }),
         ("Revision", new[] { "IssuedBy", "IssuedTo" }),
         ("SunAndShadowSettings", new[] { "Latitude", "Longitude", "TimeZone", "ProjectLocationName" }),
         ("RevitLinkType", new[] { "Name" }),
@@ -46,10 +47,20 @@ public class RedactionTests
         ("ImportInstance", new[] { "Name" }),
         ("ImageType", new[] { "Name", "Path" }),
         ("ImageInstance", new[] { "Name" }),
-        ("PointCloudType", new[] { "Name", "GetPath" }),
+        ("PointCloudType", new[] { "Name", "GetPath", "Offset" }),
         ("PointCloudInstance", new[] { "Name" }),
-        ("TopographyLinkType", new[] { "Name" })
+        ("TopographyLinkType", new[] { "Name" }),
+        ("ViewDisplayBackground", new[] { "ImagePath" }),
+        ("EnergyDataSettings", new[] { "ReportsFolder" }),
+        ("ViewSystemsAnalysisReport", new[] { "SystemsAnalysisWorkflowFile", "WeatherFile" }),
+        ("DWGExportOptions", new[] { "HatchPatternsFileName", "LinetypesFileName" }),
+        ("DXFExportOptions", new[] { "HatchPatternsFileName", "LinetypesFileName" }),
+        ("DGNExportOptions", new[] { "HatchPatternsFileName", "SeedName" }),
+        ("PDFExportOptions", new[] { "FileName" })
     };
+
+    /// <summary>Classes whose nodes are named after what is removed, besides <see cref="FileBackedClasses"/>.</summary>
+    private static readonly string[] PlaceClasses = { "ProjectLocation", "SiteLocation" };
 
     private static readonly string[] FileBackedClasses =
     {
@@ -71,7 +82,10 @@ public class RedactionTests
         "BASEPOINT_ANGLETON_PARAM", "BASEPOINT_EASTWEST_PARAM", "BASEPOINT_ELEVATION_PARAM",
         "BASEPOINT_LATITUDE_PARAM", "BASEPOINT_LONGITUDE_PARAM", "BASEPOINT_NORTHSOUTH_PARAM",
         "RVT_LINK_FILE_NAME_WITHOUT_EXT", "RVT_LINK_INSTANCE_NAME", "IMPORT_SYMBOL_NAME", "RASTER_SYMBOL_FILENAME",
-        "POINTCLOUDINSTANCE_NAME", "TOPOGRAPHY_LINK_NAME", "TOPOGRAPHY_LINK_PATH", "SHEET_FILE_PATH"
+        "POINTCLOUDINSTANCE_NAME", "TOPOGRAPHY_LINK_NAME", "TOPOGRAPHY_LINK_PATH", "SHEET_FILE_PATH",
+        "SYSTEMS_ANALYSIS_REPORT_FOLDER", "MARKUPS_CREATOR", "IFC_ORGANIZATION", "RBS_PROJECT_LOCATION_PARAM",
+        "SPOT_ELEV_BOT_VALUE", "SPOT_ELEV_LOWER_VALUE", "SPOT_ELEV_SINGLE_OR_UPPER_VALUE", "SPOT_ELEV_TOP_VALUE",
+        "STRUCTURAL_ELEVATION_AT_BOTTOM_SURVEY", "STRUCTURAL_ELEVATION_AT_TOP_SURVEY"
     };
 
     /// <summary>A capture with a value in every covered slot, no two alike, and the list of them.</summary>
@@ -105,7 +119,7 @@ public class RedactionTests
         var capture = new DocumentCapture { Source = Text() };
         foreach (var (type, members) in MemberSlots)
         {
-            var node = new Node { Class = "Autodesk.Revit.DB." + type, Name = type == "ProjectLocation" || FileBackedClasses.Contains(type) ? Text() : type };
+            var node = new Node { Class = "Autodesk.Revit.DB." + type, Name = PlaceClasses.Contains(type) || FileBackedClasses.Contains(type) ? Text() : type };
             foreach (var member in members)
                 node.Members[member] = Nested();
             capture.Nodes["node-" + type] = node;
@@ -159,10 +173,22 @@ public class RedactionTests
         capture.Geometry[GeometryHasher.Shape(shape)] = shape;
         double Coordinate() => Number().AsDouble!.Value;
         PointDef Point() => GeometrySamples.P(Coordinate(), Coordinate(), Coordinate());
-        capture.Nodes["node-BasePoint"].Geometry = new NodeGeometry
+        foreach (var point in new[] { "node-BasePoint", "node-InternalOrigin" })
         {
-            Shapes = { Placed(GeometryHasher.Shape(shape), Point()) },
-            Box = new BoxDef { Min = Point(), Max = Point() }
+            capture.Nodes[point].Geometry = new NodeGeometry
+            {
+                Shapes = { Placed(GeometryHasher.Shape(shape), Point()) },
+                Box = new BoxDef { Min = Point(), Max = Point() }
+            };
+        }
+        capture.Scope = new CaptureScope
+        {
+            AllElements = true, Geometry = GeometryLevels.Full,
+            Selection = new ScopeSelection
+            {
+                Classes = new List<string> { AbsolutePath() }, Categories = new List<string> { AbsolutePath() },
+                Views = new List<string> { AbsolutePath() }, UniqueIds = new List<string> { AbsolutePath() }
+            }
         };
         capture.Warnings.Add("could not read " + AbsolutePath());
 
@@ -658,11 +684,12 @@ public class RedactionTests
         redacted.Nodes[OtherId].Members["Error"].Kind.Should().Be(ValueKinds.Error);
     }
 
+    /// <summary>The folder may be relative or start with a label (RevitAPI.xml), so no shape of path is asked for.</summary>
     [Theory]
-    [InlineData(@"C:\Users\ada\Reports", false)]
-    [InlineData(@"\\server\ada\Reports", false)]
-    [InlineData(@".\Reports", true)]
-    public void The_default_policy_hides_the_folder_of_the_energy_reports_unless_it_is_relative(string folder, bool kept)
+    [InlineData(@"C:\Users\ada\Reports")]
+    [InlineData(@".\Contoso\Reports")]
+    [InlineData("Contoso")]
+    public void The_folder_of_the_energy_reports_goes_whatever_it_looks_like(string folder)
     {
         var capture = Info();
         capture.Nodes[OtherId] = new Node
@@ -670,9 +697,142 @@ public class RedactionTests
             Class = "Autodesk.Revit.DB.Analysis.EnergyDataSettings", Members = { ["ReportsFolder"] = ValueNode.FromString(folder) }
         };
 
-        var value = CaptureRedactor.Redact(capture).Nodes[OtherId].Members["ReportsFolder"];
+        CaptureRedactor.Redact(capture).Nodes[OtherId].Members["ReportsFolder"].Should().BeEquivalentTo(ValueNode.Denied("redacted"));
+    }
 
-        value.Kind.Should().Be(kept ? ValueKinds.String : ValueKinds.Denied);
+    /// <summary>SYMBOL_NAME_PARAM is on every kind of element, so no rule can name it.</summary>
+    [Theory]
+    [InlineData("SiteLocation", true)]
+    [InlineData("Material", false)]
+    public void A_removed_node_name_goes_from_the_parameters_of_that_node_that_repeat_it(string type, bool removed)
+    {
+        var capture = Info();
+        Node Named(string type) => new()
+        {
+            Class = "Autodesk.Revit.DB." + type, Name = "Exampleton",
+            Parameters = { Parameter(ParameterKinds.BuiltIn, "SYMBOL_NAME_PARAM", ValueNode.FromString("Exampleton"), "Exampleton") }
+        };
+        capture.Nodes[OtherId] = Named(type);
+        capture.Nodes["elsewhere"] = Named("Level");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var parameter = redacted.Nodes[OtherId].Parameters.Single();
+        (parameter.Value!.Reason == "redacted").Should().Be(removed);
+        (parameter.Display is null).Should().Be(removed);
+        redacted.Nodes["elsewhere"].Parameters.Single().Value!.AsString.Should().Be("Exampleton", "a place name is not swept");
+    }
+
+    // ---- the scope ----
+
+    [Theory]
+    [InlineData(@"C:\Users\ada\a.png")]
+    [InlineData("Contoso Holdings")]
+    public void A_removed_value_goes_from_the_ids_of_the_scope_and_real_ids_stay(string planted)
+    {
+        const string id = "8b2d1f0e-1111-2222-3333-444455556666-0001a2b3";
+        var capture = Info(("ClientName", "Contoso Holdings"));
+        capture.Scope = new CaptureScope
+        {
+            AllElements = true, Geometry = GeometryLevels.Full,
+            Selection = new ScopeSelection
+            {
+                Classes = new List<string> { "Wall" }, Categories = new List<string> { "OST_Walls" },
+                Views = new List<string> { id, planted }, UniqueIds = new List<string> { planted, id }
+            }
+        };
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        redacted.Scope!.Selection!.Views.Should().Equal(id, "redacted");
+        redacted.Scope.Selection.UniqueIds.Should().Equal("redacted", id);
+        redacted.Scope.Selection.Classes.Should().Equal("Wall");
+        redacted.Scope.Selection.Categories.Should().Equal("OST_Walls");
+        redacted.Scope.Geometry.Should().Be("full");
+        redacted.Scope.AllElements.Should().BeTrue();
+        DocumentCaptureValidator.Validate(redacted, CanonicalJson.Serialize(redacted)).Should().BeEmpty();
+    }
+
+    // ---- categories without a built-in name, whose node key has their name ----
+
+    private static Node CategoryNode(string name) => new() { Class = "Autodesk.Revit.DB.Category", Name = name, Stub = true };
+
+    [Fact]
+    public void A_file_name_goes_from_the_keys_of_the_categories_of_an_imported_drawing()
+    {
+        const string tower = "Category:/Contoso Tower.dwg", site = "Category:/Contoso Site.dwg";
+        var capture = Info();
+        capture.Nodes["import"] = new Node { Class = "Autodesk.Revit.DB.ImportInstance", Name = "Contoso Tower.dwg" };
+        capture.Nodes["link"] = new Node { Class = "Autodesk.Revit.DB.CADLinkType", Name = "Contoso Site.dwg" };
+        capture.Nodes[tower] = CategoryNode("Contoso Tower.dwg");
+        capture.Nodes["Category:" + tower + "/A-WALL"] = CategoryNode("A-WALL");
+        capture.Nodes[site] = CategoryNode("Contoso Site.dwg");
+        capture.Nodes["Category:" + site + "/A-WALL"] = CategoryNode("A-WALL");
+        capture.Nodes["Category:BuiltInCategory.OST_Lines/Thin"] = CategoryNode("Thin");
+        capture.Nodes["style"] = new Node
+        {
+            Class = "Autodesk.Revit.DB.GraphicsStyle",
+            Members =
+            {
+                ["GraphicsStyleCategory"] = ValueNode.FromRef("Category:" + tower + "/A-WALL"),
+                ["Map"] = ValueNode.FromMap(new Dictionary<string, ValueNode> { [site] = ValueNode.FromRef(site) }),
+                ["Other"] = ValueNode.FromRef("Category:BuiltInCategory.OST_Lines/Thin")
+            }
+        };
+        capture.Warnings.Add($"node {tower}: members are empty.");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var text = CanonicalJson.Serialize(redacted);
+        text.Should().NotContain("Contoso").And.Contain("Category:BuiltInCategory.OST_Lines/Thin");
+        DocumentCaptureValidator.Validate(redacted, text).Should().BeEmpty("every ref still names a node");
+        redacted.Nodes.Should().HaveCount(capture.Nodes.Count);
+        var style = redacted.Nodes["style"].Members;
+        redacted.Nodes[style["GraphicsStyleCategory"].Ref!].Name.Should().Be("A-WALL");
+        style["Map"].Entries!.Should().ContainSingle().Which.Key.Should().Be(style["Map"].Entries!.Single().Value.Ref);
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(text);
+    }
+
+    [Theory]
+    [InlineData("Contoso Holdings", true)]
+    [InlineData("Contoso Holdings lines", false)]
+    public void A_category_named_like_a_removed_value_loses_the_name_in_its_key_too(string name, bool removed)
+    {
+        var key = "Category:BuiltInCategory.OST_Lines/" + name;
+        var capture = Info(("ClientName", "Contoso Holdings"));
+        capture.Nodes[key] = CategoryNode(name);
+        capture.Nodes["Category:BuiltInCategory.OST_Lines/redacted"] = CategoryNode("redacted");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        redacted.Nodes.ContainsKey(key).Should().Be(!removed);
+        redacted.Nodes.Should().HaveCount(3);
+    }
+
+    // ---- the counts ----
+
+    [Fact]
+    public void The_counts_say_how_much_went_by_category()
+    {
+        var capture = Info(("ClientName", "Contoso Holdings"), ("Author", ""), ("Comment", "Contoso Holdings"));
+        capture.Nodes[InfoId].Members["Address"] = ValueNode.Denied(ValueReasons.Disabled);
+        capture.Nodes[OtherId] = new Node
+        {
+            Class = "Autodesk.Revit.DB.InternalOrigin", Name = "contoso holdings", Geometry = new NodeGeometry(),
+            Members = { ["SharedPosition"] = ValueNode.FromString("1, 2"), ["File"] = ValueNode.FromString(@"C:\a\b.png") },
+            Parameters = { Parameter(ParameterKinds.BuiltIn, "CLIENT_NAME", ValueNode.FromString("Contoso Holdings"), "Contoso Holdings") }
+        };
+
+        var redacted = CaptureRedactor.Redact(capture, null, null, out var counts);
+
+        counts.ByCategory.Should().BeEquivalentTo(new Dictionary<string, int>
+        {
+            ["client"] = 2, ["person"] = 1, ["location"] = 2, ["path"] = 1, ["organization"] = 0, ["project"] = 0
+        });
+        counts.Repeats.Should().Be(2);
+        CaptureRedactor.Redact(redacted, null, new[] { "client" }, out var again);
+        again.ByCategory.Should().Equal(new Dictionary<string, int> { ["client"] = 0 });
+        again.Repeats.Should().Be(0);
     }
 
     // ---- geometry ----
@@ -1164,21 +1324,22 @@ public class RedactionTests
             "PrimitiveDef.Members",
             "ValueNode.Reason", "ValueNode.TypeName", "PrimitiveDef.Type", // absolute paths only
             "NotCapturedArea.Area", "NotCapturedArea.Reason", // the same
-            "DocumentCapture.Types", "TypeDef.Base", "TypeDef.Values" // follow what the rest still uses
+            "ScopeSelection.Views", "ScopeSelection.UniqueIds",
+            "CaptureScope.Geometry", "ScopeSelection.Classes", "ScopeSelection.Categories", // absolute paths only
+            "DocumentCapture.Types", "TypeDef.Base", "TypeDef.Values", // follow what the rest still uses
+            "DocumentCapture.Nodes", "ValueNode.Ref" // the keys of categories without a built-in name
         };
         var structure = new[]
         {
             "DocumentCapture.Kind", "DocumentCapture.RevitVersion", "DocumentCapture.ScopeManifestHash",
-            "DocumentCapture.Nodes", "DocumentCapture.Geometry", "Node.Class", "Node.Category",
+            "DocumentCapture.Geometry", "Node.Class", "Node.Category",
             "ParameterEntry.Kind", "ParameterEntry.Key", "ParameterEntry.StorageType",
-            "ValueNode.Kind", "ValueNode.Ref",
+            "ValueNode.Kind",
             "BRepDef.Kind", // one of BRepKinds, or the capture does not validate
             "PlacedShape.Shape", "PlacedShape.PlacementHash", // the first is renamed with its shape
             "PlacedShape.FaceMaterials", // refs, like ValueNode.Ref
             "CaptureCoverage.Classes", // class names, like Node.Class
             "NotCapturedArea.Members", // names from the API
-            "CaptureScope.Geometry", "ScopeSelection.Classes", "ScopeSelection.Categories", // the same
-            "ScopeSelection.Views", "ScopeSelection.UniqueIds", // UniqueIds, like the keys of nodes
             "GeometrySummary.FaceSurfaceTypes", "SatBlob.Format", "SatBlob.Sha256", "SatBlob.Data"
         };
 

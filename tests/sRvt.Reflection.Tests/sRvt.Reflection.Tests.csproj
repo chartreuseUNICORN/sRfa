@@ -58,6 +58,15 @@
         <Compile Include="..\..\source\sRvt.Addin\Dev\HarnessQueryAttribute.cs" Link="Linked\HarnessQueryAttribute.cs" />
     </ItemGroup>
 
+    <!-- CaptureChoicesTests, ProjectCaptureFlowTests: the part of the add-in's Capture Document that needs
+         neither Revit nor WinForms. -->
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Addin\CaptureChoices.cs" Link="Linked\CaptureChoices.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureAttempt.cs" Link="Linked\ProjectCaptureAttempt.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureFlow.cs" Link="Linked\ProjectCaptureFlow.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ExceptionText.cs" Link="Linked\ExceptionText.cs" />
+    </ItemGroup>
+
     <!-- ScopeManifestTests: the manifest type is Revit-free but lives in the Revit adapter
          (sRvt.Capture.Project), which no headless project can reference. Its source and the
          checked-in manifest are compiled in here, under the same resource name, so the strict

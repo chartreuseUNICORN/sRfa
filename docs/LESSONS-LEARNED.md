@@ -114,6 +114,12 @@ being true. Leave out anything private.
 - **Why:** category names, built-in pattern names and `display` strings come from the user interface.
 - **Do:** identify things by built-in id, UniqueId or type id. Treat `display` as information only.
 
+### A key can hold the name you removed
+
+- **Why:** a category without a built-in name is keyed by its name, and an imported drawing names its category
+  after the file. The redaction cleaned the names and left the keys and every reference to them.
+- **Do:** when you remove a value, search the whole output for it, keys included.
+
 ## Reading the API
 
 ### "There is no constructor" does not mean "it cannot be created"
