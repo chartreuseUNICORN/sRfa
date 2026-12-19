@@ -33,11 +33,48 @@ public sealed record SupportRow(string Kind, string? ClassName, SupportLevel Lev
     /// </summary>
     public IReadOnlyList<string> ConstructionMembers { get; init; } = Array.Empty<string>();
 
+    /// <summary>
+    /// The captured values that cannot be the same in another document, or must not be, each with the
+    /// reason. They are not written, not compared, and what they refer to is not pulled in. A key is a
+    /// member's name, <c>kind:key</c> of a parameter, or <see cref="Geometry"/>. What holds for every
+    /// element is in <see cref="ComposeSupport.NeverComparable"/> instead.
+    /// </summary>
+    /// <remarks>A value that is here because Compose cannot set it must also be in <see cref="Limitations"/>, or the result would hide a loss.</remarks>
+    public IReadOnlyDictionary<string, string> NotComparable { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The key of a node's geometry in <see cref="NotComparable"/>.</summary>
+    public const string Geometry = "geometry";
+
     /// <summary>Every document has one, so it can be updated but never created.</summary>
     public bool OnlySetInPlace { get; init; }
 
     /// <summary>Tells kinds of one class apart; null when the class is enough.</summary>
     internal Func<Node, bool>? Applies { get; init; }
+
+    /// <summary>A copy of <paramref name="node"/> in which what is not comparable is <c>denied</c>, with its reason.</summary>
+    internal Node Comparable(Node node) => new()
+    {
+        Class = node.Class,
+        Category = node.Category,
+        Name = node.Name,
+        Stub = node.Stub,
+        Members = (node.Members ?? new()).ToDictionary(m => m.Key, m => Comparable(m.Key, m.Value)!, StringComparer.Ordinal),
+        Parameters = (node.Parameters ?? new()).Select(p => p is null ? null! : new ParameterEntry
+        {
+            Kind = p.Kind,
+            Key = p.Key,
+            StorageType = p.StorageType,
+            Value = Comparable($"{p.Kind}:{p.Key}", p.Value),
+            Display = p.Display
+        }).ToList(),
+        Geometry = WhyNotComparable(Geometry) is null ? node.Geometry : null
+    };
+
+    private ValueNode? Comparable(string key, ValueNode? value) =>
+        WhyNotComparable(key) is { } reason ? ValueNode.Denied(reason) : value;
+
+    private string? WhyNotComparable(string key) =>
+        NotComparable.TryGetValue(key, out var reason) || ComposeSupport.NeverComparable.TryGetValue(key, out reason) ? reason : null;
 
     internal bool IsConstruction(string member) =>
         ConstructionMembers.Any(m => member == m || member.StartsWith(m + ".", StringComparison.Ordinal));
@@ -69,9 +106,9 @@ public sealed class ComposeNotSupportedException : NotSupportedException
 /// </para>
 /// <para>
 /// How filters, categories, graphics styles and project information are recorded was taken from the
-/// capture code. <b>The default scope manifest has no root for levels or views</b>, so a level is in
-/// a capture only as a stub or for its geometry, without the values needed to create it, and the
-/// view rows rest on the API's property names (<c>IsTemplate</c>, <c>ViewType</c>, <c>GenLevel</c>,
+/// capture code. Levels have a root since 2026-12-18; an older capture holds them only as stubs or for
+/// their geometry, without the values needed to create them. <b>The default scope manifest has no root
+/// for views</b>, so the view rows rest on the API's property names (<c>IsTemplate</c>, <c>ViewType</c>, <c>GenLevel</c>,
 /// <c>Definition</c>), which the walker would record as they are.
 /// </para>
 /// </remarks>
@@ -92,10 +129,34 @@ public static class ComposeSupport
         "Read-only state is not restored, such as the reference to the sun settings."
     };
 
+    /// <summary>As <see cref="SupportRow.NotComparable"/>, for every kind of object. UniqueId and worksets are left out elsewhere.</summary>
+    public static IReadOnlyDictionary<string, string> NeverComparable { get; } = new Dictionary<string, string>
+    {
+        ["GetValidTypes"] = "It lists the types the document happens to have.",
+        ["CanHaveAnalyticalModel"] = "Revit 2023 removed it.",
+        ["GetAnalyticalModel"] = "Revit 2023 removed it.",
+        ["GetAnalyticalModelId"] = "Revit 2023 removed it.",
+        [ParameterKinds.BuiltIn + ":IFC_GUID"] = "It identifies one object in IFC exports, so a second one must not have it.",
+        [ParameterKinds.BuiltIn + ":EDITED_BY"] = "It says who is editing the object, not what the object is."
+    };
+
     /// <summary>The first row that fits a node decides.</summary>
     public static IReadOnlyList<SupportRow> Rows { get; } = new[]
     {
-        new SupportRow("level", Db + "Level", SupportLevel.Supported),
+        // ProjectElevation stays compared although it is read-only: it differs only when the two
+        // documents measure from different origins, and then the level is at another height in the model.
+        new SupportRow("level", Db + "Level", SupportLevel.SupportedWithLimitations)
+        {
+            Limitations = new[]
+            {
+                "How far its plane extends is not restored, nor its extents, bubbles and leaders in each view: the API sets them only through a view."
+            },
+            NotComparable = new Dictionary<string, string>
+            {
+                ["FindAssociatedPlanViewId"] = "It is a view that shows the level, found by searching the document; the level does not hold it.",
+                [SupportRow.Geometry] = "It is how far the level's plane extends, which Compose does not restore; see the limitation."
+            }
+        },
 
         // Without the parameters its rules name, a filter would select other elements, so they are
         // needed to create it.

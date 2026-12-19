@@ -10,8 +10,8 @@ project was called sRfa, and the GitHub repository still is.
 
 | | What it does | Status |
 |---|---|---|
-| **Serialize** | Read a live document into a capture file | Families: working. Projects: settings, object styles, line styles, text styles, materials, filters and geometry. Views are next. |
-| **Compose** | Create chosen objects in a document from a capture | Recorded geometry can be rebuilt with `sRvt.Geometry`. `sRvt.Compose` plans and reports on the rest, but nothing connects it to Revit yet, so no document can be changed with it. The design is in [RECONSTRUCTION-PLAN.md](docs/RECONSTRUCTION-PLAN.md) and [issue 21](https://github.com/chartreuseUNICORN/sRfa/issues/21). |
+| **Serialize** | Read a live document into a capture file | Families: working. Projects: settings, object styles, line styles, text styles, materials, filters, levels and geometry. Views are next. |
+| **Compose** | Create chosen objects in a document from a capture | Recorded geometry can be rebuilt with `sRvt.Geometry`. `sRvt.Compose` plans and reports on the rest, and `sRvt.Compose.Revit` carries it out, for levels first. That part has not been run in Revit yet, and no button uses it. The design is in [RECONSTRUCTION-PLAN.md](docs/RECONSTRUCTION-PLAN.md) and [issue 21](https://github.com/chartreuseUNICORN/sRfa/issues/21). |
 
 Capturing the same unchanged document twice gives the same bytes, apart from the capture time.
 That makes a capture safe to commit, compare and review as text. Comparing project captures is left
@@ -23,12 +23,13 @@ to the applications that use sRvt.
 |---|---|---|
 | `source/sRvt.Model` | no | The file format: types, canonical JSON reader and writer, validation |
 | `source/sRvt.Compare` | no | Comparison of two family files |
-| `source/sRvt.Compose` | no | Planning, ordering and reporting for Compose; the Revit side is an interface without an implementation |
+| `source/sRvt.Compose` | no | Planning, ordering and reporting for Compose |
 | `source/sRvt.Cli` | no | The `srvt` command line |
 | `source/sRvt.Reflection` | no | Reads an object graph by reflection; contains vendored [LookupEngine](https://github.com/lookup-foundation/LookupEngine) code |
 | `source/sRvt.Capture` | yes | Reads a family document |
 | `source/sRvt.Capture.Project` | yes | Reads a project document, guided by `ScopeManifest.json` |
 | `source/sRvt.Geometry` | yes | Reads Revit geometry as exact boundary representations, and rebuilds it |
+| `source/sRvt.Compose.Revit` | yes | Carries out Compose in an open document; not yet run in Revit |
 | `source/sRvt.Addin` | yes | The add-in, with a **Capture Document** button |
 
 The projects that need Revit build for 2022 to 2026. Most live testing has been on Revit 2024.
@@ -42,6 +43,7 @@ NuGet, so Revit itself is only needed to run the add-in.
 dotnet test tests/sRvt.Model.Tests/sRvt.Model.Tests.csproj
 dotnet test tests/sRvt.Compare.Tests/sRvt.Compare.Tests.csproj
 dotnet test tests/sRvt.Reflection.Tests/sRvt.Reflection.Tests.csproj
+dotnet test tests/sRvt.Compose.Tests/sRvt.Compose.Tests.csproj
 ```
 
 > **A Debug build of the add-in installs it.** Building `sRvt.Addin`, or the whole solution, in

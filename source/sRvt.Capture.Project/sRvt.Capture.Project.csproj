@@ -11,7 +11,17 @@
         <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26</Configurations>
         <RootNamespace>sRvt.Capture.Project</RootNamespace>
         <AssemblyName>sRvt.Capture.Project</AssemblyName>
-        <IsPackable>false</IsPackable>
+
+        <!-- Packable because sRvt.Compose.Revit, which is, reads the target with it. -->
+        <IsPackable>true</IsPackable>
+        <PackageId>sRvt.Capture.Project</PackageId>
+        <Description>Reads a Revit project document into the canonical sRvt capture, guided by a scope manifest.</Description>
+    </PropertyGroup>
+
+    <!-- In the csproj body for the same reason as in sRvt.Geometry. Bump ProjectCaptureVersion, never Version. -->
+    <PropertyGroup>
+        <ProjectCaptureVersion>0.1.0</ProjectCaptureVersion>
+        <Version>$(RevitVersion).$(ProjectCaptureVersion)</Version>
     </PropertyGroup>
 
     <PropertyGroup Condition="$(Configuration.StartsWith('Debug'))">

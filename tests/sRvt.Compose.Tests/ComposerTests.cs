@@ -1042,6 +1042,78 @@ public class ComposerTests
         Stored(result, "template").Members["GetFilters"].Items!.Single().Ref.Should().Be(Entry(result, "f").TargetId);
     }
 
+    // ---- what is not comparable, and warnings ----
+
+    [Fact]
+    public void What_has_no_meaning_in_another_document_is_neither_written_nor_compared_nor_pulled_in()
+    {
+        var (key, level) = Level("l", "Level 1");
+        level.Members["FindAssociatedPlanViewId"] = ValueNode.FromRef("plan");
+        level.Members["GetValidTypes"] = ValueNode.FromList([ValueNode.FromRef("type")], ordered: true);
+        level.Parameters.Add(new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "IFC_GUID", StorageType = "String", Value = ValueNode.FromString("g") });
+        level.Geometry = new NodeGeometry();
+        var capture = Capture((key, level), View("plan", "ViewPlan", "FloorPlan", template: false));
+        _target.Tamper["l"] = n => n.Parameters.Single(p => p.Key == "IFC_GUID").Value = ValueNode.FromString("another");
+
+        var result = Compose(Request(capture, "l"));
+
+        result.Entries.Should().ContainSingle().Which.Outcome.Should().Be(ComposeOutcome.Created);
+        level.Members["FindAssociatedPlanViewId"].Ref.Should().Be("plan", "the capture itself must not change");
+    }
+
+    [Fact]
+    public void A_level_at_another_height_in_the_model_is_still_a_difference()
+    {
+        var (key, level) = Level("l", "Level 1");
+        level.Members["ProjectElevation"] = ValueNode.FromDouble(3);
+        _target.Tamper["l"] = n => n.Members["ProjectElevation"] = ValueNode.FromDouble(10);
+
+        var result = Compose(Request(Capture((key, level)), "l"));
+
+        Entry(result, "l").Differences.Should().ContainSingle().Which.Path.Should().Be("members['ProjectElevation']");
+    }
+
+    [Fact]
+    public void Everything_not_comparable_has_a_reason()
+    {
+        ComposeSupport.Rows.SelectMany(r => r.NotComparable).Concat(ComposeSupport.NeverComparable)
+            .Should().OnlyContain(n => n.Value.EndsWith("."));
+    }
+
+    [Fact]
+    public void A_warning_is_reported_once_and_does_not_change_the_outcome()
+    {
+        _target.Warn["l"] = ["two levels at one height"];
+
+        // Committed twice: once created, once configured.
+        var result = Compose(Request(Capture(Level("l", "Level 1"), Level("m", "Level 2")), "l", "m"));
+
+        Entry(result, "l").Should().Match<ComposeEntry>(e => e.Outcome == ComposeOutcome.Created && e.Warnings.Single() == "two levels at one height");
+        Entry(result, "m").Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_failure_that_could_not_be_undone_is_not_reported_as_a_result()
+    {
+        _target.FailCommit.Add("l");
+        _target.FailUndo = true;
+
+        var act = () => Compose(Request(Capture(Level("l", "Level 1")), "l"));
+
+        act.Should().Throw<ComposeUndoException>();
+    }
+
+    [Fact]
+    public void An_undone_object_has_no_warnings()
+    {
+        _target.Warn["l"] = ["careful"];
+        _target.FailConfigure.Add("l");
+
+        var result = Compose(Request(Capture(Level("l", "Level 1")), "l"));
+
+        Entry(result, "l").Should().Match<ComposeEntry>(e => e.Outcome == ComposeOutcome.NotCreated && e.Warnings.Count == 0);
+    }
+
     // ---- helpers ----
 
     private static ComposeRequest Request(DocumentCapture capture, params string[] keys) => new(capture, keys);

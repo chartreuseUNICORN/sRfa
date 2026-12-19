@@ -316,14 +316,19 @@ public static class ProjectCapture
         CaptureContext context, Element element, string area, ISet<string> omitted, List<string> warnings)
     {
         var key = element.UniqueId;
-        AddNode(nodes, areas, key, area, () =>
-        {
-            var node = Walked(walker, element, omitted, element.GetType().FullName!, ElementCategory(element),
-                SafeName(() => element.Name), warnings, key);
-            node.Parameters = ParameterReader.Read(element, context, warnings, key);
-            return node;
-        });
+        AddNode(nodes, areas, key, area, () => ElementNode(walker, context, element, key, omitted, warnings, out _));
         GC.KeepAlive(element);
+    }
+
+    /// <param name="parameters">The parameter each entry was read from, in the same order.</param>
+    internal static Node ElementNode(ObjectWalker walker, CaptureContext context, Element element, string key,
+        ISet<string> omitted, List<string> warnings, out List<Parameter> parameters)
+    {
+        var node = Walked(walker, element, omitted, element.GetType().FullName!, ElementCategory(element),
+            SafeName(() => element.Name), warnings, key);
+        node.Parameters = ParameterReader.Read(element, context, warnings, key, out parameters);
+        GC.KeepAlive(element);
+        return node;
     }
 
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>

@@ -24,6 +24,12 @@ internal sealed class PlanItem(string key, Node? node, bool chosen)
 {
     public string Key { get; } = key;
     public Node? Node { get; } = node;
+
+    /// <summary><see cref="Node"/> without what has no meaning in another document. Only for a node with a <see cref="Support"/> row.</summary>
+    public Node Values => _values ??= Support!.Comparable(Node!);
+
+    private Node? _values;
+
     public bool Chosen { get; } = chosen;
 
     public PlanAction Action { get; set; } = PlanAction.Fail;
@@ -248,7 +254,7 @@ internal sealed class ComposePlan
     {
         if (!item.HasValues) return;
 
-        foreach (var reference in NodeRefs.Of(item.Node!))
+        foreach (var reference in NodeRefs.Of(item.Values))
         {
             if (!reference.Raw)
             {

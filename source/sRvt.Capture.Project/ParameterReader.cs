@@ -20,25 +20,28 @@ namespace sRvt.Capture.Project;
 /// </remarks>
 internal static class ParameterReader
 {
-    public static List<ParameterEntry> Read(Element element, CaptureContext context, List<string> warnings, string nodeKey)
+    /// <param name="parameters">The parameter each entry was read from, in the same order.</param>
+    public static List<ParameterEntry> Read(Element element, CaptureContext context, List<string> warnings, string nodeKey,
+        out List<Parameter> parameters)
     {
-        var entries = new List<(ParameterEntry Entry, string Canonical)>();
+        var entries = new List<(ParameterEntry Entry, string Canonical, Parameter Source)>();
         foreach (var parameter in Held.Items<Parameter>(Held.Call(element, e => e.Parameters)))
         {
             var entry = ReadOne(parameter, context);
             if (entry is null)
                 continue;
 
-            entries.Add((entry, CanonicalJson.Serialize(entry.Value)));
+            entries.Add((entry, CanonicalJson.Serialize(entry.Value), parameter));
         }
 
-        var ordered = entries
+        var sorted = entries
             .OrderBy(e => e.Entry.Kind, StringComparer.Ordinal)
             .ThenBy(e => e.Entry.Key, StringComparer.Ordinal)
             .ThenBy(e => e.Canonical, StringComparer.Ordinal)
             .ThenBy(e => e.Entry.StorageType, StringComparer.Ordinal)
-            .Select(e => e.Entry)
             .ToList();
+        var ordered = sorted.Select(e => e.Entry).ToList();
+        parameters = sorted.Select(e => e.Source).ToList();
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var all = new HashSet<string>(ordered.Select(e => e.Kind + "\n" + e.Key), StringComparer.Ordinal);

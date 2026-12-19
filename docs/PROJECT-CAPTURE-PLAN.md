@@ -283,6 +283,7 @@ _Superseded by [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md): every element that has geom
 | Area | Roots | Members that need a descriptor (parametric or non-obvious) |
 |---|---|---|
 | Project settings | `ProjectInfo`, `doc.GetUnits()`, `ProjectLocation`/`SiteLocation`, `Phase`, `GlobalParameter`, base points | `Units.GetFormatOptions(ForgeTypeId)` expanded over `UnitUtils.GetAllMeasurableSpecs()`, keyed by the spec's `TypeId` without its version: one session gives the same spec different versions. Two specs that differ only in version are both kept, and a warning names them |
+| Levels (added 2026-12-18) | `Level`, `LevelType` | None. The types are roots because a stub lacks the family name that finds a type in another document |
 | Object styles | `doc.Settings.Categories` and subcategories (not elements — keyed by `BuiltInCategory` or parent/name) | `Category.GetLineWeight(GraphicsStyleType)`, `GetLinePatternId(GraphicsStyleType)` for projection and cut |
 | Line styles | `OST_Lines` subcategories, their `GraphicsStyle`s, `LinePatternElement` | `LinePattern.GetSegments()` |
 | Text styles | `TextNoteType`, plus dimension and tag types later | Mostly parameters; generic path suffices |

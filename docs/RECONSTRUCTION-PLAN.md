@@ -3,7 +3,8 @@
 **Status: design proposal (2026-12-17).** This document records the requirement and a general
 design, so later steps capture what a rebuild will need. Since 2026-12-18 `source/sRvt.Compose` holds
 the part that needs no Revit: the support table, the dependency order and the result (issue 21, steps
-1 to 4). Its support levels have not been tested in Revit, and nothing yet creates an element.
+1 to 4), and `source/sRvt.Compose.Revit` carries it out in an open document, for levels first. Neither
+that nor the support levels have been tested in Revit; [DEVLOOP.md](DEVLOOP.md) says how to run the check.
 
 ## The requirement
 

@@ -77,6 +77,12 @@ public sealed class BinderOptions
     public BindingCatalog Catalog { get; set; } = new();
 
     /// <summary>
+    /// Turns a recorded value into the type asked for when only the caller can, such as a reference to
+    /// an element of an open document. Asked first; null leaves the value to the binder.
+    /// </summary>
+    public Func<ValueNode, Type, object?>? Convert { get; set; }
+
+    /// <summary>
     /// Largest difference between two numbers that match, whatever their size: a coordinate far from
     /// the origin is held to the same distance as one near it.
     /// </summary>

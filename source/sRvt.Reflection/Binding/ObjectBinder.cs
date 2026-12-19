@@ -67,6 +67,9 @@ public sealed class ObjectBinder
     /// </summary>
     public BindingResult CreateConverted(ValueNode recorded) => Count(recorded, Converted(recorded));
 
+    /// <summary>A recorded value as the type a parameter or property asks for. Throws when it cannot become one.</summary>
+    internal object? ToValue(ValueNode recorded, Type target) => ToClr(recorded, target, new Doubts());
+
     private BindingResult Count(ValueNode recorded, BindingResult result)
     {
         var name = recorded.TypeName ?? "(no type)";
@@ -404,7 +407,7 @@ public sealed class ObjectBinder
         return best is null ? null : members[best];
     }
 
-    private static string BareName(string name)
+    internal static string BareName(string name)
     {
         var length = name.StartsWith("Get", StringComparison.Ordinal) ? 3 : name.StartsWith("Is", StringComparison.Ordinal) ? 2 : 0;
         return length > 0 && name.Length > length && char.IsUpper(name[length]) ? name.Substring(length) : name;
@@ -516,6 +519,9 @@ public sealed class ObjectBinder
     private object? ToClr(ValueNode node, Type target, Doubts doubts)
     {
         target = Nullable.GetUnderlyingType(target) ?? target;
+        if (_options.Convert?.Invoke(node, target) is { } converted)
+            return converted;
+
         switch (node.Kind)
         {
             case ValueKinds.Null when !target.IsValueType:

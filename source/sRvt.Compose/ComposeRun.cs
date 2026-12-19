@@ -26,6 +26,8 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
         public Dictionary<string, List<UnmetReference>> Unmet { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, List<ValueDifference>> Differences { get; } = new(StringComparer.Ordinal);
 
+        public Dictionary<string, List<string>> Warnings { get; } = new(StringComparer.Ordinal);
+
         /// <summary>Source keys of the objects that failed because they could not be configured.</summary>
         public HashSet<string> NotConfigured { get; } = new(StringComparer.Ordinal);
 
@@ -152,7 +154,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
     private void Create(PlanItem item, Pass pass)
     {
         CreatedObject? created = null;
-        var reason = InScope(item.Key, () =>
+        var reason = InScope(item.Key, pass, () =>
         {
             created = executor.Create(Step(item, pass, (_, _) => { }));
             if (string.IsNullOrEmpty(created?.TargetId))
@@ -187,7 +189,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
             var step = Step(item, pass, (path, target) => unmet.Add(Unmet(path, target)));
             pass.Written[item.Key] = step.Node;
 
-            if (InScope(item.Key, () => executor.Configure(step, TargetId(pass, item)!)) is not { } reason)
+            if (InScope(item.Key, pass, () => executor.Configure(step, TargetId(pass, item)!)) is not { } reason)
             {
                 if (!item.IsNew) pass.Changed.Add(item.Key);
             }
@@ -219,7 +221,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
 
     private ComposeStep Step(PlanItem item, Pass pass, Action<string, string> unmet)
     {
-        var node = NodeRefs.Portable(item.Node!, pass.Remap, key => Usable(pass, key), unmet);
+        var node = NodeRefs.Portable(item.Values, pass.Remap, key => Usable(pass, key), unmet);
 
         // A graphics style has the name of its category, so it is renamed with it.
         if ((item.Owner is null ? item : plan.Items[item.Owner]).NewName is { } name)
@@ -233,14 +235,21 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
     }
 
     /// <returns>Null, or why the work failed and was undone.</returns>
-    private string? InScope(string key, Action work)
+    private string? InScope(string key, Pass pass, Action work)
     {
         var scope = executor.BeginObject(key);
-        if (Attempt(work) is not { } reason)
-            return Attempt(scope.Commit);
+        if (Attempt(work) is { } failure)
+        {
+            scope.RollBack();
+            return failure;
+        }
 
-        scope.RollBack();
-        return reason;
+        if (Attempt(scope.Commit) is { } reason) return reason;
+
+        if (!pass.Warnings.TryGetValue(key, out var warnings))
+            pass.Warnings[key] = warnings = new List<string>();
+        warnings.AddRange(scope.Warnings.Where(w => !warnings.Contains(w)).ToList());
+        return null;
     }
 
     /// <returns>Null, or what went wrong.</returns>
@@ -251,7 +260,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
             work();
             return null;
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not ComposeUndoException)
         {
             return $"{exception.GetType().Name}: {exception.Message}";
         }
@@ -332,7 +341,8 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
             failed ? item.TargetId : TargetId(pass, item),
             written ? item.Support!.Limitations : Array.Empty<string>(),
             differences, unmet, item.Candidates,
-            failed ? failure : problem ?? (item.IsNew ? null : item.Reason));
+            failed ? failure : problem ?? (item.IsNew ? null : item.Reason),
+            failed ? Array.Empty<string>() : Found(pass.Warnings, item.Key));
     }
 
     private static IReadOnlyList<T> Found<T>(Dictionary<string, List<T>> lists, string key) =>
