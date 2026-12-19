@@ -116,14 +116,18 @@ internal static class StyleCapture
     internal static Node Named(string className, string? category, string? name) =>
         new() { Class = Db + className, Category = category, Name = name };
 
-    internal static Node FillPattern(string name, string target) => new()
+    internal static Node FillPattern(string name, string target, bool isSolid = false) => new()
     {
         Class = Db + "FillPatternElement",
         Name = name,
         Members =
         {
             ["GetFillPattern"] = ValueNode.FromObject(Db + "FillPattern",
-                new Dictionary<string, ValueNode> { ["Target"] = ValueNode.FromEnum("Autodesk.Revit.DB.FillPatternTarget", target) })
+                new Dictionary<string, ValueNode>
+                {
+                    ["Target"] = ValueNode.FromEnum("Autodesk.Revit.DB.FillPatternTarget", target),
+                    ["IsSolidFill"] = ValueNode.FromBool(isSolid)
+                })
         }
     };
 

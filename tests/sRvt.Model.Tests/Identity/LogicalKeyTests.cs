@@ -109,7 +109,7 @@ public class LogicalKeyTests
         Key(3).Should().Be($@"named:{db}LinePatternElement|\0|Dash Dot");
         Key(5).Should().Be($"named:{db}ViewPlan|OST_Views|Mechanical|template|FloorPlan");
         Key(6).Should().Be($"named:{db}Level|OST_Levels|Level 1");
-        Key(8).Should().Be($@"type:{db}TextNoteType|\0|Text|3/32"" Arial");
+        Key(8).Should().Be($@"named:{db}TextNoteType|\0|3/32"" Arial");
         Key(9).Should().Be($@"named:{db}FillPatternElement|\0|Diagonal|Drafting");
         index.Duplicates.Should().BeEmpty();
     }
@@ -178,6 +178,7 @@ public class LogicalKeyTests
     [InlineData("Phase")]
     [InlineData("ProjectLocation")]
     [InlineData("SelectionFilterElement")]
+    [InlineData("TextNoteType")]
     public void These_classes_are_identified_by_name(string className)
     {
         new CaptureKeyIndex(StyleCapture.With((A, StyleCapture.Named(className, "OST_X", "Existing")))).KeyOf(A)

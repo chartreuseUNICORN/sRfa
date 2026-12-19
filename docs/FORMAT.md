@@ -109,9 +109,33 @@ Identify built-in things by their built-in id. `DocumentCaptureComparer.Content`
 captures say, without `display`. *Test:*
 `Changing_every_display_changes_neither_the_content_nor_any_key` in `ContentComparisonTests.cs`.
 
-One gap is known. A node's `name` does not say whether it is localized, and logical keys use the name of
-what a user can name, such as a material or a pattern. So the name of a pattern or type that Revit made
-is still used there, and it does not match between documents made in two languages (issue 17, step 4).
+A node's `name` does not say whether it is localized. Logical keys leave the name out where a recorded
+value shows that the thing is built in:
+
+| Built-in content | Identified by |
+|---|---|
+| Category or subcategory | its `BuiltInCategory` name, which is the node key |
+| Graphics style of a built-in category | that category and the style type |
+| Parameter | its `BuiltInParameter` name, in the `ref` |
+| Line pattern, solid included | `BuiltInLinePattern.Solid` or `BuiltInLinePattern.Id<number>`, in the `ref` |
+| Solid fill pattern | `FillPattern.IsSolidFill`, with the pattern's `Target`; without either value it is not identified |
+| Project information, base points, units | the class, and the category where there is one |
+| Text and level types | the class and the type's own name, without the translated family name |
+
+*Tests:* `LocalizedNameTests.cs`. They translate a fixture; nobody has yet captured one model in two languages.
+
+**These still depend on a name**, and do not match between two languages if Revit or a template named them:
+
+- What a template or library brought along: materials and their assets, line and fill patterns, phases, project
+  locations, filters, levels, view templates, types, and subcategories with no `BuiltInCategory`, with
+  their graphics styles. Nothing recorded tells them from a user's own.
+- Loadable families and their types. A template or library names them in its own language.
+- Types of other system families, such as walls. `ElementType.FamilyName` is translated, and one class can
+  have several families.
+- A category whose negative id has no `BuiltInCategory` name in that Revit release. None has been seen.
+
+Two patterns with `IsSolidFill` and the same `Target` share a key. If either document has two, matching
+asks the caller to choose. If each has one, they match whatever they are called.
 
 `FamilyDiffEngine` is an exception in its structure mode. Unless both ids can be resolved, each in its own
 capture, it compares their `display`, because that is the only evidence left. It can then report a change
