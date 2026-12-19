@@ -53,10 +53,16 @@ public class RedactionTests
         ("ViewDisplayBackground", new[] { "ImagePath" }),
         ("EnergyDataSettings", new[] { "ReportsFolder" }),
         ("ViewSystemsAnalysisReport", new[] { "SystemsAnalysisWorkflowFile", "WeatherFile" }),
-        ("DWGExportOptions", new[] { "HatchPatternsFileName", "LinetypesFileName" }),
-        ("DXFExportOptions", new[] { "HatchPatternsFileName", "LinetypesFileName" }),
-        ("DGNExportOptions", new[] { "HatchPatternsFileName", "SeedName" }),
-        ("PDFExportOptions", new[] { "FileName" })
+        ("DWGExportOptions", new[] { "HatchPatternsFileName", "LayerMapping", "LinetypesFileName" }),
+        ("DXFExportOptions", new[] { "HatchPatternsFileName", "LayerMapping", "LinetypesFileName" }),
+        ("DGNExportOptions", new[] { "HatchPatternsFileName", "LayerMapping", "SeedName" }),
+        ("PDFExportOptions", new[] { "FileName" }),
+        ("ImageBackgroundSettings", new[] { "FilePath" }),
+        ("ExternalResourceReference", new[] { "GetReferenceInformation", "InSessionPath", "Version" }),
+        ("ModelPath", new[] { "CentralServerPath", "GetFolderId", "GetModelGUID", "GetProjectGUID", "GetVersionUrn", "Region" }),
+        ("FilePath", new[] { "CentralServerPath", "GetFolderId", "GetModelGUID", "GetProjectGUID", "GetVersionUrn", "Region" }),
+        ("ServerPath", new[] { "CentralServerPath", "GetFolderId", "GetModelGUID", "GetProjectGUID", "GetVersionUrn", "Region" }),
+        ("CloudPath", new[] { "CentralServerPath", "GetFolderId", "GetModelGUID", "GetProjectGUID", "GetVersionUrn", "Region" })
     };
 
     /// <summary>Classes whose nodes are named after what is removed, besides <see cref="FileBackedClasses"/>.</summary>
@@ -167,6 +173,11 @@ public class RedactionTests
                 Parameter(ParameterKinds.Project, "Shown", ValueNode.FromInteger(1), AbsolutePath())
             }
         };
+
+        // Known by where they stand: no import node names the drawing, and no field holds the user.
+        var drawing = Text() + ".dwg";
+        capture.Nodes["Category:/" + drawing] = CategoryNode(drawing);
+        capture.Nodes["view"] = new Node { Class = "Autodesk.Revit.DB.View3D", Name = "{3D - " + Text() + "}" };
 
         // Text in each place a shape can hold it, and a box and placement that say where a base point is.
         var shape = Shape(AbsolutePath(), AbsolutePath(), AbsolutePath());
@@ -807,6 +818,199 @@ public class RedactionTests
 
         redacted.Nodes.ContainsKey(key).Should().Be(!removed);
         redacted.Nodes.Should().HaveCount(3);
+    }
+
+    private static Node Style(string category, string name) => new()
+    {
+        Class = "Autodesk.Revit.DB.GraphicsStyle", Name = name,
+        Members = { ["GraphicsStyleCategory"] = ValueNode.FromRef(category) }
+    };
+
+    /// <summary>With the default scope no import or link type is captured, so only the category itself says it.</summary>
+    [Theory]
+    [InlineData("Contoso-Survey.dwg")]
+    [InlineData("Contoso-Survey.unheard")]
+    [InlineData("Contoso Survey")]
+    [InlineData("12.dwg")]
+    public void The_category_of_an_imported_drawing_loses_its_name_when_nothing_else_names_the_file(string file)
+    {
+        string drawing = "Category:/" + file, layer = "Category:" + drawing + "/L1";
+        var capture = Info();
+        capture.Nodes[drawing] = CategoryNode(file);
+        capture.Nodes[layer] = CategoryNode("L1");
+        capture.Nodes["style"] = Style(drawing, file);
+        capture.Nodes["layer style"] = Style(layer, "L1");
+        capture.Nodes["filter"] = new Node
+        {
+            Class = "Autodesk.Revit.DB.ParameterFilterElement",
+            Members = { ["GetCategories"] = ValueNode.FromMap(new Dictionary<string, ValueNode> { [layer] = ValueNode.FromRef(layer) }) }
+        };
+        capture.Warnings.Add($"node {drawing}: members are empty.");
+
+        var redacted = CaptureRedactor.Redact(capture, categories: ["path"]);
+
+        var text = CanonicalJson.Serialize(redacted);
+        text.Should().NotContain(file);
+        redacted.Nodes.Keys.Should().Contain(["Category:/redacted", "Category:Category:/redacted/L1"]);
+        redacted.Nodes["style"].Name.Should().Be("redacted");
+        redacted.Nodes["layer style"].Members["GraphicsStyleCategory"].Ref.Should().Be("Category:Category:/redacted/L1");
+        DocumentCaptureValidator.Validate(redacted, text).Should().BeEmpty();
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted, categories: ["path"])).Should().Be(text);
+    }
+
+    /// <summary>Its parent is not in the capture, so the key of the layer is the only place that names the file.</summary>
+    [Fact]
+    public void A_layer_gives_the_name_of_its_drawing_away_only_once()
+    {
+        var capture = Info();
+        capture.Nodes["Category:Category:/Contoso/North.dwg/L1"] = CategoryNode("L1");
+        capture.Nodes["Category:Category:/redacted/L1"] = CategoryNode("L1");
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        redacted.Nodes.Keys.Should().BeEquivalentTo(InfoId, "Category:Category:/redacted/L1", "Category:Category:/redacted#2/L1");
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(CanonicalJson.Serialize(redacted));
+    }
+
+    [Theory]
+    [InlineData("Contoso-Site|Walls", true)]
+    [InlineData("Contoso-Site$0$Walls", true)]
+    [InlineData("A-WALL", false)]
+    public void A_layer_of_a_drawing_inside_the_drawing_is_named_after_a_file_too(string name, bool removed)
+    {
+        var layer = "Category:Category:/Plan.dwg/" + name;
+        var capture = Info();
+        capture.Nodes["Category:/Plan.dwg"] = CategoryNode("Plan.dwg");
+        capture.Nodes[layer] = CategoryNode(name);
+        capture.Nodes["style"] = Style(layer, name);
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var text = CanonicalJson.Serialize(redacted);
+        text.Contains(name).Should().Be(!removed);
+        DocumentCaptureValidator.Validate(redacted, text).Should().BeEmpty();
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(text);
+    }
+
+    [Fact]
+    public void A_subcategory_that_a_user_added_keeps_its_name()
+    {
+        const string key = "Category:BuiltInCategory.OST_Lines/Plan.dwg|lines";
+        var capture = Info();
+        capture.Nodes[key] = CategoryNode("Plan.dwg|lines");
+
+        CaptureRedactor.Redact(capture).Nodes[key].Name.Should().Be("Plan.dwg|lines");
+    }
+
+    /// <summary>The names of the built-in categories are Revit's, whoever else uses the same word.</summary>
+    [Fact]
+    public void A_drawing_called_like_a_built_in_category_takes_only_its_own_name_with_it()
+    {
+        var capture = Info();
+        capture.Nodes["BuiltInCategory.OST_Walls"] = CategoryNode("Walls");
+        capture.Nodes["Category:/walls"] = new Node
+        {
+            Class = "Autodesk.Revit.DB.Category", Name = "walls",
+            Members = { ["GetGraphicsStyle"] = ValueNode.FromMap(new Dictionary<string, ValueNode> { ["Cut"] = ValueNode.FromRef("stub style") }) }
+        };
+        capture.Nodes["style"] = Style("Category:/walls", "walls");
+        capture.Nodes["stub style"] = new Node { Class = "Autodesk.Revit.DB.GraphicsStyle", Name = "walls", Stub = true };
+        capture.Nodes["wall style"] = Style("BuiltInCategory.OST_Walls", "Walls");
+        capture.Nodes["view"] = new Node
+        {
+            Class = "Autodesk.Revit.DB.ViewPlan", Name = "Walls",
+            Parameters = { Parameter(ParameterKinds.BuiltIn, "ELEM_CATEGORY_PARAM", ValueNode.FromRef("BuiltInCategory.OST_Walls"), "Walls") }
+        };
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var text = CanonicalJson.Serialize(redacted);
+        redacted.Nodes.Keys.Should().Contain("Category:/redacted");
+        redacted.Nodes["BuiltInCategory.OST_Walls"].Name.Should().Be("Walls");
+        redacted.Nodes["wall style"].Name.Should().Be("Walls");
+        redacted.Nodes["view"].Name.Should().Be("Walls");
+        redacted.Nodes["view"].Parameters[0].Display.Should().Be("Walls");
+        text.Should().NotContain("walls");
+        redacted.Nodes["style"].Name.Should().Be("redacted");
+        redacted.Nodes["stub style"].Name.Should().Be("redacted");
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(text);
+    }
+
+    [Fact]
+    public void A_built_in_category_keeps_its_name_when_the_client_has_it_too()
+    {
+        var capture = Info(("ClientName", "Walls"));
+        capture.Nodes["BuiltInCategory.OST_Walls"] = CategoryNode("Walls");
+        capture.Nodes["view"] = new Node { Class = "Autodesk.Revit.DB.ViewPlan", Name = "Walls" };
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        redacted.Nodes["BuiltInCategory.OST_Walls"].Name.Should().Be("Walls");
+        redacted.Nodes["view"].Name.Should().Be("redacted");
+    }
+
+    // ---- the user in the name of a view ----
+
+    [Fact]
+    public void The_user_goes_from_the_keys_of_a_map_too()
+    {
+        var capture = Info();
+        capture.Nodes["x"] = new Node
+        {
+            Class = "Autodesk.Revit.DB.View3D",
+            Members =
+            {
+                ["Map"] = ValueNode.FromMap(new Dictionary<string, ValueNode>
+                {
+                    ["{3D - bob.example}"] = ValueNode.FromInteger(2), ["{3D - ada.example}"] = ValueNode.FromInteger(1), ["{3D}"] = ValueNode.FromInteger(3)
+                }),
+                ["Other"] = ValueNode.FromString("ada.example")
+            }
+        };
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var text = CanonicalJson.Serialize(redacted);
+        text.Should().NotContain("example");
+        redacted.Nodes["x"].Members["Map"].Entries!.ToDictionary(e => e.Key, e => e.Value.AsInteger).Should().BeEquivalentTo(
+            new Dictionary<string, long?> { ["{3D - redacted}"] = 1, ["{3D - redacted}#2"] = 2, ["{3D}"] = 3 });
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(text);
+    }
+
+    [Fact]
+    public void The_user_goes_from_the_name_of_a_default_3D_view_wherever_it_is()
+    {
+        var capture = Info();
+        capture.Source = "{3D - ada.example}";
+        capture.Nodes["view"] = new Node
+        {
+            Class = "Autodesk.Revit.DB.View3D", Name = "{3D - ada.example}",
+            Members = { ["Title"] = ValueNode.FromString("3D View: {3D - ada.example} Copy 1") },
+            Parameters =
+            {
+                Parameter(ParameterKinds.BuiltIn, "VIEW_NAME", ValueNode.FromString("{3D - ada.example}"), "{3D - ada.example}"),
+                Parameter(ParameterKinds.Project, "Modeler", ValueNode.FromString("ada.example"), "ada.example")
+            }
+        };
+        capture.Nodes["plain"] = new Node { Class = "Autodesk.Revit.DB.View3D", Name = "{3D}" };
+        capture.Scope = new CaptureScope { Selection = new ScopeSelection { Views = new List<string> { "{3D - ada.example}" } } };
+        capture.Warnings.Add("view {3D - ada.example} was skipped.");
+
+        var redacted = CaptureRedactor.Redact(capture, null, ["person"], out var counts);
+
+        var text = CanonicalJson.Serialize(redacted);
+        text.Should().NotContain("ada");
+        var view = redacted.Nodes["view"];
+        view.Name.Should().Be("{3D - redacted}");
+        view.Members["Title"].AsString.Should().Be("3D View: {3D - redacted} Copy 1");
+        view.Parameters[0].Display.Should().Be("{3D - redacted}");
+        redacted.Nodes["plain"].Name.Should().Be("{3D}");
+        redacted.Warnings[0].Should().Be("view {3D - redacted} was skipped.");
+        counts.ByCategory["person"].Should().BeGreaterThan(0);
+        CaptureRedactor.Redact(redacted, null, ["person"], out var again);
+        again.ByCategory["person"].Should().Be(0);
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted, categories: ["person"])).Should().Be(text);
+        CaptureRedactor.Redact(capture, categories: ["path"]).Nodes["view"].Name.Should().Be("{3D - ada.example}");
     }
 
     // ---- the counts ----

@@ -121,6 +121,19 @@ being true. Leave out anything private.
   after the file. The redaction cleaned the names and left the keys and every reference to them.
 - **Do:** when you remove a value, search the whole output for it, keys included.
 
+### A mark for a removed value is not a value
+
+- **Why:** redaction called every removed name `redacted`, so two different places, materials or drawings had
+  the same logical key and matched without a word.
+- **Do:** when you replace values with a constant, find whatever compares them and make the constant unknown
+  there. Recognize it by a sign the writer left, because a real object can have the same name.
+
+### A rule must not need another object to be in the capture
+
+- **Why:** the name of an imported drawing was learned from its import node. The default scope does not capture
+  that node, so the name stayed in the category made from the same file.
+- **Do:** test a redaction rule on a capture that holds only the object it protects.
+
 ## Reading the API
 
 ### "There is no constructor" does not mean "it cannot be created"

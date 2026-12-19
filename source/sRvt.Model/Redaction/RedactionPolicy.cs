@@ -156,6 +156,14 @@ public sealed class RedactionRule
 {
     internal const string AbsolutePath = "absolutePath";
 
+    /// <summary>The name of a category that an imported or linked drawing made.</summary>
+    internal const string DrawingCategory = "drawingCategory";
+
+    /// <summary>The user in the name of that user's default 3D view.</summary>
+    internal const string UserView = "userView";
+
+    private static readonly string[] Texts = { AbsolutePath, DrawingCategory, UserView };
+
     /// <summary>One of <see cref="RedactionCategories"/>.</summary>
     public string? Category { get; set; }
 
@@ -188,7 +196,10 @@ public sealed class RedactionRule
     /// <summary>Also matches the <c>key#n</c> form the capture gives a repeated parameter.</summary>
     public string? ParameterKey { get; set; }
 
-    /// <summary>A shape of text, wherever it appears. Only <c>absolutePath</c>.</summary>
+    /// <summary>
+    /// A text known by what it looks like or where it stands, not by its field: <c>absolutePath</c>,
+    /// <c>drawingCategory</c> or <c>userView</c>.
+    /// </summary>
     public string? Text { get; set; }
 
     /// <summary>
@@ -228,8 +239,8 @@ public sealed class RedactionRule
             problem = "has sweep on a nodeGeometry selector, which holds no text.";
         else if (isParameter && (!ParameterKinds.IsKnown(ParameterKind) || string.IsNullOrWhiteSpace(ParameterKey)))
             problem = "needs both a known parameterKind and a parameterKey.";
-        else if (Text is not null && Text != AbsolutePath)
-            problem = $"has text '{Text}'; the only text shape is '{AbsolutePath}'.";
+        else if (Text is not null && !Texts.Contains(Text))
+            problem = $"has text '{Text}'; the text shapes are {string.Join(", ", Texts.Select(t => "'" + t + "'"))}.";
         else if (Text is not null && Action == RedactionActions.Drop)
             problem = "has action 'drop' on a text selector, which can only replace.";
         else if (Sweep is not null && Sweep != RedactionSweeps.Value && Sweep != RedactionSweeps.FileName)

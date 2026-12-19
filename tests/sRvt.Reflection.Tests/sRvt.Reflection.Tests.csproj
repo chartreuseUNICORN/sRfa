@@ -77,4 +77,12 @@
         <EmbeddedResource Include="..\..\source\sRvt.Capture.Project\ScopeManifest.Wide.json" LogicalName="sRvt.Capture.Project.ScopeManifest.Wide.json" Link="Linked\ScopeManifest.Wide.json" />
     </ItemGroup>
 
+    <!-- RecordedMembersTests: the documentation of the API, oldest and newest supported release. Downloaded and not
+         referenced, so no Revit assembly is compiled against or copied. Add a release here when the add-in gets one. -->
+    <ItemGroup>
+        <PackageDownload Include="Nice3point.Revit.Api.RevitAPI" Version="[2022.1.80];[2026.4.10]" />
+        <AssemblyMetadata Include="RevitApiDocs" Value="$(NuGetPackageRoot)nice3point.revit.api.revitapi/2022.1.80/ref/net48/RevitAPI.xml;$(NuGetPackageRoot)nice3point.revit.api.revitapi/2026.4.10/ref/net8.0-windows7.0/RevitAPI.xml" />
+        <AssemblyMetadata Include="RepositoryRoot" Value="$(MSBuildProjectDirectory)/../.." />
+    </ItemGroup>
+
 </Project>
