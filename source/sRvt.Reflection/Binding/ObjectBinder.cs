@@ -634,13 +634,14 @@ public sealed class ObjectBinder
             case ValueKinds.Object:
             case ValueKinds.Map:
                 var actualMembers = actual.Members ?? actual.Entries ?? [];
+                var pairs = expected.Entries is null ? null : TypeIds.Pair(expected.Entries.Keys, actualMembers.Keys);
                 foreach (var member in (expected.Members ?? expected.Entries ?? []).OrderBy(m => m.Key, StringComparer.Ordinal))
                 {
                     if (_options.Catalog.NotCompared.Contains(member.Key))
                         continue;
 
                     var here = path.Length == 0 ? member.Key : path + "/" + member.Key;
-                    if (!actualMembers.TryGetValue(member.Key, out var value))
+                    if (!actualMembers.TryGetValue(pairs is not null && pairs.TryGetValue(member.Key, out var other) ? other : member.Key, out var value))
                         return $"{here} is missing when read back";
                     if (Mismatch(member.Value, value, here) is { } inner)
                         return inner;
@@ -663,7 +664,8 @@ public sealed class ObjectBinder
 
             default:
                 return expected.AsInteger == actual.AsInteger && expected.AsBool == actual.AsBool &&
-                       expected.AsString == actual.AsString && expected.Ref == actual.Ref
+                       (expected.AsString == actual.AsString || (expected.Kind == ValueKinds.TypeId && TypeIds.Same(expected.AsString, actual.AsString))) &&
+                       expected.Ref == actual.Ref
                     ? null
                     : $"{At(path)} reads back differently";
         }
@@ -680,6 +682,12 @@ public sealed class ObjectBinder
         if ((actual.Members ?? actual.Entries) is { } members)
         {
             var recorded = expected.Members ?? expected.Entries ?? [];
+            if (actual.Entries is not null)
+            {
+                var pairs = TypeIds.Pair(members.Keys, recorded.Keys);
+                recorded = pairs.ToDictionary(p => p.Key, p => recorded[p.Value], StringComparer.Ordinal);
+            }
+
             return members
                 .Where(m => !_options.Catalog.NotCompared.Contains(m.Key))
                 .OrderBy(m => m.Key, StringComparer.Ordinal)

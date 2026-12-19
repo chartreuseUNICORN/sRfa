@@ -166,4 +166,16 @@ public class RevitSideTests
 
     private static ParameterEntry Text(string key, string value, string kind = ParameterKinds.BuiltIn, string storage = "String") =>
         new() { Kind = kind, Key = key, StorageType = storage, Value = ValueNode.FromString(value) };
+
+    [Fact]
+    public void What_the_read_back_accepts_is_not_set_again()
+    {
+        static ValueNode Format(string unit, bool older) => ValueNode.FromObject("FormatOptions", older
+            ? new Dictionary<string, ValueNode> { ["GetUnitTypeId"] = ValueNode.FromTypeId(unit) }
+            : new Dictionary<string, ValueNode> { ["GetUnitTypeId"] = ValueNode.FromTypeId(unit), ["CanHaveSymbol"] = ValueNode.FromBool(true) });
+        var wanted = new Node { Members = { ["Version"] = Format("a:feet-1.0.0", true), ["Unit"] = Format("a:feet-1.0.0", true) } };
+        var current = new Node { Members = { ["Version"] = Format("a:feet-1.0.1", false), ["Unit"] = Format("a:inch-1.0.0", false) } };
+
+        PendingValues.Members(wanted, current).Select(m => m.Key).Should().Equal("Unit");
+    }
 }

@@ -44,6 +44,9 @@ public sealed class DocumentExecutor : IComposeExecutor
         _manifest = ScopeManifest.LoadDefault();
         // Matching needs no geometry, and it is most of the time a capture takes.
         _manifest.Geometry = false;
+        // An older capture has methods that are no longer recorded. Read them too, or each would be
+        // reported as missing in the target.
+        _manifest.KeptMethods = null;
         _reader = new ElementReader(document, _manifest);
         _values = new ObjectBinder(new BinderOptions(_reader.ReadValue, ApiType) { Convert = FromReference });
         _binder = new ElementBinder(typeof(Document), _values);

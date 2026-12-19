@@ -33,6 +33,13 @@ public sealed class ScopeManifest
     /// <summary>Collection type names (simple <c>Type.Name</c>) that are unordered wherever reached.</summary>
     public List<string> UnorderedCollectionTypes { get; set; } = new List<string>();
 
+    /// <summary>
+    /// The methods that are recorded although their class has no setter for them, each with the reason.
+    /// Any other method without one is left out (<see cref="sRvt.Reflection.Walker.WalkerOptions.KeptMethods"/>).
+    /// Null, or absent from the file, records every method that reads.
+    /// </summary>
+    public List<KeptMethod>? KeptMethods { get; set; }
+
     public ScopeBudget Budget { get; set; } = new ScopeBudget();
 
     /// <summary>
@@ -67,8 +74,8 @@ public sealed class ScopeManifest
 
     /// <summary>
     /// Read a manifest, rejecting unknown properties, roots that do not name exactly one of
-    /// <c>class</c>, <c>category</c> or <c>source</c>, and entries of <c>notCaptured</c> without an
-    /// area of their own and a reason. Throws <see cref="FormatException"/>.
+    /// <c>class</c>, <c>category</c> or <c>source</c>, and entries of <c>notCaptured</c> or
+    /// <c>keptMethods</c> without a name of their own and a reason. Throws <see cref="FormatException"/>.
     /// </summary>
     public static ScopeManifest Parse(string json)
     {
@@ -126,6 +133,20 @@ public sealed class ScopeManifest
             if (string.IsNullOrWhiteSpace(entry.Reason)) problems.Add($"notCaptured[{i}] has no reason.");
         }
 
+        var kept = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < (manifest.KeptMethods?.Count ?? 0); i++)
+        {
+            if (manifest.KeptMethods![i] is not { } entry)
+            {
+                problems.Add($"keptMethods[{i}] is null.");
+                continue;
+            }
+
+            if (entry.Member is not { } member || member.IndexOf('.') <= 0) problems.Add($"keptMethods[{i}] has no member of the form Type.Member.");
+            else if (!kept.Add(member)) problems.Add($"keptMethods[{i}] repeats member '{member}'.");
+            if (string.IsNullOrWhiteSpace(entry.Reason)) problems.Add($"keptMethods[{i}] has no reason.");
+        }
+
         if (problems.Count > 0)
             throw new FormatException("Scope manifest is invalid: " + string.Join(" ", problems));
 
@@ -177,6 +198,15 @@ public sealed class ScopeRoot
          : Category is not null ? "category " + Category
          : "source " + Source)
         + (Optional ? " (optional)" : "");
+}
+
+/// <summary>One entry of <see cref="ScopeManifest.KeptMethods"/>.</summary>
+public sealed class KeptMethod
+{
+    /// <summary><c>Type.Member</c> or <c>Full.Type.Member</c>, of the class that declares the method.</summary>
+    public string? Member { get; set; }
+
+    public string? Reason { get; set; }
 }
 
 public sealed class ScopeBudget

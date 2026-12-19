@@ -276,6 +276,8 @@ internal static class SampleCapture
             ["NotCapturedArea.Area"] = c => c.Coverage!.NotCaptured[0].Area = "another area",
             ["NotCapturedArea.Reason"] = c => c.Coverage!.NotCaptured[0].Reason = "another reason",
 
+            ["NotCapturedArea.Members"] = c => c.Coverage!.NotCaptured[0].Members = ["Autodesk.Revit.DB.Wall.GetExtra"],
+
             // Node
             ["Node.Class"] = c => Wall(c).Class = "Autodesk.Revit.DB.FamilyInstance",
             ["Node.Category"] = c => Wall(c).Category = "OST_Doors",

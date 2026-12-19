@@ -1,14 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using sRvt.Serialization;
 
 namespace sRvt.Compose.Revit;
 
 /// <summary>Which values of a target object still have to be set. Needs no Revit.</summary>
 /// <remarks>
 /// One that already reads back as recorded is left alone: setting it could change something else, and
-/// most members have no setter anyway.
+/// most members have no setter anyway. What counts as recorded is what the read-back will count
+/// (<see cref="ReadBackComparison"/>).
 /// </remarks>
 internal static class PendingValues
 {
@@ -42,7 +42,7 @@ internal static class PendingValues
     /// <param name="current">The object as it is now, read the same way.</param>
     public static IEnumerable<KeyValuePair<string, ValueNode>> Members(Node wanted, Node current) =>
         wanted.Members
-            .Where(m => IsValue(m.Value) && !(current.Members.TryGetValue(m.Key, out var now) && Same(m.Value, now)))
+            .Where(m => IsValue(m.Value) && !(current.Members.TryGetValue(m.Key, out var now) && ReadBackComparison.Same(m.Value, now)))
             .OrderBy(m => m.Key, StringComparer.Ordinal);
 
     /// <summary>The wanted parameter values, each with the place of the parameter in <see cref="Node.Parameters"/> of <paramref name="current"/>.</summary>
@@ -58,13 +58,11 @@ internal static class PendingValues
             if (capturedName != wanted.Name && parameter.Value!.Kind == ValueKinds.String && parameter.Value.AsString == capturedName) continue;
 
             var index = current.Parameters.FindIndex(p => p.Kind == parameter.Kind && p.Key == parameter.Key && p.StorageType == parameter.StorageType);
-            if (index >= 0 && !Same(parameter.Value!, current.Parameters[index].Value))
+            if (index >= 0 && !ReadBackComparison.Same(parameter.Value!, current.Parameters[index].Value))
                 yield return (parameter, index);
         }
     }
 
     private static bool IsValue(ValueNode? value) =>
         value is not null && value.Kind is not (ValueKinds.Denied or ValueKinds.Error or ValueKinds.Truncated);
-
-    private static bool Same(ValueNode a, ValueNode? b) => b is not null && CanonicalJson.Serialize(a) == CanonicalJson.Serialize(b);
 }

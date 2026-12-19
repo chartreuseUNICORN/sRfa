@@ -82,6 +82,14 @@ being true. Leave out anything private.
 - **Why:** it proves a member exists in one version. It says nothing about what happens at run time.
 - **Do:** keep "compiles", "documented" and "ran in Revit 2024" as separate claims.
 
+### `InternalsVisibleTo` can break only the .NET 8 builds
+
+- **You see:** `CS0433: The type 'IsExternalInit' exists in both` for R25 and R26, while R22 to R24 build.
+- **Why:** PolySharp and C# records put internal helper types in our netstandard2.0 libraries. A project
+  that may see those internals sees them beside the real ones in .NET 8 (seen December 2026, when
+  `sRvt.Compose` was opened to `sRvt.Compose.Revit`).
+- **Do:** make the one member public, and build R25 or R26 as well as R24.
+
 ### Every type-specific branch is a gap
 
 - **Why:** an early geometry design had one branch per curve and surface type, and left out walls,

@@ -13,15 +13,16 @@ namespace sRvt.Compose;
 /// <remarks>
 /// Numbers must be equal to the last bit. Map entries that the capture numbered (<c>key#2</c>) may
 /// be numbered otherwise in the target, and are then reported although nothing changed. An older
-/// capture has no type names for enum values, so a missing one is not a difference.
+/// capture has no type names for enum values, so a missing one is not a difference. Nor is another
+/// version of a unit or spec id (<see cref="TypeIds"/>), as a value or as the key of a map.
 /// </remarks>
-internal static class ReadBackComparison
+public static class ReadBackComparison
 {
     /// <param name="expected">From <see cref="NodeRefs.Portable"/>.</param>
     /// <param name="capturedName">
     /// The name before a copy was renamed. A parameter may hold it too, and reads back as the new one.
     /// </param>
-    public static List<ValueDifference> Compare(Node expected, Node actual, string? capturedName)
+    internal static List<ValueDifference> Compare(Node expected, Node actual, string? capturedName)
     {
         var found = new Comparison(capturedName, expected.Name);
         found.Text("class", expected.Class, actual.Class);
@@ -46,6 +47,14 @@ internal static class ReadBackComparison
         return found.Differences;
     }
 
+    /// <summary>Whether one value reads back as recorded, for an executor that sets only what does not.</summary>
+    public static bool Same(ValueNode expected, ValueNode? actual)
+    {
+        var found = new Comparison(null, null, probe: true);
+        found.Value("", expected, actual);
+        return !found.Differs;
+    }
+
     private static ValueNode? Find(Dictionary<string, ValueNode>? values, string key) =>
         values is not null && values.TryGetValue(key, out var value) ? value : null;
 
@@ -55,7 +64,7 @@ internal static class ReadBackComparison
         public List<ValueDifference> Differences { get; } = new();
 
         /// <summary>Set by a probe, which then stops.</summary>
-        private bool Differs { get; set; }
+        public bool Differs { get; private set; }
 
         public void Text(string path, string? expected, string? actual)
         {
@@ -83,9 +92,12 @@ internal static class ReadBackComparison
                     break;
 
                 case ValueKinds.Map:
-                    var keys = (expected.Entries ?? new()).Keys.Union((actual.Entries ?? new()).Keys, StringComparer.Ordinal);
-                    foreach (var key in keys.OrderBy(k => k, StringComparer.Ordinal))
-                        Item(At(path, "entries", key), Find(expected.Entries, key), Find(actual.Entries, key));
+                    var written = expected.Entries ?? new();
+                    var read = actual.Entries ?? new();
+                    var pairs = TypeIds.Pair(written.Keys, read.Keys);
+                    var paired = new HashSet<string>(pairs.Values, StringComparer.Ordinal);
+                    foreach (var key in written.Keys.Concat(read.Keys.Where(k => !paired.Contains(k))).Distinct(StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal))
+                        Item(At(path, "entries", key), Find(written, key), Find(read, pairs.TryGetValue(key, out var other) ? other : key));
                     break;
 
                 case ValueKinds.List when expected.Ordered == false:
@@ -170,7 +182,7 @@ internal static class ReadBackComparison
             && a.AsInteger == b.AsInteger
             && a.AsBool == b.AsBool
             && a.Ref == b.Ref
-            && (a.AsString == b.AsString || (a.AsString == capturedName && b.AsString == name));
+            && (a.AsString == b.AsString || (a.Kind == ValueKinds.TypeId && TypeIds.Same(a.AsString, b.AsString)) || (a.AsString == capturedName && b.AsString == name));
     }
 
     private static bool SameType(ValueNode a, ValueNode b) =>
@@ -198,10 +210,11 @@ internal static class ReadBackComparison
         return missing;
     }
 
-    /// <summary>A copy without the type names of enum values, which also decide the order of an unordered list.</summary>
+    /// <summary>A copy without the type names of enum values and the versions of ids, which also decide the order of an unordered list.</summary>
     private static ValueNode Untyped(ValueNode value)
     {
         if (value.Kind == ValueKinds.Enum) return new ValueNode { Kind = value.Kind, AsString = value.AsString };
+        if (value.Kind == ValueKinds.TypeId && value.AsString is { } id) return ValueNode.FromTypeId(TypeIds.WithoutVersion(id));
         if (value.Members is null && value.Items is null && value.Entries is null) return value;
 
         var items = value.Items?.Select(Untyped);

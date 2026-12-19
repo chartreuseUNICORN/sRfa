@@ -139,7 +139,7 @@ public static class ProjectCapture
 
         AddStubs(nodes, areas, context, warnings);
         AddPolicyWarnings(manifest, omitted, nodes, context, warnings);
-        var coverage = ReadCoverage(document, manifest, nodes, areas, warnings);
+        var coverage = ReadCoverage(document, manifest, nodes, areas, context.MethodsLeftOut, warnings);
         if (failures.Count > 0)
             warnings.Add($"root failures: {failures.Count}; the capture is incomplete.");
 
@@ -165,7 +165,7 @@ public static class ProjectCapture
     /// the rest of the capture is complete without it.
     /// </summary>
     private static CaptureCoverage? ReadCoverage(Document document, ScopeManifest manifest, Dictionary<string, Node> nodes,
-        Dictionary<string, string> areas, List<string> warnings)
+        Dictionary<string, string> areas, ICollection<string> leftOut, List<string> warnings)
     {
         try
         {
@@ -182,11 +182,14 @@ public static class ProjectCapture
                 GC.KeepAlive(element);
             }
 
-            return count.Finish(nodes, key => areas.TryGetValue(key, out var area) && area == GeometryArea, manifest.NotCaptured, warnings);
+            return count.Finish(nodes, key => areas.TryGetValue(key, out var area) && area == GeometryArea, manifest.NotCaptured, leftOut, warnings);
         }
         catch (Exception exception)
         {
             warnings.Add($"coverage: failed with {exception.GetType().FullName}; it is not recorded.");
+            // The section would have listed them.
+            foreach (var member in leftOut)
+                warnings.Add("left out: " + member);
             return null;
         }
     }
@@ -244,6 +247,8 @@ public static class ProjectCapture
             MaxCollectionSize = manifest.Budget.MaxCollectionSize,
             TypeResolver = (value, level) => RevitDescriptorResolver.Resolve(value, level, context),
             DeterminismDenyList = new HashSet<string>(manifest.DeterminismDenyList, StringComparer.Ordinal),
+            KeptMethods = manifest.KeptMethods is null ? null : new HashSet<string>(manifest.KeptMethods.Select(k => k.Member!), StringComparer.Ordinal),
+            MethodLeftOut = member => context.MethodsLeftOut.Add(member),
             IsUnorderedMember = (type, member) => unorderedMembers.Contains(type.Name + "." + member),
             IsUnorderedCollection = type => unorderedTypes.Contains(type.Name),
             NodeKey = context.NodeKey
@@ -469,7 +474,7 @@ public static class ProjectCapture
     private static void AddPolicyWarnings(ScopeManifest manifest, SortedSet<string> omitted, Dictionary<string, Node> nodes,
         CaptureContext context, List<string> warnings)
     {
-        warnings.Add($"determinism overlay: {manifest.DeterminismDenyList.Count} entries ({string.Join(", ", manifest.DeterminismDenyList)}); matching members are recorded as denied/determinism.");
+        warnings.Add($"determinism overlay: {manifest.DeterminismDenyList.Count} entries ({string.Join(", ", manifest.DeterminismDenyList)}); matching members are recorded as denied/determinism, except methods without a setter, which are left out.");
         warnings.Add($"determinism overlay, asset properties: {string.Join(", ", AssetPropertiesDescriptor.DeniedPropertyNames)} recorded as denied/determinism (a machine-local temp path of the material preview).");
 
         var scan = new ValueScan();
@@ -501,6 +506,8 @@ public static class ProjectCapture
             warnings.Add($"element ids: {context.UnnamedNegativeIds} negative ids are neither a BuiltInCategory nor a BuiltInParameter; written as ElementId objects with their raw value.");
 
         warnings.Add($"omitted members: {omitted.Count} (global denies, and parameterless methods without a read prefix); none of them was invoked.");
+        if (context.MethodsLeftOut.Count > 0)
+            warnings.Add($"methods without a setter left out: {context.MethodsLeftOut.Count}; they are listed in coverage.notCaptured.");
         foreach (var member in omitted)
             warnings.Add("omitted: " + member);
     }

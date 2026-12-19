@@ -113,7 +113,7 @@ The first manifest is in *Scope* below.
 - Values reflect on the **runtime** type, not the declared one. `ElementParameterFilter.GetRules()`
   returns `IList<FilterRule>`; the useful members live on `FilterStringRule`/`FilterDoubleRule`.
 
-### Member policy, in four layers
+### Member policy, in five layers
 
 Evaluated in order; the first that decides wins.
 
@@ -127,7 +127,14 @@ Evaluated in order; the first that decides wins.
    listed in the capture's warnings: `Document.PathName`, `IsModified`, `Element.VersionGuid`,
    `GetHashCode`, worksharing ownership/checkout state, timestamps. This list grows from evidence
    (step 2's double-capture test), not from guessing.
-4. **Budget.** Max depth, max collection size (truncate and warn), a per-member timeout. A truncation
+4. **Stored state only.** Properties are read. A method `GetX` is read if the object has a public
+   `SetX`, whatever its parameters. Any other method, and so every `Is`, `Has`, `Can`, `As`, `Count`,
+   `Lookup` and `Find`, is left out unless a descriptor resolves it or `keptMethods` in
+   `ScopeManifest.json` lists it with a reason. What is left out is named in `coverage.notCaptured`.
+   **When you add a root, read that list**: the exceptions were reviewed for the current roots only.
+   Views, for example, need `View.GetFilters`. Geometry has its own walker without this rule, and
+   Compose reads a target without it, because older captures hold more.
+5. **Budget.** Max depth, max collection size (truncate and warn), a per-member timeout. A truncation
    is always recorded; silent loss is what this repo has already rejected for dimensions and curves.
 
 ### Value encoding — flat, following `ParameterValue`

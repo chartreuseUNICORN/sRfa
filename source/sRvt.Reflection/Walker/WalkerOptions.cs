@@ -6,7 +6,7 @@ using sRvt.Reflection.Abstractions.Decomposition;
 namespace sRvt.Reflection.Walker;
 
 /// <summary>
-/// Configuration of an <see cref="ObjectWalker"/>: the four policy layers of
+/// Configuration of an <see cref="ObjectWalker"/>: the policy layers of
 /// docs/PROJECT-CAPTURE-PLAN.md ("Member policy") minus the first, which is fixed (see
 /// <see cref="ObjectWalker"/>), plus the adapter's two seams.
 /// </summary>
@@ -51,6 +51,20 @@ public sealed class WalkerOptions
     /// </remarks>
     public ISet<string> DeterminismDenyList { get; set; } =
         new HashSet<string>(StringComparer.Ordinal) { "GetHashCode", "ToString" };
+
+    /// <summary>
+    /// Null: every parameterless method with a read prefix is read. Otherwise such a method is read only
+    /// when it is stored state, which means that its object can be given it back (<c>GetX</c> beside a
+    /// public <c>SetX</c>, whatever its parameters), or when it is listed here, in the form of
+    /// <see cref="DeterminismDenyList"/>. Properties, and methods a descriptor resolves, are not affected.
+    /// </summary>
+    public ISet<string>? KeptMethods { get; set; }
+
+    /// <summary>
+    /// Receives each method that <see cref="KeptMethods"/> leaves out, as <c>Namespace.Type.Member</c>,
+    /// once for every object it was left out of.
+    /// </summary>
+    public Action<string>? MethodLeftOut { get; set; }
 
     /// <summary>
     /// Marks a member's collection value as unordered: (declaring type of the member, member name).

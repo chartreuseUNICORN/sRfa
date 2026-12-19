@@ -267,6 +267,42 @@ public class ObjectBinderTests
 
     // ---------------------------------------------------------------- tests
 
+    public sealed class UnitId(string text)
+    {
+        public string Text { get; } = text;
+    }
+
+    public sealed class Format(UnitId unit)
+    {
+        public UnitId Unit { get; } = unit;
+    }
+
+    /// <summary>Gives every id the version this "release" has, as Revit does.</summary>
+    private sealed class UnitIdConverter : IValueConverter
+    {
+        public bool TryConvert(object value, out ValueNode node)
+        {
+            node = value is UnitId id ? ValueNode.FromTypeId(TypeIds.WithoutVersion(id.Text) + "-2.0.0") : null!;
+            return node is not null;
+        }
+    }
+
+    [Theory]
+    [InlineData("a:feet-1.0.0")]
+    [InlineData("a:feet-2.0.0")]
+    public void An_id_may_read_back_in_another_version(string recorded)
+    {
+        var walker = new ObjectWalker(new WalkerOptions { Converters = [new UnitIdConverter()] });
+        var binder = new ObjectBinder(new BinderOptions(walker.Walk, name => typeof(ObjectBinderTests).Assembly.GetType(name)) { Catalog = Catalog() });
+        var record = Record(new Format(new UnitId("")));
+        record.Members!["Unit"] = ValueNode.FromTypeId(recorded);
+
+        var result = binder.Create(record);
+
+        result.Problem.Should().BeNull();
+        result.Value.Should().BeOfType<Format>();
+    }
+
     [Fact]
     public void A_constructor_is_bound_by_parameter_name() => ShouldRecreate(new Vec(1.5, -2), "new Vec(");
 

@@ -41,7 +41,8 @@ internal static class CaptureDifference
         return change == GeometryChange.Moved ? null : "its geometry is " + change;
     }
 
-    public static bool Same(Node a, Node b) => DocumentCaptureComparer.Instance.Equals(
+    /// <summary>By content: changing how units are shown is not an edit of the element.</summary>
+    public static bool Same(Node a, Node b) => DocumentCaptureComparer.Content.Equals(
         new DocumentCapture { Nodes = { ["x"] = a } }, new DocumentCapture { Nodes = { ["x"] = b } });
 
     public static Node WithoutGeometry(Node node) => new()

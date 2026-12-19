@@ -715,8 +715,11 @@ namespace sRvt.Compare {
         public static List<DefinitionFieldChange> GetDefinitionChanges(ParameterDef reference, ParameterDef current) {
             var changes = new List<DefinitionFieldChange>();
 
-            AddIfDifferent(changes, "DataTypeId", reference.DataTypeId, current.DataTypeId);
-            AddIfDifferent(changes, "GroupTypeId", reference.GroupTypeId, current.GroupTypeId);
+            // Another Revit release can give the same id another version.
+            if (!TypeIds.Same(reference.DataTypeId, current.DataTypeId))
+                AddIfDifferent(changes, "DataTypeId", reference.DataTypeId, current.DataTypeId);
+            if (!TypeIds.Same(reference.GroupTypeId, current.GroupTypeId))
+                AddIfDifferent(changes, "GroupTypeId", reference.GroupTypeId, current.GroupTypeId);
             if (reference.IsInstance != current.IsInstance) {
                 changes.Add(new DefinitionFieldChange {
                     FieldName = "IsInstance",

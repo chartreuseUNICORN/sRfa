@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace sRvt;
 
@@ -16,11 +17,23 @@ namespace sRvt;
 /// <see cref="DocumentCapture.CapturedUtc"/> is compared, not ignored, because
 /// <see cref="FamilyReferenceComparer"/> compares its <see cref="FamilyReference.CapturedUtc"/>:
 /// this answers "same bytes", and the timestamp is bytes. Null-tolerant throughout.
+/// <see cref="Content"/> is the lenient one.
 /// </remarks>
 public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
 {
     /// <summary>The shared instance. The comparer is stateless.</summary>
-    public static readonly DocumentCaptureComparer Instance = new DocumentCaptureComparer();
+    public static readonly DocumentCaptureComparer Instance = new DocumentCaptureComparer(content: false);
+
+    /// <summary>
+    /// Compares what the captures say of the document: without <see cref="ParameterEntry.Display"/>,
+    /// which depends on the language and the units shown, and with unit and spec ids in any version
+    /// (<see cref="TypeIds"/>). Names still count, because most are the user's own.
+    /// </summary>
+    public static readonly DocumentCaptureComparer Content = new DocumentCaptureComparer(content: true);
+
+    private readonly bool _content;
+
+    private DocumentCaptureComparer(bool content) => _content = content;
 
     public bool Equals(DocumentCapture? x, DocumentCapture? y)
     {
@@ -94,10 +107,10 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
 
-        return Str(a.Area, b.Area) && Str(a.Reason, b.Reason);
+        return Str(a.Area, b.Area) && Str(a.Reason, b.Reason) && ListEquals(a.Members, b.Members, Str);
     }
 
-    private static bool NodeEquals(Node? a, Node? b)
+    private bool NodeEquals(Node? a, Node? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
@@ -106,12 +119,12 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
                && Str(a.Category, b.Category)
                && Str(a.Name, b.Name)
                && a.Stub == b.Stub
-               && DictEquals(a.Members, b.Members, ValueEquals)
+               && DictEquals(a.Members, b.Members, NodeValueEquals)
                && ListEquals(a.Parameters, b.Parameters, ParameterEquals)
                && NodeGeometryEquals(a.Geometry, b.Geometry);
     }
 
-    private static bool ParameterEquals(ParameterEntry? a, ParameterEntry? b)
+    private bool ParameterEquals(ParameterEntry? a, ParameterEntry? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
@@ -119,28 +132,44 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         return Str(a.Kind, b.Kind)
                && Str(a.Key, b.Key)
                && Str(a.StorageType, b.StorageType)
-               && ValueEquals(a.Value, b.Value)
-               && Str(a.Display, b.Display);
+               && NodeValueEquals(a.Value, b.Value)
+               && (_content || Str(a.Display, b.Display));
     }
 
-    private static bool ValueEquals(ValueNode? a, ValueNode? b)
+    private bool NodeValueEquals(ValueNode? a, ValueNode? b) => ValueEquals(a, b, _content);
+
+    private static bool ValueEquals(ValueNode? a, ValueNode? b) => ValueEquals(a, b, content: false);
+
+    private static bool ValueEquals(ValueNode? a, ValueNode? b, bool content)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
+
+        bool Inner(ValueNode? x, ValueNode? y) => ValueEquals(x, y, content);
 
         return Str(a.Kind, b.Kind)
                && Dbl(a.AsDouble, b.AsDouble)
                && a.AsInteger == b.AsInteger
                && a.AsBool == b.AsBool
-               && Str(a.AsString, b.AsString)
+               && (Str(a.AsString, b.AsString) || (content && a.Kind == ValueKinds.TypeId && TypeIds.Same(a.AsString, b.AsString)))
                && Str(a.Ref, b.Ref)
                && Str(a.TypeName, b.TypeName)
-               && DictEquals(a.Members, b.Members, ValueEquals)
-               && ListEquals(a.Items, b.Items, ValueEquals)
+               && DictEquals(a.Members, b.Members, Inner)
+               && ListEquals(a.Items, b.Items, Inner)
                && a.Ordered == b.Ordered
-               && DictEquals(a.Entries, b.Entries, ValueEquals)
+               && (content ? EntriesEqual(a.Entries, b.Entries) : DictEquals(a.Entries, b.Entries, Inner))
                && Str(a.Reason, b.Reason)
                && a.Count == b.Count;
+    }
+
+    /// <summary>The keys of a map can be spec ids.</summary>
+    private static bool EntriesEqual(Dictionary<string, ValueNode>? a, Dictionary<string, ValueNode>? b)
+    {
+        if (a is null || b is null) return a is null && b is null;
+        if (a.Count != b.Count) return false;
+
+        var pairs = TypeIds.Pair(a.Keys, b.Keys);
+        return a.All(e => pairs.TryGetValue(e.Key, out var other) && ValueEquals(e.Value, b[other], content: true));
     }
 
     internal static bool BlobEquals(GeometryBlob? a, GeometryBlob? b)

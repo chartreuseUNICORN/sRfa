@@ -240,12 +240,12 @@ public sealed class GeometryCaptureCheck
             .SelectMany(e => e.Keys)
             .ToList();
         var collisions = capture.Warnings.Where(w => w.StartsWith("units: ", StringComparison.Ordinal)).ToList();
-        var versioned = keys.Count(k => SpecKeys.WithoutVersion(k) != k);
+        var versioned = keys.Count(k => TypeIds.WithoutVersion(k) != k);
         Line($"format options: {keys.Count} keys, {versioned} with a version, {collisions.Count} collisions reported");
         foreach (var collision in collisions)
             Line("  " + collision);
         Expect(keys.Count > 0 && (versioned == 0) == (collisions.Count == 0), "specs are keyed without a version unless a warning says why");
-        Expect(keys.Contains(SpecKeys.WithoutVersion(SpecTypeId.ElectricalPower.TypeId)), "SpecTypeId.ElectricalPower finds its format options");
+        Expect(keys.Contains(TypeIds.WithoutVersion(SpecTypeId.ElectricalPower.TypeId)), "SpecTypeId.ElectricalPower finds its format options");
     }
 
     private void ReportSize(ProjectCaptureRun run)

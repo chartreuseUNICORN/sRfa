@@ -93,13 +93,37 @@ thing adds an entry to `warnings` that names it as unknown, as the family reader
 `source/sRvt.Model/Legacy` already do. The chain does not enforce this; each step's own test must.
 *Test:* `An_upgrade_records_what_the_old_version_could_not_hold_as_unknown`.
 
-## `display` is informational
+## `display` and localized names are informational
 
 A parameter's `display` is the text Revit showed. It depends on the project's units and the UI
 language, so it may be absent, and nothing should parse it or treat it as the value; `value` is the
 value. `validate` never looks at it. `DocumentCaptureComparer` does compare it, because that checks
 that two captures are the same document, not that they mean the same thing. *Test:*
 `Display_is_informational_and_never_validated`.
+
+Some names depend on the UI language too: those of built-in categories, of the solid line and fill
+patterns, and of other content that Revit makes itself.
+
+**Nothing may use `display` or a localized name to match objects or to decide whether they are equal.**
+Identify built-in things by their built-in id. `DocumentCaptureComparer.Content` compares what two
+captures say, without `display`. *Test:*
+`Changing_every_display_changes_neither_the_content_nor_any_key` in `ContentComparisonTests.cs`.
+
+One gap is known. A node's `name` does not say whether it is localized, and logical keys use the name of
+what a user can name, such as a material or a pattern. So the name of a pattern or type that Revit made
+is still used there, and it does not match between documents made in two languages (issue 17, step 4).
+
+`FamilyDiffEngine` is an exception in its structure mode. Unless both ids can be resolved, each in its own
+capture, it compares their `display`, because that is the only evidence left. It can then report a change
+between two languages.
+
+## Unit and spec ids have a version
+
+An id is stored as Revit gives it, with its version: `autodesk.unit.unit:feet-1.0.1`. The version can
+differ between releases and is not part of which unit or spec it is, so compare ids with `TypeIds.Same`,
+and keys of a map with `TypeIds.Pair`. Two ids in one document that differ only in version stay two
+entries. In a collection without an order, `DocumentCaptureComparer.Content` and the read-back in
+Compose ignore the versions, so they do not notice when one version of an id is replaced by another. *Tests:* `TypeIdsTests.cs`.
 
 ## `types`: what the names in the file are
 
@@ -150,6 +174,14 @@ Categories and units are nodes but not elements, so they are not counted.
 `notCaptured` lists what a capture with the same scope can never hold, each with an `area` and a `reason`.
 It is copied from the scope manifest.
 
+One more entry has `members`, the API methods that were left out because they are not stored state, such
+as `Autodesk.Revit.DB.Element.CanBeLocked`. A method is recorded only if its class has a setter for it
+(`GetX` and `SetX`), if the capture has its own way to read it, or if `keptMethods` in the scope manifest
+lists it. A method in `members` was left out of at least one object. `members` is optional.
+
+This did not need a new version: a member that is absent has always meant "not recorded". Captures made
+before the rule have more members and stay valid.
+
 A file without `coverage` does not say that it holds everything. `srvt coverage <file>` prints the section,
 or says that it is not recorded.
 
@@ -162,4 +194,4 @@ or says that it is not recorded.
 
 **Spec keys have two forms.** Captures made before geometry was added key unit formats by the whole spec id
 (`autodesk.spec.aec.electrical:power-2.0.1`), and later ones leave the version off
-(`autodesk.spec.aec.electrical:power`). Both are version 1, so look a spec up under both forms.
+(`autodesk.spec.aec.electrical:power`). Both are version 1, so look a spec up with `TypeIds.Pair`, which finds either.

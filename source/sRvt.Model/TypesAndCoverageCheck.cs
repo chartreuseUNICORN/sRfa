@@ -96,6 +96,7 @@ internal static class TypesAndCoverageCheck
 
             if (string.IsNullOrWhiteSpace(area.Area)) problems.Add($"{where} has no area.");
             if (string.IsNullOrWhiteSpace(area.Reason)) problems.Add($"{where} has no reason.");
+            if (area.Members?.Any(string.IsNullOrWhiteSpace) == true) problems.Add($"{where} has a member without a name.");
         }
     }
 }

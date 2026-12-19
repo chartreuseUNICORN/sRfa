@@ -188,6 +188,7 @@ public class TypesAndCoverageTests
         Problems(c => c.Coverage!.NotCaptured.Add(null!)).Should().Equal("coverage.notCaptured[1] is null.");
         Problems(c => c.Coverage!.NotCaptured.Add(new NotCapturedArea { Area = " ", Reason = "r" })).Should().Equal("coverage.notCaptured[1] has no area.");
         Problems(c => c.Coverage!.NotCaptured.Add(new NotCapturedArea { Area = "a" })).Should().Equal("coverage.notCaptured[1] has no reason.");
+        Problems(c => c.Coverage!.NotCaptured[0].Members = [""]).Should().Equal("coverage.notCaptured[0] has a member without a name.");
     }
 
     // ---- redaction ----

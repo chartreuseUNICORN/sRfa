@@ -16,7 +16,7 @@ public class SpecKeysTests
     [InlineData("autodesk.spec.aec:length", "autodesk.spec.aec:length")]
     [InlineData("autodesk.spec.aec:t-2-1.0.0", "autodesk.spec.aec:t-2")]
     [InlineData("", "")]
-    public void The_version_is_not_part_of_the_key(string id, string key) => SpecKeys.WithoutVersion(id).Should().Be(key);
+    public void The_version_is_not_part_of_the_key(string id, string key) => TypeIds.WithoutVersion(id).Should().Be(key);
 
     [Fact]
     public void One_spec_has_one_key_whichever_version_names_it()
@@ -47,7 +47,7 @@ public class SpecKeysTests
 
     /// <summary>A capture from before the version was dropped has the same values under other keys.</summary>
     [Fact]
-    public void A_capture_keyed_with_versions_is_valid_but_not_equal()
+    public void A_capture_keyed_with_versions_is_valid_and_has_the_same_content()
     {
         DocumentCapture Capture(string key) => new()
         {
@@ -64,7 +64,7 @@ public class SpecKeysTests
 
         DocumentCaptureValidator.Validate(older).Should().BeEmpty();
         DocumentCaptureComparer.Instance.Equals(older, newer).Should().BeFalse();
-        CaptureDifference.Nodes(older, newer).Should().Equal("Document:Units");
+        CaptureDifference.Nodes(older, newer).Should().BeEmpty();
     }
 
     /// <summary>Equal ids are one spec. Keeping each of them would give a key twice, which a map cannot hold.</summary>

@@ -57,4 +57,7 @@ public class NotCapturedArea
     public string? Area { get; set; }
 
     public string? Reason { get; set; }
+
+    /// <summary>The API members it is about, as <c>Namespace.Type.Member</c>. Null when it is not about members.</summary>
+    public List<string>? Members { get; set; }
 }

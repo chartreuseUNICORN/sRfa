@@ -232,7 +232,11 @@ static int Coverage(string[] args)
         Console.WriteLine();
         Console.WriteLine("  Never in a capture with this scope:");
         foreach (var area in areas)
+        {
             Console.WriteLine($"    - {area?.Area}: {area?.Reason}");
+            foreach (var member in area?.Members ?? new List<string>())
+                Console.WriteLine($"        {member}");
+        }
     }
 
     return ExitOk;

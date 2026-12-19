@@ -109,4 +109,27 @@ public class ScopeManifestTests
         off.Geometry.Should().BeFalse();
         off.ComputeHash().Should().NotBe(ScopeManifest.Parse("""{ "roots": [] }""").ComputeHash());
     }
+
+    [Fact]
+    public void The_checked_in_manifest_keeps_methods_only_with_a_reason()
+    {
+        var kept = ScopeManifest.LoadDefault().KeptMethods!;
+
+        kept.Should().OnlyContain(k => k.Reason!.EndsWith("."));
+        kept.Select(k => k.Member).Should().Contain(["Element.GetTypeId", "ElementParameterFilter.GetRules", "FilterRule.GetRuleParameter"]);
+        ScopeManifest.Parse("""{ "roots": [] }""").KeptMethods.Should().BeNull("then every method is read");
+    }
+
+    [Theory]
+    [InlineData("""{ "keptMethods": [ null ] }""", "keptMethods?0? is null")]
+    [InlineData("""{ "keptMethods": [ { "member": "GetX", "reason": "r" } ] }""", "keptMethods?0? has no member")]
+    [InlineData("""{ "keptMethods": [ { "reason": "r" } ] }""", "keptMethods?0? has no member")]
+    [InlineData("""{ "keptMethods": [ { "member": "T.GetX" } ] }""", "keptMethods?0? has no reason")]
+    [InlineData("""{ "keptMethods": [ { "member": "T.GetX", "reason": "r" }, { "member": "T.GetX", "reason": "s" } ] }""", "keptMethods?1? repeats member 'T.GetX'")]
+    public void A_kept_method_needs_a_name_of_its_own_and_a_reason(string json, string expected)
+    {
+        var act = () => ScopeManifest.Parse(json);
+
+        act.Should().Throw<FormatException>().WithMessage($"*{expected}*");
+    }
 }
