@@ -13,9 +13,10 @@ public enum ResolutionOutcome
     None,
 
     /// <summary>
-    /// The caller must choose; the resolver never does. Either several objects have the key, or an
-    /// object of the same class and name may be the one but the source or the target object could
-    /// not be identified. So even a single candidate is not certain.
+    /// The caller must choose; the resolver never does. Either several objects have the key, or
+    /// several source objects share one that leaves out their names, or an object of the same class
+    /// and name may be the one but the source or the target object could not be identified. So even a
+    /// single candidate is not certain.
     /// </summary>
     Ambiguous
 }
@@ -110,7 +111,8 @@ public sealed class KeyResolver
             return ResolveUnidentified(sourceKey, fallbackReason, duplicates);
 
         var unidentified = key.Kind == LogicalKeyKind.Instance ? new List<string>() : Named(sourceKey, _target.FindUnidentified);
-        if (found.Count == 1 && unidentified.Count == 0)
+        var shared = key.LeavesOutName && duplicates.Count > 0;
+        if (found.Count == 1 && unidentified.Count == 0 && !shared)
             return Match(MatchedBy.LogicalKey, found[0], duplicates);
 
         if (found.Count == 0 && unidentified.Count == 0)
@@ -119,6 +121,8 @@ public sealed class KeyResolver
         var reason = $"{found.Count} objects in the target have key {key}";
         if (unidentified.Count > 0)
             reason += $", and {unidentified.Count} of the same class and name could not be identified";
+        if (shared)
+            reason += "; the key leaves out the name, so it does not tell the source objects apart";
         return new Resolution(ResolutionOutcome.Ambiguous, null, null, Sorted(found.Concat(unidentified)), duplicates,
             WithDuplicates(reason, duplicates));
     }
