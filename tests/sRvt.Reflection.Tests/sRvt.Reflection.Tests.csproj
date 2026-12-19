@@ -49,6 +49,8 @@
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryNodes.cs" Link="Linked\GeometryNodes.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryTally.cs" Link="Linked\GeometryTally.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureDifference.cs" Link="Linked\CaptureDifference.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureFileChecks.cs" Link="Linked\CaptureFileChecks.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureFileDifference.cs" Link="Linked\CaptureFileDifference.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureSize.cs" Link="Linked\CaptureSize.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CoverageCount.cs" Link="Linked\CoverageCount.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\ElementSelection.cs" Link="Linked\ElementSelection.cs" />

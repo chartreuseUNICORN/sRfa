@@ -85,6 +85,17 @@ internal static class CaptureDifference
         return problems;
     }
 
+    /// <summary>The nodes of a capture that <see cref="Part"/> looks at, so that the rest need not be kept.</summary>
+    public static DocumentCapture WhatPartNeeds(DocumentCapture whole, IReadOnlyCollection<string> selected)
+    {
+        var kept = new HashSet<string>(selected, StringComparer.Ordinal);
+        return new DocumentCapture
+        {
+            Nodes = whole.Nodes.Where(n => kept.Contains(n.Key) || NotElements.Contains(n.Value.Class ?? ""))
+                .ToDictionary(n => n.Key, n => n.Value, StringComparer.Ordinal)
+        };
+    }
+
     /// <summary>At most <paramref name="count"/> of the keys, spread evenly over their ordinal order.</summary>
     public static List<string> Spread(IEnumerable<string> keys, int count)
     {

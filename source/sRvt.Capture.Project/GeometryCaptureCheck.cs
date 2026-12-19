@@ -54,6 +54,7 @@ public sealed class GeometryCaptureCheck
         var manifest = ScopeManifest.LoadDefault();
         var run = ProjectCaptureRun.Execute(_document, outputDirectory, manifest);
         Expect(run.Identical, "two captures are byte-identical", run.FirstDifference);
+        Expect(run.FailedChecks.Count == 0, "every check of the run was made", string.Join("; ", run.FailedChecks));
         Expect(run.Problems.Count == 0, "the validator has no problems", string.Join("; ", run.Problems.Take(5)));
         Expect(run.RootFailures.Count == 0, "no root failed", string.Join("; ", run.RootFailures));
 

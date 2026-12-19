@@ -62,6 +62,10 @@ namespace sRvt.Reflection.Walker;
 /// object. Each is reported to <see cref="WalkerOptions.MethodLeftOut"/>.</item>
 /// <item><b>Denied by the caller</b> (<see cref="WalkerOptions.DeniedMembers"/>) — checked right after
 /// layer 1: never invoked, no marker, reported to <see cref="WalkerOptions.MemberDenied"/>.</item>
+/// <item><b>Only the model</b> (<see cref="WalkerOptions.ModelNamespace"/>) — an object outside the
+/// namespace is not walked, and neither is such an item of a collection. An object inside it that
+/// enumerates only the <c>PropertyInfo</c> of its own properties, as Revit's <c>StructuralSection</c>
+/// does, is walked as an object, not as a list.</item>
 /// <item><b>Budget</b> — depth and collection size, always recorded as <c>truncated</c>.</item>
 /// </list>
 /// <para>
@@ -158,6 +162,9 @@ public sealed class ObjectWalker
     {
         private readonly HashSet<object> _path = new(ReferenceComparer.Instance);
 
+        /// <summary>The member whose value is being encoded. Null at the root.</summary>
+        private (Type Level, string Name)? _member;
+
         public ValueNode Encode(object? value, int depth, bool isRoot, bool unordered)
         {
             if (value is null)
@@ -189,6 +196,13 @@ public sealed class ObjectWalker
             if (value is Type typeValue)
                 return ValueNode.FromString(TypeNames.Format(typeValue));
 
+            if (!isRoot && !IsOpened(value, type))
+            {
+                if (_member is { } member)
+                    options.NotOpened?.Invoke(TypeNames.Format(member.Level) + "." + member.Name, TypeNames.Format(type));
+                return ValueNode.Denied(ValueReasons.Unsupported);
+            }
+
             var tracked = !type.IsValueType;
             if (tracked && _path.Contains(value))
                 return ValueNode.Denied(ValueReasons.Cycle);
@@ -206,7 +220,7 @@ public sealed class ObjectWalker
                     case IDictionary dictionary:
                         return EncodeDictionary(dictionary, depth);
                     case IEnumerable enumerable:
-                        return EncodeList(enumerable, depth, unordered || IsUnorderedType(type));
+                        return EncodeList(enumerable, type, depth, unordered || IsUnorderedType(type));
                     default:
                         return EncodeObject(value, type, depth);
                 }
@@ -223,6 +237,20 @@ public sealed class ObjectWalker
                     _path.Remove(value);
             }
         }
+
+        private bool IsOfModel(Type type) =>
+            options.ModelNamespace is { } model && type.Namespace is { } name &&
+            name.StartsWith(model, StringComparison.Ordinal) && (name.Length == model.Length || name[model.Length] == '.');
+
+        /// <summary>Whether the walk may go into a value that is not a scalar.</summary>
+        private bool IsOpened(object value, Type type) =>
+            options.ModelNamespace is null || value is IEnumerable || IsOfModel(type) ||
+            (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>));
+
+        /// <summary>Whether an object of the model lists nothing but its own properties, which a walk of it as an object reads.</summary>
+        private bool ListsItsProperties(Type type, List<object?> items) =>
+            IsOfModel(type) && items.Count > 0 &&
+            items.TrueForAll(item => item is PropertyInfo { DeclaringType: { } declaring } && declaring.IsAssignableFrom(type));
 
         /// <summary>An exception that stops the walk, where any other becomes a value.</summary>
         private bool IsStop(Exception exception) =>
@@ -268,7 +296,7 @@ public sealed class ObjectWalker
             return items;
         }
 
-        private ValueNode EncodeList(IEnumerable enumerable, int depth, bool unordered)
+        private ValueNode EncodeList(IEnumerable enumerable, Type type, int depth, bool unordered)
         {
             var items = new List<object?>();
             var overBudget = false;
@@ -297,6 +325,9 @@ public sealed class ObjectWalker
             {
                 return Error(exception);
             }
+
+            if (ListsItsProperties(type, items))
+                return EncodeObject(enumerable, type, depth);
 
             // An unordered collection over budget has no deterministic subset without reading all
             // of it, which the budget forbids; it is recorded as truncated, whole.
@@ -560,6 +591,8 @@ public sealed class ObjectWalker
 
         private ValueNode Evaluate(Func<object?> evaluate, Type level, string memberName, int depth)
         {
+            var outer = _member;
+            _member = (level, memberName);
             try
             {
                 object? result;
@@ -592,6 +625,10 @@ public sealed class ObjectWalker
             catch (Exception exception) when (!IsStop(exception))
             {
                 return Error(exception);
+            }
+            finally
+            {
+                _member = outer;
             }
         }
 

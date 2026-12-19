@@ -64,6 +64,7 @@
         "Form.IsInXRayMode",
         "RevitLinkType.LocallyUnloaded",
         "ImageType.Status",
+        "Dimension.AreReferencesAvailable",
         "PointCloudType.FoundStatus"
       ]
     },
@@ -120,6 +121,9 @@
       "reason": "It says what a program may do with the object, not what the object is.",
       "members": [
         "IsValidObject",
+        "APIObject.IsReadOnly",
+        "AssetProperty.IsReadOnly",
+        "Element.IsModifiable",
         "Element.IsTransient",
         "ElementType.CanBeCopied",
         "ElementType.CanBeDeleted",
