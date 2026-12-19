@@ -42,6 +42,32 @@
     "ElementSet",
     "ParameterSet"
   ],
+  "keptMethods": [
+    { "member": "Element.GetTypeId", "reason": "It is the element's type; the setter is called ChangeTypeId. Compose needs it." },
+    { "member": "Element.GetEntitySchemaGuids", "reason": "Nothing else says that the element holds extensible storage." },
+    { "member": "Element.GetMonitoredLinkElementIds", "reason": "Nothing else says what the element monitors in a link." },
+    { "member": "Element.GetMonitoredLocalElementIds", "reason": "Nothing else says what the element monitors in its own document." },
+    { "member": "Element.GetExternalFileReference", "reason": "Nothing else names the file an element comes from. Read only for an element that has one." },
+    { "member": "Element.GetExternalResourceReferences", "reason": "Nothing else names the resource an element comes from. Read as the file reference is." },
+    { "member": "Element.GetExternalResourceReferencesExpanded", "reason": "It has the resources the method above leaves out when there are several of one type." },
+    { "member": "ExternalFileReference.GetPath", "reason": "It is the path that the reference holds." },
+    { "member": "ExternalResourceReference.GetReferenceInformation", "reason": "It is what the server stored to find the resource." },
+    { "member": "ModelPath.GetModelGUID", "reason": "It identifies a cloud model." },
+    { "member": "ModelPath.GetProjectGUID", "reason": "It identifies a cloud model's project." },
+    { "member": "AssetProperty.GetAllConnectedProperties", "reason": "It holds the textures of a material's appearance." },
+    { "member": "AssetPropertyDistance.GetUnitTypeId", "reason": "It is the unit of the property's value." },
+    { "member": "AssetPropertyFloatArray.GetValue", "reason": "It is the property's value." },
+    { "member": "ElementParameterFilter.GetRules", "reason": "They are what the filter tests; they are set when it is created." },
+    { "member": "FilterRule.GetRuleParameter", "reason": "It is the parameter the rule tests; it is set when the rule is created." },
+    { "member": "Instance.GetTransform", "reason": "It is where the instance is placed." },
+    { "member": "ProjectLocation.GetSiteLocation", "reason": "It is the site the location belongs to." },
+    { "member": "ParameterElement.GetDefinition", "reason": "It holds the data type and group of a global parameter." },
+    { "member": "Definition.GetDataType", "reason": "It is the data type; it is set when the parameter is created." },
+    { "member": "GlobalParameter.GetLabeledDimensions", "reason": "They are the dimensions it drives; the setters are LabelDimension and UnlabelDimension." },
+    { "member": "GlobalParameter.GetAffectedElements", "reason": "They are the elements whose properties it drives; nothing else records that link." },
+    { "member": "ExternalFileReference.GetLinkedFileStatus", "reason": "It says whether the linked file is loaded." },
+    { "member": "Level.FindAssociatedPlanViewId", "reason": "It is the only link between a level and its plan view until views are captured." }
+  ],
   "budget": {
     "maxDepth": 10,
     "maxCollectionSize": 1000

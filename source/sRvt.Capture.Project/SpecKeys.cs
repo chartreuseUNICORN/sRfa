@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace sRvt.Capture.Project;
 
@@ -10,18 +9,11 @@ namespace sRvt.Capture.Project;
 /// Keys for values that are held per spec. Revit-free, so that it is tested headlessly.
 /// </summary>
 /// <remarks>
-/// A spec's <c>TypeId</c> ends in a schema version (<c>autodesk.spec.aec.electrical:power-2.0.1</c>),
-/// and one Revit session gives the same spec different ones: <c>GetAllMeasurableSpecs</c> has
-/// <c>power-2.0.1</c>, <c>SpecTypeId.ElectricalPower</c> has <c>power-2.0.0</c>. The version is not
-/// part of which spec it is, so it is not part of the key.
+/// The version of a spec's id is not part of which spec it is, so it is not part of the key
+/// (<see cref="TypeIds"/>).
 /// </remarks>
 internal static class SpecKeys
 {
-    private static readonly Regex Version = new(@"(-[0-9]+\.[0-9]+\.[0-9]+)+\z", RegexOptions.CultureInvariant);
-
-    /// <summary>The id without a trailing <c>-major.minor.patch</c>.</summary>
-    public static string WithoutVersion(string typeId) => Version.Replace(typeId, "");
-
     /// <summary>
     /// Each spec with its key. Where several differ only in version, the one whose id sorts first has
     /// the key and the others keep their whole id, so that none is lost. One that is listed again under
@@ -33,7 +25,7 @@ internal static class SpecKeys
     public static List<KeyValuePair<string, T>> Assign<T>(IEnumerable<T> specs, Func<T, string> typeId, ICollection<string> problems)
     {
         var keyed = new List<KeyValuePair<string, T>>();
-        foreach (var group in specs.GroupBy(s => WithoutVersion(typeId(s)), StringComparer.Ordinal))
+        foreach (var group in specs.GroupBy(s => TypeIds.WithoutVersion(typeId(s)), StringComparer.Ordinal))
         {
             var ordered = new List<T>();
             foreach (var same in group.GroupBy(typeId, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))

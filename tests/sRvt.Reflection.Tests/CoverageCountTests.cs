@@ -9,11 +9,12 @@ public class CoverageCountTests
 {
     private readonly CoverageCount _count = new();
     private readonly List<string> _warnings = [];
+    private readonly List<string> _leftOut = [];
 
     private void Add(string key, string className) => _count.Add(() => key, () => className);
 
     private CaptureCoverage Finish(Dictionary<string, Node> nodes, params string[] geometryOnly) =>
-        _count.Finish(nodes, geometryOnly.Contains, [new NotCapturedArea { Area = "a", Reason = "r" }], _warnings);
+        _count.Finish(nodes, geometryOnly.Contains, [new NotCapturedArea { Area = "a", Reason = "r" }], _leftOut, _warnings);
 
     private static ClassCoverage Counts(int present, int captured = 0, int geometryOnly = 0, int stub = 0) =>
         new() { Present = present, Captured = captured, GeometryOnly = geometryOnly, Stub = stub };
@@ -81,5 +82,17 @@ public class CoverageCountTests
 
         Finish(new Dictionary<string, Node> { ["w"] = new() { Class = "HostObject" } }).Classes
             .Should().BeEquivalentTo(new Dictionary<string, ClassCoverage> { ["Wall"] = Counts(1, 1) });
+    }
+
+    [Fact]
+    public void Methods_that_were_left_out_are_one_more_area_that_names_them()
+    {
+        _leftOut.AddRange(["B.GetY", "A.CanX", "B.GetY"]);
+
+        var areas = Finish([]).NotCaptured;
+
+        areas.Select(a => a.Area).Should().Equal("a", "methods that are not stored state");
+        areas[1].Reason.Should().NotBeNullOrEmpty();
+        areas[1].Members.Should().Equal("A.CanX", "B.GetY");
     }
 }

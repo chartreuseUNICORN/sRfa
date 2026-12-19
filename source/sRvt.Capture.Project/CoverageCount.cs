@@ -17,6 +17,11 @@ internal sealed class CoverageCount
         "Autodesk.Revit.DB.Category", "Autodesk.Revit.DB.Units"
     };
 
+    private const string LeftOutArea = "methods that are not stored state";
+
+    private const string LeftOutReason =
+        "Revit computes each from other state, or offers no setter for it; the scope manifest lists the exceptions. Not recorded on at least one object.";
+
     private readonly Dictionary<string, ClassCoverage> _classes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _classByKey = new(StringComparer.Ordinal);
     private int _unreadable;
@@ -52,8 +57,9 @@ internal sealed class CoverageCount
     }
 
     /// <summary>The coverage of a capture with these <paramref name="nodes"/>, after every element was added.</summary>
+    /// <param name="leftOut">The methods the walker left out, which become one more area.</param>
     public CaptureCoverage Finish(IReadOnlyDictionary<string, Node> nodes, Func<string, bool> isGeometryOnly,
-        IEnumerable<NotCapturedArea> notCaptured, ICollection<string> warnings)
+        IEnumerable<NotCapturedArea> notCaptured, IEnumerable<string> leftOut, ICollection<string> warnings)
     {
         var missed = 0;
         foreach (var pair in nodes)
@@ -79,7 +85,12 @@ internal sealed class CoverageCount
         if (missed > 0)
             warnings.Add($"coverage: {Text(missed)} elements have a node but were not found when the document was counted; they were added.");
 
-        return new CaptureCoverage { Classes = _classes, NotCaptured = notCaptured.ToList() };
+        var areas = notCaptured.ToList();
+        var members = leftOut.Distinct(StringComparer.Ordinal).OrderBy(m => m, StringComparer.Ordinal).ToList();
+        if (members.Count > 0)
+            areas.Add(new NotCapturedArea { Area = LeftOutArea, Reason = LeftOutReason, Members = members });
+
+        return new CaptureCoverage { Classes = _classes, NotCaptured = areas };
     }
 
     private ClassCoverage Class(string name)

@@ -270,4 +270,13 @@ public class DefinitionDetailTests
             "DefinitionChanged: DataTypeId " + SampleFactory.LengthSpec + "->" + SampleFactory.NumberSpec +
             ", StorageType Double->String");
     }
+
+    [Fact]
+    public void GetDefinitionChanges_AnotherVersionOfTheSameIds_IsNoChange()
+    {
+        ParameterDef a = SampleFactory.Param("Width", "autodesk.spec.aec:length-2.0.0", "Double", group: "autodesk.parameter.group:geometry-1.0.0");
+        ParameterDef b = SampleFactory.Param("Width", "autodesk.spec.aec:length-2.0.1", "Double", group: "autodesk.parameter.group:geometry-1.0.1");
+
+        FamilyDiffEngine.GetDefinitionChanges(a, b).Should().BeEmpty();
+    }
 }

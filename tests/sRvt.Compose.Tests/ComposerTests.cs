@@ -1140,4 +1140,32 @@ public class ComposerTests
     private Node Stored(ComposeResult result, string key) => _target.Nodes[Entry(result, key).TargetId!];
 
     private void Add((string Key, Node Node) item) => _target.Nodes[item.Key] = item.Node;
+
+    [Fact]
+    public void Another_version_of_an_id_is_not_a_difference_and_two_versions_stay_two()
+    {
+        static ValueNode Id(string id) => ValueNode.FromTypeId(id);
+        static ValueNode Map(params string[] keys) => ValueNode.FromMap(keys.ToDictionary(k => k, _ => ValueNode.FromBool(true)));
+        static List<ValueDifference> Differences(ValueNode expected, ValueNode actual) => ReadBackComparison.Compare(
+            new Node { Members = { ["M"] = expected } }, new Node { Members = { ["M"] = actual } }, null);
+        static ValueNode Set(params string[] ids) => ValueNode.FromList(ids.Select(Id).ToList(), ordered: false);
+
+        Differences(Id("a:feet-1.0.0"), Id("a:feet-1.0.1")).Should().BeEmpty();
+        Differences(Id("a:feet-1.0.0"), Id("a:inch-1.0.0")).Should().Equal(new ValueDifference("members['M']", "a:feet-1.0.0", "a:inch-1.0.0"));
+        Differences(Map("a:x-1.0.0", "a:y"), Map("a:x", "a:y-2.0.0")).Should().BeEmpty();
+        Differences(Map("a:x-1.0.0", "a:x-2.0.0"), Map("a:x-3.0.0")).Should().HaveCount(3);
+        Differences(Set("a:x-1.0.0", "a:y-1.0.0"), Set("a:y-2.0.0", "a:x-2.0.0")).Should().BeEmpty();
+        Differences(Set("a:x-1.0.0", "a:x-2.0.0"), Set("a:x-2.0.0")).Should().Equal(new ValueDifference("members['M'].items", "a:x-1.0.0", null));
+    }
+
+    [Fact]
+    public void Display_text_does_not_count_when_an_object_is_read_back()
+    {
+        static Node Node(string? display) => new()
+        {
+            Parameters = { new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "K", StorageType = "Double", Value = ValueNode.FromDouble(1), Display = display } }
+        };
+
+        ReadBackComparison.Compare(Node("1 ft"), Node("305 mm"), null).Should().BeEmpty();
+    }
 }

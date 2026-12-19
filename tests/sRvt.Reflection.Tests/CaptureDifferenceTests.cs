@@ -104,4 +104,15 @@ public class CaptureDifferenceTests
         CaptureDifference.Warnings(before, after).Should().Equal("b", "c");
         CaptureDifference.Warnings(before, before).Should().BeEmpty();
     }
+
+    [Fact]
+    public void Display_text_is_not_a_difference()
+    {
+        static DocumentCapture Capture(string display) => new()
+        {
+            Nodes = { ["a"] = new Node { Parameters = { new ParameterEntry { Key = "K", Value = ValueNode.FromDouble(1), Display = display } } } }
+        };
+
+        CaptureDifference.Nodes(Capture("1 ft"), Capture("305 mm")).Should().BeEmpty();
+    }
 }

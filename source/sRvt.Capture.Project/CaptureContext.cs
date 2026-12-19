@@ -38,6 +38,9 @@ internal sealed class CaptureContext
     /// <summary>Specs that differ only in version (<see cref="SpecKeys"/>). A set, because units can be walked more than once.</summary>
     public SortedSet<string> SpecProblems { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>What <see cref="sRvt.Reflection.Walker.WalkerOptions.MethodLeftOut"/> reported.</summary>
+    public SortedSet<string> MethodsLeftOut { get; } = new(StringComparer.Ordinal);
+
     public static long IdValue(ElementId id)
     {
 #if REVIT2024_OR_GREATER

@@ -1159,6 +1159,7 @@ public class RedactionTests
             "PlacedShape.Shape", "PlacedShape.PlacementHash", // the first is renamed with its shape
             "PlacedShape.FaceMaterials", // refs, like ValueNode.Ref
             "CaptureCoverage.Classes", // class names, like Node.Class
+            "NotCapturedArea.Members", // names from the API
             "GeometrySummary.FaceSurfaceTypes", "SatBlob.Format", "SatBlob.Sha256", "SatBlob.Data"
         };
 

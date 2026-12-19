@@ -482,4 +482,77 @@ public class ObjectWalkerTests
 
         CanonicalJson.Serialize(reread).Should().Be(json);
     }
+
+    // ---- stored state only -----------------------------------------------------------------
+
+    public class Shelf
+    {
+        public int Width => 1;
+        public int GetDepth() => 2;
+        public void SetDepth(int depth, bool regenerate) => throw new InvalidOperationException();
+        public int GetItems() => 3;
+        public virtual int GetArea() => 4;
+        public bool CanMove() => true;
+        public int Count() => 5;
+        public int GetLabel(int index) => index;
+        public int GetSecret() => throw new InvalidOperationException();
+        public int GetLock() => throw new InvalidOperationException();
+        public void SetLock(int value) => throw new InvalidOperationException();
+    }
+
+    public sealed class TallShelf : Shelf
+    {
+        public override int GetArea() => 40;
+        public int GetHeight() => 6;
+        public void SetItems(int items) => throw new InvalidOperationException();
+    }
+
+    private sealed class ShelfDescriptor : Descriptor, IDescriptorConfigurator
+    {
+        public void Configure(IMemberConfigurator configuration)
+        {
+            configuration.Member(nameof(Shelf.GetSecret)).Disable();
+            configuration.Member(nameof(Shelf.GetLock)).Disable();
+            configuration.Member(nameof(Shelf.GetLabel)).Resolve(() => 7);
+        }
+    }
+
+    private static (ValueNode Node, List<string> LeftOut) WalkStored(object root, params string[] kept)
+    {
+        var leftOut = new List<string>();
+        var node = Walk(root, new WalkerOptions
+        {
+            KeptMethods = new HashSet<string>(kept, StringComparer.Ordinal),
+            MethodLeftOut = leftOut.Add,
+            TypeResolver = (_, level) => level == typeof(Shelf) ? new ShelfDescriptor() : null!
+        });
+        return (node, leftOut.Select(m => m.Substring(m.LastIndexOfAny(['.', '+'], m.LastIndexOf('.') - 1) + 1)).OrderBy(m => m, StringComparer.Ordinal).ToList());
+    }
+
+    [Fact]
+    public void A_method_is_recorded_only_with_a_setter_a_descriptor_or_an_exception()
+    {
+        var (node, leftOut) = WalkStored(new Shelf(), "Shelf.GetItems");
+
+        node.Members!.Keys.Should().BeEquivalentTo("Width", "GetDepth", "GetItems", "GetLabel", "GetLock");
+        node.Members["GetLock"].Reason.Should().Be(ValueReasons.Disabled, "it is state, so leaving it out is said on the object");
+        leftOut.Should().Equal("Shelf.CanMove", "Shelf.Count", "Shelf.GetArea", "Shelf.GetSecret");
+    }
+
+    /// <summary>GetArea is left out at the derived level and not read at the base level either; SetItems belongs to the derived class.</summary>
+    [Fact]
+    public void Setters_and_exceptions_count_at_every_level_of_the_object()
+    {
+        var (node, leftOut) = WalkStored(new TallShelf());
+        node.Members!.Keys.Should().BeEquivalentTo("Width", "GetDepth", "GetItems", "GetLabel", "GetLock");
+        leftOut.Should().Equal("Shelf.CanMove", "Shelf.Count", "Shelf.GetSecret", "TallShelf.GetArea", "TallShelf.GetHeight");
+
+        WalkStored(new TallShelf(), "Shelf.GetArea").Node.Members!["GetArea"].AsInteger.Should().Be(40);
+    }
+
+    [Fact]
+    public void Without_the_rule_every_reading_method_is_recorded()
+    {
+        Walk(new Shelf()).Members!.Keys.Should().Contain(["CanMove", "Count", "GetArea", "GetItems"]);
+    }
 }

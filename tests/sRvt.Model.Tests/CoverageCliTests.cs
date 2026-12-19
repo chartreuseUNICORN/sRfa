@@ -47,6 +47,17 @@ public class CoverageCliTests
     }
 
     [Fact]
+    public void Coverage_names_the_members_of_an_area()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Coverage!.NotCaptured[0].Members = ["Autodesk.Revit.DB.Wall.GetExtra"];
+
+        RunOn(capture, "coverage").Stdout.Should().EndWith(Lines(
+            "    - family internals: A family is a document of its own.",
+            "        Autodesk.Revit.DB.Wall.GetExtra"));
+    }
+
+    [Fact]
     public void A_capture_without_the_section_says_so()
     {
         var capture = SampleCapture.Populated();

@@ -55,6 +55,10 @@ namespace sRvt.Reflection.Walker;
 /// only if its name starts, at a word boundary, with <c>Get</c>, <c>Is</c>, <c>Has</c>,
 /// <c>Can</c>, <c>As</c>, <c>Count</c>, <c>Lookup</c> or <c>Find</c>, and is otherwise omitted
 /// (methods are actions until shown otherwise). Properties are read.</item>
+/// <item><b>Stored state only</b>, when <see cref="WalkerOptions.KeptMethods"/> is set — of the
+/// methods that would be read by default, one without a setter that is not listed is left out. One
+/// without a setter that layer 2 denies is left out too, instead of leaving a marker on every
+/// object. Each is reported to <see cref="WalkerOptions.MethodLeftOut"/>.</item>
 /// <item><b>Budget</b> — depth and collection size, always recorded as <c>truncated</c>.</item>
 /// </list>
 /// <para>
@@ -375,6 +379,8 @@ public sealed class ObjectWalker
                 levels.Add(new Level(TypeShape.Of(type), registrations));
             }
 
+            // Left out at one level, so that a base level that declares the name too does not read it.
+            var leftOut = new HashSet<string>(StringComparer.Ordinal);
             for (var i = 0; i < levels.Count; i++)
             {
                 var level = levels[i];
@@ -385,16 +391,16 @@ public sealed class ObjectWalker
                         continue;
 
                     ReadMember(levels, i, property.Name, property.Parameters, property.Type, isMethod: false,
-                        () => property.Info.GetValue(value), members, depth);
+                        () => property.Info.GetValue(value), members, leftOut, depth);
                 }
 
                 foreach (var method in level.Shape.Methods)
                 {
-                    if (members.ContainsKey(method.Name))
+                    if (members.ContainsKey(method.Name) || leftOut.Contains(method.Name))
                         continue;
 
                     ReadMember(levels, i, method.Name, method.Parameters, method.Type, isMethod: true,
-                        () => method.Info.Invoke(value, null), members, depth);
+                        () => method.Info.Invoke(value, null), members, leftOut, depth);
                 }
 
                 foreach (var extension in level.Registrations.Extensions)
@@ -422,9 +428,10 @@ public sealed class ObjectWalker
         }
 
         private void ReadMember(List<Level> levels, int index, string name, ParameterInfo[] parameters, Type returnType,
-            bool isMethod, Func<object?> reflect, Dictionary<string, ValueNode> members, int depth)
+            bool isMethod, Func<object?> reflect, Dictionary<string, ValueNode> members, ISet<string> leftOut, int depth)
         {
             var levelType = levels[index].Type;
+            var isDerived = isMethod && options.KeptMethods is not null && !HasSetter(levels, name);
 
             // Layer 1: global denies. Omitted, never invoked, and no descriptor can lift them.
             if (returnType == typeof(void) || returnType.IsByRef || returnType.IsPointer || HasDeniedPrefix(name) ||
@@ -453,7 +460,7 @@ public sealed class ObjectWalker
 
                     if (registration.Policy == MemberEvaluationPolicy.Disabled)
                     {
-                        members[name] = ValueNode.Denied(ValueReasons.Disabled);
+                        Deny(ValueReasons.Disabled);
                         return;
                     }
 
@@ -462,7 +469,7 @@ public sealed class ObjectWalker
 
                 if (chain.Exists(level => IsDeterminismDenied(level.Shape, name)))
                 {
-                    members[name] = ValueNode.Denied(ValueReasons.Determinism);
+                    Deny(ValueReasons.Determinism);
                     return;
                 }
 
@@ -479,6 +486,13 @@ public sealed class ObjectWalker
                         return;
 
                     members[name] = Evaluate(chosen.Handler ?? reflect, levelType, name, depth);
+                    return;
+                }
+
+                if (isDerived && parameters.Length == 0 && HasReadPrefix(name) &&
+                    !chain.Exists(level => IsListed(options.KeptMethods!, level.Shape, name)))
+                {
+                    LeaveOut();
                     return;
                 }
             }
@@ -500,7 +514,25 @@ public sealed class ObjectWalker
             }
 
             members[name] = Evaluate(reflect, levelType, name, depth);
+            return;
+
+            void Deny(string reason)
+            {
+                if (isDerived) LeaveOut();
+                else members[name] = ValueNode.Denied(reason);
+            }
+
+            void LeaveOut()
+            {
+                leftOut.Add(name);
+                options.MethodLeftOut?.Invoke(TypeNames.Format(levelType) + "." + name);
+            }
         }
+
+        /// <summary>Whether the object has a public <c>SetX</c> for a method <c>GetX</c>, at any level.</summary>
+        private static bool HasSetter(List<Level> levels, string name) =>
+            name.StartsWith("Get", StringComparison.Ordinal) && name.Length > 3 &&
+            levels.Exists(level => level.Shape.QualifiedNames.ContainsKey("Set" + name.Substring(3)));
 
         private void Omit(Type level, string name) => omitted?.Add(TypeNames.Format(level) + "." + name);
 
@@ -540,9 +572,10 @@ public sealed class ObjectWalker
                 Encode(v.Value, depth + 1, isRoot: false, unordered: false))));
         }
 
-        private bool IsDeterminismDenied(TypeShape level, string name)
+        private bool IsDeterminismDenied(TypeShape level, string name) => IsListed(options.DeterminismDenyList, level, name);
+
+        private static bool IsListed(ISet<string> list, TypeShape level, string name)
         {
-            var list = options.DeterminismDenyList;
             if (list.Contains(name))
                 return true;
 
