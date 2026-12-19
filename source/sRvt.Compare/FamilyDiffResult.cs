@@ -39,7 +39,12 @@ namespace sRvt.Compare {
         Unchanged,
         Changed,
         Added,
-        Removed
+        Removed,
+        /// <summary>
+        /// One side or both left the value out and said so, so whether it changed is not known. Not
+        /// <see cref="Unchanged"/>, so it counts for <see cref="FamilyDiffResult.HasChanges"/>.
+        /// </summary>
+        NotCompared
     }
 
     /// <summary>
@@ -48,6 +53,7 @@ namespace sRvt.Compare {
     /// viewmodel and renderable as plain text (<see cref="ToDisplayText"/>).
     /// </summary>
     public class FamilyDiffResult {
+        /// <summary>Whether anything changed, or could not be compared (<see cref="CellChangeKind.NotCompared"/>).</summary>
         public bool HasChanges { get; set; }
         public List<ParameterDiffRow> Rows { get; set; } = new List<ParameterDiffRow>();
         public List<string> AddedTypes { get; set; } = new List<string>();
@@ -94,12 +100,15 @@ namespace sRvt.Compare {
             if (AddedTypes.Count > 0 || RemovedTypes.Count > 0) {
                 sb.Append("; types +").Append(AddedTypes.Count).Append("/-").Append(RemovedTypes.Count);
             }
-            int changedElements = ElementDiffs.Count(e => e != null && e.HasChanges);
+            int changedElements = ElementDiffs.Count(e => e != null && (e.Kind != RowChangeKind.Unchanged || ChangedCells(e) > 0));
             if (changedElements > 0)
                 sb.Append("; ").Append(changedElements).Append(" changed element(s)");
             int changedRelations = RelationDiffs.Count(r => r != null && r.HasChanges);
             if (changedRelations > 0)
                 sb.Append("; ").Append(changedRelations).Append(" changed relation(s)");
+            int notCompared = ElementDiffs.Count(e => e != null && NotCompared(e).Any());
+            if (notCompared > 0)
+                sb.Append("; ").Append(notCompared).Append(" element(s) not fully compared");
             sb.AppendLine(".");
 
             if (AddedTypes.Count > 0)
@@ -108,11 +117,12 @@ namespace sRvt.Compare {
                 sb.Append("Removed types: ").AppendLine(string.Join(", ", RemovedTypes));
 
             foreach (ElementDiffEntry element in ElementDiffs.Where(e => e != null && e.HasChanges)) {
-                int changedCellCount = element.Report?.Rows
-                    .Sum(r => r.Cells.Values.Count(c => c.Kind != CellChangeKind.Unchanged)) ?? 0;
                 sb.Append("~ ").Append(element.Category).Append(": ").Append(element.Name)
                   .Append(" [").Append(element.Kind).Append("] ")
-                  .Append(changedCellCount).AppendLine(" changed cell(s)");
+                  .Append(ChangedCells(element)).Append(" changed cell(s)");
+                foreach (string? name in NotCompared(element))
+                    sb.Append("; not compared: ").Append(name);
+                sb.AppendLine();
             }
 
             foreach (RelationDiffEntry relation in RelationDiffs.Where(r => r != null && r.HasChanges)) {
@@ -155,6 +165,15 @@ namespace sRvt.Compare {
 
             return sb.ToString();
         }
+
+        private static int ChangedCells(ElementDiffEntry element) =>
+            element.Report?.Rows.Sum(r => r.Cells.Values.Count(c =>
+                c.Kind != CellChangeKind.Unchanged && c.Kind != CellChangeKind.NotCompared)) ?? 0;
+
+        /// <summary>The names of the rows that could not be compared.</summary>
+        private static IEnumerable<string?> NotCompared(ElementDiffEntry element) =>
+            element.Report?.Rows.Where(r => r.Cells.Values.Any(c => c.Kind == CellChangeKind.NotCompared))
+                .Select(r => r.ParameterName) ?? Enumerable.Empty<string?>();
 
         private static string Fmt(string? value) => value ?? "<none>";
     }
@@ -210,7 +229,7 @@ namespace sRvt.Compare {
         /// </summary>
         public GeometryChange? Geometry { get; set; }
         public FamilyDiffResult Report { get; set; } = new FamilyDiffResult();
-        /// <summary>True when this element differs at all: one-sided, or any changed report cell.</summary>
+        /// <summary>True when this element differs at all: one-sided, or any report cell that changed or could not be compared.</summary>
         public bool HasChanges => Kind != RowChangeKind.Unchanged || (Report != null && Report.HasChanges);
     }
 

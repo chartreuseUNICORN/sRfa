@@ -62,6 +62,10 @@ public sealed record Resolution(
 /// A built-in resolves to itself without asking the target. Whether the target's Revit release
 /// has that member is not known here.
 /// </para>
+/// <para>
+/// What the target answers to a search is kept, because many source objects can ask the same. So make a
+/// new resolver after the target changed, and do not use one from several threads at once.
+/// </para>
 /// </remarks>
 public sealed class KeyResolver
 {
@@ -69,6 +73,12 @@ public sealed class KeyResolver
     private readonly ITargetIndex _target;
     private readonly IReadOnlyDictionary<string, string>? _callerMapping;
     private readonly RemapTable? _earlier;
+    private readonly Dictionary<LogicalKey, IReadOnlyList<string>> _found = new();
+    private readonly Dictionary<(string Class, string Name), IReadOnlyList<string>> _unidentified = new();
+    private readonly Dictionary<(string Class, string Name), IReadOnlyList<string>> _identified = new();
+
+    /// <summary>By the two lists themselves, which are the kept ones above.</summary>
+    private readonly Dictionary<(IReadOnlyList<string>, IReadOnlyList<string>), IReadOnlyList<string>> _unions = new();
 
     /// <param name="source">The capture the objects come from.</param>
     /// <param name="target">The objects to match against.</param>
@@ -90,7 +100,7 @@ public sealed class KeyResolver
     public Resolution Resolve(string sourceKey)
     {
         var (key, fallbackReason) = _source.KeyOf(sourceKey);
-        var duplicates = _source.Find(key).Where(k => !string.Equals(k, sourceKey, StringComparison.Ordinal)).ToList();
+        var duplicates = _source.FindOthers(key, sourceKey);
 
         if (_callerMapping is not null && _callerMapping.TryGetValue(sourceKey, out var mapped))
         {
@@ -106,11 +116,11 @@ public sealed class KeyResolver
             return Match(MatchedBy.BuiltIn, sourceKey, duplicates);
 
         // A UniqueId from an unnamed document could belong to any document.
-        var found = key.HasSourceDocument ? Sorted(_target.Find(key)) : new List<string>();
+        var found = key.HasSourceDocument ? Kept(_found, key, _target.Find) : Array.Empty<string>();
         if (key.Kind == LogicalKeyKind.Instance && found.Count == 0)
             return ResolveUnidentified(sourceKey, fallbackReason, duplicates);
 
-        var unidentified = key.Kind == LogicalKeyKind.Instance ? new List<string>() : Named(sourceKey, _target.FindUnidentified);
+        var unidentified = key.Kind == LogicalKeyKind.Instance ? Array.Empty<string>() : Unidentified(sourceKey);
         var shared = key.LeavesOutName && duplicates.Count > 0;
         if (found.Count == 1 && unidentified.Count == 0 && !shared)
             return Match(MatchedBy.LogicalKey, found[0], duplicates);
@@ -123,7 +133,7 @@ public sealed class KeyResolver
             reason += $", and {unidentified.Count} of the same class and name could not be identified";
         if (shared)
             reason += "; the key leaves out the name, so it does not tell the source objects apart";
-        return new Resolution(ResolutionOutcome.Ambiguous, null, null, Sorted(found.Concat(unidentified)), duplicates,
+        return new Resolution(ResolutionOutcome.Ambiguous, null, null, Union(found, unidentified), duplicates,
             WithDuplicates(reason, duplicates));
     }
 
@@ -135,12 +145,12 @@ public sealed class KeyResolver
     /// </summary>
     private Resolution ResolveUnidentified(string sourceKey, string? why, IReadOnlyList<string> duplicates)
     {
-        var candidates = new List<string>();
+        IReadOnlyList<string> candidates = Array.Empty<string>();
         if (why != CaptureKeyIndex.NotATemplate)
         {
-            candidates = Named(sourceKey, _target.FindIdentified);
+            candidates = Named(sourceKey, _identified, _target.FindIdentified);
             if (_source.NodeAt(sourceKey)?.Class is { } className && KeyRules.ByClass.ContainsKey(className))
-                candidates = Sorted(candidates.Concat(Named(sourceKey, _target.FindUnidentified)));
+                candidates = Union(candidates, Unidentified(sourceKey));
         }
 
         return candidates.Count == 0
@@ -149,16 +159,42 @@ public sealed class KeyResolver
                 WithDuplicates($"{candidates.Count} objects in the target have its class and name, but it could not be identified: {why}", duplicates));
     }
 
-    private List<string> Named(string sourceKey, Func<string, string, IReadOnlyList<string>> find) =>
+    private IReadOnlyList<string> Unidentified(string sourceKey) => Named(sourceKey, _unidentified, _target.FindUnidentified);
+
+    private IReadOnlyList<string> Named(
+        string sourceKey,
+        Dictionary<(string Class, string Name), IReadOnlyList<string>> kept,
+        Func<string, string, IReadOnlyList<string>> find) =>
         _source.NodeAt(sourceKey) is { } node && !string.IsNullOrEmpty(node.Class) && !string.IsNullOrEmpty(node.Name)
-            ? Sorted(find(node.Class!, node.Name!))
-            : new List<string>();
+            ? Kept(kept, (Class: node.Class!, Name: node.Name!), k => find(k.Class, k.Name))
+            : Array.Empty<string>();
+
+    private static IReadOnlyList<string> Kept<TKey>(
+        Dictionary<TKey, IReadOnlyList<string>> kept, TKey key, Func<TKey, IReadOnlyList<string>> find)
+        where TKey : notnull
+    {
+        if (!kept.TryGetValue(key, out var ids))
+            kept[key] = ids = Sorted(find(key));
+        return ids;
+    }
+
+    /// <param name="a">One of the kept lists.</param>
+    /// <param name="b">Another.</param>
+    private IReadOnlyList<string> Union(IReadOnlyList<string> a, IReadOnlyList<string> b)
+    {
+        if (a.Count == 0) return b;
+        if (b.Count == 0) return a;
+        if (!_unions.TryGetValue((a, b), out var union))
+            _unions[(a, b)] = union = Sorted(a.Concat(b));
+        return union;
+    }
 
     private bool Exists(string? targetId) =>
         !string.IsNullOrEmpty(targetId) && (BuiltInRefs.IsBuiltIn(targetId) || _target.Contains(targetId!));
 
-    private static List<string> Sorted(IEnumerable<string> ids) =>
-        ids.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
+    /// <summary>Read-only, because many results share it.</summary>
+    private static IReadOnlyList<string> Sorted(IEnumerable<string> ids) =>
+        ids.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList().AsReadOnly();
 
     private static Resolution Match(MatchedBy by, string targetId, IReadOnlyList<string> duplicates) =>
         new(ResolutionOutcome.Matched, by, targetId, new[] { targetId }, duplicates, WithDuplicates(null, duplicates));

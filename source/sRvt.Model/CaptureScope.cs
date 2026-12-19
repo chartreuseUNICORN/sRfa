@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace sRvt;
 
@@ -76,5 +78,54 @@ public static class GeometryLevels
 
     public const string Full = "full";
 
+    public static string Name(GeometryLevel level) => level switch
+    {
+        GeometryLevel.None => None,
+        GeometryLevel.Summary => Summary,
+        _ => Full
+    };
+
     public static bool IsKnown(string? level) => level is None or Summary or Full;
+}
+
+/// <summary>The levels of <see cref="GeometryLevels"/>, as a scope manifest asks for them.</summary>
+[JsonConverter(typeof(GeometryLevelConverter))]
+public enum GeometryLevel
+{
+    None,
+    Summary,
+    Full
+}
+
+/// <summary>
+/// Reads the names of <see cref="GeometryLevels"/>, and <c>true</c> and <c>false</c> for full and none,
+/// which were the only ones before. Those two are written as before, so that the hash of a manifest that
+/// uses them stays what it was.
+/// </summary>
+internal sealed class GeometryLevelConverter : JsonConverter<GeometryLevel>
+{
+    public override GeometryLevel Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.True: return GeometryLevel.Full;
+            case JsonTokenType.False: return GeometryLevel.None;
+            case JsonTokenType.String:
+                var text = reader.GetString();
+                foreach (var level in new[] { GeometryLevel.None, GeometryLevel.Summary, GeometryLevel.Full })
+                {
+                    if (text == GeometryLevels.Name(level)) return level;
+                }
+
+                throw new JsonException($"geometry is '{text}'; it is 'none', 'summary', 'full', true or false.");
+            default:
+                throw new JsonException("geometry is neither a name nor true or false.");
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, GeometryLevel value, JsonSerializerOptions options)
+    {
+        if (value == GeometryLevel.Summary) writer.WriteStringValue(GeometryLevels.Summary);
+        else writer.WriteBooleanValue(value == GeometryLevel.Full);
+    }
 }

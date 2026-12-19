@@ -912,7 +912,8 @@ namespace sRvt.Compare {
         /// <remarks>
         /// No rows for a matched element when one capture read no geometry at all, by the absence rule
         /// of <see cref="AddIdentityRow"/>. When both did, an element that has geometry on one side only
-        /// has gained or lost it.
+        /// has gained or lost it. A change of the materials gets no row, but a summary that left them out
+        /// does: it says that there are several, so nobody can say that they are the same.
         /// </remarks>
         /// <returns>Null unless both sides have geometry.</returns>
         private static GeometryChange? AddGeometryRows(
@@ -944,8 +945,16 @@ namespace sRvt.Compare {
             report.Rows.Add(FieldRow(
                 "Geometry Placement", rowKind,
                 PlacementDisplay(re?.Geometry), PlacementDisplay(ce?.Geometry), placement));
+            if (re?.Geometry != null && ce?.Geometry != null
+                && (GeometryChanges.LeavesOutMaterials(re.Geometry) || GeometryChanges.LeavesOutMaterials(ce.Geometry)))
+                report.Rows.Add(FieldRow(
+                    "Geometry Materials", rowKind,
+                    MaterialsDisplay(re.Geometry), MaterialsDisplay(ce.Geometry), CellChangeKind.NotCompared));
             return change;
         }
+
+        private static string MaterialsDisplay(NodeGeometry geometry) =>
+            GeometryChanges.LeavesOutMaterials(geometry) ? "left out by a summary" : "recorded";
 
         /// <summary>The start of each shape's key, which is enough to find it in the file.</summary>
         private static string? ShapeDisplay(NodeGeometry? geometry) => geometry == null ? null

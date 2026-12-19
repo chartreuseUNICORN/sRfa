@@ -4,9 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
 using sRvt.Serialization;
 
 namespace sRvt.Capture.Project;
@@ -48,7 +45,6 @@ public sealed class ScopeManifest
     /// How much to record of the geometry of every element that has any, beside what <see cref="Roots"/>
     /// select. Full unless the manifest says otherwise.
     /// </summary>
-    [JsonConverter(typeof(GeometryLevelConverter))]
     public GeometryLevel Geometry { get; set; } = GeometryLevel.Full;
 
     /// <summary>Narrows every root that collects elements, and the geometry. Null selects everything.</summary>
@@ -74,24 +70,8 @@ public sealed class ScopeManifest
     /// The default manifest with every other element of the document. <c>ScopeManifest.Wide.json</c> holds
     /// only what it adds, so the two cannot drift apart: its lists are appended, its other values replace.
     /// </summary>
-    public static ScopeManifest LoadWide()
-    {
-        var manifest = JsonNode.Parse(Embedded("ScopeManifest.json"))!.AsObject();
-        foreach (var added in JsonNode.Parse(Embedded("ScopeManifest.Wide.json"))!.AsObject())
-        {
-            if (added.Value is JsonArray more && manifest[added.Key] is JsonArray list)
-            {
-                foreach (var item in more)
-                    list.Add(item?.DeepClone());
-            }
-            else
-            {
-                manifest[added.Key] = added.Value?.DeepClone();
-            }
-        }
-
-        return Parse(manifest.ToJsonString());
-    }
+    public static ScopeManifest LoadWide() =>
+        Parse(JsonText.Extend(Embedded("ScopeManifest.json"), Embedded("ScopeManifest.Wide.json")));
 
     private static string Embedded(string name)
     {
@@ -105,23 +85,12 @@ public sealed class ScopeManifest
     internal CaptureScope ToScope() => new()
     {
         AllElements = Roots.Any(r => r.Source == ScopeSources.Elements),
-        Geometry = GeometryLevelConverter.Text(Geometry),
+        Geometry = GeometryLevels.Name(Geometry),
         Selection = Selection
     };
 
     /// <summary>A class as this manifest may write it: a name in <c>Autodesk.Revit.DB</c>, or a full name.</summary>
     internal static string FullClassName(string name) => name.Contains(".") ? name : "Autodesk.Revit.DB." + name;
-
-    /// <summary>
-    /// Strict: matching is case-insensitive, as in <see cref="CanonicalJson.Deserialize{T}"/>,
-    /// but a property that maps to no member fails the load instead of being skipped. A
-    /// misspelled <c>categoryParent</c> would otherwise widen its root without a word.
-    /// </summary>
-    private static readonly JsonSerializerOptions ParseOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
-    };
 
     /// <summary>
     /// Read a manifest, rejecting unknown properties, roots that do not name exactly one of
@@ -133,18 +102,8 @@ public sealed class ScopeManifest
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
-        ScopeManifest? manifest;
-        try
-        {
-            manifest = JsonSerializer.Deserialize<ScopeManifest>(json, ParseOptions);
-        }
-        catch (JsonException ex)
-        {
-            throw new FormatException("Scope manifest is invalid: " + ex.Message, ex);
-        }
-
-        if (manifest is null)
-            throw new FormatException("Scope manifest is invalid: the JSON is null.");
+        // Strict, because a misspelled categoryParent would otherwise widen its root without a word.
+        var manifest = JsonText.ParseStrict<ScopeManifest>(json, "Scope manifest");
 
         var problems = new List<string>();
         for (var i = 0; i < manifest.Roots.Count; i++)
@@ -311,54 +270,6 @@ public sealed class ExcludedElements
 
     internal bool Matches(string className, Func<bool> hasCategory) =>
         ScopeManifest.FullClassName(Class!) == className && !(WithoutCategory && hasCategory());
-}
-
-/// <summary>The levels of <see cref="GeometryLevels"/>.</summary>
-public enum GeometryLevel
-{
-    None,
-    Summary,
-    Full
-}
-
-/// <summary>
-/// Reads the names of <see cref="GeometryLevels"/>, and <c>true</c> and <c>false</c> for full and none,
-/// which were the only ones before. Those two are written as before, so that the hash of a manifest that
-/// uses them stays what it was.
-/// </summary>
-internal sealed class GeometryLevelConverter : JsonConverter<GeometryLevel>
-{
-    public static string Text(GeometryLevel level) => level switch
-    {
-        GeometryLevel.None => GeometryLevels.None,
-        GeometryLevel.Summary => GeometryLevels.Summary,
-        _ => GeometryLevels.Full
-    };
-
-    public override GeometryLevel Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        switch (reader.TokenType)
-        {
-            case JsonTokenType.True: return GeometryLevel.Full;
-            case JsonTokenType.False: return GeometryLevel.None;
-            case JsonTokenType.String:
-                var text = reader.GetString();
-                foreach (var level in new[] { GeometryLevel.None, GeometryLevel.Summary, GeometryLevel.Full })
-                {
-                    if (text == Text(level)) return level;
-                }
-
-                throw new JsonException($"geometry is '{text}'; it is 'none', 'summary', 'full', true or false.");
-            default:
-                throw new JsonException("geometry is neither a name nor true or false.");
-        }
-    }
-
-    public override void Write(Utf8JsonWriter writer, GeometryLevel value, JsonSerializerOptions options)
-    {
-        if (value == GeometryLevel.Summary) writer.WriteStringValue(GeometryLevels.Summary);
-        else writer.WriteBooleanValue(value == GeometryLevel.Full);
-    }
 }
 
 /// <summary>Names of the root sources.</summary>
