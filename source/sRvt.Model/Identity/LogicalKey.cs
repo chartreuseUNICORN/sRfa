@@ -37,9 +37,9 @@ public enum LogicalKeyKind
 /// <b>A key is not unique.</b> Names can repeat, so one key may stand for several objects.
 /// </para>
 /// <para>
-/// <b>Names are localized.</b> Revit translates the names of built-in content, so a
-/// <see cref="LogicalKeyKind.Named"/> or <see cref="LogicalKeyKind.Type"/> key of content that
-/// shipped with a template matches only between documents made in the same UI language.
+/// <b>Some names are localized.</b> Built-in content that the capture can recognize is keyed without
+/// its name. Content that shipped with a template, and system families, are not recognized, so their
+/// keys match only between documents made in the same UI language (docs/FORMAT.md).
 /// </para>
 /// </remarks>
 public sealed class LogicalKey : IEquatable<LogicalKey>
@@ -54,6 +54,7 @@ public sealed class LogicalKey : IEquatable<LogicalKey>
             throw new ArgumentException(problem);
 
         Kind = kind;
+        LeavesOutName = kind == LogicalKeyKind.Named && parts[2] is null;
         HasSourceDocument = kind != LogicalKeyKind.Instance || parts[0] is not null;
         _text = KindNames[(int)kind] + ":" + string.Join("|", parts.Select(Escape));
     }
@@ -62,6 +63,9 @@ public sealed class LogicalKey : IEquatable<LogicalKey>
 
     /// <summary>False for an instance key whose capture named no source: its UniqueId could belong to any document.</summary>
     internal bool HasSourceDocument { get; }
+
+    /// <summary>True when the object is identified without its name, so objects sharing the key may have different names.</summary>
+    internal bool LeavesOutName { get; }
 
     /// <param name="name">A name <see cref="BuiltInRefs.IsBuiltIn"/> accepts, e.g. <c>BuiltInCategory.OST_Walls</c>.</param>
     public static LogicalKey BuiltIn(string name) => new(LogicalKeyKind.BuiltIn, name);

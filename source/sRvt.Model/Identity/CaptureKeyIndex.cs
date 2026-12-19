@@ -143,12 +143,14 @@ public sealed class CaptureKeyIndex : ITargetIndex
 
         var className = node.Class!;
         KeyRules.ByClass.TryGetValue(className, out var rule);
-        if (string.IsNullOrEmpty(node.Name) && rule?.ByName != false)
+        var source = new KeySource(nodeKey, node, styleOwners);
+        var builtIn = rule?.BuiltIn?.Read(source);
+        var byName = rule?.ByName != false && string.IsNullOrEmpty(builtIn);
+        if (byName && string.IsNullOrEmpty(node.Name))
             return Fallback(nodeKey, className, "the node has no name");
 
         if (rule is not null)
         {
-            var source = new KeySource(nodeKey, node, styleOwners);
             var qualifiers = new List<string>();
             foreach (var qualifier in rule.Qualifiers)
             {
@@ -157,7 +159,11 @@ public sealed class CaptureKeyIndex : ITargetIndex
                 qualifiers.Add(value);
             }
 
-            return Keyed(LogicalKey.Named(className, node.Category, rule.ByName ? node.Name : null, qualifiers.ToArray()));
+            if (rule.BuiltIn is not null && builtIn is null)
+                return Fallback(nodeKey, className, rule.BuiltIn.Missing);
+            if (!string.IsNullOrEmpty(builtIn))
+                qualifiers.Add(builtIn!);
+            return Keyed(LogicalKey.Named(className, node.Category, byName ? node.Name : null, qualifiers.ToArray()));
         }
 
         if (KeyRules.Find(node.Members, "IsTemplate")?.AsBool is { } isTemplate)

@@ -19,7 +19,14 @@ internal sealed record StyleOwner(string Category, string StyleType);
 internal sealed record KeyQualifier(string Missing, Func<KeySource, string?> Read);
 
 /// <summary>How the objects of one class are identified. <paramref name="ByName"/> false leaves the name out of the key.</summary>
-internal sealed record KeyRule(bool ByName, params KeyQualifier[] Qualifiers);
+internal sealed record KeyRule(bool ByName, params KeyQualifier[] Qualifiers)
+{
+    /// <summary>
+    /// What built-in object the node is, from a value that does not depend on the language; empty for
+    /// any other. It takes the place of the name, which Revit translates.
+    /// </summary>
+    public KeyQualifier? BuiltIn { get; init; }
+}
 
 /// <summary>
 /// The table of classes a <see cref="LogicalKeyKind.Named"/> key can identify. To add a class, add
@@ -29,7 +36,7 @@ internal sealed record KeyRule(bool ByName, params KeyQualifier[] Qualifiers);
 /// <para>
 /// A class belongs here when Revit keeps its names unique, or nearly: an occasional repeat is
 /// reported as a duplicate. Do not add a class whose elements are placed; their name is usually
-/// their type's. Types need no row, because their family name marks them.
+/// their type's. Types need no row, because their family name marks them; a row leaves that name out.
 /// </para>
 /// <para>
 /// Chosen from the Snowdon Towers HVAC capture. <c>Level</c>, <c>Family</c>, <c>GlobalParameter</c>
@@ -59,6 +66,13 @@ internal static class KeyRules
         [Db + "ProjectLocation"] = new(ByName: true),
         [Db + "SelectionFilterElement"] = new(ByName: true),
 
+        // Types of a system family, whose name Revit translates. Only for a class with one such family,
+        // because the class then says as much (seen in Revit 2024, not documented). WallType has
+        // several and keeps its family name.
+        [Db + "LevelType"] = new(ByName: true,
+            new KeyQualifier("the type's category is not captured", NodeCategory)),
+        [Db + "TextNoteType"] = new(ByName: true),
+
         // A document has one of each (one BasePoint per category), and the name is localized.
         [Db + "BasePoint"] = new(ByName: false),
         [Db + "ProjectInfo"] = new(ByName: false),
@@ -74,7 +88,11 @@ internal static class KeyRules
                 s => Member("FamilyCategory")(s) ?? Member("Category")(s) ?? NodeCategory(s))),
 
         [Db + "FillPatternElement"] = new(ByName: true,
-            new KeyQualifier("the pattern's Target (drafting or model) is not captured", Member("GetFillPattern", "Target"))),
+            new KeyQualifier("the pattern's Target (drafting or model) is not captured", Member("GetFillPattern", "Target")))
+        {
+            BuiltIn = new KeyQualifier("the pattern's IsSolidFill is not captured",
+                s => Value(s, "GetFillPattern", "IsSolidFill")?.AsBool is { } solid ? (solid ? "solid" : "") : null)
+        },
 
         // The projection and cut styles share a name, which only repeats the category's, localized.
         // A stub has neither member, so both are then taken from the category that refers to it.
@@ -116,7 +134,9 @@ internal static class KeyRules
 
     // ---- readers the table is written with ----
 
-    private static Func<KeySource, string?> Member(params string[] path) => source =>
+    private static Func<KeySource, string?> Member(params string[] path) => source => Text(Value(source, path));
+
+    private static ValueNode? Value(KeySource source, params string[] path)
     {
         var members = source.Node.Members;
         ValueNode? value = null;
@@ -126,8 +146,8 @@ internal static class KeyRules
             members = value?.Members;
         }
 
-        return Text(value);
-    };
+        return value;
+    }
 
     private static string? NodeCategory(KeySource source) =>
         string.IsNullOrEmpty(source.Node.Category) ? null : BuiltInRefs.Category(source.Node.Category!);
