@@ -113,7 +113,7 @@ public class CoverageCountTests
             """);
         var denied = new Dictionary<string, SortedSet<string>> { ["X"] = ["N.U.X", "N.T.X"], ["T.Y"] = ["N.T.Y"] };
 
-        CoverageCount.Areas(manifest, denied).Should().BeEquivalentTo(new[]
+        CoverageCount.Areas(manifest, denied, []).Should().BeEquivalentTo(new[]
         {
             new NotCapturedArea { Area = "a", Reason = "r" },
             new NotCapturedArea { Area = "b", Reason = "s" },
@@ -121,6 +121,17 @@ public class CoverageCountTests
         }, o => o.WithStrictOrdering());
 
         manifest.Roots.Clear();
-        CoverageCount.Areas(manifest, denied).Select(a => a.Area).Should().Equal(["a", "c"], "nothing is excluded from a capture that never looks for every element");
+        CoverageCount.Areas(manifest, denied, []).Select(a => a.Area).Should().Equal(["a", "c"], "nothing is excluded from a capture that never looks for every element");
+    }
+
+    [Fact]
+    public void Members_whose_objects_were_not_opened_are_one_more_area()
+    {
+        var area = CoverageCount.Areas(ScopeManifest.Parse("{ }"), new Dictionary<string, SortedSet<string>>(), ["N.T.Y", "N.T.X"])
+            .Should().ContainSingle().Subject;
+
+        area.Area.Should().Be("objects that are not of the model");
+        area.Reason.Should().NotBeNullOrEmpty();
+        area.Members.Should().Equal("N.T.X", "N.T.Y");
     }
 }

@@ -54,6 +54,16 @@ internal sealed class CaptureContext
         members.Add(member);
     }
 
+    /// <summary>What <see cref="sRvt.Reflection.Walker.WalkerOptions.NotOpened"/> reported: the types by the member that gave them.</summary>
+    public SortedDictionary<string, SortedSet<string>> NotOpened { get; } = new(StringComparer.Ordinal);
+
+    public void Closed(string member, string type)
+    {
+        if (!NotOpened.TryGetValue(member, out var types))
+            NotOpened[member] = types = new SortedSet<string>(StringComparer.Ordinal);
+        types.Add(type);
+    }
+
     public static long IdValue(ElementId id)
     {
 #if REVIT2024_OR_GREATER

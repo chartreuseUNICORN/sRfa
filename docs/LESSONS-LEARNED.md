@@ -143,6 +143,21 @@ being true. Leave out anything private.
 - **Do:** when you add a class, search its API for getters with parameters. Read them, or name them in
   `notCaptured` of `ScopeManifest.json`, or of `ScopeManifest.Wide.json` if only that one reads the class.
 
+### An API object can lead into .NET itself
+
+- **You see:** a capture that is many times too large, with `typeName`s such as
+  `System.Reflection.RuntimeAssembly`.
+- **Why:** `StructuralSection` can be enumerated, and its items are the `PropertyInfo` of its own properties.
+  From there the walk reached methods, modules and assemblies: 1.56 of 1.86 GB, from 6 sections
+  (first capture of every element, December 2026).
+- **Do:** set `WalkerOptions.ModelNamespace`. Do not extend a list of classes.
+
+### `IsReadOnly` tells about the object in memory
+
+- **Why:** `APIObject.IsReadOnly` of the curves in `Zone.Boundary` was false in the first capture and true in
+  the second, with no edit between (December 2026).
+- **Do:** put such members under "state of the API object" in `ScopeManifest.Wide.json`.
+
 ### The harness ignores Revit's transaction attribute
 
 - **Why:** it calls the command's `Execute` directly, so `[Transaction(ReadOnly)]` protects nothing there.

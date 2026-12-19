@@ -590,6 +590,97 @@ public class ObjectWalkerTests
         reported.Should().BeEquivalentTo("Valve.Flow Valve.Flow", "IsOpen Valve.IsOpen", "Valve.GetDepth Valve.GetDepth", "Valve.Width Valve.Width");
     }
 
+    // ---- only the model ----
+
+    /// <summary>Like Revit's StructuralSection: it enumerates the reflection objects of its own properties.</summary>
+    private sealed class Section : System.Collections.IEnumerable
+    {
+        public double Area => 2;
+        public System.Collections.IEnumerator GetEnumerator() => typeof(Section).GetProperties().GetEnumerator();
+    }
+
+    /// <summary>A collection of the model with some items that are not of it.</summary>
+    private sealed class Parts(params object?[] items) : System.Collections.IEnumerable
+    {
+        public int Size => items.Length;
+        public System.Collections.IEnumerator GetEnumerator() => items.GetEnumerator();
+    }
+
+    private sealed class Beam
+    {
+        public Section Section => new();
+        public System.Reflection.PropertyInfo Property => typeof(Beam).GetProperty(nameof(Type))!;
+        public object[] Mixed => [1, new Link(), typeof(Beam).Assembly, "a"];
+        public Type Type => typeof(Beam);
+        public Link Link => new() { Name = "n" };
+        public List<int> Numbers => [1, 2];
+        public KeyValuePair<string, int>[] Pairs => [new("k", 1)];
+        public DateTime Date => new(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        public Guid Id => Guid.Empty;
+        public int? Maybe => 3;
+    }
+
+    [Fact]
+    public void An_object_that_is_not_of_the_model_is_named_and_not_opened()
+    {
+        var reported = new List<string>();
+        var node = Walk(new Beam(), new WalkerOptions
+        {
+            ModelNamespace = typeof(Beam).Namespace,
+            KeptMethods = new HashSet<string>(StringComparer.Ordinal),
+            NotOpened = (member, type) => reported.Add(member.Substring(member.LastIndexOf('.') + 1) + " " + type)
+        });
+
+        node.Members!["Property"].Should().BeEquivalentTo(ValueNode.Denied(ValueReasons.Unsupported));
+        node.Members["Mixed"].Items!.Select(i => i.Kind).Should().Equal(ValueKinds.Int, ValueKinds.Object, ValueKinds.Denied, ValueKinds.String);
+        reported.Should().HaveCount(2);
+        reported.Should().Contain(r => r.StartsWith("Property System.Reflection.")).And.Contain(r => r.StartsWith("Mixed System.Reflection."));
+        CanonicalJson.Serialize(node).Should().NotContain("MetadataToken");
+    }
+
+    [Fact]
+    public void An_object_of_the_model_that_lists_such_objects_is_read_as_an_object()
+    {
+        var section = Walk(new Beam(), new WalkerOptions
+        {
+            ModelNamespace = typeof(Beam).Namespace, KeptMethods = new HashSet<string>(StringComparer.Ordinal)
+        }).Members!["Section"];
+
+        section.Kind.Should().Be(ValueKinds.Object);
+        section.Members.Should().ContainSingle().Which.Should().BeEquivalentTo(new KeyValuePair<string, ValueNode>("Area", ValueNode.FromDouble(2)));
+    }
+
+    [Fact]
+    public void A_collection_of_the_model_loses_only_the_items_that_are_not_of_it()
+    {
+        ValueNode Read(List<string> reported, params object?[] items) => Walk(new { Parts = new Parts(items) }, new WalkerOptions
+        {
+            ModelNamespace = typeof(Beam).Namespace, NotOpened = (member, type) => reported.Add(member.Substring(member.LastIndexOf('.') + 1) + " " + type)
+        }).Members!["Parts"];
+        var mixed = new List<string>();
+        var alone = new List<string>();
+
+        Read(mixed, new Link { Name = "n" }, new Uri("http://localhost"), null, typeof(Beam).GetProperty("Link"), 2).Items!.Select(i => i.Kind).Should()
+            .Equal(ValueKinds.Object, ValueKinds.Denied, ValueKinds.Null, ValueKinds.Denied, ValueKinds.Int);
+        mixed.Should().HaveCount(2).And.Contain("Parts System.Uri");
+        Read(alone, new Uri("http://localhost")).Items!.Select(i => i.Kind).Should().Equal(ValueKinds.Denied);
+        alone.Should().Equal("Parts System.Uri");
+    }
+
+    [Fact]
+    public void The_rule_leaves_values_collections_and_objects_of_the_model_as_they_were()
+    {
+        string Read(string? model) => string.Join("\n", Walk(new Beam(), new WalkerOptions { ModelNamespace = model, MaxDepth = 4 }).Members!
+            .Where(m => m.Key is not ("Section" or "Property" or "Mixed")).OrderBy(m => m.Key, StringComparer.Ordinal)
+            .Select(m => m.Key + CanonicalJson.Serialize(m.Value)));
+
+        Read(typeof(Beam).Namespace).Should().Be(Read(null)).And.Contain("KeyValuePair").And.Contain("2026-01-02");
+    }
+
+    [Fact]
+    public void A_namespace_that_only_starts_the_same_is_not_the_model() =>
+        Walk(new Beam(), new WalkerOptions { ModelNamespace = typeof(Beam).Namespace!.Substring(0, 5) }).Members!["Link"].Kind.Should().Be(ValueKinds.Denied);
+
     [Fact]
     public void Every_call_is_timed_and_a_failed_one_too()
     {

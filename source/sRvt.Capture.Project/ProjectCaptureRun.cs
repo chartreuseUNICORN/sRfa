@@ -28,13 +28,14 @@ public sealed class ProjectCaptureRun
     public string FirstPath { get; private set; } = "";
     public string SecondPath { get; private set; } = "";
     public long FirstBytes { get; private set; }
-    public bool Identical { get; private set; }
-    public string? FirstDifference { get; private set; }
+    public bool Identical => _checks.Identical == true;
+    public string? FirstDifference => _checks.FirstDifference;
 
-    /// <summary>Every member and parameter that differs, by class (<see cref="CaptureDifference.Places"/>).</summary>
-    public List<string> Differences { get; private set; } = new();
+    /// <summary>What the validator found. Empty also when it did not finish, which is in <see cref="FailedChecks"/>.</summary>
+    public IReadOnlyList<string> Problems => _checks.Problems ?? new List<string>();
 
-    public List<string> Problems { get; private set; } = new();
+    /// <summary>Each check that could not be made, and why. Non-empty fails the run.</summary>
+    public IReadOnlyList<string> FailedChecks => _checks.Failed;
 
     /// <summary>Roots that threw, or yielded no nodes without being optional. Non-empty fails the run.</summary>
     public List<string> RootFailures { get; private set; } = new();
@@ -51,8 +52,8 @@ public sealed class ProjectCaptureRun
     /// <summary>Which capture reached the time limit, and the limit. Null when none did. What would follow was not done.</summary>
     public string? TimedOut { get; private set; }
 
-    /// <summary>The run's verdict: in time, byte-identical, valid, every root captured, the document as it was, and a part equal to the whole.</summary>
-    public bool Passed => TimedOut is null && Identical && Problems.Count == 0 && RootFailures.Count == 0 && !ModifiedDocument && PartProblems.Count == 0;
+    /// <summary>The run's verdict: in time, every check made, byte-identical, valid, every root captured, the document as it was, and a part equal to the whole.</summary>
+    public bool Passed => TimedOut is null && _checks.Passed && RootFailures.Count == 0 && !ModifiedDocument && PartProblems.Count == 0;
     public int WarningCount { get; private set; }
     public int NodeCount { get; private set; }
     public int ShapeCount { get; private set; }
@@ -69,11 +70,12 @@ public sealed class ProjectCaptureRun
 
     private const int Slowest = 25;
     private readonly CaptureTimings _timings = new();
+    private readonly CaptureFileChecks _checks = new();
     private CaptureTimings? _unfinished;
     private TimeSpan? _limit;
-    private bool _compared;
     private string _earlierFiles = "";
-    private readonly List<string> _elements = new();
+    private List<string> _selected = new();
+    private DocumentCapture? _whole;
 
     /// <summary>Run with the checked-in manifest and return the report text (the reflection-friendly entry point).</summary>
     public static string Run(Document document, string outputDirectory) =>
@@ -103,18 +105,17 @@ public sealed class ProjectCaptureRun
         run.SecondPath = Path.Combine(outputDirectory, SecondFileName);
 
         // Each step is a method of its own, so that one capture is not held while the next is made.
-        if (run.CaptureFirst(document, manifest, capturedUtc))
+        if (run.CaptureFirst(document, manifest, capturedUtc, partSize))
         {
             run.FirstBytes = new FileInfo(run.FirstPath).Length;
-            if (run.CaptureSecond(document, manifest, capturedUtc))
-            {
-                run.Identical = SameBytes(run.FirstPath, run.SecondPath);
-                run._compared = true;
-                if (!run.Identical)
-                    run.FindDifferences();
-            }
+            var second = false;
+            run._checks.Try("the second capture", () => second = run.CaptureSecond(document, manifest, capturedUtc));
+            if (second)
+                run._checks.Compare(run.FirstPath, run.SecondPath);
 
-            run.CheckFirst(document, manifest, capturedUtc, run.TimedOut is null ? partSize : 0);
+            run._checks.ReadBack(run.FirstPath);
+            if (run._whole is not null && run.TimedOut is null)
+                run._checks.Try("the selection", () => run.CheckPart(document, manifest, capturedUtc));
         }
 
         run._earlierFiles = CaptureReport.EarlierFiles(now, run.FirstPath, run.SecondPath);
@@ -155,7 +156,7 @@ public sealed class ProjectCaptureRun
 
     /// <returns>Whether it was made within the limit.</returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool CaptureFirst(Document document, ScopeManifest manifest, DateTime capturedUtc)
+    private bool CaptureFirst(Document document, ScopeManifest manifest, DateTime capturedUtc, int partSize)
     {
         var watch = Stopwatch.StartNew();
         var areas = new Dictionary<string, string>();
@@ -172,9 +173,11 @@ public sealed class ProjectCaptureRun
         DocumentCaptureFile.Write(capture, FirstPath);
         WriteMs = watch.ElapsedMilliseconds;
 
+        _checks.Validate(capture);
         WarningCount = capture.Warnings.Count;
         NodeCount = capture.Nodes.Count;
         ShapeCount = capture.Geometry.Count;
+        var elements = new List<string>();
         foreach (var node in capture.Nodes)
         {
             var className = node.Value.Class ?? "(none)";
@@ -182,7 +185,16 @@ public sealed class ProjectCaptureRun
             var area = areas.TryGetValue(node.Key, out var a) ? a : "(none)";
             NodesByArea[area] = NodesByArea.TryGetValue(area, out var m) ? m + 1 : 1;
             if (area is not (ProjectCapture.GeometryArea or ProjectCapture.StubArea) && !CaptureDifference.NotElements.Contains(className))
-                _elements.Add(node.Key);
+                elements.Add(node.Key);
+        }
+
+        if (partSize > 0)
+        {
+            _checks.Try("choosing the selection", () =>
+            {
+                _selected = CaptureDifference.Spread(elements, partSize);
+                _whole = CaptureDifference.WhatPartNeeds(capture, _selected);
+            });
         }
 
         return true;
@@ -204,48 +216,11 @@ public sealed class ProjectCaptureRun
         return true;
     }
 
+    /// <summary>Compare a part of the first capture with a capture of that part alone.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void FindDifferences()
+    private void CheckPart(Document document, ScopeManifest manifest, DateTime capturedUtc)
     {
-        try
-        {
-            var first = File.ReadAllText(FirstPath);
-            var second = File.ReadAllText(SecondPath);
-            FirstDifference = FindFirstDifference(first, second);
-            Differences = CaptureDifference.Places(DocumentCaptureFile.Parse(first), DocumentCaptureFile.Parse(second));
-        }
-        catch (Exception exception) when (IsTooLarge(exception))
-        {
-            FirstDifference ??= "(the files are too large to be compared in one piece)";
-        }
-    }
-
-    /// <summary>A .NET string holds about a billion characters, and the JSON reader less.</summary>
-    private static bool IsTooLarge(Exception exception) =>
-        exception is OutOfMemoryException or OverflowException or ArgumentException;
-
-    /// <summary>Validate the first file, and compare a part of it with a capture of that part alone.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void CheckFirst(Document document, ScopeManifest manifest, DateTime capturedUtc, int partSize)
-    {
-        DocumentCapture whole;
-        try
-        {
-            var text = File.ReadAllText(FirstPath);
-            whole = DocumentCaptureFile.Parse(text);
-            Problems = DocumentCaptureValidator.Validate(whole, text);
-        }
-        catch (Exception exception) when (IsTooLarge(exception))
-        {
-            Problems = new List<string> { "the file is too large to be read back and validated in one piece." };
-            return;
-        }
-
-        if (partSize == 0)
-            return;
-
-        var selected = CaptureDifference.Spread(_elements, partSize);
-        manifest.Selection = new ScopeSelection { UniqueIds = selected };
+        manifest.Selection = new ScopeSelection { UniqueIds = _selected };
         try
         {
             var timings = new CaptureTimings();
@@ -255,30 +230,13 @@ public sealed class ProjectCaptureRun
             if (part is null)
                 return;
 
-            PartProblems = failures.Concat(CaptureDifference.Part(whole, part, selected)).ToList();
-            PartSize = selected.Count;
+            PartProblems = failures.Concat(CaptureDifference.Part(_whole!, part, _selected)).ToList();
+            PartSize = _selected.Count;
         }
         finally
         {
             manifest.Selection = null;
         }
-    }
-
-    private static bool SameBytes(string left, string right)
-    {
-        using var a = new BufferedStream(File.OpenRead(left), 1 << 16);
-        using var b = new BufferedStream(File.OpenRead(right), 1 << 16);
-        if (a.Length != b.Length)
-            return false;
-
-        int value;
-        while ((value = a.ReadByte()) >= 0)
-        {
-            if (value != b.ReadByte())
-                return false;
-        }
-
-        return true;
     }
 
     public string ToReport()
@@ -306,14 +264,8 @@ public sealed class ProjectCaptureRun
 
         report.AppendLine("file          : " + FirstPath + " (" + FirstBytes.ToString(CultureInfo.InvariantCulture) + " bytes)");
         report.AppendLine("second        : " + SecondPath);
-        report.AppendLine("byte-identical: " + (Identical ? "yes" : _compared ? "no" : "not compared"));
-        if (FirstDifference is not null)
-            report.AppendLine("first diff    : " + FirstDifference);
-        foreach (var difference in Differences)
-            report.AppendLine("  " + difference);
-        report.AppendLine("validator     : " + Problems.Count.ToString(CultureInfo.InvariantCulture) + " problems");
-        foreach (var problem in Problems.Take(20))
-            report.AppendLine("  " + problem);
+        foreach (var line in _checks.Lines())
+            report.AppendLine(line);
         report.AppendLine("root failures : " + RootFailures.Count.ToString(CultureInfo.InvariantCulture));
         foreach (var failure in RootFailures)
             report.AppendLine("  " + failure);
@@ -341,8 +293,4 @@ public sealed class ProjectCaptureRun
             report.AppendLine("  " + pair.Key + ": " + pair.Value.ToString(CultureInfo.InvariantCulture));
         return report.ToString();
     }
-
-    /// <summary>The JSON path of the first difference between two documents, in document order.</summary>
-    public static string FindFirstDifference(string left, string right) =>
-        JsonText.FirstDifference(left, right) ?? "(no structural difference; bytes differ)";
 }

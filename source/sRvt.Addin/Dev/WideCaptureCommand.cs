@@ -53,7 +53,7 @@ public class WideCaptureCommand : ExternalCommand
             ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, OutputDirectory, ScopeManifest.LoadWide(), PartSize, Limit);
             report = run.ToReport();
             ErrorMessage = (run.TimedOut is { } stopped ? $"timed out: {stopped}; " : "") + $"nodes {run.NodeCount}; {run.FirstBytes} bytes; byte-identical {(run.Identical ? "yes" : "no")}; " +
-                           $"validator problems {run.Problems.Count}; root failures {run.RootFailures.Count}; " +
+                           $"validator problems {run.Problems.Count}; failed checks {run.FailedChecks.Count}; root failures {run.RootFailures.Count}; " +
                            $"part differences {run.PartProblems.Count}; warnings {run.WarningCount}; {run.TotalMs} ms";
             if (!run.Passed)
                 Result = Autodesk.Revit.UI.Result.Failed;

@@ -80,6 +80,21 @@ public sealed class WalkerOptions
     public Action<string, string>? MemberDenied { get; set; }
 
     /// <summary>
+    /// The namespace of the API that the model is read through. Set, an object of a type outside it is never
+    /// walked: it is recorded as <c>denied</c> / <c>unsupported</c> and reported to <see cref="NotOpened"/>.
+    /// That includes <c>Uri</c>, tuples, <c>DictionaryEntry</c> and a class outside the namespace that derives
+    /// from one inside it. Not affected: scalars, <c>Type</c>, anything enumerable (but each of its items is),
+    /// <c>KeyValuePair</c>, what a node key or a converter handles, and the root. Null walks everything.
+    /// </summary>
+    public string? ModelNamespace { get; set; }
+
+    /// <summary>
+    /// Receives the member, as <c>Namespace.Type.Member</c>, that gave an object outside
+    /// <see cref="ModelNamespace"/>, itself or in a collection, and the type of that object.
+    /// </summary>
+    public Action<string, string>? NotOpened { get; set; }
+
+    /// <summary>
     /// Receives each member that was read, the level that declares it, and how long the call itself took,
     /// in <see cref="System.Diagnostics.Stopwatch"/> ticks. What the walk does with the value is not in it.
     /// </summary>
