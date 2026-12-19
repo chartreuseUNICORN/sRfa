@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
-using System.Linq;
-using System.Text;
+using System.Threading;
 using Autodesk.Revit.DB;
 using sRvt.Capture.Project;
 using WinForms = System.Windows.Forms;
@@ -27,6 +25,8 @@ namespace sRvt.Addin;
 /// <para>
 /// <b>Project</b> documents go through <see cref="ProjectCapture"/> and are written as a
 /// <see cref="DocumentCapture"/> (<c>kind: "project"</c>) to <c>&lt;name&gt;.project.json</c>.
+/// <see cref="ProjectCaptureFlow"/> has the order of the steps. The person chooses first what goes in
+/// (<see cref="CaptureOptionsDialog"/>); a family has no such choice, because its format has no redaction.
 /// The capture (<see cref="ProjectCaptureAttempt"/>) is checked the way <see cref="ProjectCaptureRun"/>
 /// checks it — no root failures, no validator problems — <b>before</b> the user is asked where to
 /// save, and a capture that fails is reported instead of written: an incomplete file on disk looks
@@ -84,83 +84,21 @@ internal static class CaptureRunner
         Show(outcome.Instruction, outcome.Report);
     }
 
-    private static void RunProject(Document doc)
+    private static void RunProject(Document doc) =>
+        new ProjectCaptureFlow(
+            CaptureOptionsDialog.Ask,
+            (ScopeManifest manifest, CancellationToken cancellation, out List<string> rootFailures) =>
+                ProjectCapture.Capture(doc, manifest, UtcNowInSeconds(), out _, out rootFailures, cancellation),
+            suggested => AskWhereToSave(
+                suggested, suggested, ProjectExtension, doc,
+                "Save project capture JSON",
+                "Project capture JSON (*.json)|*.json|All files (*.*)|*.*"),
+            Show).Run();
+
+    private static DateTime UtcNowInSeconds()
     {
-        ProjectCaptureAttempt attempt;
-        try
-        {
-            attempt = ProjectCaptureAttempt.Run(doc);
-        }
-        catch (Exception ex)
-        {
-            Show("Capture failed", "The project document could not be captured. Nothing was written.\n\n" + ExceptionText.For(ex));
-            return;
-        }
-
-        if (!attempt.Passed)
-        {
-            Show("Capture incomplete — nothing was written", BuildRefusal(attempt.RootFailures, attempt.Problems));
-            return;
-        }
-
-        string? path = AskWhereToSave(
-            SanitizeFileName(attempt.Capture.Source, "project"), "project", ProjectExtension, doc,
-            "Save project capture JSON",
-            "Project capture JSON (*.json)|*.json|All files (*.*)|*.*");
-        if (path is null) return; // cancelled
-
-        try
-        {
-            attempt.Write(path);
-        }
-        catch (Exception ex)
-        {
-            Show("Write failed", "Capture succeeded but the file could not be written.\n\n" + ExceptionText.For(ex));
-            return;
-        }
-
-        Show("Captured", BuildProjectReport(attempt.Capture, path, attempt.Json));
-    }
-
-    private static string BuildRefusal(List<string> rootFailures, List<string> problems)
-    {
-        var report = new StringBuilder();
-        report.AppendLine(
-            "The project capture did not pass its checks, so no file was written: a file on disk "
-            + "would look complete when it is not.");
-        report.AppendLine();
-
-        report.Append("root failures  ").AppendLine(Count(rootFailures.Count));
-        foreach (string failure in rootFailures.Take(20))
-            report.Append("  - ").AppendLine(failure);
-
-        report.Append("validator      ").Append(Count(problems.Count)).AppendLine(" problem(s)");
-        foreach (string problem in problems.Take(20))
-            report.Append("  - ").AppendLine(problem);
-        if (problems.Count > 20)
-            report.Append("  … and ").Append(Count(problems.Count - 20)).AppendLine(" more");
-
-        return report.ToString();
-    }
-
-    private static string BuildProjectReport(DocumentCapture capture, string path, string json)
-    {
-        int stubs = capture.Nodes.Values.Count(node => node.Stub == true);
-
-        var report = new StringBuilder();
-        report.Append("Wrote ").AppendLine(path);
-        report.AppendLine();
-        report.Append("  kind        ").AppendLine(capture.Kind ?? "<none>");
-        report.Append("  source      ").AppendLine(capture.Source ?? "<none>");
-        report.Append("  nodes       ").Append(Count(capture.Nodes.Count))
-              .Append(" (").Append(Count(stubs)).AppendLine(" stubs)");
-        report.Append("  bytes       ").AppendLine(Count(new UTF8Encoding(false).GetByteCount(json)));
-        report.AppendLine();
-        report.AppendLine("Every root captured and the validator found no problems.");
-        report.AppendLine();
-        report.Append(Count(capture.Warnings.Count))
-              .AppendLine(" capture warning(s); they are in the file's warnings list.");
-        return report.ToString();
+        DateTime now = DateTime.UtcNow;
+        return new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
     }
 
     private static string? AskWhereToSave(string? name, string fallbackName, string extension, Document doc,
@@ -194,25 +132,6 @@ internal static class CaptureRunner
 
         return dialog.ShowDialog() == WinForms.DialogResult.OK ? dialog.FileName : null;
     }
-
-    /// <summary>
-    /// Replaces characters a file name cannot hold in a project's suggested file name. The family
-    /// path does not use it, so its suggested name stays exactly what Serialize Family offered.
-    /// </summary>
-    private static string SanitizeFileName(string? name, string fallback)
-    {
-        if (string.IsNullOrEmpty(name)) return fallback;
-
-        var builder = new StringBuilder(name!.Length);
-        char[] invalid = Path.GetInvalidFileNameChars();
-        foreach (char c in name!)
-            builder.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
-
-        string result = builder.ToString().Trim();
-        return result.Length == 0 ? fallback : result;
-    }
-
-    private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static void Show(string instruction, string content)
     {

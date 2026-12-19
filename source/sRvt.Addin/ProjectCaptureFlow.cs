@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using sRvt.Capture.Project;
+
+namespace sRvt.Addin;
+
+/// <summary>
+/// The project half of Capture Document, in order: choose, read, remove, check, ask where to save,
+/// write, report. <see cref="CaptureRunner"/> supplies Revit and the dialogs, and the headless tests
+/// supply their own, so they run the same order.
+/// </summary>
+/// <remarks>
+/// <b>When something is to be removed,</b> no dialog repeats a text of the document that could hold it.
+/// The suggested file name is always <see cref="NeutralName"/>, because the model's name can hold the
+/// client's or the project's whatever was ticked. The report gives the source as the file has it and
+/// leaves out the path. A refusal gives counts, and an error its type and call stack but no message,
+/// because a message can quote what was being read.
+/// </remarks>
+internal sealed class ProjectCaptureFlow
+{
+    public const string NeutralName = "redacted";
+
+    private const string FallbackName = "project";
+    private const string WithoutDetails =
+        "The details are left out because they can hold what was to be removed. To see them, capture again without the removal.";
+
+    private readonly Func<CaptureChoices?> _choose;
+    private readonly Reader _read;
+    private readonly Func<string, string?> _askWhereToSave;
+    private readonly Action<string, string> _show;
+
+    /// <summary>Reads the document. A non-empty <paramref name="rootFailures"/> means it is incomplete.</summary>
+    public delegate DocumentCapture Reader(ScopeManifest manifest, CancellationToken cancellation, out List<string> rootFailures);
+
+    /// <param name="choose">Null when the person cancelled.</param>
+    /// <param name="read">See <see cref="Reader"/>.</param>
+    /// <param name="askWhereToSave">From the suggested name without its extension to a path, or null when the person cancelled.</param>
+    /// <param name="show">Shows an instruction and a text.</param>
+    public ProjectCaptureFlow(Func<CaptureChoices?> choose, Reader read, Func<string, string?> askWhereToSave, Action<string, string> show)
+    {
+        _choose = choose;
+        _read = read;
+        _askWhereToSave = askWhereToSave;
+        _show = show;
+    }
+
+    /// <summary>Throws only what <c>choose</c> and <c>show</c> throw.</summary>
+    public void Run()
+    {
+        CaptureChoices? choices = _choose();
+        if (choices is null) return; // cancelled
+
+        if (choices.Problem is { } problem)
+        {
+            _show("Nothing was captured", problem);
+            return;
+        }
+
+        ProjectCaptureAttempt? attempt;
+        try
+        {
+            attempt = Read(choices);
+        }
+        catch (Exception ex)
+        {
+            _show("Capture failed", "The project document could not be captured. Nothing was written.\n\n" + Describe(ex, choices));
+            return;
+        }
+
+        if (attempt is null)
+        {
+            _show("Capture stopped — nothing was written",
+                $"Reading took longer than {choices.Limit!.Value.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes. "
+                + "Project settings and types alone, or no shapes, take less.");
+            return;
+        }
+
+        if (!attempt.Passed)
+        {
+            _show("Capture incomplete — nothing was written", Refusal(attempt, choices));
+            return;
+        }
+
+        string? path;
+        try
+        {
+            path = _askWhereToSave(choices.Remove ? NeutralName : SanitizeFileName(attempt.Capture!.Source));
+            if (path is null) return; // cancelled
+            attempt.Write(path);
+        }
+        catch (Exception ex)
+        {
+            _show("Write failed", "Capture succeeded but the file could not be written.\n\n" + Describe(ex, choices));
+            return;
+        }
+
+        _show("Captured", Report(attempt, choices, path));
+    }
+
+    /// <summary>Null when the limit passed first.</summary>
+    private ProjectCaptureAttempt? Read(CaptureChoices choices)
+    {
+        ScopeManifest manifest = choices.ToManifest();
+        List<string> rootFailures = new();
+        DocumentCapture? capture = CaptureLimit.Run(choices.Limit, stop => _read(manifest, stop, out rootFailures));
+        return capture is null ? null : ProjectCaptureAttempt.Create(capture, rootFailures, choices);
+    }
+
+    private static string Describe(Exception exception, CaptureChoices choices) =>
+        choices.Remove ? WithoutDetails + "\n\n" + ExceptionText.WithoutMessages(exception) : ExceptionText.For(exception);
+
+    private static string Refusal(ProjectCaptureAttempt attempt, CaptureChoices choices)
+    {
+        var report = new StringBuilder();
+        report.AppendLine(
+            "The project capture did not pass its checks, so no file was written: a file on disk "
+            + "would look complete when it is not.");
+        report.AppendLine();
+
+        AppendProblems(report, "root failures  ", attempt.RootFailures, choices.Remove);
+        if (attempt.Capture is null)
+            report.AppendLine("validator      not run, because the capture is incomplete");
+        else
+            AppendProblems(report, "validator      ", attempt.Problems, choices.Remove);
+
+        if (choices.Remove)
+            report.AppendLine().AppendLine(WithoutDetails);
+        return report.ToString();
+    }
+
+    private static void AppendProblems(StringBuilder report, string title, List<string> problems, bool onlyCount)
+    {
+        report.Append(title).Append(Count(problems.Count)).AppendLine(" problem(s)");
+        if (onlyCount) return;
+
+        foreach (string problem in problems.Take(20))
+            report.Append("  - ").AppendLine(problem);
+        if (problems.Count > 20)
+            report.Append("  … and ").Append(Count(problems.Count - 20)).AppendLine(" more");
+    }
+
+    private static string Report(ProjectCaptureAttempt attempt, CaptureChoices choices, string path)
+    {
+        DocumentCapture capture = attempt.Capture!;
+        int stubs = capture.Nodes.Values.Count(node => node.Stub == true);
+
+        var report = new StringBuilder();
+        report.AppendLine(choices.Remove ? "Wrote the file where you chose. This report leaves out its path." : "Wrote " + path);
+        report.AppendLine();
+        report.Append("  kind        ").AppendLine(capture.Kind ?? "<none>");
+        report.Append("  source      ").AppendLine(capture.Source ?? "<none>");
+        report.Append("  read        ").AppendLine(choices.ScopeText);
+        report.Append("  shapes      ").AppendLine(choices.ShapesText);
+        report.Append("  nodes       ").Append(Count(capture.Nodes.Count))
+              .Append(" (").Append(Count(stubs)).AppendLine(" stubs)");
+        report.Append("  bytes       ").AppendLine(Count(new UTF8Encoding(false).GetByteCount(attempt.Json)));
+        report.AppendLine();
+
+        if (attempt.Removed is { } removed)
+        {
+            report.AppendLine("Removed, as a number of fields, blank ones included:");
+            foreach (string category in CaptureChoices.AvailableCategories.Where(removed.ByCategory.ContainsKey))
+                report.Append("  ").Append(Count(removed.ByCategory[category])).Append("  ").AppendLine(CaptureChoices.Label(category));
+            report.Append("  ").Append(Count(removed.Repeats)).AppendLine("  other texts that repeated a removed value");
+            foreach (string category in CaptureChoices.AvailableCategories.Where(c => !removed.ByCategory.ContainsKey(c)))
+                report.Append("  Not removed: ").AppendLine(CaptureChoices.Label(category));
+            report.AppendLine().AppendLine(CaptureChoices.RemovalLimits);
+        }
+        else
+        {
+            report.AppendLine("Nothing was removed. The file can hold client names, addresses and file paths.");
+        }
+
+        report.AppendLine();
+        report.AppendLine("Every root captured and the validator found no problems in the text that was written.");
+        report.AppendLine();
+        report.Append(Count(capture.Warnings.Count))
+              .AppendLine(" capture warning(s); they are in the file's warnings list.");
+        return report.ToString();
+    }
+
+    /// <summary>Replaces characters a file name cannot hold.</summary>
+    private static string SanitizeFileName(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return FallbackName;
+
+        var builder = new StringBuilder(name!.Length);
+        char[] invalid = Path.GetInvalidFileNameChars();
+        foreach (char c in name!)
+            builder.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
+
+        string result = builder.ToString().Trim();
+        return result.Length == 0 ? FallbackName : result;
+    }
+
+    private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
+}

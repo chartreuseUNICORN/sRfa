@@ -24,9 +24,6 @@ public class WideCaptureCommand : ExternalCommand
 {
     private const int PartSize = 200;
 
-    /// <summary>For each capture. One call into Revit cannot be interrupted, so a capture may end later.</summary>
-    private static readonly TimeSpan Limit = TimeSpan.FromMinutes(15);
-
     private static string OutputDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sRvt", "wide");
 
@@ -50,7 +47,7 @@ public class WideCaptureCommand : ExternalCommand
             if (!doc.IsModifiable && !doc.IsReadOnly)
                 throw new InvalidOperationException("No transaction is open that would be rolled back. Run this with the harness's gate closed.");
 
-            ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, OutputDirectory, ScopeManifest.LoadWide(), PartSize, Limit);
+            ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, OutputDirectory, ScopeManifest.LoadWide(), PartSize, CaptureLimit.EveryElement);
             report = run.ToReport();
             ErrorMessage = (run.TimedOut is { } stopped ? $"timed out: {stopped}; " : "") + $"nodes {run.NodeCount}; {run.FirstBytes} bytes; byte-identical {(run.Identical ? "yes" : "no")}; " +
                            $"validator problems {run.Problems.Count}; failed checks {run.FailedChecks.Count}; root failures {run.RootFailures.Count}; " +

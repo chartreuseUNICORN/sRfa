@@ -60,6 +60,15 @@
         <Compile Include="..\..\source\sRvt.Addin\Dev\HarnessQueryAttribute.cs" Link="Linked\HarnessQueryAttribute.cs" />
     </ItemGroup>
 
+    <!-- CaptureChoicesTests, ProjectCaptureFlowTests: the part of the add-in's Capture Document that needs
+         neither Revit nor WinForms. -->
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Addin\CaptureChoices.cs" Link="Linked\CaptureChoices.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureAttempt.cs" Link="Linked\ProjectCaptureAttempt.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureFlow.cs" Link="Linked\ProjectCaptureFlow.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ExceptionText.cs" Link="Linked\ExceptionText.cs" />
+    </ItemGroup>
+
     <!-- ScopeManifestTests: the manifest type is Revit-free but lives in the Revit adapter
          (sRvt.Capture.Project), which no headless project can reference. Its source and the
          checked-in manifest are compiled in here, under the same resource name, so the strict
@@ -68,6 +77,14 @@
         <Compile Include="..\..\source\sRvt.Capture.Project\ScopeManifest.cs" Link="Linked\ScopeManifest.cs" />
         <EmbeddedResource Include="..\..\source\sRvt.Capture.Project\ScopeManifest.json" LogicalName="sRvt.Capture.Project.ScopeManifest.json" Link="Linked\ScopeManifest.json" />
         <EmbeddedResource Include="..\..\source\sRvt.Capture.Project\ScopeManifest.Wide.json" LogicalName="sRvt.Capture.Project.ScopeManifest.Wide.json" Link="Linked\ScopeManifest.Wide.json" />
+    </ItemGroup>
+
+    <!-- RecordedMembersTests: the documentation of the API, oldest and newest supported release. Downloaded and not
+         referenced, so no Revit assembly is compiled against or copied. Add a release here when the add-in gets one. -->
+    <ItemGroup>
+        <PackageDownload Include="Nice3point.Revit.Api.RevitAPI" Version="[2022.1.80];[2026.4.10]" />
+        <AssemblyMetadata Include="RevitApiDocs" Value="$(NuGetPackageRoot)nice3point.revit.api.revitapi/2022.1.80/ref/net48/RevitAPI.xml;$(NuGetPackageRoot)nice3point.revit.api.revitapi/2026.4.10/ref/net8.0-windows7.0/RevitAPI.xml" />
+        <AssemblyMetadata Include="RepositoryRoot" Value="$(MSBuildProjectDirectory)/../.." />
     </ItemGroup>
 
 </Project>

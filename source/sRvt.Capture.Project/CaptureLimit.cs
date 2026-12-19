@@ -4,8 +4,11 @@ using System.Threading;
 namespace sRvt.Capture.Project;
 
 /// <summary>Runs a capture for no longer than a limit. Revit-free.</summary>
-internal static class CaptureLimit
+public static class CaptureLimit
 {
+    /// <summary>For a capture of every element. One call into Revit cannot be interrupted, so it may end later.</summary>
+    public static readonly TimeSpan EveryElement = TimeSpan.FromMinutes(15);
+
     /// <summary>Whether the exception is the capture being stopped, and not one that something it read threw.</summary>
     public static bool IsStop(Exception exception, CancellationToken cancellation) =>
         exception is OperationCanceledException && cancellation.IsCancellationRequested;
