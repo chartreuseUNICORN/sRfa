@@ -82,7 +82,8 @@ public sealed class DocumentCaptureUpgrader
     /// not an integer, or less than 1.
     /// </exception>
     /// <exception cref="NotSupportedException">The version is too large for an <c>int</c>, so it is newer than any library's.</exception>
-    public static int ReadDeclaredVersion(string json) => DeclaredVersion(CanonicalJson.Deserialize<Header>(json));
+    public static int ReadDeclaredVersion(string json) =>
+        JsonDependencies.Guard(() => DeclaredVersion(CanonicalJson.Deserialize<Header>(json)));
 
     /// <summary>
     /// False when the text declares a <c>kind</c> other than <see cref="DocumentKinds.Project"/>:
@@ -138,7 +139,8 @@ public sealed class DocumentCaptureUpgrader
     /// <exception cref="NotSupportedException">
     /// The capture is newer than <see cref="Target"/>, or the chain has no step from a version it needs.
     /// </exception>
-    public string Upgrade(string json) => Upgrade(json, ReadDeclaredVersion(json));
+    public string Upgrade(string json) =>
+        JsonDependencies.Guard(() => Upgrade(json, ReadDeclaredVersion(json)));
 
     internal string Upgrade(string json, int declared)
     {

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using sRvt.Serialization;
 
 namespace sRvt;
 
@@ -56,6 +57,11 @@ public sealed class RedactionPolicy
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
+        return JsonDependencies.Guard(() => ParseCore(json));
+    }
+
+    private static RedactionPolicy ParseCore(string json)
+    {
         RedactionPolicy? policy;
         try
         {

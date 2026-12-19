@@ -61,7 +61,7 @@ internal static class CaptureRunner
         {
             // Both paths catch their own expected failures; this is the backstop that keeps an
             // unexpected one from escaping into Revit's generic "command failed" dialog.
-            Show("Capture failed", "The capture threw unexpectedly.\n\n" + ex);
+            Show("Capture failed", "The capture threw unexpectedly.\n\n" + ExceptionText.For(ex));
         }
     }
 
@@ -93,7 +93,7 @@ internal static class CaptureRunner
         }
         catch (Exception ex)
         {
-            Show("Capture failed", "The project document could not be captured. Nothing was written.\n\n" + ex);
+            Show("Capture failed", "The project document could not be captured. Nothing was written.\n\n" + ExceptionText.For(ex));
             return;
         }
 
@@ -115,7 +115,7 @@ internal static class CaptureRunner
         }
         catch (Exception ex)
         {
-            Show("Write failed", "Capture succeeded but the file could not be written.\n\n" + ex);
+            Show("Write failed", "Capture succeeded but the file could not be written.\n\n" + ExceptionText.For(ex));
             return;
         }
 

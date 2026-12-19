@@ -113,6 +113,11 @@
         <ProjectReference Include="..\sRvt.Compose.Revit\sRvt.Compose.Revit.csproj" />
     </ItemGroup>
 
+    <!-- Used by JsonPin.cs. .NET 8 loads each add-in's dependencies itself and needs no pin. -->
+    <ItemGroup Condition="$(TargetFramework.StartsWith('net4'))">
+        <Compile Include="..\sRvt.Model\Serialization\AssemblyPin.cs" Link="AssemblyPin.cs" />
+    </ItemGroup>
+
     <!-- NO logging package. On net48 every add-in shares one AppDomain and binds unify by simple
          name with whichever copy loaded first; RfaTest measured Serilog.Sinks.File 6.0 binding to
          another add-in's 7.0 and throwing MissingMethodException inside OnStartup, which killed

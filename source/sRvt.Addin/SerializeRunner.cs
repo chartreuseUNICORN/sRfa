@@ -58,10 +58,19 @@ internal static class SerializeRunner
         catch (Exception ex)
         {
             return RunOutcome.Failed("Write failed",
-                "Capture succeeded but the file could not be written.\n\n" + ex);
+                "Capture succeeded but the file could not be written.\n\n" + ExceptionText.For(ex));
         }
 
-        return RunOutcome.Succeeded("Serialized", BuildReport(captured, outputPath));
+        try
+        {
+            return RunOutcome.Succeeded("Serialized", BuildReport(captured, outputPath));
+        }
+        catch (Exception ex)
+        {
+            // An older sRvt.Model can lack a member the report uses. The file is there all the same.
+            return RunOutcome.Succeeded("Serialized",
+                "Wrote " + outputPath + "\n\nThe report could not be made.\n\n" + ExceptionText.For(ex));
+        }
     }
 
     /// <summary>
@@ -106,7 +115,7 @@ internal static class SerializeRunner
             // surface.
             report.AppendLine("ROUND TRIP THREW — the file was written but could not be read back:");
             report.AppendLine();
-            report.AppendLine(Truncate(ex.ToString(), 1500));
+            report.AppendLine(Truncate(ExceptionText.For(ex), 3000));
         }
 
         if (captured.Warnings.Count > 0)
@@ -150,8 +159,11 @@ internal static class SerializeRunner
             Describe(typeof(FamilyReference).Assembly),          // sRvt.Model
             Describe(typeof(FamilyDiffEngine).Assembly),         // sRvt.Compare
             Describe(typeof(FamilyDocumentReader).Assembly),     // sRvt.Capture
-            Describe(typeof(System.Text.Json.JsonSerializer).Assembly),
         };
+        if (JsonCopy.UsedBy(typeof(FamilyReference).Assembly) is { } json)
+            shared.Add(Describe(json));
+        else
+            report.AppendLine("  (the System.Text.Json of this sRvt.Model was not found)");
 
         var all = new List<AssemblyFacts> { self };
         all.AddRange(shared);
