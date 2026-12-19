@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Another add-in, for sRvt.NetFramework.Tests: it ships sRvt.Model too, with a newer
+         System.Text.Json. Test data only. -->
+    <PropertyGroup>
+        <TargetFramework>net48</TargetFramework>
+        <IsPackable>false</IsPackable>
+        <AssemblyName>OtherAddin</AssemblyName>
+        <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+        <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3276</MSBuildWarningsAsMessages>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="System.Text.Json" Version="9.0.0" />
+        <ProjectReference Include="..\..\source\sRvt.Model\sRvt.Model.csproj" />
+    </ItemGroup>
+
+</Project>

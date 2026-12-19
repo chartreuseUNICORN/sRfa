@@ -3,7 +3,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -23,60 +22,70 @@ namespace sRvt.Serialization;
 /// </para>
 /// <para>
 /// <b>Do not consolidate the two options objects.</b> They look redundant and are not.
-/// <see cref="SerializeOptions"/> carries the invariant double converters, which write G17 text
-/// into the node tree. <see cref="OutputOptions"/> deliberately omits them, because by then the
+/// <see cref="Options.SerializeOptions"/> carries the invariant double converters, which write G17 text
+/// into the node tree. <see cref="Options.OutputOptions"/> deliberately omits them, because by then the
 /// numbers are already raw JSON text held by the nodes and re-emitting them through a converter
 /// is neither needed nor correct. Merging the two loses G17 formatting and, with it, byte
 /// identity. This is guarded by the determinism tests, not by the compiler.
 /// </para>
+/// <para>
+/// Reading and writing throw <see cref="JsonLoadException"/> when System.Text.Json does not load.
+/// </para>
 /// </remarks>
 public static class CanonicalJson
 {
-    internal static readonly JsonSerializerOptions SerializeOptions = new()
+    /// <summary>
+    /// Apart from the methods, so that System.Text.Json is first needed inside
+    /// <see cref="JsonDependencies.Guard{T}"/>. A static field of the outer class can be set up before that.
+    /// </summary>
+    internal static class Options
     {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters =
+        internal static readonly JsonSerializerOptions SerializeOptions = new JsonSerializerOptions
         {
-            new InvariantDoubleConverter(),
-            new InvariantNonNullableDoubleConverter()
-        }
-    };
+            WriteIndented = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Converters =
+            {
+                new InvariantDoubleConverter(),
+                new InvariantNonNullableDoubleConverter()
+            }
+        }.WithRelaxedEscaping();
 
-    private static readonly JsonSerializerOptions OutputOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
-
-    private static readonly JsonSerializerOptions DeserializeOptions = new()
-    {
-        // Load-bearing: legacy FamilyDiff .famref.json is PascalCase (Newtonsoft's default),
-        // canonical output is camelCase. Case-insensitive matching is what lets one reader
-        // accept both without a second set of POCOs.
-        PropertyNameCaseInsensitive = true,
-        Converters =
+        internal static readonly JsonSerializerOptions OutputOptions = new JsonSerializerOptions
         {
-            new InvariantDoubleConverter(),
-            new InvariantNonNullableDoubleConverter()
-        }
-    };
+            WriteIndented = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        }.WithRelaxedEscaping();
+
+        internal static readonly JsonSerializerOptions DeserializeOptions = new()
+        {
+            // Load-bearing: legacy FamilyDiff .famref.json is PascalCase (Newtonsoft's default),
+            // canonical output is camelCase. Case-insensitive matching is what lets one reader
+            // accept both without a second set of POCOs.
+            PropertyNameCaseInsensitive = true,
+            Converters =
+            {
+                new InvariantDoubleConverter(),
+                new InvariantNonNullableDoubleConverter()
+            }
+        };
+    }
 
     /// <summary>
     /// Serialize to canonical JSON: recursive ordinal key ordering, indented, camelCase, nulls
     /// omitted, relaxed escaping, invariant G17 doubles, LF line endings, single trailing LF.
     /// </summary>
-    public static string Serialize<T>(T value)
+    public static string Serialize<T>(T value) => JsonDependencies.Guard(() => SerializeCore(value));
+
+    private static string SerializeCore<T>(T value)
     {
-        var json = JsonSerializer.SerializeToNode(value, SerializeOptions);
+        var json = JsonSerializer.SerializeToNode(value, Options.SerializeOptions);
         if (json is null)
             throw new JsonException("Serialization produced no JSON node.");
 
         var sorted = SortProperties(json);
-        var output = sorted.ToJsonString(OutputOptions);
+        var output = sorted.ToJsonString(Options.OutputOptions);
 
         output = output.Replace("\r\n", "\n");
         if (!output.EndsWith("\n", StringComparison.Ordinal))
@@ -99,9 +108,12 @@ public static class CanonicalJson
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
-        return JsonSerializer.Deserialize<T>(json, DeserializeOptions)
-               ?? throw new JsonException("Deserialization returned null.");
+        return JsonDependencies.Guard(() => DeserializeCore<T>(json));
     }
+
+    private static T DeserializeCore<T>(string json) =>
+        JsonSerializer.Deserialize<T>(json, Options.DeserializeOptions)
+        ?? throw new JsonException("Deserialization returned null.");
 
     /// <summary>
     /// Write canonical JSON to <paramref name="destination"/> as UTF-8: the bytes of
@@ -112,7 +124,11 @@ public static class CanonicalJson
     {
         if (destination is null) throw new ArgumentNullException(nameof(destination));
 
-        CanonicalJsonStreamWriter.Write(value, destination);
+        JsonDependencies.Guard(() =>
+        {
+            CanonicalJsonStreamWriter.Write(value, destination);
+            return true;
+        });
     }
 
     /// <summary>
@@ -179,6 +195,26 @@ public static class CanonicalJson
         {
             TryDelete(temporary);
         }
+    }
+
+    /// <summary>The same UTF-8 JSON without indentation or line breaks. Keeps the order and the numbers, and escapes as canonical JSON does.</summary>
+    public static byte[] Compact(byte[] json)
+    {
+        if (json is null) throw new ArgumentNullException(nameof(json));
+
+        return JsonDependencies.Guard(() => CompactCore(json));
+    }
+
+    private static byte[] CompactCore(byte[] json)
+    {
+        // From a stream: the overload for bytes takes a ReadOnlyMemory, and so a reference to System.Memory.
+        using var source = new MemoryStream(json);
+        using var compact = new MemoryStream();
+        using (var document = JsonDocument.Parse(source))
+        using (var writer = new Utf8JsonWriter(compact, default(JsonWriterOptions).WithRelaxedEscaping()))
+            document.WriteTo(writer);
+
+        return compact.ToArray();
     }
 
     private static bool IsGzipPath(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);

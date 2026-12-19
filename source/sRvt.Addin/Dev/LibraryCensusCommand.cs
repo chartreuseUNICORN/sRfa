@@ -5,7 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
+using sRvt.Serialization;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI.Events;
@@ -136,7 +136,7 @@ public class LibraryCensusCommand : ExternalCommand
                 Dictionary<string, object?> record = Measure(path, root, out bool ok);
                 if (!ok) failed++;
 
-                writer.WriteLine(JsonSerializer.Serialize(record));
+                writer.WriteLine(Encoding.UTF8.GetString(CanonicalJson.Compact(Encoding.UTF8.GetBytes(CanonicalJson.Serialize(record)))));
                 writer.Flush();
                 processed++;
 
@@ -414,6 +414,12 @@ public class LibraryCensusCommand : ExternalCommand
         return paths;
     }
 
+    /// <summary>The one property of a recorded row that a re-run needs.</summary>
+    private sealed class CompletedRow
+    {
+        public string? Path { get; set; }
+    }
+
     /// <summary>Paths already recorded, so a re-run resumes rather than repeats.</summary>
     private static HashSet<string> LoadCompleted()
     {
@@ -427,9 +433,8 @@ public class LibraryCensusCommand : ExternalCommand
 
             try
             {
-                using JsonDocument parsed = JsonDocument.Parse(line);
-                if (parsed.RootElement.TryGetProperty("path", out JsonElement path))
-                    done.Add(path.GetString() ?? string.Empty);
+                if (CanonicalJson.Deserialize<CompletedRow>(line).Path is { } path)
+                    done.Add(path);
             }
             catch
             {

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Another add-in, for sRvt.NetFramework.Tests: the same System.Text.Json as sRvt.Model, with a
+         newer System.Memory. Test data only. -->
+    <PropertyGroup>
+        <TargetFramework>net48</TargetFramework>
+        <IsPackable>false</IsPackable>
+        <AssemblyName>OtherAddin</AssemblyName>
+        <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+        <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3276</MSBuildWarningsAsMessages>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="System.Text.Json" Version="8.0.5" />
+        <PackageReference Include="System.Memory" Version="4.6.0" />
+    </ItemGroup>
+
+</Project>

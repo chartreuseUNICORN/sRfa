@@ -1,7 +1,6 @@
 using System.IO;
 using System.IO.Compression;
-using System.Text.Encodings.Web;
-using System.Text.Json;
+using sRvt.Serialization;
 
 namespace sRvt.Capture.Project;
 
@@ -30,12 +29,7 @@ internal sealed class CaptureSize
     /// <param name="json">A canonical JSON file's bytes.</param>
     public static CaptureSize Of(byte[] json)
     {
-        using var compact = new MemoryStream();
-        using (var document = JsonDocument.Parse(json))
-        using (var writer = new Utf8JsonWriter(compact, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
-            document.WriteTo(writer);
-
-        var bytes = compact.ToArray();
+        var bytes = CanonicalJson.Compact(json);
         return new CaptureSize(json.LongLength, bytes.LongLength, Zipped(json), Zipped(bytes));
     }
 

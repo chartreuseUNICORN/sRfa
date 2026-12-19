@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -37,11 +36,8 @@ internal static class CanonicalJsonStreamWriter
 
     private const int FlushThreshold = 64 * 1024;
 
-    private static readonly JsonWriterOptions OutputOptions = new()
-    {
-        Indented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
+    private static readonly JsonWriterOptions OutputOptions =
+        new JsonWriterOptions { Indented = true }.WithRelaxedEscaping();
 
     // One per nesting level a value is converted at. A value converted on its own starts again at
     // depth 0, so its limit is reduced by the levels already open around it; a document is then
@@ -50,7 +46,7 @@ internal static class CanonicalJsonStreamWriter
     private static readonly JsonSerializerOptions PropertyOptions = OptionsAtDepth(1);
     private static readonly JsonSerializerOptions EntryOptions = OptionsAtDepth(2);
 
-    private static JsonSerializerOptions OptionsAtDepth(int depth) => new(CanonicalJson.SerializeOptions)
+    private static JsonSerializerOptions OptionsAtDepth(int depth) => new(CanonicalJson.Options.SerializeOptions)
     {
         // Intermediate text only: it is parsed again before it is written.
         WriteIndented = false,
