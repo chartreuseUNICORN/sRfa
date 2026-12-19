@@ -16,6 +16,11 @@ internal sealed class CoverageCount
     private const string LeftOutReason =
         "Revit computes each from other state, or offers no setter for it; the scope manifest lists the exceptions. Not recorded on at least one object.";
 
+    private const string NotOpenedArea = "objects that are not of the model";
+
+    private const string NotOpenedReason =
+        "The member gave an object whose type is not in the Revit API. What is in it is not recorded.";
+
     private readonly Dictionary<string, ClassCoverage> _classes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _classByKey = new(StringComparer.Ordinal);
     private int _unreadable;
@@ -96,11 +101,13 @@ internal sealed class CoverageCount
 
     /// <summary>
     /// The areas of a manifest that a capture ran into: what it excludes, and the members it denies, by
-    /// the names that the walker reported.
+    /// the names that the walker reported. Last, the members whose objects the walker did not open.
     /// </summary>
     /// <param name="manifest">The manifest of the capture.</param>
     /// <param name="denied">The members by the entry of the manifest that denies them.</param>
-    public static List<NotCapturedArea> Areas(ScopeManifest manifest, IReadOnlyDictionary<string, SortedSet<string>> denied)
+    /// <param name="notOpened">The members that gave an object that is not of the model.</param>
+    public static List<NotCapturedArea> Areas(ScopeManifest manifest, IReadOnlyDictionary<string, SortedSet<string>> denied,
+        IReadOnlyCollection<string> notOpened)
     {
         var areas = new List<NotCapturedArea>(manifest.NotCaptured);
         if (manifest.Roots.Any(r => r.Source == ScopeSources.Elements))
@@ -112,6 +119,12 @@ internal sealed class CoverageCount
             if (members.Count > 0)
                 areas.Add(new NotCapturedArea { Area = group.Area, Reason = group.Reason, Members = members });
         }
+
+        if (notOpened.Count > 0)
+            areas.Add(new NotCapturedArea
+            {
+                Area = NotOpenedArea, Reason = NotOpenedReason, Members = notOpened.OrderBy(m => m, StringComparer.Ordinal).ToList()
+            });
 
         return areas;
     }

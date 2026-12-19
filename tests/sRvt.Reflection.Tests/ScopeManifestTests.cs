@@ -165,7 +165,7 @@ public class ScopeManifestTests
     public void The_hash_of_a_manifest_without_the_new_parts_is_what_it_was()
     {
         ScopeManifest.LoadDefault().ComputeHash().Should().Be("95bfcddc282128ed3c22ca597298536b578d06ea6a7897ca95f04a8fb3236dc3");
-        ScopeManifest.LoadWide().ComputeHash().Should().Be("1936afec021ebf848214480093f0d40251ab97a76c5866e56e4bf1e38f980be1");
+        ScopeManifest.LoadWide().ComputeHash().Should().Be("b8dd1475957beae497562c432b49fc0853d46f864ff68ea558eb5e6adfa36eec");
     }
 
     [Fact]
@@ -215,7 +215,8 @@ public class ScopeManifestTests
             .Contain([
                 "Connector.Flow", "Connector.Direction", "Connector.DuctSystemType", "Connector.PipeSystemType", "Connector.ElectricalSystemType",
                 "MechanicalSystem.IsWellConnected", "PipingSystem.IsWellConnected", "ElectricalSystem.Length", "ElectricalSystem.VoltageDrop",
-                "ColorFillScheme.GetEntries"])
+                "ColorFillScheme.GetEntries",
+                "APIObject.IsReadOnly", "AssetProperty.IsReadOnly", "Element.IsModifiable", "Dimension.AreReferencesAvailable"])
             .And.NotContain([
                 "MEPSystem.IsMultipleNetwork", "EnergyDataSettings.ReportsFolder", "PrintSetting.PrintParameters",
                 "SunAndShadowSettings.ActiveFrame", "SunAndShadowSettings.ActiveFrameTime"]);

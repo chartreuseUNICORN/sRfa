@@ -56,6 +56,27 @@ public class CaptureDifferenceTests
     }
 
     [Fact]
+    public void A_part_is_checked_without_the_rest_of_the_whole()
+    {
+        var whole = new DocumentCapture
+        {
+            Nodes =
+            {
+                ["one"] = new Node { Class = "Wall", Name = "1" }, ["two"] = new Node { Class = "Wall", Name = "2" },
+                ["category"] = new Node { Class = "Autodesk.Revit.DB.Category", Name = "c" }
+            }
+        };
+        var part = new DocumentCapture { Nodes = { ["one"] = whole.Nodes["one"], ["category"] = whole.Nodes["category"], ["two"] = new Node { Stub = true } } };
+
+        var kept = CaptureDifference.WhatPartNeeds(whole, ["one"]);
+
+        kept.Nodes.Keys.Should().BeEquivalentTo("one", "category");
+        CaptureDifference.Part(kept, part, ["one"]).Should().BeEmpty();
+        part.Nodes["one"] = new Node { Class = "Wall", Name = "other" };
+        CaptureDifference.Part(kept, part, ["one"]).Should().ContainSingle();
+    }
+
+    [Fact]
     public void A_move_changes_nothing_besides_the_placement()
     {
         CaptureDifference.BesidesPlacement(Placed(0), Placed(1)).Should().BeNull();

@@ -1,6 +1,4 @@
 using System;
-using System.Globalization;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -75,65 +73,4 @@ public static class JsonText
 
         return result.ToJsonString();
     }
-
-    /// <summary>
-    /// The JSON path of the first difference between two documents, in document order, and what differs.
-    /// Null when only their layout does.
-    /// </summary>
-    public static string? FirstDifference(string left, string right) =>
-        JsonDependencies.Guard(() => FirstDifferenceCore(left, right));
-
-    private static string? FirstDifferenceCore(string left, string right)
-    {
-        using var a = JsonDocument.Parse(left);
-        using var b = JsonDocument.Parse(right);
-        return Compare(a.RootElement, b.RootElement, "$");
-    }
-
-    private static string? Compare(JsonElement a, JsonElement b, string path)
-    {
-        if (a.ValueKind != b.ValueKind)
-            return path + " (" + a.ValueKind + " vs " + b.ValueKind + ")";
-
-        switch (a.ValueKind)
-        {
-            case JsonValueKind.Object:
-            {
-                var left = a.EnumerateObject().ToList();
-                var right = b.EnumerateObject().ToList();
-                for (var i = 0; i < Math.Min(left.Count, right.Count); i++)
-                {
-                    if (left[i].Name != right[i].Name)
-                        return path + " (key '" + left[i].Name + "' vs '" + right[i].Name + "')";
-
-                    var found = Compare(left[i].Value, right[i].Value, path + "['" + left[i].Name + "']");
-                    if (found is not null)
-                        return found;
-                }
-
-                return left.Count == right.Count ? null : path + " (" + left.Count + " vs " + right.Count + " keys)";
-            }
-
-            case JsonValueKind.Array:
-            {
-                var left = a.EnumerateArray().ToList();
-                var right = b.EnumerateArray().ToList();
-                for (var i = 0; i < Math.Min(left.Count, right.Count); i++)
-                {
-                    var found = Compare(left[i], right[i], path + "[" + i.ToString(CultureInfo.InvariantCulture) + "]");
-                    if (found is not null)
-                        return found;
-                }
-
-                return left.Count == right.Count ? null : path + " (" + left.Count + " vs " + right.Count + " items)";
-            }
-
-            default:
-                var x = a.GetRawText();
-                var y = b.GetRawText();
-                return x == y ? null : path + " (" + Clip(x) + " vs " + Clip(y) + ")";
-        }
-    }
-
-    private static string Clip(string text) => text.Length <= 120 ? text : text.Substring(0, 120) + "...";
 }

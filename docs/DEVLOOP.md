@@ -120,7 +120,15 @@ which it finds by name:
 | open | no protection. `WideCaptureCommand` refuses to run; `ProjectCaptureCommand` runs |
 
 Both refuse a document with unsaved changes, because `IsModified` could not then show that the capture changed
-something. Not yet run in Revit: whether `IsModified` shows a change while that transaction is still open.
+something. Not yet known: whether `IsModified` shows a change while that transaction is still open.
+
+The two files are compared as they are read, whatever their size, and the first difference is reported with its
+path. The single elements are compared whatever the size too. Two steps need whole files in memory: reading the
+first file back, and, when the files differ, reading both to list the differences by member.
+
+A check that throws, for example because a file is too large or is not valid JSON, is a `check failed : FAIL` line
+with the reason. The report is then `FAIL`, and the results of the other checks stay. If the first file cannot be
+read back, no sRvt tool can read it.
 
 Each capture may take 15 minutes (`WideCaptureCommand.Limit`). One that takes longer is dropped and no other is
 started. The report is then `FAIL`, with the times so far and the number of elements left. The limit is checked

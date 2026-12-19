@@ -199,8 +199,16 @@ Categories and units are nodes but not elements, so they are not counted.
 
 `notCaptured` lists what a capture with the same scope can never hold, each with an `area` and a `reason`.
 It is not complete (see "Known losses" below). It is copied from the scope manifest. Elements that the manifest excludes have an entry. So have members
-that it denies, because reading them is unsafe or does not repeat; that entry's `members` names those the
+that it denies, because reading them is unsafe or does not repeat, or because they tell about the API object and
+not the model (`IsReadOnly`, `IsModifiable`); that entry's `members` names those the
 capture met, and no object in the file has them.
+
+The entry "objects that are not of the model" names the members that gave an object whose type is not in the
+`Autodesk` namespace, itself or in a collection. Such an object is `denied` with the reason `unsupported`, and the
+rest of the collection is recorded. It can be an object that describes code, a bitmap or a stream, but also a
+`Uri`, a `Tuple`, a `ValueTuple`, a `DictionaryEntry`, or an object of an add-in's class that derives from a Revit
+one. Not denied are what has a kind of its own (`bool`, text, numbers, enums, `Guid`, dates, `TimeSpan`, and
+`Type` as its name), lists and dictionaries, and `KeyValuePair`. What is in those follows the same rule.
 
 One more entry lists in `members` the API methods that were left out because they are not stored state, such
 as `Autodesk.Revit.DB.Element.CanBeLocked`. A method is recorded only if its class has a setter for it

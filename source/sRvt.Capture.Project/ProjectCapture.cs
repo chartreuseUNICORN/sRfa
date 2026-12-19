@@ -226,7 +226,7 @@ public static class ProjectCapture
         Dictionary<string, string> areas, CaptureContext context, List<string> warnings, CancellationToken cancellation)
     {
         var leftOut = context.MethodsLeftOut;
-        var notCaptured = CoverageCount.Areas(manifest, context.MembersDenied);
+        var notCaptured = CoverageCount.Areas(manifest, context.MembersDenied, context.NotOpened.Keys);
         try
         {
             var count = new CoverageCount();
@@ -445,6 +445,8 @@ public static class ProjectCapture
             MethodLeftOut = member => context.MethodsLeftOut.Add(member),
             DeniedMembers = manifest.DeniedMembers is null ? null : new HashSet<string>(manifest.DeniedMembers.SelectMany(g => g.Members!), StringComparer.Ordinal),
             MemberDenied = context.Denied,
+            ModelNamespace = "Autodesk",
+            NotOpened = context.Closed,
             IsUnorderedMember = (type, member) => unorderedMembers.Contains(type.Name + "." + member),
             IsUnorderedCollection = type => unorderedTypes.Contains(type.Name),
             NodeKey = context.NodeKey
@@ -737,6 +739,8 @@ public static class ProjectCapture
         warnings.Add($"omitted members: {omitted.Count} (global denies, and parameterless methods without a read prefix); none of them was invoked.");
         if (context.MethodsLeftOut.Count > 0)
             warnings.Add($"methods without a setter left out: {context.MethodsLeftOut.Count}; they are listed in coverage.notCaptured.");
+        foreach (var pair in context.NotOpened)
+            warnings.Add($"not opened: {pair.Key} gave {string.Join(", ", pair.Value)}.");
         foreach (var member in omitted)
             warnings.Add("omitted: " + member);
     }

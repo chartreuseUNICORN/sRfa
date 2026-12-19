@@ -113,7 +113,7 @@ The first manifest is in *Scope* below.
 - Values reflect on the **runtime** type, not the declared one. `ElementParameterFilter.GetRules()`
   returns `IList<FilterRule>`; the useful members live on `FilterStringRule`/`FilterDoubleRule`.
 
-### Member policy, in five layers
+### Member policy, in six layers
 
 Evaluated in order; the first that decides wins.
 
@@ -134,7 +134,11 @@ Evaluated in order; the first that decides wins.
    **When you add a root, read that list**: the exceptions were reviewed for the current roots only.
    Views, for example, need `View.GetFilters`. Geometry has its own walker without this rule, and
    Compose reads a target without it, because older captures hold more.
-5. **Budget.** Max depth, max collection size (truncate and warn), a per-member timeout. A truncation
+5. **Only the model.** The walker goes into an object only if its type is in the API's namespace. Any other
+   object is `denied`/`unsupported`, alone or as an item of a collection, and `coverage.notCaptured` names the
+   member. [FORMAT.md](FORMAT.md) says which values are not affected. An API object that lists only the
+   `PropertyInfo` of its own properties is read as an object: `StructuralSection` does that.
+6. **Budget.** Max depth, max collection size (truncate and warn), a per-member timeout. A truncation
    is always recorded; silent loss is what this repo has already rejected for dimensions and curves.
 
 ### Value encoding — flat, following `ParameterValue`
@@ -313,7 +317,7 @@ It stays separate until a run in Revit has measured its time and size. It adds:
 - **The root `elements`**: every element that no root before it yielded, types included.
 - **`excluded`**: elements that are not read, by exact class, with a reason.
 - **`deniedMembers`**: members that are never called, with a reason for each group. They need a transaction,
-  recalculate, show a state of the session or the machine, or lead back to where the walk came from.
+  recalculate, show a state of the session, the machine or the API object, or lead back to where the walk came from.
 - **More `keptMethods`** and unordered members, for the classes that are new.
 
 Both lists show in `coverage` ([FORMAT.md](FORMAT.md)). The API was reviewed for 2022 to 2026 by
