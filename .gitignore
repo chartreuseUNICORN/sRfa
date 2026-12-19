@@ -61,6 +61,10 @@ hotreload.json
 ## says where to get it.
 build/HotReload.targets
 
+## Indexes of captures: rebuilt from the capture, and as private as it is
+*.index.sqlite
+~*.srvt-index.tmp
+
 ## OS
 [Tt]humbs.db
 .DS_Store

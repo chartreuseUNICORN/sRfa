@@ -24,6 +24,7 @@ to the applications that use sRvt.
 | `source/sRvt.Model` | no | The file format: types, canonical JSON reader and writer, validation |
 | `source/sRvt.Compare` | no | Comparison of two family files |
 | `source/sRvt.Compose` | no | Planning, ordering and reporting for Compose |
+| `source/sRvt.Index` | no | A SQLite index of a project capture, for browsing and queries. Not for use inside Revit |
 | `source/sRvt.Cli` | no | The `srvt` command line |
 | `source/sRvt.Reflection` | no | Reads an object graph by reflection; contains vendored [LookupEngine](https://github.com/lookup-foundation/LookupEngine) code |
 | `source/sRvt.Capture` | yes | Reads a family document |
@@ -44,6 +45,7 @@ dotnet test tests/sRvt.Model.Tests/sRvt.Model.Tests.csproj
 dotnet test tests/sRvt.Compare.Tests/sRvt.Compare.Tests.csproj
 dotnet test tests/sRvt.Reflection.Tests/sRvt.Reflection.Tests.csproj
 dotnet test tests/sRvt.Compose.Tests/sRvt.Compose.Tests.csproj
+dotnet test tests/sRvt.Index.Tests/sRvt.Index.Tests.csproj
 dotnet test tests/sRvt.NetFramework.Tests/sRvt.NetFramework.Tests.csproj
 ```
 
@@ -74,6 +76,7 @@ dotnet run --project source/sRvt.Cli -- show model.project.json
 dotnet run --project source/sRvt.Cli -- validate model.project.json
 dotnet run --project source/sRvt.Cli -- coverage model.project.json
 dotnet run --project source/sRvt.Cli -- redact model.project.json -o model.redacted.json
+dotnet run --project source/sRvt.Cli -- query model.project.json --class WallType --param WALL_ATTR_WIDTH_PARAM=0.5..1
 dotnet run --project source/sRvt.Cli -- diff before.family.json after.family.json
 dotnet run --project source/sRvt.Cli -- migrate old.famref.json -o new.family.json
 ```
@@ -92,6 +95,9 @@ foreach (string problem in DocumentCaptureValidator.Validate(capture))
 foreach (var (key, node) in capture.Nodes.Where(n => n.Value.Class == "Autodesk.Revit.DB.Material"))
     Console.WriteLine($"{key}: {node.Name}");
 ```
+
+A large capture takes seconds to load. `sRvt.Index` answers questions about it from a SQLite file that is
+made once; see [docs/INDEX.md](docs/INDEX.md).
 
 **Inside Revit 2022 to 2024**, add-ins share one process, and another add-in can supply the wrong copies of
 what `System.Text.Json` needs. Pin them to your own folder before any other use of sRvt:
@@ -119,6 +125,7 @@ model. Removing them in the dialog or with `srvt redact` covers known fields onl
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to make a change
 - [AGENTS.md](AGENTS.md): instructions for coding agents
 - [Lessons learned](docs/LESSONS-LEARNED.md): mistakes already made here, and how to avoid them
+- [Index](docs/INDEX.md): queries on a project capture
 - [Licensing](docs/LICENSING.md): this project's licence and what Autodesk's terms say
 - [Vision](docs/VISION.md), [project capture plan](docs/PROJECT-CAPTURE-PLAN.md),
   [geometry plan](docs/GEOMETRY-PLAN.md) and [in-Revit development loop](docs/DEVLOOP.md). Some plan documents are older than the current

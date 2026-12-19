@@ -1,0 +1,457 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+using sRvt.Serialization;
+
+namespace sRvt.Index.Tests;
+
+public sealed class BuildTests : Files
+{
+    [Theory]
+    [MemberData(nameof(AllFixtures))]
+    public void Building_again_gives_the_same_answers(string fixture)
+    {
+        var path = Write(FixtureText(fixture));
+        using var first = Indexed(path);
+
+        // The same data in another order, and compressed.
+        var reversed = Write(Reversed(JsonNode.Parse(FixtureText(fixture))!).ToJsonString(), "b.json");
+        CanonicalJson.WriteFile(JsonNode.Parse(FixtureText(fixture)), In("c.json.gz"));
+        using var second = Indexed(reversed);
+        using var third = Indexed(In("c.json.gz"));
+        CaptureIndex.Build(path, In("again.sqlite"));
+        using var again = CaptureIndex.Open(In("again.sqlite"));
+
+        Answers(second).Should().Be(Answers(first));
+        Answers(third).Should().Be(Answers(first));
+        Answers(again).Should().Be(Answers(first));
+        again.CaptureHash.Should().Be(first.CaptureHash).And.NotBe(second.CaptureHash);
+    }
+
+    [Fact]
+    public void The_plain_and_the_gzip_file_share_an_index()
+    {
+        var plain = Write(Small());
+        Write(Small(), "a.json.gz");
+        CaptureIndex.Build(In("a.json.gz"), In("i.sqlite"));
+
+        using var index = CaptureIndex.OpenFor(plain, In("i.sqlite"));
+        index.Node(WallId).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_byte_order_mark_is_passed_over()
+    {
+        File.WriteAllText(In("a.json"), FixtureText(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+        using var index = Indexed(In("a.json"));
+        index.Find(new NodeQuery(), 10).Items.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void The_envelope_is_kept_without_nodes_geometry_and_types()
+    {
+        using var index = Indexed(Write(FixtureText()));
+
+        var expected = Small();
+        (expected.Nodes, expected.Geometry, expected.Types) = ([], [], null);
+        Text(index.Envelope).Should().Be(Text(expected));
+        index.Envelope.Scope!.Selection.Should().NotBeNull();
+        index.Envelope.Coverage!.Classes["Autodesk.Revit.DB.Wall"].OutOfScope().Should().Be(5);
+    }
+
+    /// <summary>Tokens, nodes and skipped shapes then begin and end anywhere in the buffer, or do not fit in it.</summary>
+    [Fact]
+    public void A_capture_much_larger_than_the_buffer_is_read_whole()
+    {
+        var capture = Small();
+        capture.Geometry.Values.First().Sat!.Data = new string('A', 300_000);
+        for (var i = 0; i < 3000; i++)
+        {
+            capture.Nodes[$"n{i:D4}"] = new Node
+            {
+                Class = "Autodesk.Revit.DB.Wall", Name = new string('é', i % 97),
+                Members = { ["Long"] = ValueNode.FromString(new string('x', i == 1500 ? 200_000 : i % 89) + i) }
+            };
+        }
+
+        using var index = Indexed(Write(capture));
+
+        index.Find(new NodeQuery(), 10_000).Items.Should().HaveCount(3003);
+        foreach (var i in new[] { 0, 1, 1499, 1500, 1501, 2999 })
+        {
+            index.Node($"n{i:D4}")!.Name.Should().Be(new string('é', i % 97));
+            index.Members($"n{i:D4}", 10).Items.Single().Text.Should().Be(capture.Nodes[$"n{i:D4}"].Members["Long"].AsString);
+        }
+    }
+
+    [Fact]
+    public void Redacted_not_captured_stub_and_empty_stay_apart()
+    {
+        var capture = Small();
+        capture.Nodes["p"] = new Node
+        {
+            Class = "Autodesk.Revit.DB.ProjectInfo",
+            Name = "Project Information",
+            Members =
+            {
+                ["ClientName"] = ValueNode.FromString("Contoso"), ["Blank"] = ValueNode.FromString(""),
+                ["None"] = ValueNode.Null(), ["NoItems"] = ValueNode.FromList([], true),
+                ["Failed"] = ValueNode.Error("System.InvalidOperationException"), ["Left"] = ValueNode.Denied(ValueReasons.Determinism),
+                ["Cut"] = ValueNode.Truncated(ValueReasons.MaxCollectionSize, 9)
+            },
+            Parameters =
+            {
+                new ParameterEntry { Kind = "builtIn", Key = "CLIENT_NAME", StorageType = "String", Value = ValueNode.FromString("Contoso"), Display = "Contoso" },
+                new ParameterEntry { Kind = "project", Key = "Notes", StorageType = "String", Value = ValueNode.Null() }
+            }
+        };
+        var path = Write(CaptureRedactor.Redact(capture));
+        using var index = Indexed(path);
+
+        index.Members("p", 100).Items.Select(v => (v.Path, v.State, v.Reason)).Should().Equal(
+            ("Blank", ValueState.Empty, null), ("ClientName", ValueState.Redacted, "redacted"),
+            ("Cut", ValueState.NotCaptured, "max-collection-size"), ("Failed", ValueState.NotCaptured, null),
+            ("Left", ValueState.NotCaptured, "determinism"), ("NoItems", ValueState.Empty, null), ("None", ValueState.Empty, null));
+        index.Parameters("p", 100).Items.Select(p => (p.Key, p.Value.State, p.Display)).Should().Equal(
+            ("CLIENT_NAME", ValueState.Redacted, null), ("Notes", ValueState.Empty, null));
+
+        Find(ValueTest.Parameter("CLIENT_NAME"), ValueState.Redacted).Should().Equal("p");
+        Find(ValueTest.Parameter("CLIENT_NAME"), ValueState.Empty).Should().BeEmpty();
+        Find(ValueTest.Parameter("Notes"), ValueState.Redacted).Should().BeEmpty();
+        Find(ValueTest.Parameter("Notes"), ValueState.Empty).Should().Equal("p");
+
+        // A stub has no values, and that is not the same as a node that was read and has none.
+        index.Node(LevelId)!.IsStub.Should().BeTrue();
+        index.Node(WallTypeId)!.IsStub.Should().BeFalse();
+        index.Members(LevelId, 100).Items.Should().BeEmpty();
+
+        index.Envelope.Warnings[^1].Should().StartWith("redacted: ");
+        Encoding.UTF8.GetString(File.ReadAllBytes(CaptureIndex.DefaultPath(path))).Should().NotContain("Contoso")
+            .And.NotContain(Folder, "a path can name the client too").And.Contain("Project Information");
+
+        string[] Find(ValueTest test, ValueState state)
+        {
+            test.State = state;
+            return index.Find(new NodeQuery { Values = { test } }, 100).Items.Select(n => n.Key).ToArray();
+        }
+    }
+
+    [Fact]
+    public void An_index_of_the_capture_before_it_changed_is_refused_and_built_again()
+    {
+        var path = Write(Small());
+        CaptureIndex.Build(path);
+        var time = File.GetLastWriteTimeUtc(path);
+
+        // The same length and time, so that only the content tells.
+        var changed = File.ReadAllText(path).Replace("Level 1", "Level 2");
+        File.WriteAllText(path, changed);
+        File.SetLastWriteTimeUtc(path, time);
+
+        Problem(() => CaptureIndex.OpenFor(path)).Should().Be(IndexProblem.OtherCapture);
+        using (var index = CaptureIndex.OpenOrBuild(path, out var built))
+        {
+            built.Should().Contain("before it changed");
+            index.Node(LevelId)!.Name.Should().Be("Level 2");
+        }
+
+        using (CaptureIndex.OpenOrBuild(path, out var built))
+            built.Should().BeNull();
+        Names().Should().Equal("a.json", "a.json.index.sqlite");
+    }
+
+    [Fact]
+    public void An_index_of_another_capture_is_refused_and_built_again()
+    {
+        var other = Small();
+        other.Nodes.Clear();
+        CaptureIndex.Build(Write(other, "other.json"), In("a.json.index.sqlite"));
+        var path = Write(Small());
+
+        Problem(() => CaptureIndex.OpenFor(path)).Should().Be(IndexProblem.OtherCapture);
+        using var index = CaptureIndex.OpenOrBuild(path, out var built);
+        built.Should().NotBeNull();
+        index.Find(new NodeQuery(), 10).Items.Should().HaveCount(3);
+    }
+
+    [Theory]
+    [InlineData("PRAGMA user_version = 99", IndexProblem.OtherVersion)]
+    [InlineData("UPDATE meta SET value = '0' WHERE name = 'formatVersion'", IndexProblem.OtherVersion)]
+    [InlineData("DELETE FROM meta WHERE name = 'captureHash'", IndexProblem.Damaged)]
+    [InlineData("UPDATE meta SET value = '{' WHERE name = 'envelope'", IndexProblem.Damaged)]
+    [InlineData("DROP TABLE meta", IndexProblem.Damaged)]
+    public void An_index_of_another_version_or_without_its_parts_is_refused_and_built_again(string change, IndexProblem problem)
+    {
+        var path = Write(Small());
+        CaptureIndex.Build(path);
+        using (var connection = new SqliteConnection($"Data Source={CaptureIndex.DefaultPath(path)};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = change;
+            command.ExecuteNonQuery();
+        }
+
+        Problem(() => CaptureIndex.Open(CaptureIndex.DefaultPath(path))).Should().Be(problem);
+        using var index = CaptureIndex.OpenOrBuild(path, out var built);
+        built.Should().NotBeNull();
+        index.Node(WallId).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void An_index_cut_short_is_refused_and_built_again()
+    {
+        var path = Write(Small());
+        CaptureIndex.Build(path);
+        using (var file = File.OpenWrite(CaptureIndex.DefaultPath(path)))
+            file.SetLength(file.Length - 4096);
+
+        Problem(() => CaptureIndex.Open(CaptureIndex.DefaultPath(path))).Should().Be(IndexProblem.Damaged);
+        using var index = CaptureIndex.OpenOrBuild(path, out var built);
+        built.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Garbage_inside_an_index_is_reported_as_damage()
+    {
+        var path = Write(Small());
+        CaptureIndex.Build(path);
+        using (var file = File.OpenWrite(CaptureIndex.DefaultPath(path)))
+        {
+            file.Position = 4096;
+            file.Write(Enumerable.Repeat((byte)0xA5, (int)file.Length - 4096).ToArray());
+        }
+
+        Problem(() => CaptureIndex.Open(CaptureIndex.DefaultPath(path))).Should().Be(IndexProblem.Damaged);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_file_that_is_not_an_index_is_never_overwritten(bool database)
+    {
+        var path = Write(Small());
+        var target = In("precious");
+        if (database)
+        {
+            using var connection = new SqliteConnection($"Data Source={target};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "CREATE TABLE precious (x)";
+            command.ExecuteNonQuery();
+        }
+        else
+        {
+            File.WriteAllText(target, "precious");
+        }
+
+        var before = File.ReadAllBytes(target);
+
+        Problem(() => CaptureIndex.Build(path, target)).Should().Be(IndexProblem.NotAnIndex);
+        Problem(() => CaptureIndex.OpenOrBuild(path, out _, target)).Should().Be(IndexProblem.NotAnIndex);
+        Problem(() => CaptureIndex.Build(path, path)).Should().Be(IndexProblem.NotAnIndex);
+        File.ReadAllBytes(target).Should().Equal(before);
+    }
+
+    public static TheoryData<string, string, Type> Broken()
+    {
+        var good = FixtureText();
+        return new TheoryData<string, string, Type>
+        {
+            { "cut short", good[..^40], typeof(JsonException) },
+            { "cut in a node", good[..good.IndexOf("\"Fire Rating\"", StringComparison.Ordinal)], typeof(JsonException) },
+            { "cut in the geometry", good[..good.IndexOf("\"triangles\"", StringComparison.Ordinal)], typeof(JsonException) },
+            { "empty", "", typeof(JsonException) },
+            { "not an object", "[]", typeof(JsonException) },
+            { "something after it", good + "{}", typeof(JsonException) },
+            { "no kind", good.Replace("\"kind\": \"project\",\n", ""), typeof(JsonException) },
+            { "another kind", good.Replace("\"kind\": \"project\"", "\"kind\": \"drawing\""), typeof(NotSupportedException) },
+            { "newer", good.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2"), typeof(NotSupportedException) },
+            { "no version", good.Replace("  \"schemaVersion\": 1,\n", ""), typeof(JsonException) },
+            { "a node twice", good.Replace($"\"{LevelId}\": {{", $"\"{LevelId}\": {{}}, \"{LevelId}\": {{"), typeof(JsonException) },
+            { "nodes twice", good.Replace("\"nodes\": {", "\"Nodes\": {}, \"nodes\": {"), typeof(JsonException) },
+            { "null nodes", "{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":null}", typeof(JsonException) },
+            { "half a character as kind", "{\"kind\":\"\\ud800\",\"schemaVersion\":1,\"nodes\":{}}", typeof(JsonException) },
+            { "half a character in a node", "{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"name\":\"\\ud800\"}}}", typeof(JsonException) },
+            { "a null node", "{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":null}}", typeof(JsonException) },
+            { "a null value", "{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"members\":{\"M\":null}}}}", typeof(JsonException) }
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(Broken))]
+    public void A_broken_capture_leaves_nothing_and_the_old_index_as_it_was(string what, string json, Type error)
+    {
+        json.Should().NotBe(FixtureText(), what);
+        var path = Write(json);
+
+        var build = () => CaptureIndex.Build(path);
+        build.Should().Throw<Exception>().Which.Should().BeAssignableTo(error, what);
+        Names().Should().Equal("a.json");
+
+        CaptureIndex.Build(Write(Small(), "good.json"), CaptureIndex.DefaultPath(path));
+        var before = File.ReadAllBytes(CaptureIndex.DefaultPath(path));
+        build.Should().Throw<Exception>();
+        Names().Should().Equal("a.json", "a.json.index.sqlite", "good.json");
+        File.ReadAllBytes(CaptureIndex.DefaultPath(path)).Should().Equal(before);
+
+        // And what is there is not taken for the index of the broken file.
+        var open = () => CaptureIndex.OpenOrBuild(path, out _);
+        open.Should().Throw<Exception>().Which.Should().BeAssignableTo(error, what);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Damaged_gzip_leaves_nothing(bool checksum)
+    {
+        var path = Write(Small(), "a.json.gz");
+        var bytes = File.ReadAllBytes(path);
+        if (checksum)
+            bytes[^8] ^= 0xFF;
+        File.WriteAllBytes(path, checksum ? bytes : bytes[..^20]);
+
+        var build = () => CaptureIndex.Build(path);
+        build.Should().Throw<IOException>().WithMessage("*truncated or corrupt*");
+        Names().Should().Equal("a.json.gz");
+    }
+
+    [Fact]
+    public void Many_first_queries_at_once_all_get_an_answer()
+    {
+        for (var round = 0; round < 10; round++)
+        {
+            var path = Write(Small(), $"{round}.json");
+            using var start = new Barrier(8);
+            var names = new string?[8];
+            var threads = Enumerable.Range(0, 8).Select(i => new Thread(() =>
+            {
+                start.SignalAndWait();
+                try
+                {
+                    using var index = CaptureIndex.OpenOrBuild(path, out _);
+                    names[i] = index.Node(LevelId)!.Name;
+                }
+                catch (Exception ex)
+                {
+                    names[i] = ex.ToString();
+                }
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+
+            names.Should().AllBe("Level 1");
+        }
+
+        Names().Should().HaveCount(20).And.NotContain(n => n.EndsWith(".tmp"));
+    }
+
+    [Fact]
+    public void An_old_index_that_stays_open_is_reported_and_one_that_is_right_is_used()
+    {
+        var path = Write(Small());
+        CaptureIndex.Build(path);
+        using (CaptureIndex.Open(CaptureIndex.DefaultPath(path)))
+        {
+            // Another build of the same capture changes nothing.
+            CaptureIndex.Build(path);
+
+            File.WriteAllText(path, File.ReadAllText(path).Replace("Level 1", "Level 2"));
+            var open = () => CaptureIndex.OpenOrBuild(path, out _);
+            open.Should().Throw<IOException>().WithMessage("*could not be replaced*may have it open*");
+            Names().Should().Equal("a.json", "a.json.index.sqlite");
+        }
+
+        using var index = CaptureIndex.OpenOrBuild(path, out _);
+        index.Node(LevelId)!.Name.Should().Be("Level 2");
+    }
+
+    [Fact]
+    public void An_old_index_that_is_open_for_a_moment_is_waited_for()
+    {
+        var path = Write(Small());
+        CaptureIndex.Build(path);
+        var reader = CaptureIndex.Open(CaptureIndex.DefaultPath(path));
+        File.WriteAllText(path, File.ReadAllText(path).Replace("Level 1", "Level 2"));
+        using var timer = new Timer(_ => reader.Dispose(), null, 500, Timeout.Infinite);
+
+        using var index = CaptureIndex.OpenOrBuild(path, out var built);
+        index.Node(LevelId)!.Name.Should().Be("Level 2");
+    }
+
+    [Fact]
+    public void What_a_killed_build_left_is_deleted_by_the_next_one()
+    {
+        var path = Write(Small());
+        foreach (var name in new[] { "~0123abcd.srvt-index.tmp", "~4567abcd.srvt-index.tmp", "~0123abcd.tmp", "~ab.srvt-index.tmp", "~my notes.srvt-index.tmp" })
+            Write("private", name);
+        foreach (var name in new[] { "~0123abcd.srvt-index.tmp", "~0123abcd.tmp", "~ab.srvt-index.tmp", "~my notes.srvt-index.tmp" })
+            File.SetLastWriteTimeUtc(In(name), DateTime.UtcNow.AddHours(-1));
+
+        CaptureIndex.Build(path);
+
+        // The second could be of a build that runs now, and the third is not of an index.
+        Names().Should().BeEquivalentTo("a.json", "a.json.index.sqlite", "~4567abcd.srvt-index.tmp", "~0123abcd.tmp",
+            "~ab.srvt-index.tmp", "~my notes.srvt-index.tmp");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_capture_whose_index_would_be_far_larger_is_refused(bool unit)
+    {
+        var capture = Small();
+        var name = new string('n', 20_000);
+        capture.Nodes[WallId].Members = unit
+            ? new()
+            {
+                ["O"] = ValueNode.FromObject("T", Enumerable.Range(0, 5000).ToDictionary(i => "m" + i, _ => ValueNode.FromDouble(1))
+                    .Append(KeyValuePair.Create("GetUnitTypeId", ValueNode.FromTypeId(name))).ToDictionary(p => p.Key, p => p.Value))
+            }
+            : new() { [name] = ValueNode.FromList(Enumerable.Range(0, 5000).Select(_ => ValueNode.Null()).ToList(), true) };
+        var path = Write(capture);
+
+        var build = () => CaptureIndex.Build(path);
+        build.Should().Throw<NotSupportedException>().WithMessage("*larger than the capture*");
+        Names().Should().Equal("a.json");
+    }
+
+    [Fact]
+    public void A_value_too_large_for_memory_is_refused()
+    {
+        var path = In("a.json");
+        using (var file = new StreamWriter(path))
+        {
+            file.Write("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"name\":\"");
+            var block = new string('x', 1 << 20);
+            for (var i = 0; i < 130; i++)
+                file.Write(block);
+            file.Write("\"}}}");
+        }
+
+        var build = () => CaptureIndex.Build(path);
+        build.Should().Throw<NotSupportedException>().WithMessage("*too large to index*");
+        Names().Should().Equal("a.json");
+    }
+
+    private static IndexProblem Problem(Action action) => action.Should().Throw<CaptureIndexException>().Which.Problem;
+
+    private static string Answers(CaptureIndex index)
+    {
+        var nodes = index.Find(new NodeQuery(), 1000).Items;
+        return Text(nodes.Select(n => new
+        {
+            n, Members = index.Members(n.Key, 1000), Parameters = index.Parameters(n.Key, 1000), Shapes = index.Shapes(n.Key, 1000),
+            From = index.RefsFrom(n.Key, 1000), To = index.RefsTo(n.Key, 1000)
+        })) + Text(index.Envelope);
+    }
+
+    private static JsonNode Reversed(JsonNode node) => node switch
+    {
+        JsonObject o => new JsonObject(o.Reverse().Select(p => KeyValuePair.Create(p.Key, p.Value is null ? null : (JsonNode?)Reversed(p.Value)))),
+        JsonArray a => new JsonArray(a.Select(i => i is null ? null : Reversed(i)).ToArray()),
+        _ => node.DeepClone()
+    };
+}

@@ -15,10 +15,11 @@
 
     <!-- The dependency budget that binds Model and Compare does NOT apply here: this runs in its
          own process and never enters Revit's AppDomain (docs/PLAN.md, "Dependency rules"). It
-         nevertheless takes no package references at all - argument parsing this small does not
-         justify one, and a zero-dependency CLI is one less thing to keep pinned. -->
+         nevertheless takes no package references of its own - argument parsing this small does not
+         justify one. sRvt.Index brings SQLite. -->
     <ItemGroup>
         <ProjectReference Include="..\sRvt.Compare\sRvt.Compare.csproj" />
+        <ProjectReference Include="..\sRvt.Index\sRvt.Index.csproj" />
     </ItemGroup>
 
 </Project>
