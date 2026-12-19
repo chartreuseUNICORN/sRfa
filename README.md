@@ -44,6 +44,7 @@ dotnet test tests/sRvt.Model.Tests/sRvt.Model.Tests.csproj
 dotnet test tests/sRvt.Compare.Tests/sRvt.Compare.Tests.csproj
 dotnet test tests/sRvt.Reflection.Tests/sRvt.Reflection.Tests.csproj
 dotnet test tests/sRvt.Compose.Tests/sRvt.Compose.Tests.csproj
+dotnet test tests/sRvt.NetFramework.Tests/sRvt.NetFramework.Tests.csproj
 ```
 
 > **A Debug build of the add-in installs it.** Building `sRvt.Addin`, or the whole solution, in
@@ -86,6 +87,23 @@ foreach (string problem in DocumentCaptureValidator.Validate(capture))
 foreach (var (key, node) in capture.Nodes.Where(n => n.Value.Class == "Autodesk.Revit.DB.Material"))
     Console.WriteLine($"{key}: {node.Name}");
 ```
+
+**Inside Revit 2022 to 2024**, add-ins share one process, and another add-in can supply the wrong copies of
+what `System.Text.Json` needs. Pin them to your own folder before any other use of sRvt:
+
+```csharp
+JsonDependencies.PinTo(Path.GetDirectoryName(typeof(MyApplication).Assembly.Location)!);
+```
+
+This adds a handler for the whole process, so the library never does it by itself. It answers only code
+in your folder, so other add-ins keep their own copies. On .NET 8 it does nothing. Two cases stay exposed:
+another add-in's `sRvt.Model` was loaded first and is used instead of yours, or your own code uses
+`System.Text.Json` directly, in exactly the version another add-in uses. Then one of you can get the
+other's copy. The reverse of the first case also exists: an add-in that gets your `sRvt.Model` can read and
+write with it, but cannot pass it a `JsonObject` of its own `System.Text.Json` version.
+
+With Nice3point.Revit.Toolkit, call it before `OnStartup`, for example in a static constructor:
+the toolkit removes handlers that were added inside `OnStartup`.
 
 Before you share a capture, read it: it can hold client names, addresses and file paths from the
 model.

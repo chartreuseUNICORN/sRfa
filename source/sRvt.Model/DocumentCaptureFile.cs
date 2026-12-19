@@ -29,6 +29,11 @@ public static class DocumentCaptureFile
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
+        return JsonDependencies.Guard(() => DetectKindCore(json));
+    }
+
+    private static string? DetectKindCore(string json)
+    {
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Object)
             return null;
@@ -71,21 +76,22 @@ public static class DocumentCaptureFile
     /// <c>kind</c> is exempt from every version rule, so the validator can report the kind.
     /// </exception>
     /// <exception cref="NotSupportedException">The capture is newer, and its shape does not fit this model.</exception>
-    public static DocumentCapture Parse(string json) => Parse(json, DocumentCaptureUpgrader.Default);
+    public static DocumentCapture Parse(string json) =>
+        JsonDependencies.Guard(() => Parse(json, DocumentCaptureUpgrader.Default));
 
     /// <summary><see cref="Parse(string)"/> with a chosen upgrade chain.</summary>
     public static DocumentCapture Parse(string json, DocumentCaptureUpgrader upgrader)
     {
         if (upgrader is null) throw new ArgumentNullException(nameof(upgrader));
 
-        return Load(json, upgrader, refuseNewer: false);
+        return JsonDependencies.Guard(() => Load(json, upgrader, refuseNewer: false));
     }
 
     /// <summary>Read and deserialize a capture file, upgrading an older schema and refusing a newer one.</summary>
     /// <exception cref="JsonException">As <see cref="Parse(string)"/>.</exception>
     /// <exception cref="NotSupportedException">The capture's schema is newer than this library reads.</exception>
     public static DocumentCapture Read(string path) =>
-        Load(CanonicalJson.ReadText(path), DocumentCaptureUpgrader.Default, refuseNewer: true);
+        JsonDependencies.Guard(() => Load(CanonicalJson.ReadText(path), DocumentCaptureUpgrader.Default, refuseNewer: true));
 
     private static DocumentCapture Load(string json, DocumentCaptureUpgrader upgrader, bool refuseNewer)
     {

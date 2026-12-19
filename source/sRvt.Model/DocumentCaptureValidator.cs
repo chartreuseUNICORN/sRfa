@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using sRvt.Serialization;
 
 namespace sRvt;
 
@@ -155,6 +156,11 @@ public static class DocumentCaptureValidator
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
+        return JsonDependencies.Guard(() => FindDuplicateKeysCore(json));
+    }
+
+    private static List<string> FindDuplicateKeysCore(string json)
+    {
         var problems = new List<string>();
         using var document = JsonDocument.Parse(json);
         FindDuplicateKeys(document.RootElement, typeof(DocumentCapture), "$", problems);

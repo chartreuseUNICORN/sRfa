@@ -23,6 +23,51 @@ being true. Leave out anything private.
 - **Do:** read the end of `%LOCALAPPDATA%\sRvt\last-run.report.txt`, which lists the folder each
   assembly came from. [DEVLOOP.md](DEVLOOP.md) explains how to read it.
 
+### JSON fails with `TextEncoder.FindFirstCharacterToEncodeUtf8` not found
+
+- **You see:** on Revit 2022 to 2024, a `JsonLoadException` or `TypeInitializationException` for
+  `JsonSerializer`, around that `MissingMethodException`. It lasts until Revit restarts.
+- **Why:** `System.Text.Json` and `System.Text.Encodings.Web` got different `System.Memory` versions,
+  because another add-in's handler answers any request by name alone. Reproduced outside Revit by
+  `sRvt.NetFramework.Tests` (December 2026).
+- **Do:** read the loaded versions in the message. `AssemblyPin` prevents this for code in the add-in's
+  folder, and the add-in installs it in `JsonPin.cs`. It cannot help when another add-in's `sRvt.Model`
+  is the one in use, or after a wrong copy has been bound.
+
+### An assembly handler that helps sRvt breaks another add-in
+
+- **You see:** another add-in's JSON fails with a `MissingMethodException` once sRvt is loaded.
+- **Why:** the handler answered that add-in, because it asked with the same `System.Text.Json` version
+  or through its own `sRvt.Model`. The same version can ship with other dependencies (December 2026,
+  `sRvt.NetFramework.Tests`).
+- **Do:** answer only code in our own folder, and load with `Assembly.LoadFile`. The runtime hands a
+  `LoadFrom` copy to anyone who asks for that version.
+
+### .NET Framework uses another add-in's copy without asking a handler
+
+- **You see:** an `AssemblyResolve` handler is first, and `sRvt.Model` still gets a foreign assembly.
+- **Why:** a loaded copy of exactly the referenced version is used at once. `sRvt.Model` referenced
+  `System.Text.Encodings.Web` that way, for one property (December 2026).
+- **Do:** let `sRvt.Model` reference only `System.Text.Json` of the pinned set. `RelaxedEscaping` sets the
+  encoder without naming its type, and a test checks the references. The other
+  shipped assemblies reference none of the set, because another add-in with the same `System.Text.Json`
+  version can then get our copy and fail. `ShippedReferencesTests` lists the two types still to move.
+
+### An assembly handler disappears after `OnStartup`
+
+- **You see:** an `AssemblyResolve` handler added in `OnStartup` or `Execute` is never called later.
+- **Why:** Nice3point.Revit.Toolkit saves the handlers before those methods and puts the saved ones back
+  afterwards (read in its source, December 2026).
+- **Do:** add the handler earlier. `JsonPin.cs` uses a module initializer.
+
+### The same source uses spans in one project and not in another
+
+- **You see:** on .NET Framework, code with no span in it asks for `System.Memory`.
+- **Why:** `sRvt.Addin` compiles with the latest C# and `sRvt.Model` with C# 12. Newer C# can bind
+  `array.SequenceEqual(...)` to the span version. This broke `AssemblyPin`, which loads that very file
+  (found with a stack trace in the handler, December 2026).
+- **Do:** avoid such calls in code that must run before `System.Memory` loads. Test the linked copy too.
+
 ### An old add-in is still installed
 
 - **You see:** an older schema version or missing sections, and no error.

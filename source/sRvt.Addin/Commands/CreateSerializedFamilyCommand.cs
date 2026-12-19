@@ -70,7 +70,7 @@ public class CreateSerializedFamilyCommand : ExternalCommand
         catch (Exception ex)
         {
             Show("Could not read the file",
-                "The file was selected but could not be read as canonical family JSON.\n\n" + ex);
+                "The file was selected but could not be read as canonical family JSON.\n\n" + ExceptionText.For(ex));
             return;
         }
 

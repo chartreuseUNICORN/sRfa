@@ -44,7 +44,7 @@ public static class FamRefReader
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
-        var declared = ReadDeclaredVersion(json);
+        var declared = JsonDependencies.Guard(() => ReadDeclaredVersion(json));
 
         if (declared < 1 || declared > SchemaVersions.LegacyFamRefMax)
         {
