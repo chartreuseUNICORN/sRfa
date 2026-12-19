@@ -388,6 +388,20 @@ public class KeyResolverTests
         MatchPolicies.FreeName(name, existing.Reverse()).Should().Be(expected);
     }
 
+    [Fact]
+    public void A_free_name_is_found_without_copying_a_set_that_ignores_case()
+    {
+        var names = new HashSet<string>(Enumerable.Range(0, 10_000).Select(i => $"n{i}"), StringComparer.OrdinalIgnoreCase);
+        MatchPolicies.FreeName("N1", names);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var free = MatchPolicies.FreeName("N1", names);
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(10_000);
+        free.Should().Be("N1 (2)");
+        MatchPolicies.FreeName("N1", new HashSet<string>(names, StringComparer.Ordinal)).Should().Be("N1 (2)", "another comparison must not be trusted");
+    }
+
     private sealed class UnsortedIndex(params string[] ids) : ITargetIndex
     {
         public IReadOnlyList<string> Find(LogicalKey key) => ids;
