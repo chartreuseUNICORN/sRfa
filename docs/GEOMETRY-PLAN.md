@@ -143,7 +143,8 @@ It is not hashed, so two captures of one shape can store different build orders.
   has no geometry itself.
 - Face materials are UniqueIds that nothing in the file resolves, as materials are not captured.
 - The comparer adds the rows `Geometry Shape` and `Geometry Placement` to a matched element, by the same
-  rules as for a project. They do not cover a change of face material only.
+  rules as for a project. They do not cover a change of face material only. Where a summary left the materials
+  out, the row `Geometry Materials` says `NotCompared`, and the result counts as different.
 
 ## Rebuilding (`sRvt.Geometry`)
 
