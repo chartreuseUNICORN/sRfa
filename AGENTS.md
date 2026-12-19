@@ -12,6 +12,7 @@ dotnet test tests/sRvt.Model.Tests/sRvt.Model.Tests.csproj
 dotnet test tests/sRvt.Compare.Tests/sRvt.Compare.Tests.csproj
 dotnet test tests/sRvt.Reflection.Tests/sRvt.Reflection.Tests.csproj
 dotnet test tests/sRvt.Compose.Tests/sRvt.Compose.Tests.csproj
+dotnet test tests/sRvt.Index.Tests/sRvt.Index.Tests.csproj
 dotnet test tests/sRvt.NetFramework.Tests/sRvt.NetFramework.Tests.csproj
 dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24 -p:SkipAddinDeploy=true
 ```
@@ -33,6 +34,7 @@ to replace the add-in in the user's Revit. Someone may be testing in it.
 - **Avoid `is SomeRevitType` branches.** Use the generic walker, a descriptor, or a data file.
 - **Write Revit enum names with `EnumNames.Canonical`**, never `ToString`.
 - **Do not add packages** to `sRvt.Model`, `sRvt.Compare` or `sRvt.Reflection`.
+- **Do not reference `sRvt.Index` from anything that ships in the add-in.** It brings a native SQLite library.
 - **Do not decompile Autodesk software.** See [docs/LICENSING.md](docs/LICENSING.md).
 - **Keep private data out of commits, issues and pull requests.** The repository is public, and
   captures hold client names and paths.

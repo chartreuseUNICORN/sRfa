@@ -290,37 +290,59 @@ public static class CanonicalJson
     /// </exception>
     public static string ReadText(string path)
     {
+        try
+        {
+            using var content = OpenRead(path);
+            using var reader = new StreamReader(content, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+        catch (InvalidDataException ex)
+        {
+            throw Corrupt(path, ex);
+        }
+    }
+
+    /// <summary>
+    /// The bytes <see cref="ReadText"/> decodes, for a caller that cannot hold a whole file. A gzip file is
+    /// checked to be complete before this returns. Its checksum is compared only when the stream gets to the
+    /// end, and then a read throws <see cref="InvalidDataException"/> when it is wrong.
+    /// </summary>
+    /// <exception cref="IOException">As <see cref="ReadText"/>.</exception>
+    public static Stream OpenRead(string path)
+    {
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A source path is required.", nameof(path));
         if (!File.Exists(path))
             throw new FileNotFoundException("Family JSON not found.", path);
 
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (!GzipFile.IsGzip(file))
-        {
-            return IsGzipPath(path)
-                ? throw new IOException($"The file is named .gz but is not gzip: {path}")
-                : ReadToEnd(file);
-        }
-
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
+            if (!GzipFile.IsGzip(file))
+            {
+                return IsGzipPath(path)
+                    ? throw new IOException($"The file is named .gz but is not gzip: {path}")
+                    : file;
+            }
+
             GzipFile.RequireOneCompleteMember(file);
-            using var gzip = new GZipStream(file, CompressionMode.Decompress);
-            return ReadToEnd(gzip);
+            return new GZipStream(file, CompressionMode.Decompress);
         }
         catch (InvalidDataException ex)
         {
-            // An IOException because that is what callers already handle for an unreadable file.
-            throw new IOException($"The gzip file is truncated or corrupt: {path}", ex);
+            file.Dispose();
+            throw Corrupt(path, ex);
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
         }
     }
 
-    private static string ReadToEnd(Stream stream)
-    {
-        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        return reader.ReadToEnd();
-    }
+    /// <summary>An IOException because that is what callers already handle for an unreadable file.</summary>
+    private static IOException Corrupt(string path, InvalidDataException ex) =>
+        new($"The gzip file is truncated or corrupt: {path}", ex);
 
     /// <summary>Read and deserialize a file in one step.</summary>
     public static T ReadFile<T>(string path) => Deserialize<T>(ReadText(path));

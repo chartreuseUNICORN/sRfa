@@ -36,6 +36,13 @@ public sealed class ShippedReferencesTests(ShippedReferencesTests.Addin addin) :
     public void The_add_in_uses_JsonDependencies_only_where_its_absence_is_caught() =>
         Uses(Path.Combine(addin.Folder, "sRvt.Addin.dll"), IsNewInModel).Should().Equal("sRvt.Addin: ExceptionText");
 
+    /// <summary>sRvt.Index brings a native library, which must never get into Revit's process.</summary>
+    [Fact]
+    public void The_add_in_ships_no_SQLite() =>
+        Directory.GetFiles(addin.Folder, "*", SearchOption.AllDirectories).Select(Path.GetFileName)
+            .Where(f => f!.Contains("sqlite", StringComparison.OrdinalIgnoreCase) || f.StartsWith("sRvt.Index", StringComparison.OrdinalIgnoreCase))
+            .Should().BeEmpty();
+
     /// <summary>"Assembly: Type" for every type with code that uses the set.</summary>
     private static IEnumerable<string> Uses(string path, Func<MetadataReader, EntityHandle, bool> isUsed)
     {

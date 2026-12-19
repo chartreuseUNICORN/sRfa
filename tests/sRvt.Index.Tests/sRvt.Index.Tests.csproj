@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net8.0</TargetFramework>
+        <IsPackable>false</IsPackable>
+        <RootNamespace>sRvt.Index.Tests</RootNamespace>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
+        <PackageReference Include="xunit" Version="2.*" />
+        <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
+        <PackageReference Include="FluentAssertions" Version="7.*" />
+        <ProjectReference Include="..\..\source\sRvt.Index\sRvt.Index.csproj" />
+        <ProjectReference Include="..\..\source\sRvt.Cli\sRvt.Cli.csproj" />
+        <Using Include="FluentAssertions" />
+        <Using Include="Xunit" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Content Include="..\sRvt.Model.Tests\TestData\ProjectCapture\**\*" LinkBase="TestData\ProjectCapture" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+</Project>

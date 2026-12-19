@@ -36,8 +36,14 @@ try
         "migrate" => Migrate(Rest(args)),
         "redact" => Redact(Rest(args)),
         "coverage" => Coverage(Rest(args)),
+        "index" => Run(IndexCommands.Index, Rest(args)),
+        "query" => Run(IndexCommands.Query, Rest(args)),
         _ => Fail($"unknown command '{args[0]}'.", ExitUsage)
     };
+}
+catch (IndexCommands.UsageException ex)
+{
+    return Fail(ex.Message, ExitUsage);
 }
 catch (FileNotFoundException ex)
 {
@@ -62,6 +68,12 @@ catch (UnauthorizedAccessException ex)
 
 static string[] Rest(string[] args) => args.Skip(1).ToArray();
 
+static int Run(Action<string[]> command, string[] args)
+{
+    command(args);
+    return ExitOk;
+}
+
 static bool IsHelp(string arg) =>
     arg is "-h" or "--help" or "help" or "-?" or "/?";
 
@@ -84,6 +96,9 @@ static void PrintUsage()
           srvt redact <file> -o <out> [--only cat,cat]
                                         copy a project capture without known sensitive fields
           srvt coverage <file>          list how much of the document a project capture holds
+          srvt index <capture> [-o out] make an index of a project capture, for fast queries
+          srvt query <capture or index> [options]
+                                        list nodes, or what one holds or refers to
 
         DIFF MODES
           --l  literal (the default). Compare every recorded aspect, identity included.
@@ -102,8 +117,8 @@ static void PrintUsage()
         (schema v1-v4) and FamilyForge family.json manifests (0.1.0). The format is
         detected from the document, not the file name. show and validate also read
         project captures: a document whose top-level "kind" is set is a capture, one
-        without "kind" is a family file. diff and migrate are family-only; redact and
-        coverage are capture-only.
+        without "kind" is a family file. diff and migrate are family-only; redact,
+        coverage, index and query are capture-only.
 
         REDACTION
           Categories: client, location, organization, path, person, project. All of them
@@ -123,6 +138,30 @@ static void PrintUsage()
             not captured   outside the scope of the capture
           Then what no capture with the same scope can hold. Captures made before this
           was recorded say so.
+
+        QUERY
+          Which nodes; all that are given must match:
+            --class <name>       a class of Autodesk.Revit.DB, or a full name
+            --category <name>    a BuiltInCategory name, such as OST_Walls
+            --name <text>        the whole name
+            --contains <text>    a part of the name, whatever the case
+            --param <key>[=...]  has the parameter, with this value
+            --member <path>[=...]  the same for a member, such as Definition.IsItemized
+              after the = sign: a text or number, a range (1.5..3, 2.. or ..9), or
+              nothing, for a value that is empty
+          Or one of:
+            --node <key>         one node with its members, parameters and shapes
+            --refs-from <key>    what a node refers to
+            --refs-to <key>      what refers to a node, or to a name such as
+                                 BuiltInCategory.OST_Walls
+          And:
+            --limit <n>          at most n of each list (default 100)
+            --json               as JSON
+
+          Given a capture, query uses the index beside it (<capture>.index.sqlite), and
+          writes it first when it is missing or was not made from the capture as it is.
+          Numbers are in Revit's internal units unless a unit is shown. An index holds
+          the same private data as its capture. docs/INDEX.md says more.
 
         EXIT CODES (identical in both diff modes)
           0  success; for diff, no differences were found
@@ -494,6 +533,8 @@ static int Redact(string[] args)
     string partial = Path.Combine(Path.GetDirectoryName(target) ?? "", Path.GetRandomFileName() + suffix);
     try
     {
+        // The index of an earlier capture at this path still has what is redacted now.
+        sRvt.Index.CaptureIndex.Delete(target);
         DocumentCaptureFile.Write(redacted, partial);
 
         // The input is held open meanwhile, so that another spelling of its path (a junction, a
