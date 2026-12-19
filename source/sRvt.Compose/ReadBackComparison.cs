@@ -8,7 +8,8 @@ namespace sRvt.Compose;
 
 /// <summary>
 /// Checks one composed object against what was to be written. Not a comparison of captures: it looks
-/// only at captured values, so whatever else the target object has is not a difference.
+/// only at captured values, so whatever else the target object has is not a difference. One exception
+/// is <see cref="LeftOver"/>.
 /// </summary>
 /// <remarks>
 /// Numbers must be equal to the last bit. Map entries that the capture numbered (<c>key#2</c>) may
@@ -46,6 +47,22 @@ public static class ReadBackComparison
 
         return found.Differences;
     }
+
+    /// <summary>The values that a duplicated object kept from the one it was made from, and that the source does not have.</summary>
+    /// <remarks>
+    /// Only parameters that a document binds, shared or not. Those are the document's own, so one that
+    /// the source lacks is foreign to it. A member or a built-in parameter comes with the class: if the
+    /// source lacks one, it was not recorded or belongs to another Revit version. A parameter without a
+    /// value is not reported. An unset number reads as 0, and then has no display text.
+    /// </remarks>
+    internal static IEnumerable<ValueDifference> LeftOver(Node expected, Node actual) =>
+        (actual.Parameters ?? new()).Where(p => p is { Kind: ParameterKinds.Shared or ParameterKinds.Project } && HasValue(p)
+                && expected.Parameters?.Any(e => e?.Kind == p.Kind && e?.Key == p.Key) != true)
+            .Select(p => new ValueDifference($"parameters['{p.Kind}:{p.Key}']", null, Show(p.Value)));
+
+    private static bool HasValue(ParameterEntry parameter) =>
+        IsCaptured(parameter.Value) && parameter.Value!.Kind != ValueKinds.Null && parameter.Value.AsString != ""
+        && (parameter.Display is not null || (parameter.Value.AsInteger != 0 && parameter.Value.AsDouble != 0));
 
     /// <summary>Whether one value reads back as recorded, for an executor that sets only what does not.</summary>
     public static bool Same(ValueNode expected, ValueNode? actual)

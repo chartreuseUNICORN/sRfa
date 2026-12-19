@@ -13,7 +13,7 @@ public static class Composer
     public static ComposeResult Compose(ComposeRequest request, IComposeExecutor executor) =>
         Compose(request, executor, ComposeSupport.Rows);
 
-    /// <summary>Compose the one object <paramref name="request"/> names, with whatever it depends on.</summary>
+    /// <summary>Compose the one object <paramref name="request"/> names, with what it depends on if the request asks for that.</summary>
     /// <exception cref="ComposeNotSupportedException">It is of a kind that cannot be composed. Nothing was changed.</exception>
     /// <exception cref="ArgumentException">The request names more than one object.</exception>
     public static ComposeResult ComposeOne(ComposeRequest request, IComposeExecutor executor)

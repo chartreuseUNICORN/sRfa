@@ -58,6 +58,50 @@ public class ComposerTests
         Stored(result, "b").Members["Uses"].Items!.Single().Ref.Should().Be(Entry(result, "a").TargetId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_level_ends_at_its_height_although_setting_its_type_moves_it(bool cycle)
+    {
+        // In the cycle the type is visited first, so level a is configured before it.
+        var key = cycle ? "0type" : "type";
+        var type = LevelType(key, "Head");
+        if (cycle) type.Item2.Members["GetLevel"] = ValueNode.FromRef("a");
+        // The first time the base of the type is set, what is measured from it moves.
+        var moves = true;
+        _target.SideEffect[key] = () =>
+        {
+            foreach (var level in _target.Nodes.Values.Where(n => moves && n.Members.ContainsKey("Elevation")))
+                level.Members["Elevation"] = ValueNode.FromDouble(level.Members["Elevation"].AsDouble!.Value - 3);
+            moves = false;
+        };
+
+        var result = Compose(Request(Capture(LevelOfType("a", "Level 1", key), LevelOfType("z", "Level 2", key), type), "a", "z", key));
+
+        _target.Created.Should().Equal(cycle ? [key, "a", "z"] : ["a", key, "z"]);
+        Outcomes(result).Should().OnlyContain(o => o.Item2 == ComposeOutcome.Created);
+        Stored(result, "a").Members["Elevation"].AsDouble.Should().Be(10);
+        Stored(result, "z").Members["Elevation"].AsDouble.Should().Be(10);
+    }
+
+    [Fact]
+    public void Objects_are_configured_after_what_they_refer_to_and_again_where_a_cycle_prevents_that()
+    {
+        // a -> b -> c -> b, and d -> a.
+        Run(Capture(Item("a", uses: ["b"]), Item("b", uses: ["c"]), Item("c", uses: ["b"]), Item("d", uses: ["a"])), "a", "d");
+
+        _target.Created.Should().Equal("a", "b", "c", "d");
+        _target.Configured.Should().Equal("c", "b", "a", "d", "c");
+    }
+
+    [Fact]
+    public void A_line_style_and_its_graphics_styles_are_configured_once()
+    {
+        Compose(Request(Capture(LineStyle("Dashed")), $"Category:{Lines}/Dashed"));
+
+        _target.Configured.Should().Equal("Dashed-projection", $"Category:{Lines}/Dashed");
+    }
+
     [Fact]
     public void A_construction_cycle_is_named_and_the_rest_continue()
     {
@@ -120,6 +164,55 @@ public class ComposerTests
         Outcomes(result).Should().Equal(("f", ComposeOutcome.Created));
         result.Remap.Entries["source-level"].Should().Be("existing");
         _target.Nodes["existing"].Members["Elevation"].AsDouble.Should().Be(99);
+    }
+
+    [Theory]
+    [InlineData("not asked for", false)]
+    [InlineData("asked for", true)]
+    [InlineData("named in an override", true)]
+    public void A_dependency_the_target_lacks_is_created_only_when_the_request_asks_for_it(string how, bool created)
+    {
+        var request = new ComposeRequest(Capture(LevelOfType("l", "Level 1", "t"), LevelType("t", "Head")), ["l"]) { CreateDependencies = how == "asked for" };
+        if (how == "named in an override") request.PolicyOverrides["t"] = MatchPolicy.Reuse;
+
+        var result = Compose(request);
+
+        if (created)
+        {
+            Outcomes(result).Should().Equal(("l", ComposeOutcome.Created), ("t", ComposeOutcome.Created));
+            Stored(result, "l").Members["GetTypeId"].Ref.Should().Be(Entry(result, "t").TargetId);
+            return;
+        }
+
+        _target.Created.Should().Equal("l");
+        Entry(result, "l").Outcome.Should().Be(ComposeOutcome.CreatedWithDifferences);
+        Entry(result, "l").UnmetReferences.Should().ContainSingle().Which.Should().BeEquivalentTo(new UnmetReference("members['GetTypeId']", "t",
+            "the target has no match for it, and the request does not ask for dependencies to be created", []));
+    }
+
+    [Fact]
+    public void What_is_needed_for_creation_is_not_created_unasked_either_and_a_match_is_used_without_asking()
+    {
+        Add(LevelType("existing", "Head"));
+        var request = new ComposeRequest(Capture(
+            LevelOfType("l", "Level 1", "t"), LevelType("t", "Head"), Filter("f", "Filter", "m"), Level("m", "Level 2")), ["l", "f"]);
+
+        var result = Compose(request);
+
+        Stored(result, "l").Members["GetTypeId"].Ref.Should().Be("existing");
+        Entry(result, "f").Outcome.Should().Be(ComposeOutcome.NotCreated);
+        Entry(result, "f").Reason.Should().Contain("'m'").And.Contain("does not ask");
+        _target.Created.Should().Equal("l");
+    }
+
+    [Fact]
+    public void A_chosen_graphics_style_brings_its_category_without_asking_for_dependencies()
+    {
+        var result = Compose(new ComposeRequest(Capture(LineStyle("Dashed", "p"), LinePattern("p", "Dash")), ["Dashed-projection"]));
+
+        _target.Created.Should().Equal($"Category:{Lines}/Dashed");
+        Entry(result, "Dashed-projection").Outcome.Should().Be(ComposeOutcome.Created);
+        Entry(result, $"Category:{Lines}/Dashed").UnmetReferences.Should().ContainSingle().Which.SourceKey.Should().Be("p");
     }
 
     [Fact]
@@ -465,6 +558,121 @@ public class ComposerTests
         Entry(result, "l").Outcome.Should().Be(ComposeOutcome.CreatedWithDifferences);
         Entry(result, category).Should().Match<ComposeEntry>(e => e.Outcome == ComposeOutcome.NotCreated && e.TargetId == category);
         _target.Nodes[category].Members.Should().BeEmpty();
+    }
+
+    // ---- types and line patterns ----
+
+    [Fact]
+    public void A_line_style_is_configured_with_the_pattern_the_run_created()
+    {
+        var capture = Capture(LineStyle("Dashed", "p"), LinePattern("p", "Dash"));
+        var category = $"Category:{Lines}/Dashed";
+
+        var result = Compose(Request(capture, category));
+
+        Entry(result, "p").Should().Match<ComposeEntry>(e => e.Outcome == ComposeOutcome.Created && e.Limitations.Count == 0);
+        Entry(result, category).Outcome.Should().Be(ComposeOutcome.Created);
+        Stored(result, category).Members["GetLinePatternId"].Entries!["Projection"].Ref.Should().Be(Entry(result, "p").TargetId);
+    }
+
+    [Fact]
+    public void A_copied_line_pattern_gets_the_new_name_also_in_the_pattern_it_holds()
+    {
+        Add(LinePattern("t", "Dash"));
+        var capture = Capture(LinePattern("p", "Dash"));
+        var request = Request(capture, "p");
+        request.Policy = MatchPolicy.CreateCopy;
+
+        var result = Compose(request);
+
+        Entry(result, "p").Outcome.Should().Be(ComposeOutcome.Created);
+        Stored(result, "p").Members["GetLinePattern"].Members!["Name"].AsString.Should().Be("Dash (2)");
+        capture.Nodes["p"].Members["GetLinePattern"].Members!["Name"].AsString.Should().Be("Dash", "the capture itself must not change");
+    }
+
+    [Fact]
+    public void A_type_the_target_has_under_the_same_key_is_reused_and_not_changed()
+    {
+        var (key, existing) = LevelType("t", "Head");
+        existing.Parameters[0].Value = ValueNode.FromInteger(9);
+        Add((key, existing));
+
+        var result = Compose(Request(Capture(LevelType("s", "Head")), "s"));
+
+        Entry(result, "s").Should().Match<ComposeEntry>(e => e.Outcome == ComposeOutcome.Reused && e.TargetId == "t");
+        _target.Nodes["t"].Parameters[0].Value!.AsInteger.Should().Be(9);
+    }
+
+    [Fact]
+    public void The_other_types_a_type_lists_and_its_IFC_id_are_not_pulled_in_written_or_compared()
+    {
+        var (key, type) = LevelType("t", "Head");
+        type.Members["GetSimilarTypes"] = ValueNode.FromList([ValueNode.FromRef("u")], ordered: true);
+        type.Parameters.Add(new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "IFC_TYPE_GUID", StorageType = "String", Value = ValueNode.FromString("g") });
+        _target.Tamper["t"] = n => n.Parameters.Single(p => p.Key == "IFC_TYPE_GUID").Value = ValueNode.FromString("another");
+
+        var result = Compose(Request(Capture((key, type), LevelType("u", "Other")), "t"));
+
+        result.Entries.Should().ContainSingle().Which.Outcome.Should().Be(ComposeOutcome.Created);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_a_duplicate_kept_and_the_source_lacks_is_a_difference(bool duplicated)
+    {
+        if (duplicated) _target.Duplicated.Add("t");
+        _target.Tamper["t"] = n => n.Parameters.Add(Bound("guid", ValueNode.FromString("kept")));
+
+        var entry = Entry(Compose(Request(Capture(LevelType("t", "Head")), "t")), "t");
+
+        entry.Outcome.Should().Be(duplicated ? ComposeOutcome.CreatedWithDifferences : ComposeOutcome.Created);
+        if (duplicated) entry.Differences.Should().Equal(new ValueDifference("parameters['shared:guid']", null, "kept"));
+    }
+
+    [Fact]
+    public void What_the_source_may_only_not_have_recorded_is_not_left_over()
+    {
+        var (key, type) = LevelType("t", "Head");
+        type.Parameters.Add(Bound("denied", ValueNode.Denied("determinism")));
+        _target.Duplicated.Add("t");
+        _target.Tamper["t"] = n =>
+        {
+            n.Members["CanBeLocked"] = ValueNode.FromBool(true);
+            n.Parameters.Single(p => p.Key == "denied").Value = ValueNode.FromString("x");
+            n.Parameters.AddRange([
+                new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "NEW_IN_2026", StorageType = "Integer", Value = ValueNode.FromInteger(4) },
+                new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "IFC_TYPE_GUID", StorageType = "String", Value = ValueNode.FromString("g") },
+                Bound("empty text", ValueNode.FromString("")), Bound("no text", ValueNode.Null()),
+                Bound("unset integer", ValueNode.FromInteger(0)), Bound("unset number", ValueNode.FromDouble(0)),
+                Bound("unreadable", ValueNode.Error("X"))]);
+        };
+
+        Entry(Compose(Request(Capture((key, type)), "t")), "t").Outcome.Should().Be(ComposeOutcome.Created);
+    }
+
+    [Fact]
+    public void A_kept_zero_is_left_over_when_it_was_set()
+    {
+        _target.Duplicated.Add("t");
+        _target.Tamper["t"] = n => n.Parameters.AddRange([Bound("zero", ValueNode.FromInteger(0), "No"), Bound("one", ValueNode.FromInteger(1))]);
+
+        Entry(Compose(Request(Capture(LevelType("t", "Head")), "t")), "t").Differences.Select(d => (d.Path, d.Actual))
+            .Should().Equal(("parameters['shared:zero']", "0"), ("parameters['shared:one']", "1"));
+    }
+
+    private static ParameterEntry Bound(string key, ValueNode value, string? display = null) =>
+        new() { Kind = ParameterKinds.Shared, Key = key, StorageType = "String", Value = value, Display = display };
+
+    [Theory]
+    [InlineData("LevelType", SupportLevel.SupportedWithLimitations, "level type")]
+    [InlineData("TextNoteType", SupportLevel.SupportedWithLimitations, "text note type")]
+    [InlineData("LinePatternElement", SupportLevel.Supported, "line pattern")]
+    [InlineData("FamilySymbol", SupportLevel.Unsupported, "family type")]
+    [InlineData("WallType", SupportLevel.Unsupported, "undeclared")]
+    public void Only_the_type_classes_that_can_be_restored_are_supported(string className, SupportLevel level, string kind)
+    {
+        ComposeSupport.Of(new Node { Class = Db + className }).Should().Match<SupportRow>(r => r.Level == level && r.Kind == kind);
     }
 
     // ---- failures ----
@@ -1116,7 +1324,7 @@ public class ComposerTests
 
     // ---- helpers ----
 
-    private static ComposeRequest Request(DocumentCapture capture, params string[] keys) => new(capture, keys);
+    private static ComposeRequest Request(DocumentCapture capture, params string[] keys) => new(capture, keys) { CreateDependencies = true };
 
     /// <summary>Runs with the test rows.</summary>
     private ComposeResult Run(DocumentCapture capture, params string[] keys) =>

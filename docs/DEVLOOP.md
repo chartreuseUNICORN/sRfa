@@ -104,9 +104,10 @@ useless for unattended iteration, since it blocks on a save dialog.
 
 ### Checking Compose
 
-`sRvt.Addin.Dev.ComposeCheckCommand` composes the levels of a capture into new documents, which it
-closes without saving: once, again with the returned remap, with one planted failure, and all or
-nothing. Add it to `commands` in `hotreload.json` in the same shape as `serialize`. It reads:
+`sRvt.Addin.Dev.ComposeCheckCommand` composes the levels, level types, text note types, line styles and
+line patterns of a capture into new documents, which it closes without saving: once, again with the
+returned remap, the levels alone with what they refer to, with one planted failure of each
+kind, and all or nothing. Add it to `commands` in `hotreload.json` in the same shape as `serialize`. It reads:
 
 | Variable | Meaning | Without it |
 |---|---|---|
@@ -114,9 +115,19 @@ nothing. Add it to `commands` in `hotreload.json` in the same shape as `serializ
 | `SRVT_COMPOSE_REPORT` | where the report goes | `%LOCALAPPDATA%\sRvt\compose-check.txt` |
 
 Revit sees a variable only if it was set before Revit started. The report's first line starts with
-`PASS` or `FAIL` and counts the differences and unmet references. Those are listed and do not fail the
-check, except a wrong name, elevation or type. The command itself always succeeds, because Revit shows a
-failed command's message in a dialog. The first line ends with the time the check started: if it is not
+`PASS` or `FAIL`, says how many of each kind were created, and counts the differences and unmet
+references. Those are listed and do not fail the check, except in the values it reads directly: a
+level's name, elevation and type, the writable parameters of a level type or text note type, a line
+style's weight, colour and pattern, and a line pattern's segments.
+
+A kind that the source has but the check could not prove is a `FAIL`, marked `not proven`. Either none
+was created, because the new document has them all already (use a capture with line styles of its own),
+or no value had to change, so a setter that does nothing would not show. To avoid the second, the check
+first gives the type it will duplicate other values. A kind that the source lacks is only named. Objects
+of one kind that share a name are listed as a `limit` and do not count as proof: Revit may refuse a name
+that is in use.
+
+The command itself always succeeds, because Revit shows a failed command's message in a dialog. The first line ends with the time the check started: if it is not
 the time of your run, the report could not be written and this is an older one.
 
 ## What cannot hot-reload

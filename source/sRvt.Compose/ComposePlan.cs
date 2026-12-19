@@ -75,6 +75,7 @@ internal sealed class ComposePlan
     private readonly HashSet<string> _chosen;
     private readonly KeyResolver _resolver;
     private readonly Dictionary<string, string> _owners;
+    private readonly HashSet<string> _neededOwners;
     private readonly Dictionary<string, PlanItem> _items = new(StringComparer.Ordinal);
     private readonly Queue<PlanItem> _unread = new();
     private readonly Dictionary<string, HashSet<string>> _names = new(StringComparer.Ordinal);
@@ -89,12 +90,15 @@ internal sealed class ComposePlan
         var target = executor.Target;
         _resolver = new KeyResolver(new CaptureKeyIndex(request.Source), target, request.Mapping, request.Earlier);
         _owners = CompanionObjects.Owners(_nodes);
+        _neededOwners = new HashSet<string>(_owners.Where(o => IsWanted(o.Key)).Select(o => o.Value), StringComparer.Ordinal);
 
         foreach (var key in request.Keys)
             Decide(key);
         while (_unread.Count > 0)
             ReadRefs(_unread.Dequeue());
         Order = Sort();
+        ConfigureOrder = SortForConfiguring(out var again);
+        ConfigureAgain = again;
 
         EarlierEntries = (request.Earlier?.Entries ?? new Dictionary<string, string>())
             .Where(e => BuiltInRefs.IsBuiltIn(e.Value) || target.Contains(e.Value))
@@ -106,6 +110,12 @@ internal sealed class ComposePlan
 
     /// <summary>What to create, follow or update, each after what it needs; ties by ordinal key.</summary>
     public IReadOnlyList<PlanItem> Order { get; }
+
+    /// <summary>The same objects, each after everything it refers to, except in a cycle.</summary>
+    public IReadOnlyList<PlanItem> ConfigureOrder { get; }
+
+    /// <summary>Those that a cycle put before something they refer to.</summary>
+    public IReadOnlyList<PlanItem> ConfigureAgain { get; }
 
     /// <summary>The entries of the caller's earlier table whose objects still exist.</summary>
     public IReadOnlyList<KeyValuePair<string, string>> EarlierEntries { get; }
@@ -177,7 +187,10 @@ internal sealed class ComposePlan
                 item.Action = PlanAction.Update;
                 break;
             case MatchAction.Create when CanCreate(item):
-                item.Action = PlanAction.Create;
+                if (MayCreate(item.Key))
+                    item.Action = PlanAction.Create;
+                else
+                    item.Reason = "the target has no match for it, and the request does not ask for dependencies to be created";
                 break;
             case MatchAction.CreateCopy:
                 item.Action = PlanAction.Create;
@@ -196,6 +209,9 @@ internal sealed class ComposePlan
         && !(item.Node!.Stub == true && _rows.Any(r => r.ClassName == item.Node.Class && r.Level != SupportLevel.Unsupported));
 
     private bool IsWanted(string key) => _chosen.Contains(key) || _request.PolicyOverrides.ContainsKey(key);
+
+    /// <summary>Whether the request asks for it: by name, as a dependency, or as the category of a graphics style it names.</summary>
+    private bool MayCreate(string key) => _request.CreateDependencies || IsWanted(key) || _neededOwners.Contains(key);
 
     private bool CanWrite(PlanItem item)
     {
@@ -322,6 +338,44 @@ internal sealed class ComposePlan
         }
 
         FailCycles(work.Where(i => waiting[i.Key] > 0).OrderBy(i => i.Key, StringComparer.Ordinal).ToList());
+        return order;
+    }
+
+    /// <summary>
+    /// Depth first, an object after what it uses. Only a use that leads back to an object still being
+    /// visited is out of order, and that is a cycle. A graphics style does not count as using its
+    /// category, which made it and uses it in turn.
+    /// </summary>
+    private List<PlanItem> SortForConfiguring(out List<PlanItem> again)
+    {
+        var work = new HashSet<string>(Order.Select(i => i.Key), StringComparer.Ordinal);
+        List<string> Used(PlanItem item) =>
+            item.Uses.Where(k => k != item.Owner && work.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
+
+        var order = new List<PlanItem>(Order.Count);
+        var place = new Dictionary<string, int>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var open = new Stack<(PlanItem Item, List<string> Uses, int Next)>();
+        foreach (var root in Order.Where(i => seen.Add(i.Key)))
+        {
+            open.Push((root, Used(root), 0));
+            while (open.Count > 0)
+            {
+                var (item, uses, next) = open.Pop();
+                if (next == uses.Count)
+                {
+                    place[item.Key] = order.Count;
+                    order.Add(item);
+                    continue;
+                }
+
+                open.Push((item, uses, next + 1));
+                if (seen.Add(uses[next]))
+                    open.Push((_items[uses[next]], Used(_items[uses[next]]), 0));
+            }
+        }
+
+        again = order.Where(i => Used(i).Any(k => place[k] > place[i.Key])).ToList();
         return order;
     }
 

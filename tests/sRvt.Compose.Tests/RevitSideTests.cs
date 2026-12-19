@@ -158,6 +158,104 @@ public class RevitSideTests
         CheckSummary.Headline(false, "levels", null).Should().StartWith("FAIL: levels;").And.Contain("nothing was counted");
     }
 
+    [Fact]
+    public void A_kind_that_the_source_has_and_the_run_did_not_prove_is_a_problem()
+    {
+        KindCount[] kinds =
+        [
+            new("level", 3, 3, 2, 2), new("line style", 20, 20, 0, 0), new("level type", 1, 1, 1, 0),
+            new("line pattern", 2, 0, 0, 0), new("text note type", 0, 0, 0, 0)
+        ];
+
+        CheckSummary.Counts(kinds).Should().Be("created 2 of 3 level(s), 0 of 20 line style(s) (not proven), 1 of 1 level type(s) (not proven), "
+            + "0 of 0 line pattern(s) (not proven), no text note type (none in the source)");
+        CheckSummary.NotProven(kinds).Should().SatisfyRespectively(
+            p => p.Should().StartWith("line style is not proven: none was created"),
+            p => p.Should().StartWith("level type is not proven: none of those created"),
+            p => p.Should().StartWith("line pattern is not proven: the source holds only stubs"));
+    }
+
+    [Fact]
+    public void An_object_refused_for_a_name_the_source_has_twice_is_a_limit_only_if_another_got_it()
+    {
+        var names = new Dictionary<string, string> { ["a"] = "Dash", ["b"] = "dash", ["c"] = "Dot", ["d"] = "Dot", ["e"] = "Long" };
+        static string Kind(string key) => "line pattern";
+        var sharing = CheckSummary.SharingNames([.. names.Select(n => (n.Key, Kind(n.Key), (string?)n.Value)), ("f", "level", "Long"), ("g", "level", null), ("h", "level", null)]);
+        sharing.Should().BeEquivalentTo("a", "b", "c", "d");
+        var result = Result(names.Select(n => Entry(n.Key, n.Key == "a" ? ComposeOutcome.Created : ComposeOutcome.NotCreated, "name in use") with { Name = n.Value }).ToArray());
+
+        CheckSummary.NotCreated(result, Kind, sharing).Select(n => n.Limit).Should().Equal(true, false, false, false);
+        CheckSummary.NotCreated(result, Kind, sharing).First().Text.Should().Be("line pattern 'dash' was not created: name in use");
+    }
+
+    [Fact]
+    public void An_unmet_reference_to_a_kind_that_is_checked_is_a_problem_once()
+    {
+        static UnmetReference To(string key) => new("p", key, "why", []);
+        var result = Result(
+            Entry("a", ComposeOutcome.CreatedWithDifferences, null) with { UnmetReferences = [To("type"), To("head"), To("failed")] },
+            Entry("failed", ComposeOutcome.NotCreated, "x"));
+
+        CheckSummary.UnmetDependencies(result, k => k == "head" ? "family type" : "level type", ["level type"])
+            .Should().Equal("'a' refers to a level type that was not created: why");
+    }
+
+    [Fact]
+    public void Values_prove_the_setters_only_if_one_was_wrong_before()
+    {
+        static CheckedValue Value(int wanted, int before, int after) =>
+            new("LINE_PEN", ValueNode.FromInteger(wanted), ValueNode.FromInteger(before), ValueNode.FromInteger(after));
+
+        CheckSummary.Differed([Value(1, 1, 1)]).Should().BeFalse("a setter that does nothing would pass");
+        CheckSummary.Differed([Value(1, 1, 1), Value(1, 2, 1)]).Should().BeTrue();
+        CheckSummary.Wrong([Value(1, 2, 1), Value(1, 2, 2)]).Should().Equal("LINE_PEN is 2 instead of 1");
+        CheckSummary.Wrong([new("SIZE", ValueNode.FromDouble(0.1), null, ValueNode.FromDouble(0.1 + 1e-12))]).Should().BeEmpty();
+        CheckSummary.Wrong([new("SIZE", ValueNode.FromDouble(0.1), null, null)]).Should().Equal("SIZE is missing instead of 0.1");
+
+        CheckSummary.Wrong([new("FONT", ValueNode.Null(), null, ValueNode.FromString(""))]).Should().BeEmpty();
+
+        // A reference without a target is listed as unmet. It is neither wrong nor a proof.
+        CheckedValue denied = new("HEAD", ValueNode.Denied("unmet"), ValueNode.Null(), ValueNode.Null());
+        CheckSummary.Differed([denied]).Should().BeFalse();
+        CheckSummary.Wrong([denied]).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(new long[] { 0 }, new long[] { 1 })]
+    [InlineData(new long[] { 1 }, new long[] { 0, 2 })]
+    [InlineData(new long[] { 5, 6 }, new long[] { 4, 7 })]
+    public void The_model_of_a_duplicate_gets_a_value_that_no_source_type_has(long[] wanted, long[] others)
+    {
+        CheckSummary.Others(wanted.Select(ValueNode.FromInteger)).Select(v => v.AsInteger!.Value).Should().Equal(others);
+        CheckSummary.Others(wanted.Select(w => ValueNode.FromDouble(w))).Select(v => v.AsDouble!.Value).Should().NotBeEmpty()
+            .And.NotIntersectWith(wanted.Select(w => (double)w)).And.OnlyContain(v => v > 0);
+    }
+
+    [Theory]
+    [InlineData("BuiltInLinePattern.Id3000012", -3000012)]
+    [InlineData("BuiltInLinePattern.Solid", null)]
+    [InlineData("BuiltInLinePattern.Id-5", null)]
+    [InlineData("BuiltInCategory.OST_Lines", null)]
+    public void A_built_in_line_pattern_is_found_by_its_id(string key, int? id)
+    {
+        TargetKeys.LinePatternId(key).Should().Be(id);
+        (key == TargetKeys.SolidPattern).Should().Be(key.EndsWith("Solid"));
+    }
+
+    [Fact]
+    public void The_graphics_styles_of_a_new_category_are_paired_by_style_type()
+    {
+        static Node Category(params (string Type, ValueNode Style)[] styles) => new()
+        {
+            Members = { ["GetGraphicsStyle"] = ValueNode.FromMap(styles.ToDictionary(s => s.Type, s => s.Style)) }
+        };
+        var source = Category(("Cut", ValueNode.FromRef("c")), ("Projection", ValueNode.FromRef("p")));
+
+        TargetKeys.Companions(source, Category(("Projection", ValueNode.FromRef("new")), ("Cut", ValueNode.Null())))
+            .Should().Equal(new Dictionary<string, string> { ["p"] = "new" });
+        TargetKeys.Companions(source, new Node()).Should().BeEmpty();
+    }
+
     private static ComposeResult Result(params ComposeEntry[] entries) => new(entries, new Identity.RemapTable(), false);
 
     private static ComposeEntry Entry(string key, ComposeOutcome outcome, string? reason, int differences = 0, int unmet = 0) =>

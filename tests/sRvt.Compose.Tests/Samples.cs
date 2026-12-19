@@ -18,6 +18,8 @@ internal static class Samples
     internal static DocumentCapture Capture(params (string Key, Node Node)[] nodes) =>
         new() { Source = "Source", Nodes = nodes.ToDictionary(n => n.Key, n => n.Node) };
 
+    internal static DocumentCapture Capture((string Key, Node Node)[] nodes, params (string Key, Node Node)[] more) => Capture([.. nodes, .. more]);
+
     internal static (string, Node) Item(string key, string[]? needs = null, string[]? uses = null, int size = 1) => (key, new Node
     {
         Class = Thing,
@@ -45,6 +47,33 @@ internal static class Samples
         Parameters =
         {
             new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "DATUM_TEXT", StorageType = "String", Value = ValueNode.FromString(name) }
+        }
+    });
+
+    internal static (string, Node) LevelOfType(string key, string name, string type)
+    {
+        var level = Level(key, name);
+        level.Item2.Members["GetTypeId"] = ValueNode.FromRef(type);
+        return level;
+    }
+
+    internal static (string, Node) LevelType(string key, string name) => (key, new Node
+    {
+        Class = Db + "LevelType",
+        Category = "OST_Levels",
+        Name = name,
+        Members = { ["Name"] = ValueNode.FromString(name), ["FamilyName"] = ValueNode.FromString("Level") },
+        Parameters = { new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "LINE_PEN", StorageType = "Integer", Value = ValueNode.FromInteger(1) } }
+    });
+
+    internal static (string, Node) LinePattern(string key, string name) => (key, new Node
+    {
+        Class = Db + "LinePatternElement",
+        Name = name,
+        Members =
+        {
+            ["Name"] = ValueNode.FromString(name),
+            ["GetLinePattern"] = ValueNode.FromObject(Db + "LinePattern", new Dictionary<string, ValueNode> { ["Name"] = ValueNode.FromString(name) })
         }
     });
 

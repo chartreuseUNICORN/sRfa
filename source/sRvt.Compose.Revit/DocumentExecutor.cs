@@ -14,14 +14,16 @@ namespace sRvt.Compose.Revit;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Not yet run in Revit.</b> It compiles for 2022 to 2026, and the parts without Revit have tests.
-/// The dev command <c>ComposeCheckCommand</c> is the proof to run.
+/// <b>Run in Revit only for levels</b>, on 2026-12-18 in Revit 2024. Types, line patterns and line
+/// styles have not run yet. It compiles for 2022 to 2026, and the parts without Revit have tests. The
+/// dev command <c>ComposeCheckCommand</c> is the proof to run.
 /// </para>
 /// <para>
-/// <b>Routes.</b> Nothing here names a class. <see cref="ElementBinder"/> finds the factory and the
-/// setters, and what the API offers no setter for is tried through the element's parameters. So any
-/// element class is attempted, but only <see cref="ComposeSupport"/> says what is claimed. Categories,
-/// and so line styles, are not elements and fail with that reason.
+/// <b>Routes.</b> No class has a route of its own here. <see cref="ElementBinder"/> finds the factory,
+/// or the method that makes one from its parent or by duplicating, and the setters; what the API offers
+/// no setter for is tried through the element's parameters. So any element class is attempted, but only
+/// <see cref="ComposeSupport"/> says what is claimed. Categories are no elements, so they are found by
+/// their key and have no parameters.
 /// </para>
 /// <para>
 /// <b>Units.</b> A capture records numbers as the API gives them, which is in Revit's internal units
@@ -49,7 +51,11 @@ public sealed class DocumentExecutor : IComposeExecutor
         _manifest.KeptMethods = null;
         _reader = new ElementReader(document, _manifest);
         _values = new ObjectBinder(new BinderOptions(_reader.ReadValue, ApiType) { Convert = FromReference });
-        _binder = new ElementBinder(typeof(Document), _values);
+        _binder = new ElementBinder(typeof(Document), _values)
+        {
+            Makers = _ => new object[] { _document.Settings.Categories },
+            Existing = (_, type) => FirstOfExactly(_document, type)
+        };
     }
 
     /// <summary>
@@ -75,28 +81,46 @@ public sealed class DocumentExecutor : IComposeExecutor
     public CreatedObject Create(ComposeStep step)
     {
         var type = ApiType(step.Node.Class ?? "");
-        if (type is null || !typeof(Element).IsAssignableFrom(type))
-            throw new NotSupportedException($"{step.Node.Class ?? "An object without a class"} is not an element class of this Revit version, and only elements can be created so far.");
+        if (type is null || !(typeof(Element).IsAssignableFrom(type) || typeof(Category).IsAssignableFrom(type)))
+            throw new NotSupportedException($"{step.Node.Class ?? "An object without a class"} is not a class of elements or categories in this Revit version.");
 
-        var element = (Element)_binder.Create(type, _document, step.Node.Members);
+        var made = _binder.Create(type, _document, step.Node.Members, out var duplicated);
+        if (made is Category category)
+        {
+            // Its graphics styles may not be there before.
+            _document.Regenerate();
+            return new CreatedObject(_reader.KeyOf(category)!, TargetKeys.Companions(step.Source, _reader.Read(category)));
+        }
+
+        var element = (Element)made;
         if (step.Node.Name is { } name && element.Name != name)
             element.Name = name;
 
         var id = element.UniqueId;
         GC.KeepAlive(element);
-        return new CreatedObject(id);
+        return new CreatedObject(id, Duplicated: duplicated);
+    }
+
+    /// <summary>The one with the lowest id, so never one that this run made while the document had another.</summary>
+    internal static Element? FirstOfExactly(Document document, Type type)
+    {
+        using var collector = new FilteredElementCollector(document);
+        return collector.OfClass(type).Where(e => e.GetType() == type)
+            .Aggregate((Element?)null, (first, e) => first is null || e.Id.Compare(first.Id) < 0 ? e : first);
     }
 
     public void Configure(ComposeStep step, string targetId)
     {
-        var element = Find(targetId);
+        var target = Find(targetId);
         IReadOnlyList<Parameter>? parameters = null;
 
         // Regenerate is not in a Try: after it fails, RevitAPI.xml allows nothing but undoing the transaction.
         PendingValues.Apply(step.Node, step.Source.Name,
             read: () =>
             {
-                var node = _reader.Read(element, out var read);
+                if (target is Category category) return _reader.Read(category);
+
+                var node = _reader.Read((Element)target, out var read);
                 parameters ??= read;
                 return node;
             },
@@ -106,14 +130,15 @@ public sealed class DocumentExecutor : IComposeExecutor
                 if (!parameters![index].IsReadOnly)
                     Try(() => Set(parameters[index], value));
             },
-            setMember: (member, value) => Try(() => _binder.TrySet(element, member, value)));
+            setMember: (member, value) => Try(() => _binder.TrySet(target, member, value)));
 
         GC.KeepAlive(parameters);
-        GC.KeepAlive(element);
+        GC.KeepAlive(target);
     }
 
     /// <summary>No change is pending: every object's transaction has been committed, which regenerates the document.</summary>
-    public Node ReadBack(string targetId) => _reader.Read(Find(targetId));
+    public Node ReadBack(string targetId) =>
+        Find(targetId) is var target && target is Category category ? _reader.Read(category) : _reader.Read((Element)target);
 
     /// <summary>A value that Revit refuses is skipped: the read-back reports it.</summary>
     private static void Try(Action set)
@@ -146,7 +171,7 @@ public sealed class DocumentExecutor : IComposeExecutor
         }
     }
 
-    /// <summary>The inverse of how a capture records an <see cref="ElementId"/> or an element. Null for any other value.</summary>
+    /// <summary>The inverse of how a capture records an <see cref="ElementId"/>, an element or a category. Null for any other value.</summary>
     private object? FromReference(ValueNode value, Type target)
     {
         if (target == typeof(ElementId) && value.Kind == ValueKinds.Null)
@@ -155,17 +180,40 @@ public sealed class DocumentExecutor : IComposeExecutor
             return null;
 
         if (target != typeof(ElementId))
-            return typeof(Element).IsAssignableFrom(target) && _document.GetElement(key) is { } found && target.IsInstanceOfType(found) ? found : null;
+        {
+            return (typeof(Element).IsAssignableFrom(target) || typeof(Category).IsAssignableFrom(target))
+                   && _reader.Find(key) is { } found && target.IsInstanceOfType(found) ? found : null;
+        }
 
         if (key.StartsWith(BuiltInRefs.CategoryPrefix, StringComparison.Ordinal))
             return new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), key.Substring(BuiltInRefs.CategoryPrefix.Length)));
         if (key.StartsWith(BuiltInRefs.ParameterPrefix, StringComparison.Ordinal))
             return new ElementId((BuiltInParameter)Enum.Parse(typeof(BuiltInParameter), key.Substring(BuiltInRefs.ParameterPrefix.Length)));
-        return _document.GetElement(key)?.Id;
+        if (BuiltInLinePattern(key) is { } pattern)
+            return pattern;
+
+        return _reader.Find(key) switch
+        {
+            Element element => element.Id,
+            Category category => category.Id,
+            _ => null
+        };
     }
 
-    private Element Find(string targetId) =>
-        _document.GetElement(targetId) ?? throw new InvalidOperationException($"'{targetId}' is not an element of the document.");
+    /// <summary>The id of a built-in line pattern, from its key; null for any other key.</summary>
+    internal static ElementId? BuiltInLinePattern(string key)
+    {
+        if (key == TargetKeys.SolidPattern) return LinePatternElement.GetSolidPatternId();
+        if (TargetKeys.LinePatternId(key) is not { } id) return null;
+#if REVIT2024_OR_GREATER
+        return new ElementId((long)id);
+#else
+        return new ElementId(id);
+#endif
+    }
+
+    private object Find(string targetId) =>
+        _reader.Find(targetId) ?? throw new InvalidOperationException($"'{targetId}' is not an element or a category of the document.");
 
     private static Type? ApiType(string name) => typeof(Element).Assembly.GetType(name, throwOnError: false);
 }

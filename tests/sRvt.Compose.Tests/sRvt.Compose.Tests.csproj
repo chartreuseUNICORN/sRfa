@@ -20,6 +20,7 @@
          without Revit is compiled in. RevitScopes.cs compiles against RevitStubs.cs. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Compose.Revit\PendingValues.cs" Link="Linked\PendingValues.cs" />
+        <Compile Include="..\..\source\sRvt.Compose.Revit\TargetKeys.cs" Link="Linked\TargetKeys.cs" />
         <Compile Include="..\..\source\sRvt.Compose.Revit\CheckSummary.cs" Link="Linked\CheckSummary.cs" />
         <Compile Include="..\..\source\sRvt.Compose.Revit\RevitScopes.cs" Link="Linked\RevitScopes.cs" />
     </ItemGroup>

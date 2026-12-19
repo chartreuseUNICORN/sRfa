@@ -29,7 +29,10 @@ public enum ComposeOutcome
 
 /// <summary>A value that does not read back as captured.</summary>
 /// <param name="Path">Where it is in the node, e.g. <c>members['Elevation']</c>.</param>
-/// <param name="Expected">The captured value, with references as target ids; null when there is none.</param>
+/// <param name="Expected">
+/// The captured value, with references as target ids; null when there is none, as for a value that a
+/// duplicated object kept from the one it was made from.
+/// </param>
 /// <param name="Actual">The value in the target; null when there is none.</param>
 public sealed record ValueDifference(string Path, string? Expected, string? Actual);
 

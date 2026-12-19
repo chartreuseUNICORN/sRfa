@@ -14,7 +14,8 @@ namespace sRvt.Reflection.Binding;
 /// <para>
 /// <b>Candidates</b> are the public static methods of the type and its bases that return the type,
 /// a base of it or a type derived from it, and the type's public constructors. One with no
-/// parameters is followed by setting every settable property that was recorded.
+/// parameters is followed by setting every settable property that was recorded. An object that does not
+/// read back as recorded gets what it can through its <c>Set</c> methods before it is rejected.
 /// </para>
 /// <para>
 /// <b>Arguments.</b> A parameter takes, in this order: the member a catalog alias names; the member
@@ -190,6 +191,8 @@ public sealed class ObjectBinder
             var mismatch = Mismatch(recorded, actual, "");
             if (mismatch is not null && Adjust(value, recorded, type))
                 mismatch = Mismatch(recorded, actual = _options.Read(value), "");
+            if (mismatch is not null && UseSetMethods(value, recorded, actual, doubts))
+                mismatch = Mismatch(recorded, actual = _options.Read(value), "");
             if (mismatch is null)
             {
                 var unrecorded = partial ? [] : Unrecorded(recorded, actual, "").ToList();
@@ -232,6 +235,35 @@ public sealed class ObjectBinder
 
         return false;
     }
+
+    /// <summary>Sets each recorded <c>GetX</c> that reads back otherwise through the one method <c>SetX</c> with one parameter.</summary>
+    /// <returns>False when there was nothing to set.</returns>
+    private bool UseSetMethods(object value, ValueNode recorded, ValueNode actual, Doubts doubts)
+    {
+        var any = false;
+        foreach (var member in recorded.Members!.Where(m => IsValue(m.Value)).OrderBy(m => m.Key, StringComparer.Ordinal))
+        {
+            if (!member.Key.StartsWith("Get", StringComparison.Ordinal)
+                || actual.Members is not null && actual.Members.TryGetValue(member.Key, out var now) && Mismatch(member.Value, now, "") is null
+                || SetMethods(value.GetType(), member.Key, parameters: 1) is not { Count: 1 } setters)
+                continue;
+
+            Call(setters[0], value, [ToClr(member.Value, setters[0].GetParameters()[0].ParameterType, doubts)]);
+            any = true;
+        }
+
+        return any;
+    }
+
+    /// <summary>The public methods <c>SetX</c> for a member <c>GetX</c>, with this many parameters.</summary>
+    internal static List<MethodInfo> SetMethods(Type type, string member, int parameters) =>
+        type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Where(m => m.Name == "Set" + member.Substring("Get".Length) && !m.ContainsGenericParameters && m.GetParameters().Length == parameters)
+            .ToList();
+
+    /// <summary>False for null and for what was not recorded.</summary>
+    internal static bool IsValue(ValueNode value) =>
+        value.Kind is not (ValueKinds.Null or ValueKinds.Denied or ValueKinds.Error or ValueKinds.Truncated);
 
     /// <summary>What becomes <see cref="BindingResult.Unproven"/>, gathered from an object and those in it.</summary>
     private sealed class Doubts

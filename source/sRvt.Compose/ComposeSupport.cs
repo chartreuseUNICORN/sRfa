@@ -101,7 +101,8 @@ public sealed class ComposeNotSupportedException : NotSupportedException
 /// <summary>The reviewed table of what can be composed. To support a kind of object, change its row.</summary>
 /// <remarks>
 /// <para>
-/// <b>No row has been tested in Revit.</b> The levels come from issue 21, which took them from the
+/// <b>Only levels have been tested in Revit:</b> they passed the check of <c>sRvt.Compose.Revit</c> on
+/// 2026-12-18 in Revit 2024. No other row has run in Revit. What they claim comes from issue 21 and the
 /// API documentation for 2022 to 2026.
 /// </para>
 /// <para>
@@ -133,10 +134,12 @@ public static class ComposeSupport
     public static IReadOnlyDictionary<string, string> NeverComparable { get; } = new Dictionary<string, string>
     {
         ["GetValidTypes"] = "It lists the types the document happens to have.",
+        ["GetSimilarTypes"] = "It lists the types the document happens to have.",
         ["CanHaveAnalyticalModel"] = "Revit 2023 removed it.",
         ["GetAnalyticalModel"] = "Revit 2023 removed it.",
         ["GetAnalyticalModelId"] = "Revit 2023 removed it.",
         [ParameterKinds.BuiltIn + ":IFC_GUID"] = "It identifies one object in IFC exports, so a second one must not have it.",
+        [ParameterKinds.BuiltIn + ":IFC_TYPE_GUID"] = "It identifies one type in IFC exports, so a second one must not have it.",
         [ParameterKinds.BuiltIn + ":EDITED_BY"] = "It says who is editing the object, not what the object is."
     };
 
@@ -156,6 +159,23 @@ public static class ComposeSupport
                 ["FindAssociatedPlanViewId"] = "It is a view that shows the level, found by searching the document; the level does not hold it.",
                 [SupportRow.Geometry] = "It is how far the level's plane extends, which Compose does not restore; see the limitation."
             }
+        },
+
+        // Not yet run in Revit: the types, the line pattern and the line style. A type is made by
+        // duplicating one of the target, so what cannot be set stays as it was in that one. A class
+        // belongs here only when its captured state can be set, which its parameters hold for these two.
+        new SupportRow("level type", Db + "LevelType", SupportLevel.SupportedWithLimitations)
+        {
+            Limitations = new[] { "Its level head is a type of a loaded family, which is not created: the target must have it." }
+        },
+        new SupportRow("text note type", Db + "TextNoteType", SupportLevel.SupportedWithLimitations)
+        {
+            Limitations = new[] { "Its leader arrowhead is a type that is not created: the target must have it." }
+        },
+        Unsupported("family type", Db + "FamilySymbol", "It comes with its family, so the family has to be loaded into the target."),
+        new SupportRow("line pattern", Db + "LinePatternElement", SupportLevel.Supported)
+        {
+            ConstructionMembers = new[] { "GetLinePattern" }
         },
 
         // Without the parameters its rules name, a filter would select other elements, so they are

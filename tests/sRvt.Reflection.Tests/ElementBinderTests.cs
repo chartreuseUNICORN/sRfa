@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using sRvt.Reflection.Binding;
 
 namespace sRvt.Reflection.Tests;
@@ -34,6 +35,7 @@ public class ElementBinderTests
         public Id? GetKind() => _type;
         public void SetKind(Id type) => _type = type;
         public void SetCurve(int end, double value) => throw new InvalidOperationException();
+        public Storey Duplicate(string name) => new();
 
         public static Storey Create(Doc document, double elevation)
         {
@@ -87,6 +89,45 @@ public class ElementBinderTests
         public static ViewSection CreateSection(Doc document, string name) => new() { Made = "section" };
         public static ViewSection CreateDetail(Doc document, string name) => new() { Made = "detail" };
         public static ViewSection GetSectionByName(Doc document, string name) => new() { Made = "found" };
+    }
+
+    /// <summary>Shaped like Revit's ElementType and the classes below it: only an existing one can make another.</summary>
+    public class Kind
+    {
+        public string Name { get; set; } = "";
+        public int Weight { get; set; }
+
+        public Kind Duplicate(string name)
+        {
+            var copy = (Kind)MemberwiseClone();
+            copy.Name = name;
+            return copy;
+        }
+    }
+
+    public sealed class StoreyKind : Kind;
+
+    /// <summary>Shaped like Revit's Category: made under a parent by the collection, and set for each side.</summary>
+    public sealed class Group
+    {
+        private readonly Dictionary<Side, int> _weights = [];
+
+        public string Name { get; set; } = "";
+        public Group? Parent { get; set; }
+
+        public int? GetWeight(Side side) => _weights.TryGetValue(side, out var weight) ? weight : null;
+        public void SetWeight(int weight, Side side) => _weights[side] = weight > 0 ? weight : throw new ArgumentOutOfRangeException(nameof(weight));
+
+        public void SetOrder(int first, int second) => throw new InvalidOperationException("neither is a key");
+    }
+
+    public enum Side { Projection, Cut }
+
+    public sealed class Groups
+    {
+        public Group NewSubgroup(Group parentGroup, string name) => new() { Parent = parentGroup, Name = name };
+        public Group NewestOne(string name) => throw new InvalidOperationException("not a maker");
+        public Group Find(string name) => throw new InvalidOperationException("not a maker");
     }
 
     private static readonly ElementBinder Binder = new(typeof(Doc), new ObjectBinder(
@@ -196,6 +237,82 @@ public class ElementBinderTests
         var act = () => Binder.Create(typeof(Id), _document, Members());
 
         act.Should().Throw<NotSupportedException>().WithMessage("Id has no public method*");
+    }
+
+    private static ElementBinder InDocument(params object[] existing) => new(typeof(Doc), new ObjectBinder(
+        new BinderOptions(_ => throw new InvalidOperationException("nothing is read back here"), _ => null)
+        {
+            Convert = (value, target) => target == typeof(Group) && value.Kind == ValueKinds.Ref ? new Group { Name = value.Ref! } : null
+        }))
+    {
+        Makers = _ => [new Groups()],
+        Existing = (_, type) => existing.FirstOrDefault(e => e.GetType() == type)
+    };
+
+    [Fact]
+    public void A_type_without_a_factory_is_duplicated_from_one_of_exactly_its_class()
+    {
+        var members = Members(("Name", ValueNode.FromString("new")));
+
+        var made = InDocument(new Kind { Weight = 1 }, new StoreyKind { Weight = 2 }).Create(typeof(StoreyKind), _document, members, out var duplicated);
+
+        duplicated.Should().BeTrue();
+        made.Should().BeOfType<StoreyKind>().Which.Should().Match<StoreyKind>(k => k.Name == "new" && k.Weight == 2);
+    }
+
+    [Fact]
+    public void Without_one_of_that_class_to_duplicate_nothing_is_made_and_the_reason_is_given()
+    {
+        var act = () => InDocument(new Kind()).Create(typeof(StoreyKind), _document, Members(("Name", ValueNode.FromString("new"))));
+
+        act.Should().Throw<NotSupportedException>().WithMessage("*StoreyKind*duplicating*none of exactly that class*");
+    }
+
+    [Fact]
+    public void A_child_is_made_by_the_collection_under_its_recorded_parent()
+    {
+        var members = Members(("Name", ValueNode.FromString("child")), ("Parent", ValueNode.FromRef("top")));
+
+        var made = InDocument().Create(typeof(Group), _document, members, out var duplicated);
+
+        duplicated.Should().BeFalse();
+        made.Should().BeOfType<Group>().Which.Should().Match<Group>(g => g.Name == "child" && g.Parent!.Name == "top");
+        var orphan = () => InDocument().Create(typeof(Group), _document, Members(("Name", ValueNode.FromString("child"))));
+        orphan.Should().Throw<NotSupportedException>().WithMessage("*no recorded member supplies 'parentGroup'*");
+    }
+
+    [Fact]
+    public void A_factory_comes_before_duplicating()
+    {
+        var made = InDocument(new Storey()).Create(typeof(Storey), _document,
+            Members(("Name", ValueNode.FromString("new")), ("Elevation", ValueNode.FromDouble(3))));
+
+        _document.Made.Should().Equal(made);
+    }
+
+    private static ValueNode Map(params (string Key, ValueNode Value)[] entries) => ValueNode.FromMap(Members(entries));
+
+    [Fact]
+    public void A_map_is_set_entry_by_entry_under_its_enum_key_and_null_is_left_out()
+    {
+        var group = new Group();
+
+        Binder.TrySet(group, "GetWeight", Map(("Projection", ValueNode.FromInteger(5)), ("Cut", ValueNode.Null()))).Should().BeTrue();
+
+        group.GetWeight(Side.Projection).Should().Be(5);
+        group.GetWeight(Side.Cut).Should().BeNull();
+        Binder.TrySet(group, "GetOrder", Map(("1", ValueNode.FromInteger(5)))).Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_entry_that_is_refused_does_not_keep_the_others_from_being_set()
+    {
+        var group = new Group();
+
+        var act = () => Binder.TrySet(group, "GetWeight", Map(("Cut", ValueNode.FromInteger(-1)), ("Projection", ValueNode.FromInteger(5))));
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+        group.GetWeight(Side.Projection).Should().Be(5);
     }
 
     [Fact]

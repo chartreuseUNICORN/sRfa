@@ -3,8 +3,9 @@
 **Status: design proposal (2026-12-17).** This document records the requirement and a general
 design, so later steps capture what a rebuild will need. Since 2026-12-18 `source/sRvt.Compose` holds
 the part that needs no Revit: the support table, the dependency order and the result (issue 21, steps
-1 to 4), and `source/sRvt.Compose.Revit` carries it out in an open document, for levels first. Neither
-that nor the support levels have been tested in Revit; [DEVLOOP.md](DEVLOOP.md) says how to run the check.
+1 to 4), and `source/sRvt.Compose.Revit` carries it out in an open document. Levels passed its check in
+Revit 2024 on 2026-12-18. Level types, text note types, line patterns and line styles are written but
+have not run in Revit; [DEVLOOP.md](DEVLOOP.md) says how to run the check.
 
 ## The requirement
 

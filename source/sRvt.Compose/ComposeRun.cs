@@ -19,7 +19,10 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
         public RemapTable Remap { get; } = remap;
 
         /// <summary>Source keys of the objects that were created or updated.</summary>
-        public List<string> Changed { get; } = new();
+        public HashSet<string> Changed { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Source keys of the objects that were made by duplicating another.</summary>
+        public HashSet<string> Duplicated { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, string> Companions { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, Node> Written { get; } = new(StringComparer.Ordinal);
@@ -168,6 +171,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
         }
 
         Made(item, created!.TargetId, pass);
+        if (created.Duplicated) pass.Duplicated.Add(item.Key);
         foreach (var companion in created.Companions ?? new Dictionary<string, string>())
             pass.Companions[companion.Key] = companion.Value;
     }
@@ -180,7 +184,7 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
 
     private void ConfigureAll(Pass pass)
     {
-        foreach (var item in plan.Order.Where(i => i.HasValues))
+        foreach (var item in plan.ConfigureOrder.Concat(plan.ConfigureAgain).Where(i => i.HasValues))
         {
             if (MustStop) return;
             if (_failures.ContainsKey(item.Key)) continue;
@@ -210,8 +214,14 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
     {
         foreach (var item in plan.Order.Where(i => i.HasValues && !_failures.ContainsKey(i.Key)))
         {
-            var reason = Attempt(() => pass.Differences[item.Key] = ReadBackComparison.Compare(
-                pass.Written[item.Key], executor.ReadBack(TargetId(pass, item)!), item.Node!.Name));
+            var reason = Attempt(() =>
+            {
+                var actual = executor.ReadBack(TargetId(pass, item)!);
+                var found = ReadBackComparison.Compare(pass.Written[item.Key], actual, item.Node!.Name);
+                if (pass.Duplicated.Contains(item.Key))
+                    found.AddRange(ReadBackComparison.LeftOver(pass.Written[item.Key], item.Support!.Comparable(actual)));
+                pass.Differences[item.Key] = found;
+            });
             if (reason is null) continue;
 
             reason = $"it could not be read back: {reason}";
@@ -229,6 +239,14 @@ internal sealed class ComposeRun(ComposePlan plan, IComposeExecutor executor, bo
             node.Name = name;
             if (node.Members.ContainsKey("Name"))
                 node.Members["Name"] = ValueNode.FromString(name);
+
+            // An object that the element holds can carry the name too, as a line pattern does.
+            // Portable copied the members of every object, so the capture is not changed.
+            foreach (var held in node.Members.Values.Where(v => v.Kind == ValueKinds.Object && v.Members is not null))
+            {
+                if (held.Members!.TryGetValue("Name", out var text) && text.AsString is { } old && old == item.Node!.Name)
+                    held.Members["Name"] = ValueNode.FromString(name);
+            }
         }
 
         return new ComposeStep(item.Key, item.Node!, node);
