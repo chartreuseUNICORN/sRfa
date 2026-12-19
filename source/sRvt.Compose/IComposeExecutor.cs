@@ -50,8 +50,9 @@ public interface IComposeScope
 /// same is done when any failure leaves behind a dependency that nothing else pulls in. An object
 /// that could not be created in the undone pass is tried again if another could not be configured,
 /// because that one may have been in its way, for instance by its name. In the end the document is
-/// as if the failed objects had never been asked for, with one exception: a reference to an object
-/// whose copy failed is left unmet, and does not point at the original. Deleting the object instead was
+/// as if the failed objects had never been asked for, apart from the limits for graphics styles
+/// below and one exception: a reference to an object whose copy failed is left unmet, and does not
+/// point at the original. Deleting the object instead was
 /// rejected: in Revit that also deletes what depends on it and changes what refers to it, so
 /// finished objects could change unnoticed. The cost is another pass, only after such a failure.
 /// Expect <see cref="BeginRun"/> more than once, and new ids each time. Every further pass leaves
@@ -67,8 +68,8 @@ public interface IComposeScope
 /// <para>
 /// <b>Limits of this rule.</b> It is applied once, before the run. So when a category cannot be
 /// created, references to its styles are left unmet, even to a style that the earlier table would
-/// have found; and a chosen style keeps its new category in the run even if the object that pulled
-/// the category in fails. A category that only a chosen style pulls in is not updated when that
+/// have found; and a style that is in use keeps its new category in the run even if the object that
+/// pulled the category in fails. A category that only a chosen style pulls in is not updated when that
 /// style fails.
 /// </para>
 /// <para>
