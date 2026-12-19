@@ -51,7 +51,8 @@ being true. Leave out anything private.
 - **Do:** let `sRvt.Model` reference only `System.Text.Json` of the pinned set. `RelaxedEscaping` sets the
   encoder without naming its type, and a test checks the references. The other
   shipped assemblies reference none of the set, because another add-in with the same `System.Text.Json`
-  version can then get our copy and fail. `ShippedReferencesTests` lists the two types still to move.
+  version can then get our copy and fail. They use `CanonicalJson` and `JsonText` of `sRvt.Model`, and
+  `ShippedReferencesTests` fails on any other use, an attribute such as `[JsonIgnore]` included.
 
 ### An assembly handler disappears after `OnStartup`
 

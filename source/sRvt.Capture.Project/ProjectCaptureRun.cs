@@ -6,9 +6,9 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using Autodesk.Revit.DB;
+using sRvt.Serialization;
 
 namespace sRvt.Capture.Project;
 
@@ -343,57 +343,6 @@ public sealed class ProjectCaptureRun
     }
 
     /// <summary>The JSON path of the first difference between two documents, in document order.</summary>
-    public static string FindFirstDifference(string left, string right)
-    {
-        using var a = JsonDocument.Parse(left);
-        using var b = JsonDocument.Parse(right);
-        return Compare(a.RootElement, b.RootElement, "$") ?? "(no structural difference; bytes differ)";
-    }
-
-    private static string? Compare(JsonElement a, JsonElement b, string path)
-    {
-        if (a.ValueKind != b.ValueKind)
-            return path + " (" + a.ValueKind + " vs " + b.ValueKind + ")";
-
-        switch (a.ValueKind)
-        {
-            case JsonValueKind.Object:
-            {
-                var left = a.EnumerateObject().ToList();
-                var right = b.EnumerateObject().ToList();
-                for (var i = 0; i < Math.Min(left.Count, right.Count); i++)
-                {
-                    if (left[i].Name != right[i].Name)
-                        return path + " (key '" + left[i].Name + "' vs '" + right[i].Name + "')";
-
-                    var found = Compare(left[i].Value, right[i].Value, path + "['" + left[i].Name + "']");
-                    if (found is not null)
-                        return found;
-                }
-
-                return left.Count == right.Count ? null : path + " (" + left.Count + " vs " + right.Count + " keys)";
-            }
-
-            case JsonValueKind.Array:
-            {
-                var left = a.EnumerateArray().ToList();
-                var right = b.EnumerateArray().ToList();
-                for (var i = 0; i < Math.Min(left.Count, right.Count); i++)
-                {
-                    var found = Compare(left[i], right[i], path + "[" + i.ToString(CultureInfo.InvariantCulture) + "]");
-                    if (found is not null)
-                        return found;
-                }
-
-                return left.Count == right.Count ? null : path + " (" + left.Count + " vs " + right.Count + " items)";
-            }
-
-            default:
-                var x = a.GetRawText();
-                var y = b.GetRawText();
-                return x == y ? null : path + " (" + Clip(x) + " vs " + Clip(y) + ")";
-        }
-    }
-
-    private static string Clip(string text) => text.Length <= 120 ? text : text.Substring(0, 120) + "...";
+    public static string FindFirstDifference(string left, string right) =>
+        JsonText.FirstDifference(left, right) ?? "(no structural difference; bytes differ)";
 }
