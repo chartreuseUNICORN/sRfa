@@ -58,9 +58,18 @@ public interface IComposeScope
 /// out at least one more object, so the passes end.
 /// </para>
 /// <para>
-/// <b>Objects that come with another</b>, the graphics styles of a line style, exist because their
-/// owner does. If configuring one throws, only that is undone, and the style is reported as created
-/// with differences.
+/// <b>A graphics style goes where its category goes.</b> If the run creates the category, the style
+/// is the new one; otherwise it is resolved by itself. It exists because its category does, so if
+/// configuring it throws, only that is undone, and it is reported as created with differences. If
+/// the caller maps the style, the mapping stands, and the result does not mention the new style
+/// that Revit makes all the same.
+/// </para>
+/// <para>
+/// <b>Limits of this rule.</b> It is applied once, before the run. So when a category cannot be
+/// created, references to its styles are left unmet, even to a style that the earlier table would
+/// have found; and a chosen style keeps its new category in the run even if the object that pulled
+/// the category in fails. A category that only a chosen style pulls in is not updated when that
+/// style fails.
 /// </para>
 /// <para>
 /// <b>Exceptions.</b> What <see cref="Create"/>, <see cref="Configure"/>, <see cref="ReadBack"/> and

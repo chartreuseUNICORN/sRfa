@@ -419,6 +419,37 @@ public class ComposerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void A_graphics_style_goes_where_its_category_goes_unless_the_caller_maps_it(bool mapped)
+    {
+        // The style comes before the category, which only another object pulls in.
+        Add(Level("other", "Other"));
+        var level = Level("l", "L");
+        level.Item2.Members["Category"] = ValueNode.FromRef($"Category:{Lines}/Dashed");
+        var capture = Capture([level, .. LineStyle("Dashed")]);
+        capture.Nodes["Dashed-projection"] = new Node { Class = Db + "GraphicsStyle", Name = "Dashed", Stub = true };
+        var request = Request(capture, "Dashed-projection", "l");
+        request.Policy = MatchPolicy.Update;
+        request.Earlier = new RemapTable();
+        request.Earlier.Add("Dashed-projection", "other");
+        if (mapped) request.Mapping["Dashed-projection"] = "other";
+
+        var result = Compose(request);
+
+        var style = Entry(result, "Dashed-projection");
+        result.Remap.Entries["Dashed-projection"].Should().Be(style.TargetId);
+        if (mapped)
+        {
+            style.TargetId.Should().Be("other");
+            return;
+        }
+
+        style.Outcome.Should().Be(ComposeOutcome.Created);
+        _target.Nodes.Keys.Should().BeEquivalentTo(result.Entries.Select(e => e.TargetId).Append("other"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void A_graphics_style_without_a_match_does_not_pull_in_its_category(bool chosen)
     {
         var category = $"Category:{Lines}/Dashed";
@@ -812,9 +843,36 @@ public class ComposerTests
         Differences(written, read.Reverse().ToArray(), ordered: false).Should().BeEmpty();
         Differences([Pair(Int(1), workset)], [Pair(Int(2), Int(7))], ordered: false).Should().HaveCount(2);
 
-        // The first fits both, the second only the one that the first would take.
-        Differences([Pair(workset, workset), Pair(Int(1), workset)], [Pair(Int(1), Int(5)), Pair(Int(2), Int(5))], ordered: false).Should().BeEmpty();
-        Differences([Pair(workset, workset), Pair(Int(1), workset)], [Pair(Int(2), Int(5)), Pair(Int(1), Int(5))], ordered: false).Should().BeEmpty();
+        // Equal items are paired first, also when an earlier item would fit.
+        Differences([Pair(workset, workset), Pair(Int(1), Int(5))], [Pair(Int(1), Int(5)), Pair(Int(2), Int(5))], ordered: false).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("none fits", 4_000)]
+    [InlineData("all alike, half missing", 1_000)]
+    [InlineData("reversed", 0)]
+    public void An_unordered_list_whose_items_are_matched_by_rule_is_compared_in_reasonable_time(string items, int differences)
+    {
+        const int count = 2_000;
+        static Node Node(IEnumerable<int> numbers, ValueNode workset) => new()
+        {
+            Members = { ["m"] = ValueNode.FromList(numbers.Select(i =>
+                ValueNode.FromObject("Test.Pair", new() { ["a"] = ValueNode.FromInteger(i), ["w"] = workset })).ToList(), ordered: false) }
+        };
+        var all = Enumerable.Range(0, count).ToList();
+        var written = items == "all alike, half missing" ? Enumerable.Repeat(1, count) : all;
+        var read = items switch
+        {
+            "none fits" => all.Select(i => i + count),
+            "reversed" => all.AsEnumerable().Reverse(),
+            _ => Enumerable.Repeat(1, count / 2)
+        };
+        var watch = Stopwatch.StartNew();
+
+        var found = ReadBackComparison.Compare(Node(written, ValueNode.Denied("workset")), Node(read, ValueNode.FromInteger(7)), null);
+
+        found.Should().HaveCount(differences);
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
     }
 
     [Theory]

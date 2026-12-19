@@ -137,12 +137,9 @@ internal sealed class ComposePlan
         else if (_owners.TryGetValue(item.Key, out var owner)
                  && (resolution.Outcome != ResolutionOutcome.Matched || IsWanted(owner)))
         {
+            // If this creates the category, reading it makes the style follow: see TakeAlong.
             item.Uses.Add(owner);
-            if (Decide(owner).Action == PlanAction.Create)
-            {
-                Follow(item, owner);
-                return;
-            }
+            Decide(owner);
         }
 
         if (!_request.PolicyOverrides.TryGetValue(item.Key, out var policy))
@@ -185,15 +182,6 @@ internal sealed class ComposePlan
                 item.Unsupported = IsUnsupported(item);
                 break;
         }
-    }
-
-    private static void Follow(PlanItem item, string owner)
-    {
-        item.Action = PlanAction.Follow;
-        item.Owner = owner;
-        item.TargetId = null;
-        item.Candidates = Array.Empty<string>();
-        item.Needs.Add(new NodeRef("", owner, ""));
     }
 
     /// <summary>A stub has no members to tell its kind by, so it may be of any kind its class has a row for.</summary>
@@ -264,8 +252,10 @@ internal sealed class ComposePlan
         {
             if (!reference.Raw)
             {
-                ClaimCompanion(item, Decide(reference.Target));
-                item.Uses.Add(reference.Target);
+                var target = Decide(reference.Target);
+                item.Uses.Add(target.Key);
+                if (item.Action == PlanAction.Create && _owners.TryGetValue(target.Key, out var owner) && owner == item.Key)
+                    TakeAlong(target, item);
             }
 
             if (item.Action == PlanAction.Create && item.Support!.IsConstruction(reference.Member))
@@ -274,21 +264,22 @@ internal sealed class ComposePlan
     }
 
     /// <summary>
-    /// A new category always brings its own graphics styles, even if one was matched by itself, as
-    /// an outdated earlier table can cause. Only the caller's mapping stands.
+    /// A graphics style goes where its category goes: if the run creates the category, the style is
+    /// the new one, whatever was found for it by itself. Only the caller's mapping stands.
     /// </summary>
-    private void ClaimCompanion(PlanItem owner, PlanItem companion)
+    private void TakeAlong(PlanItem style, PlanItem category)
     {
-        if (owner.Action != PlanAction.Create || companion.Action is not (PlanAction.Use or PlanAction.Update)
-            || !_owners.TryGetValue(companion.Key, out var key) || key != owner.Key || _request.Mapping.ContainsKey(companion.Key))
-        {
-            return;
-        }
+        if (style.Action == PlanAction.Follow || _request.Mapping.ContainsKey(style.Key)) return;
 
-        Follow(companion, owner.Key);
-        companion.Uses.Add(owner.Key);
-        companion.Reported = true;
-        _unread.Enqueue(companion);
+        style.Action = PlanAction.Follow;
+        style.Owner = category.Key;
+        style.TargetId = null;
+        style.Candidates = Array.Empty<string>();
+        style.Unsupported = false;
+        style.Reported = true;
+        style.Needs.Add(new NodeRef("", category.Key, ""));
+        style.Uses.Add(category.Key);
+        _unread.Enqueue(style);
     }
 
     private List<PlanItem> Sort()

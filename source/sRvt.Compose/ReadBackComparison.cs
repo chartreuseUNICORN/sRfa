@@ -76,7 +76,9 @@ internal static class ReadBackComparison
             switch (expected.Kind)
             {
                 case ValueKinds.Object:
-                    foreach (var member in (expected.Members ?? new()).OrderBy(m => m.Key, StringComparer.Ordinal))
+                    // Only a description needs an order, and a probe is made for every pair of items.
+                    IEnumerable<KeyValuePair<string, ValueNode>> members = expected.Members ?? new();
+                    foreach (var member in probe ? members : members.OrderBy(m => m.Key, StringComparer.Ordinal))
                         Value(At(path, "members", member.Key), member.Value, Find(actual.Members, member.Key));
                     break;
 
@@ -122,10 +124,11 @@ internal static class ReadBackComparison
             var written = expected.Where(IsCaptured).ToList();
             var missing = Unmatched(written, actual, CanonicalJson.Serialize, (_, _) => true, out var extra);
 
-            // Equal items are paired first, so that a less certain one does not take another's match,
-            // and because pairing by rule alone compares every item with every other.
+            // Equal items are paired first. Pairing by rule compares every item with every other, and
+            // each takes the first that fits, so an item that was not captured in full may take
+            // another's match. That can report a difference too many, but never hides one.
             missing = Unmatched(missing, extra, i => CanonicalJson.Serialize(Untyped(i)), Fits, out extra);
-            missing = Assigned(missing, extra, out extra);
+            missing = Unmatched(missing, extra, Kin, Fits, out extra);
             foreach (var item in missing)
                 Add(path + ".items", item, null);
 
@@ -135,61 +138,15 @@ internal static class ReadBackComparison
         }
 
         /// <summary>
-        /// Pairs as many items as the rules allow. One item may fit several others, so a pair is
-        /// changed again when that lets another item find its match.
+        /// What two items must share to be compared by rule: their values when only an equal one can
+        /// fit, and otherwise no more than their kind.
         /// </summary>
-        /// <returns>The expected items left over, in order.</returns>
-        private List<ValueNode> Assigned(List<ValueNode> expected, List<ValueNode> actual, out List<ValueNode> extra)
+        private string Kin(ValueNode item) => item.Kind switch
         {
-            var pairOf = Enumerable.Repeat(-1, expected.Count).ToArray();
-            var takenBy = Enumerable.Repeat(-1, actual.Count).ToArray();
-            var next = 0;
-            for (var start = 0; start < expected.Count; start++)
-            {
-                if (!CanFitAnother(expected[start])) continue;
-
-                var reachedFrom = new Dictionary<int, int>();
-                var unread = new Queue<int>();
-                unread.Enqueue(start);
-                while (unread.Count > 0 && pairOf[start] < 0)
-                {
-                    var item = unread.Dequeue();
-
-                    // Both lists usually have the same order, so the match tends to follow the last one.
-                    for (var step = 0; step < actual.Count; step++)
-                    {
-                        var other = (next + step) % actual.Count;
-                        if (reachedFrom.ContainsKey(other) || !Fits(expected[item], actual[other])) continue;
-
-                        reachedFrom[other] = item;
-                        if (takenBy[other] >= 0)
-                        {
-                            unread.Enqueue(takenBy[other]);
-                            continue;
-                        }
-
-                        next = other + 1;
-                        for (var free = other; free >= 0;)
-                        {
-                            var owner = reachedFrom[free];
-                            var before = pairOf[owner];
-                            (pairOf[owner], takenBy[free]) = (free, owner);
-                            free = owner == start ? -1 : before;
-                        }
-
-                        break;
-                    }
-                }
-            }
-
-            extra = actual.Where((_, i) => takenBy[i] < 0).ToList();
-            return expected.Where((_, i) => pairOf[i] < 0).ToList();
-        }
-
-        /// <summary>Whether an item can fit one that is not equal to it, apart from the type names of enums.</summary>
-        private bool CanFitAnother(ValueNode item) =>
-            item.Kind is ValueKinds.Object or ValueKinds.List or ValueKinds.Map
-            || (item.Kind == ValueKinds.String && item.AsString == capturedName);
+            ValueKinds.Object or ValueKinds.List or ValueKinds.Map => item.Kind,
+            ValueKinds.String when item.AsString == capturedName || item.AsString == name => item.Kind,
+            _ => CanonicalJson.Serialize(Untyped(item))
+        };
 
         private bool Fits(ValueNode expected, ValueNode actual)
         {
