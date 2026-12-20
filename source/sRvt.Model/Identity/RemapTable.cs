@@ -155,6 +155,7 @@ public sealed class RemapTable
             Kind = parameter.Kind,
             Key = parameter.Key,
             StorageType = parameter.StorageType,
+            Spec = parameter.Spec,
             Value = Rewrite(parameter.Value, path, report),
             Display = parameter.Display
         };

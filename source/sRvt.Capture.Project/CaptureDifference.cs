@@ -44,13 +44,30 @@ internal static class CaptureDifference
             return new[] { " (only in one)" };
 
         var places = Keys(a.Members, b.Members, SameText).Select(m => "." + m)
-            .Concat(Keys(Parameters(a), Parameters(b), SameText).Select(p => " parameter " + p)).ToList();
+            .Concat(ParameterPlaces(Parameters(a), Parameters(b))).ToList();
         if (!SameText(a.Geometry, b.Geometry))
             places.Add(" (geometry)");
         if (a.Class != b.Class || a.Category != b.Category || a.Name != b.Name || a.Stub != b.Stub)
             places.Add(" (class, category, name or stub)");
         return places;
     }
+
+    /// <summary>Says so when the values are the same and only the spec is not: older captures did not record it.</summary>
+    private static IEnumerable<string> ParameterPlaces(Dictionary<string, List<ParameterEntry>> a, Dictionary<string, List<ParameterEntry>> b)
+    {
+        var values = new HashSet<string>(
+            Keys(a, b, (x, y) => SameText(x.Select(WithoutSpec).ToList(), y.Select(WithoutSpec).ToList())), StringComparer.Ordinal);
+        return Keys(a, b, SameText).Select(p => " parameter " + p + (values.Contains(p) ? "" : " (only its spec)"));
+    }
+
+    private static ParameterEntry WithoutSpec(ParameterEntry parameter) => new()
+    {
+        Kind = parameter.Kind,
+        Key = parameter.Key,
+        StorageType = parameter.StorageType,
+        Value = parameter.Value,
+        Display = parameter.Display
+    };
 
     /// <summary>Two parameters of one element can have one key.</summary>
     private static Dictionary<string, List<ParameterEntry>> Parameters(Node node) =>

@@ -753,6 +753,13 @@ public static class CaptureRedactor
                 else if (before is not null)
                     parameter.Value = Redact(before);
 
+                // An id of the API says nothing private, and anything else has no place here.
+                if (parameter.Spec is not null && !TypeIds.IsWellFormed(parameter.Spec))
+                {
+                    if (IsSensitive(parameter.Spec)) CountText(parameter.Spec);
+                    parameter.Spec = null;
+                }
+
                 // Display says the value again, in words.
                 if (rule is not null || !ReferenceEquals(before, parameter.Value))
                 {
@@ -1040,25 +1047,12 @@ public static class CaptureRedactor
         {
             if (capture.Types is null) return;
 
-            var uses = TypeUses.Of(capture);
-            var kept = new Dictionary<string, TypeDef>(StringComparer.Ordinal);
-            foreach (var used in uses.Types.Concat(uses.EnumNames.Keys))
+            var types = capture.Types.Where(t => !IsPath(t.Key)).ToDictionary(t => t.Key, t => t.Value, StringComparer.Ordinal);
+            foreach (var type in types.Values)
             {
-                for (var name = used;
-                     name is not null && !IsPath(name) && !kept.ContainsKey(name) && capture.Types.TryGetValue(name, out var type) && type is not null;
-                     name = type.Base)
-                {
-                    if (IsPath(type.Base)) type.Base = null;
-                    if (type.Values is not null)
-                    {
-                        type.Values = type.Values
-                            .Where(v => uses.EnumNames.TryGetValue(name, out var names) && names.Contains(v.Key))
-                            .ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal);
-                    }
-                    kept.Add(name, type);
-                }
+                if (type is not null && IsPath(type.Base)) type.Base = null;
             }
-            capture.Types = kept;
+            capture.Types = TypeUses.Of(capture).Needed(types);
         }
 
         private void RedactSource(DocumentCapture capture)

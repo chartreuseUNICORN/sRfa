@@ -161,7 +161,7 @@ internal static class IndexCommands
 
         Console.WriteLine("  parameters");
         foreach (var parameter in parameters.Items)
-            Console.WriteLine($"    {parameter.Kind} {parameter.Key} = {Text(parameter.Value)}{(parameter.Display is null ? "" : $"  [{parameter.Display}]")}");
+            Console.WriteLine($"    {parameter.Kind} {parameter.Key} = {Text(parameter.Value)}{(parameter.Spec is null ? "" : $"  {parameter.Spec}")}{(parameter.Display is null ? "" : $"  [{parameter.Display}]")}");
         More(parameters.HasMore);
 
         Console.WriteLine(node.HasGeometry ? "  shapes" : "  no geometry is recorded");

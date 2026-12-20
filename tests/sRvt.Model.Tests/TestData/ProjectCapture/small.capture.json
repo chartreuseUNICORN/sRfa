@@ -1165,6 +1165,7 @@
           "display": "200 mm",
           "key": "WALL_ATTR_WIDTH_PARAM",
           "kind": "builtIn",
+          "spec": "autodesk.spec.aec:length-2.0.0",
           "storageType": "Double",
           "value": {
             "asDouble": 0.65616797900262469,

@@ -64,6 +64,7 @@ public sealed record SupportRow(string Kind, string? ClassName, SupportLevel Lev
             Kind = p.Kind,
             Key = p.Key,
             StorageType = p.StorageType,
+            Spec = p.Spec,
             Value = Comparable($"{p.Kind}:{p.Key}", p.Value),
             Display = p.Display
         }).ToList(),

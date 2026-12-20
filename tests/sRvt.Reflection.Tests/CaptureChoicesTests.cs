@@ -9,15 +9,20 @@ namespace sRvt.Reflection.Tests;
 public class CaptureChoicesTests
 {
     [Fact]
-    public void The_default_is_the_capture_the_command_always_made()
+    public void The_default_is_every_element_with_full_shapes_and_nothing_removed()
     {
         var choices = new CaptureChoices();
 
-        choices.ToManifest().ComputeHash().Should().Be(ScopeManifest.LoadDefault().ComputeHash());
+        choices.ToManifest().ComputeHash().Should().Be(ScopeManifest.LoadWide().ComputeHash());
+        choices.Shapes.Should().Be(GeometryLevel.Full);
         choices.Remove.Should().BeFalse();
-        choices.Limit.Should().BeNull();
+        choices.Limit.Should().Be(CaptureLimit.EveryElement);
         choices.Problem.Should().BeNull();
     }
+
+    [Fact]
+    public void Project_settings_and_types_are_the_default_scope_of_the_library() =>
+        new CaptureChoices { EveryElement = false }.ToManifest().ComputeHash().Should().Be(ScopeManifest.LoadDefault().ComputeHash());
 
     [Theory]
     [InlineData(false, GeometryLevel.Summary)]
@@ -56,10 +61,12 @@ public class CaptureChoicesTests
     [Fact]
     public void Reading_every_element_has_the_shared_limit_and_the_notice_says_which()
     {
-        var choices = new CaptureChoices { EveryElement = true };
+        var choices = new CaptureChoices();
 
         choices.Limit.Should().Be(CaptureLimit.EveryElement);
         choices.Notice.Should().Contain(CaptureLimit.EveryElement.TotalMinutes + " minutes").And.Contain("does not respond");
-        new CaptureChoices().Notice.Should().Contain("does not respond").And.NotContain("minutes");
+        choices.EveryElement = false;
+        choices.Limit.Should().BeNull();
+        choices.Notice.Should().Contain("does not respond").And.NotContain("minutes");
     }
 }

@@ -124,6 +124,8 @@ internal static class ParameterReader
             }
         }
 
+        var spec = ParameterSpec.Of(definition, storage);
+
         GC.KeepAlive(definition);
         GC.KeepAlive(parameter);
         return new ParameterEntry
@@ -131,6 +133,7 @@ internal static class ParameterReader
             Kind = kind,
             Key = key,
             StorageType = storage.ToString(),
+            Spec = spec,
             Value = value,
             Display = display
         };

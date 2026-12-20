@@ -9,7 +9,7 @@ internal static class IndexSchema
     /// Goes up with any change to the tables or to what is put in them. An index of another version is not
     /// read; it is built again.
     /// </summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>SQLite's <c>application_id</c>: "sRvt" in ASCII.</summary>
     public const int ApplicationId = 0x73527674;
@@ -24,7 +24,7 @@ internal static class IndexSchema
             kind TEXT NOT NULL, state INTEGER NOT NULL, type INTEGER, number, text TEXT, unit TEXT, count INTEGER, reason TEXT,
             PRIMARY KEY (node, ord)) WITHOUT ROWID;
         CREATE TABLE parameter (node INTEGER NOT NULL, ord INTEGER NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
-            storage TEXT, display TEXT, PRIMARY KEY (node, ord)) WITHOUT ROWID;
+            storage TEXT, spec TEXT, display TEXT, PRIMARY KEY (node, ord)) WITHOUT ROWID;
         CREATE TABLE ref (node INTEGER NOT NULL, ord INTEGER NOT NULL, path INTEGER NOT NULL, target TEXT NOT NULL,
             PRIMARY KEY (node, ord)) WITHOUT ROWID;
         CREATE TABLE shape (node INTEGER NOT NULL, ord INTEGER NOT NULL, shape TEXT NOT NULL, placement TEXT,

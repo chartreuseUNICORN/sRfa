@@ -12,7 +12,7 @@ namespace sRvt.Index;
 /// <remarks>Each node and the envelope go through the readers of sRvt.Model, so they mean what they mean there.</remarks>
 internal static class CaptureReader
 {
-    /// <summary>Lowercase hex sha256 of the capture's JSON, the same for the plain and the gzip file.</summary>
+    /// <summary>Lowercase hex sha256 of the capture's JSON, the same for a plain and a gzip file with the same layout.</summary>
     public static string Hash(string path)
     {
         using var content = Open(path);
@@ -153,6 +153,10 @@ internal static class CaptureReader
         private bool _final;
         private JsonReaderState _state;
 
+        // The JSON reader does not look at the bytes of a string, and decoding it would put U+FFFD for wrong ones.
+        private readonly Decoder _utf8 = new UTF8Encoding(false, throwOnInvalidBytes: true).GetDecoder();
+        private readonly char[] _chars = new char[1 << 16];
+
         public long BytesRead { get; private set; }
 
         /// <summary>False at the end. <paramref name="name"/> is set for a property name.</summary>
@@ -247,6 +251,23 @@ internal static class CaptureReader
             }
         }
 
+        private void RequireUtf8(ReadOnlySpan<byte> bytes)
+        {
+            try
+            {
+                bool completed;
+                do
+                {
+                    _utf8.Convert(bytes, _chars, _final, out var used, out _, out completed);
+                    bytes = bytes[used..];
+                } while (!completed);
+            }
+            catch (DecoderFallbackException ex)
+            {
+                throw new JsonException("The document is not valid UTF-8.", ex);
+            }
+        }
+
         private void Fill(int largest = LargestToken)
         {
             // For an incomplete document the reader itself throws once it knows that nothing follows.
@@ -271,6 +292,7 @@ internal static class CaptureReader
             var read = content.ReadAtLeast(_buffer.AsSpan(_end), free, throwOnEndOfStream: false);
             hash.AppendData(_buffer, _end, read);
             _final = read < free;
+            RequireUtf8(_buffer.AsSpan(_end, read));
             _end += read;
             BytesRead += read;
 

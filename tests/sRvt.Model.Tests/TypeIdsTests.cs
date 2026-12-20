@@ -17,6 +17,29 @@ public class TypeIdsTests
         TypeIds.Same(b, a).Should().Be(same);
     }
 
+    [Theory]
+    [InlineData("autodesk.spec.aec:length-2.0.0", true)]
+    [InlineData("autodesk.spec.aec.hvac:airFlow", true)]
+    [InlineData("autodesk.spec:spec.number-2.0.0", true)]
+    [InlineData("autodesk.spec.measurable:currency-2.0.0", true)]
+    [InlineData("other.vendor_1.spec:flow2D-10.2-beta.1", true)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    [InlineData("length", false)]
+    [InlineData("autodesk:length", false)]
+    [InlineData("autodesk.spec.aec:", false)]
+    [InlineData("autodesk.spec.aec:length-", false)]
+    [InlineData("autodesk.spec.aec:length-Acme", false)]
+    [InlineData("autodesk.spec.aec:length 2.0.0", false)]
+    [InlineData("autodesk.spec.aec:length-2.0.0\n", false)]
+    [InlineData(@"C:\Users\someone\secret.rvt", false)]
+    [InlineData("C:/Users/someone/secret.rvt", false)]
+    [InlineData(@"\\server.local\share\a.rvt", false)]
+    [InlineData("/home/some.one/a.rvt", false)]
+    [InlineData("https://host.example/a", false)]
+    [InlineData("some.one@host.example", false)]
+    public void Only_an_id_has_the_form_of_one(string? text, bool wellFormed) => TypeIds.IsWellFormed(text).Should().Be(wellFormed);
+
     [Fact]
     public void Keys_are_paired_across_versions()
     {

@@ -60,6 +60,7 @@ internal static class NodeRefs
                     Kind = p.Kind,
                     Key = p.Key,
                     StorageType = p.StorageType,
+                    Spec = p.Spec,
                     Value = p.Kind == ParameterKinds.BuiltIn && p.Key == WorksetParameter
                         ? ValueNode.Denied("workset")
                         : strip.Value(p.Value, $"parameters[{Text(i)}].value"),

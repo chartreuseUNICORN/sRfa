@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace sRvt.Model.Tests;
+
+/// <summary>Runs the Python of docs/READING.md as a reader would, on a small made-up capture.</summary>
+public sealed class ReadingExamplesTests : IDisposable
+{
+    private const string TypeKey = "duct-type";
+
+    private readonly string _folder = Directory.CreateTempSubdirectory("srvt-reading-").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    /// <summary>Shown as skipped, with the reason, where Python is not installed.</summary>
+    private sealed class PythonFactAttribute : FactAttribute
+    {
+        public PythonFactAttribute()
+        {
+            if (Python is null) Skip = "Python 3 is not installed, so the examples of docs/READING.md were not run.";
+        }
+    }
+
+    private static readonly string? Python = new[] { "python", "python3" }.FirstOrDefault(p =>
+    {
+        // Windows has a "python" that only opens the Store, so it must answer.
+        try
+        {
+            return Run(p, Path.GetTempPath(), "-c", "import sys; print('srvt', sys.version_info[0])").Out.Trim() == "srvt 3";
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
+    });
+
+    private static (int Exit, string Out, string Err) Run(string program, string folder, params string[] arguments)
+    {
+        var start = new ProcessStartInfo(program, arguments)
+        {
+            WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+            StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8
+        };
+        using var process = Process.Start(start)!;
+        var error = process.StandardError.ReadToEndAsync();
+        var output = process.StandardOutput.ReadToEndAsync();
+        if (!process.WaitForExit(60_000))
+        {
+            process.Kill();
+            throw new InvalidOperationException(program + " did not end.");
+        }
+
+        return (process.ExitCode, output.Result.Replace("\r\n", "\n"), error.Result);
+    }
+
+    private static Node Duct(ValueNode length, string type, string? spec = "autodesk.spec.aec:length-2.0.0") => new()
+    {
+        Class = "Autodesk.Revit.DB.Mechanical.Duct", Category = "OST_DuctCurves", Name = "Duct",
+        Parameters =
+        {
+            new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "CURVE_ELEM_LENGTH", StorageType = "Double", Spec = spec, Value = length }
+        },
+        Members = { ["GetTypeId"] = ValueNode.FromRef(type) }
+    };
+
+    /// <summary>What "project settings and types" records of a duct.</summary>
+    private static Node GeometryOnlyDuct(ValueNode type) => new()
+    {
+        Class = "Autodesk.Revit.DB.Mechanical.Duct", Category = "OST_DuctCurves", Name = "Duct",
+        Members = { ["GetTypeId"] = type }
+    };
+
+    private static readonly Node DuctType = new() { Class = "Autodesk.Revit.DB.Mechanical.DuctType", Name = "Round \u00d8" };
+
+    /// <summary>Runs every block in order, as one program, and gives what it printed and the lines of the CSV.</summary>
+    private (string Output, string[] Csv) RunExamples(DocumentCapture capture)
+    {
+        var blocks = Regex.Matches(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "READING.md")).Replace("\r\n", "\n"),
+            "^```python\n(.*?)^```", RegexOptions.Singleline | RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
+        blocks.Should().HaveCount(4);
+        DocumentCaptureFile.Save(capture, Path.Combine(_folder, "model.project.json.gz"));
+        File.WriteAllText(Path.Combine(_folder, "example.py"), string.Join("\n", blocks));
+
+        var (exit, output, error) = Run(Python!, _folder, "-X", "utf8", "example.py");
+
+        exit.Should().Be(0, error);
+        return (output, File.ReadAllLines(Path.Combine(_folder, "ducts.csv")));
+    }
+
+    [PythonFact]
+    public void The_examples_run_on_a_capture_of_every_element()
+    {
+        var (output, csv) = RunExamples(new DocumentCapture
+        {
+            Nodes =
+            {
+                ["duct-1"] = Duct(ValueNode.FromDouble(10), TypeKey),
+                ["duct-2"] = Duct(ValueNode.Denied(CaptureRedactor.Redacted), "BuiltInCategory.OST_DuctCurves"),
+                ["duct-4"] = Duct(ValueNode.FromDouble(10), TypeKey, null),
+                ["duct-5"] = Duct(ValueNode.FromDouble(10), TypeKey, "autodesk.spec.aec:other-1.0.0"),
+                ["duct-3"] = new Node { Class = "Autodesk.Revit.DB.Mechanical.Duct", Stub = true },
+                [TypeKey] = DuctType
+            }
+        });
+
+        output.Should().Be("duct-1 length 3.048 m\nduct-2 length not recorded\n"
+                           + "duct-4 length 10.000 in internal units, spec not recorded\n"
+                           + "duct-5 length 10.000 in internal units of autodesk.spec.aec:other-1.0.0\n"
+                           + "duct-1 Round \u00d8\nduct-2 no type in the file\nduct-4 Round \u00d8\nduct-5 Round \u00d8\n");
+        csv.Should().Equal("id,type,length,unit", "duct-1,Round \u00d8,3.048,m", "duct-2,,,not recorded",
+            "duct-4,Round \u00d8,10,\"in internal units, spec not recorded\"",
+            "duct-5,Round \u00d8,10,in internal units of autodesk.spec.aec:other-1.0.0");
+    }
+
+    [PythonFact]
+    public void The_examples_run_on_a_capture_of_settings_and_types()
+    {
+        var (output, csv) = RunExamples(new DocumentCapture
+        {
+            Nodes =
+            {
+                ["duct-1"] = GeometryOnlyDuct(ValueNode.FromRef(TypeKey)),
+                ["duct-2"] = GeometryOnlyDuct(ValueNode.Null()),
+                // As in a real capture: no model element of such a file has its type in full.
+                [TypeKey] = new Node { Class = DuctType.Class, Name = DuctType.Name, Stub = true }
+            }
+        });
+
+        output.Should().Be("duct-1 length not recorded\nduct-2 length not recorded\nduct-1 Round \u00d8\nduct-2 no type in the file\n");
+        csv.Should().Equal("id,type,length,unit", "duct-1,Round \u00d8,,not recorded", "duct-2,,,not recorded");
+    }
+
+    /// <summary>The API does not tell the unit of a double in a member, so a reader must be warned and the model has no place to guess one.</summary>
+    [Fact]
+    public void The_guide_and_the_schema_say_what_is_not_in_the_file()
+    {
+        var guide = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "READING.md"));
+        guide.Should().Contain("is usually only a stub").And.NotContain("is in the file in full");
+        guide.Should().Contain("**Doubles in `members` never have a spec,**").And.Contain("`VoltageType.ActualValue` is in volts");
+        CaptureSchemaTests.Description("ValueNode", "asDouble").Should().Contain("For a double in `members` the file does not name the quantity")
+            .And.Contain("volts for VoltageType.ActualValue");
+        CaptureSchemaTests.Description("ParameterEntry", "spec").Should().Contain("Absent: not recorded.");
+        typeof(ValueNode).GetProperties().Select(p => p.Name).Should().NotContain(["Spec", "Unit"]);
+    }
+}

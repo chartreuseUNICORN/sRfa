@@ -29,8 +29,8 @@ internal sealed class CaptureChoices
         .ThenBy(c => c, StringComparer.Ordinal)
         .ToList();
 
-    /// <summary>False reads the project settings and types only, as the command always did.</summary>
-    public bool EveryElement { get; set; }
+    /// <summary>False reads the project settings and types only, as <see cref="ScopeManifest.LoadDefault"/> does.</summary>
+    public bool EveryElement { get; set; } = true;
 
     public GeometryLevel Shapes { get; set; } = GeometryLevel.Full;
 
@@ -51,7 +51,7 @@ internal sealed class CaptureChoices
     /// <summary>The limit for <see cref="EveryElement"/>. No dialog offers it; a test makes it short.</summary>
     public TimeSpan EveryElementLimit { get; set; } = CaptureLimit.EveryElement;
 
-    /// <summary>How long Revit may be read. The default scope has never had a limit.</summary>
+    /// <summary>How long Revit may be read. Project settings and types alone have no limit.</summary>
     public TimeSpan? Limit => EveryElement ? EveryElementLimit : null;
 
     public ScopeManifest ToManifest()

@@ -35,6 +35,7 @@ try
         "diff" => Diff(Rest(args)),
         "migrate" => Migrate(Rest(args)),
         "redact" => Redact(Rest(args)),
+        "convert" => ConvertCapture(Rest(args)),
         "coverage" => Coverage(Rest(args)),
         "index" => Run(IndexCommands.Index, Rest(args)),
         "query" => Run(IndexCommands.Query, Rest(args)),
@@ -95,6 +96,8 @@ static void PrintUsage()
           srvt migrate <file> [-o out]  rewrite as canonical schema v1
           srvt redact <file> -o <out> [--only cat,cat]
                                         copy a project capture without known sensitive fields
+          srvt convert <file> -o <out> [--geometry none|summary|full]
+                                        rewrite a project capture zipped or readable
           srvt coverage <file>          list how much of the document a project capture holds
           srvt index <capture> [-o out] make an index of a project capture, for fast queries
           srvt query <capture or index> [options]
@@ -118,7 +121,7 @@ static void PrintUsage()
         detected from the document, not the file name. show and validate also read
         project captures: a document whose top-level "kind" is set is a capture, one
         without "kind" is a family file. diff and migrate are family-only; redact,
-        coverage, index and query are capture-only.
+        convert, coverage, index and query are capture-only.
 
         REDACTION
           Categories: client, location, organization, path, person, project. All of them
@@ -128,6 +131,18 @@ static void PrintUsage()
           Only known fields are covered. Notes, descriptions, element and view names, and
           the geometry itself can still identify a project: read the copy before sharing
           it. docs/REDACTION.md lists what is covered.
+
+        CONVERT
+          The name of the output decides: .json.gz is zipped, without indentation; any
+          other name is indented JSON, as text editors and diffs like it. The input can be
+          either. Only white space changes. docs/READING.md says how to read both without srvt.
+
+          --geometry leaves shapes out, and the copy says so in its scope and warnings:
+            none     no shapes, placements or boxes
+            summary  placements, boxes and the measures of each shape
+            full     everything; the default is what the input holds
+          Nothing can be added: a capture with summaries cannot become full. Fields that srvt
+          does not know stay, but not inside a shape that is left out; the warnings name those.
 
         COVERAGE
           One line per class of element, types included:
@@ -504,38 +519,112 @@ static int Redact(string[] args)
     if (unknown is not null)
         return Fail($"unknown category '{unknown}'; the categories are {string.Join(", ", RedactionCategories.All)}.", ExitUsage);
 
-    if (OperatingSystem.IsWindows() && Path.GetFileName(Path.GetFullPath(output)).Contains(':'))
-        return Fail("-o names an alternate data stream, not a file.", ExitUsage);
-
-    if (string.Equals(Path.GetFullPath(input), Path.GetFullPath(output), StringComparison.OrdinalIgnoreCase))
-        return Fail("-o is the input file; redact does not overwrite its input.", ExitUsage);
+    if (OutputProblem("redact", input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
 
     if (!CaptureFile.TryRead(input, out var capture, out var json))
         return Fail("redact works on project captures only; this is not one.", ExitInput);
 
     // An unknown schema or a malformed graph may hold values in places the policy does not know.
-    int problems = DocumentCaptureValidator.Validate(capture, json).Count;
-    if (problems > 0)
-    {
-        return Fail(
-            $"{input} has {problems.ToString(CultureInfo.InvariantCulture)} validation problem(s), so it was not redacted; "
-            + "srvt validate lists them.",
-            ExitInput);
-    }
+    if (Invalid(input, capture, json, "redacted") is { } invalid) return Fail(invalid, ExitInput);
 
     DocumentCapture redacted = CaptureRedactor.Redact(capture, categories: categories);
 
-    // Written beside the output and moved over it, so that an interrupted run cannot leave half a
-    // file that looks finished. The name is short, because the output's own may be as long as names
-    // get; only .gz is kept of it, so that a writer that compresses by name still does.
+    Replace(input, output, path => DocumentCaptureFile.Save(redacted, path));
+
+    Console.Error.WriteLine($"wrote {output}");
+    Console.Error.WriteLine(redacted.Warnings[^1]);
+    return ExitOk;
+}
+
+static int ConvertCapture(string[] args)
+{
+    string? input = null;
+    string? output = null;
+    GeometryLevel? geometry = null;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (args[i] is "-o" or "--out")
+        {
+            if (i + 1 >= args.Length) return Fail("-o needs a path.", ExitUsage);
+            if (output is not null) return Fail("-o is given twice.", ExitUsage);
+            output = args[++i];
+        }
+        else if (args[i] == "--geometry")
+        {
+            if (i + 1 >= args.Length) return Fail("--geometry needs none, summary or full.", ExitUsage);
+            if (geometry is not null) return Fail("--geometry is given twice.", ExitUsage);
+            string level = args[++i];
+            if (!GeometryLevels.IsKnown(level)) return Fail($"--geometry is '{level}'; it is none, summary or full.", ExitUsage);
+            geometry = Enum.GetValues<GeometryLevel>().Single(l => GeometryLevels.Name(l) == level);
+        }
+        else if (args[i].StartsWith("-", StringComparison.Ordinal))
+        {
+            return Fail($"unknown option '{args[i]}'.", ExitUsage);
+        }
+        else if (input is null)
+        {
+            input = args[i];
+        }
+        else
+        {
+            return Fail($"unexpected argument '{args[i]}'.", ExitUsage);
+        }
+    }
+
+    if (input is null) return Fail("convert needs an input file.", ExitUsage);
+    if (string.IsNullOrWhiteSpace(output)) return Fail("convert needs -o <out>; it never writes to stdout.", ExitUsage);
+    if (OutputProblem("convert", input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
+
+    if (!CaptureFile.TryRead(input, out var capture, out var json))
+        return Fail("convert works on project captures only; this is not one.", ExitInput);
+
+    // What does not validate, such as a repeated key, could lose something without a word.
+    if (Invalid(input, capture, json, "converted") is { } invalid) return Fail(invalid, ExitInput);
+
+    // The text and not the capture read from it, which lacks every field that srvt does not know.
+    List<string> added = [];
+    if (geometry is { } wanted) json = GeometryReduction.Reduce(json, capture, wanted, out added);
+    Replace(input, output, path => DocumentCaptureFile.SaveText(json, path));
+
+    Console.Error.WriteLine($"wrote {output}");
+    foreach (string warning in added) Console.Error.WriteLine(warning);
+    return ExitOk;
+}
+
+// Why a command that makes a copy of a capture cannot write it to this path, or null.
+static string? OutputProblem(string command, string input, string output)
+{
+    if (OperatingSystem.IsWindows() && Path.GetFileName(Path.GetFullPath(output)).Contains(':'))
+        return "-o names an alternate data stream, not a file.";
+
+    return string.Equals(Path.GetFullPath(input), Path.GetFullPath(output), StringComparison.OrdinalIgnoreCase)
+        ? $"-o is the input file; {command} does not overwrite its input."
+        : null;
+}
+
+static string? Invalid(string input, DocumentCapture capture, string json, string done)
+{
+    int problems = DocumentCaptureValidator.Validate(capture, json).Count;
+    return problems == 0
+        ? null
+        : $"{input} has {problems.ToString(CultureInfo.InvariantCulture)} validation problem(s), so it was not {done}; "
+          + "srvt validate lists them.";
+}
+
+// Written beside the output and moved over it, so that an interrupted run cannot leave half a
+// file that looks finished. The name is short, because the output's own may be as long as names
+// get; only .gz is kept of it, so that a writer that compresses by name still does.
+static void Replace(string input, string output, Action<string> write)
+{
     string target = Path.GetFullPath(output);
     string suffix = target.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? ".gz" : "";
     string partial = Path.Combine(Path.GetDirectoryName(target) ?? "", Path.GetRandomFileName() + suffix);
     try
     {
-        // The index of an earlier capture at this path still has what is redacted now.
+        // The index of an earlier capture at this path still has what is left out now.
         sRvt.Index.CaptureIndex.Delete(target);
-        DocumentCaptureFile.Write(redacted, partial);
+        write(partial);
 
         // The input is held open meanwhile, so that another spelling of its path (a junction, a
         // short name) cannot be replaced: the move fails instead.
@@ -546,8 +635,4 @@ static int Redact(string[] args)
     {
         File.Delete(partial);
     }
-
-    Console.Error.WriteLine($"wrote {output}");
-    Console.Error.WriteLine(redacted.Warnings[^1]);
-    return ExitOk;
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using sRvt.Addin;
@@ -31,6 +32,7 @@ public sealed class ProjectCaptureFlowTests : IDisposable
     private int _reads;
 
     private string Target => Path.Combine(_folder, "out.project.json");
+    private string Zipped => Path.Combine(_folder, "out.project.json.gz");
     private string Shown => string.Join("\n", _shown);
 
     public void Dispose()
@@ -107,7 +109,7 @@ public sealed class ProjectCaptureFlowTests : IDisposable
 
         Run();
 
-        Shown.Should().Contain("project settings and types").And.Contain("outline only")
+        Shown.Should().Contain("every element").And.Contain("outline only")
             .And.Contain("  1  Client name").And.Contain("  1  other texts that repeated")
             .And.Contain("Not removed: People").And.Contain(CaptureChoices.RemovalLimits)
             .And.NotContain(_folder);
@@ -136,6 +138,117 @@ public sealed class ProjectCaptureFlowTests : IDisposable
         File.ReadAllText(Target).Should().Be(CanonicalJson.Serialize(Project()));
         _suggested.Should().Equal(Model);
         Shown.Should().Contain("Wrote " + Target).And.Contain("Nothing was removed");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_zipped_file_is_the_same_capture_without_indentation(bool remove)
+    {
+        _choices.Remove = remove;
+
+        Run();
+        Run(_ => Zipped);
+
+        string zipped;
+        using (var reader = new StreamReader(new GZipStream(File.OpenRead(Zipped), CompressionMode.Decompress)))
+            zipped = reader.ReadToEnd();
+        zipped.TrimEnd('\n').Should().NotContain("\n").And.NotContain(": {");
+        CanonicalJson.Serialize(DocumentCaptureFile.Parse(zipped)).Should().Be(File.ReadAllText(Target));
+        if (remove) NothingPlantedIn(zipped);
+        _shown.Should().HaveCount(2);
+        _shown[1].Should().Contain($"  bytes       {new FileInfo(Zipped).Length}\r\n", "the size is that of the file");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_is_written_is_the_text_that_was_checked(bool zipped)
+    {
+        _choices.Remove = false;
+        var capture = Project();
+        _capture = () => capture;
+        var path = zipped ? Zipped : Target;
+
+        Run(_ =>
+        {
+            capture.Nodes["info"].Members["Late"] = ValueNode.FromRef("nowhere");
+            return path;
+        });
+
+        CanonicalJson.Serialize(DocumentCaptureFile.Read(path)).Should().Be(CanonicalJson.Serialize(Project()));
+    }
+
+    /// <summary>The first 100 bytes of a database, with an application id. <c>sRvt.Index.Tests</c> uses a real index.</summary>
+    private string PutBeside(string capture, string applicationId)
+    {
+        Directory.CreateDirectory(_folder);
+        var header = new byte[100];
+        System.Text.Encoding.ASCII.GetBytes("SQLite format 3\0").CopyTo(header, 0);
+        System.Text.Encoding.ASCII.GetBytes(applicationId).CopyTo(header, 68);
+        File.WriteAllBytes(capture + ".index.sqlite", header);
+        return capture + ".index.sqlite";
+    }
+
+    [Fact]
+    public void The_index_of_an_earlier_capture_is_deleted()
+    {
+        PutBeside(Zipped, "sRvt");
+
+        Run(_ => Zipped);
+
+        Directory.GetFiles(_folder).Should().Equal(Zipped);
+        Shown.Should().StartWith("Captured");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_index_that_cannot_be_deleted_stops_the_save(bool remove)
+    {
+        _choices.Remove = remove;
+        var index = PutBeside(Target, "sRvt");
+        File.WriteAllText(Target, "earlier");
+
+        using (new FileStream(index, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Run();
+
+        File.ReadAllText(Target).Should().Be("earlier");
+        Shown.Should().StartWith("Nothing was written").And.Contain("could not be deleted").And.NotContain(_folder);
+        NothingPlantedIn(Shown);
+    }
+
+    [Theory]
+    [InlineData("\0\0\0\0")]
+    [InlineData("GPKG")]
+    [InlineData(null)]
+    public void A_file_that_is_not_an_index_is_never_deleted(string? applicationId)
+    {
+        var other = PutBeside(Target, applicationId ?? "sRvt");
+        if (applicationId is null) File.WriteAllText(other, "notes");
+        var before = File.ReadAllBytes(other);
+
+        Run();
+
+        File.ReadAllBytes(other).Should().Equal(before);
+        File.Exists(Target).Should().BeFalse();
+        Shown.Should().StartWith("Nothing was written").And.Contain("not deleted");
+    }
+
+    // 1 is zipped, 2 is readable, 3 is all files.
+    [Theory]
+    [InlineData("Tower.project.json.gz", 1, "Tower.project.json.gz")]
+    [InlineData("Tower.project.json.gz", 2, "Tower.project.json")]
+    [InlineData("Tower.project.json", 1, "Tower.project.json.gz")]
+    [InlineData("Tower.project.json", 2, "Tower.project.json")]
+    [InlineData("Tower v1.2", 1, "Tower v1.2.json.gz")]
+    [InlineData("Tower v1.2", 2, "Tower v1.2.json")]
+    [InlineData("Tower.GZ", 1, "Tower.json.gz")]
+    [InlineData("Tower.txt", 3, "Tower.txt")]
+    public void The_chosen_type_decides_what_the_name_ends_in(string typed, int type, string expected)
+    {
+        ProjectFileName.For(Path.Combine(_folder, typed), type).Should().Be(Path.Combine(_folder, expected));
+        ProjectFileName.Filter.Split('|').Where((_, i) => i % 2 == 1).Should().Equal("*.json.gz", "*.json", "*.*");
     }
 
     [Theory]

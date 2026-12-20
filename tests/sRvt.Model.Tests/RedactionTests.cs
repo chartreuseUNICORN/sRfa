@@ -270,6 +270,44 @@ public class RedactionTests
     }
 
     [Fact]
+    public void A_redacted_number_keeps_its_spec_and_the_capture_validates()
+    {
+        var capture = new DocumentCapture
+        {
+            Nodes =
+            {
+                [InfoId] = new Node
+                {
+                    Class = "Autodesk.Revit.DB.ProjectInfo",
+                    Parameters = { new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "CLIENT_NAME", StorageType = "Double", Spec = "a.spec:length-1.0.0", Value = ValueNode.FromDouble(1) } }
+                }
+            }
+        };
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var parameter = redacted.Nodes[InfoId].Parameters.Single();
+        (parameter.Value!.Reason, parameter.Spec).Should().Be(("redacted", "a.spec:length-1.0.0"));
+        DocumentCaptureValidator.Validate(redacted).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\someone\secret.rvt")]
+    [InlineData("free text")]
+    public void A_spec_that_is_no_id_is_removed(string spec)
+    {
+        var parameter = new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "WIDTH", StorageType = "Double", Spec = spec, Value = ValueNode.FromDouble(1) };
+        var capture = new DocumentCapture { Nodes = { ["w"] = new Node { Class = "Autodesk.Revit.DB.Wall", Parameters = { parameter } } } };
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var left = redacted.Nodes["w"].Parameters.Single();
+        (left.Spec, left.Value!.AsDouble).Should().Be((null, 1));
+        CanonicalJson.Serialize(redacted).Should().NotContain("someone").And.NotContain("free text");
+        DocumentCaptureValidator.Validate(redacted).Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_blank_covered_slot_is_marked_like_a_filled_one()
     {
         var capture = Info(("ClientName", ""));
@@ -1524,6 +1562,7 @@ public class RedactionTests
         var redacted = new[]
         {
             "DocumentCapture.Source", "DocumentCapture.Warnings", "Node.Name", "Node.Members", "ParameterEntry.Display",
+            "ParameterEntry.Spec", // whatever is not an id
             "ValueNode.AsString", "ValueNode.Members", "ValueNode.Entries",
             "PrimitiveDef.Members",
             "ValueNode.Reason", "ValueNode.TypeName", "PrimitiveDef.Type", // absolute paths only

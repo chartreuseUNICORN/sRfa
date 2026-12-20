@@ -359,6 +359,18 @@ public class DocumentCaptureValidatorTests
         DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("", "Double")]
+    [InlineData(@"C:\Users\someone\secret.rvt", "Double")]
+    [InlineData("autodesk.spec.aec:length-2.0.0", "String")]
+    public void A_spec_that_is_no_id_or_not_of_a_double_fails(string spec, string storage)
+    {
+        var capture = SampleCapture.Populated();
+        (Wall(capture).Parameters[0].Spec, Wall(capture).Parameters[0].StorageType) = (spec, storage);
+
+        DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Contain("only a Double has a spec");
+    }
+
     [Fact]
     public void An_unknown_parameter_kind_and_a_missing_value_fail()
     {

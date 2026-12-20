@@ -120,13 +120,16 @@ public static class CanonicalJson
     /// <see cref="Serialize{T}"/>, without holding the whole text in memory. The stream is left
     /// open. If serialization throws, part of the document may already have been written.
     /// </summary>
-    public static void Write<T>(T value, Stream destination)
+    public static void Write<T>(T value, Stream destination) => Write(value, destination, indented: true);
+
+    /// <summary>As the other overload. Without <paramref name="indented"/> there is no white space but the last LF.</summary>
+    public static void Write<T>(T value, Stream destination, bool indented)
     {
         if (destination is null) throw new ArgumentNullException(nameof(destination));
 
         JsonDependencies.Guard(() =>
         {
-            CanonicalJsonStreamWriter.Write(value, destination);
+            CanonicalJsonStreamWriter.Write(value, destination, indented);
             return true;
         });
     }
@@ -159,7 +162,17 @@ public static class CanonicalJson
     /// whole file.
     /// </para>
     /// </remarks>
-    public static void WriteFile<T>(T value, string path)
+    public static void WriteFile<T>(T value, string path) => WriteFile(value, path, indented: true);
+
+    /// <summary>
+    /// As the other overload. Without <paramref name="indented"/> the file has the same keys, order, numbers
+    /// and escapes, and no white space but the last LF.
+    /// </summary>
+    public static void WriteFile<T>(T value, string path, bool indented) =>
+        WriteFile(path, destination => Write(value, destination, indented));
+
+    /// <summary>The same way to a file, for any writer of a whole document.</summary>
+    internal static void WriteFile(string path, Action<Stream> write)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A destination path is required.", nameof(path));
@@ -172,17 +185,17 @@ public static class CanonicalJson
         var temporary = Path.Combine(directory ?? string.Empty, "~" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
         if (TryCreate(temporary) is not { } file)
         {
-            // Serialize once to nowhere first: opening the target empties it.
-            WriteContent(value, Stream.Null, compress);
+            // Once to nowhere first: opening the target empties it.
+            WriteContent(Stream.Null, compress, write);
             using var target = OpenInPlace(path);
-            WriteContent(value, target, compress);
+            WriteContent(target, compress, write);
             return;
         }
 
         try
         {
             using (file)
-                WriteContent(value, file, compress);
+                WriteContent(file, compress, write);
 
             if (!TryMove(temporary, path))
             {
@@ -217,18 +230,18 @@ public static class CanonicalJson
         return compact.ToArray();
     }
 
-    private static bool IsGzipPath(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsGzipPath(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
 
-    private static void WriteContent<T>(T value, Stream destination, bool compress)
+    private static void WriteContent(Stream destination, bool compress, Action<Stream> write)
     {
         if (!compress)
         {
-            Write(value, destination);
+            write(destination);
             return;
         }
 
         using var gzip = new GZipStream(destination, CompressionLevel.Optimal, leaveOpen: true);
-        Write(value, gzip);
+        write(gzip);
     }
 
     private static FileStream OpenInPlace(string path) => new(path, FileMode.Create, FileAccess.Write, FileShare.Read);
@@ -286,26 +299,36 @@ public static class CanonicalJson
     /// </remarks>
     /// <exception cref="IOException">
     /// The file is gzip but truncated, corrupt or made of several members, or is named <c>.gz</c>
-    /// and is not gzip.
+    /// and is not gzip. Also when the text is not valid UTF-8.
     /// </exception>
     public static string ReadText(string path)
     {
         try
         {
             using var content = OpenRead(path);
-            using var reader = new StreamReader(content, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            using var reader = new StreamReader(content, StrictUtf8, detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd();
         }
         catch (InvalidDataException ex)
         {
             throw Corrupt(path, ex);
         }
+        catch (DecoderFallbackException ex)
+        {
+            throw new IOException($"The file is not valid UTF-8: {path}", ex);
+        }
     }
+
+    /// <summary>
+    /// Throws where <see cref="Encoding.UTF8"/> would put U+FFFD. It has to claim a byte-order mark: StreamReader
+    /// skips the mark of the encoding it was given, and for any other it changes to one that does not throw.
+    /// </summary>
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
 
     /// <summary>
     /// The bytes <see cref="ReadText"/> decodes, for a caller that cannot hold a whole file. A gzip file is
     /// checked to be complete before this returns. Its checksum is compared only when the stream gets to the
-    /// end, and then a read throws <see cref="InvalidDataException"/> when it is wrong.
+    /// end, and then a read throws <see cref="InvalidDataException"/> when it is wrong. The caller checks the UTF-8.
     /// </summary>
     /// <exception cref="IOException">As <see cref="ReadText"/>.</exception>
     public static Stream OpenRead(string path)

@@ -37,6 +37,40 @@ public sealed class CliTests : Files
     }
 
     [Fact]
+    public void A_zipped_capture_without_indentation_answers_as_the_plain_one()
+    {
+        var plain = Write(FixtureText());
+        Run("convert", plain, "-o", In("a.json.gz")).Exit.Should().Be(0);
+
+        Run("query", In("a.json.gz"), "--node", WallId).Out.Should().Be(Run("query", plain, "--node", WallId).Out).And.NotBeEmpty();
+    }
+
+    [Fact]
+    public void Convert_leaves_no_index_of_the_capture_it_replaces()
+    {
+        var plain = Write(FixtureText());
+        Run("convert", plain, "-o", In("b.json.gz")).Exit.Should().Be(0);
+        Run("index", In("b.json.gz")).Exit.Should().Be(0);
+        Names().Should().Contain("b.json.gz.index.sqlite");
+
+        Run("convert", plain, "-o", In("b.json.gz"), "--geometry", "none").Exit.Should().Be(0);
+
+        Names().Should().Equal("a.json", "b.json.gz");
+    }
+
+    [Fact]
+    public void The_add_in_recognises_the_index_that_this_library_makes()
+    {
+        var plain = Write(FixtureText());
+        Run("index", plain).Exit.Should().Be(0);
+        Names().Should().Equal("a.json", "a.json.index.sqlite");
+
+        sRvt.Addin.EarlierIndex.Delete(plain).Should().BeNull();
+
+        Names().Should().Equal("a.json");
+    }
+
+    [Fact]
     public void Query_says_when_it_cannot_check_an_index()
     {
         Run("index", Write(FixtureText()), "-o", In("i.sqlite"));
@@ -79,7 +113,7 @@ public sealed class CliTests : Files
         Run("query", path, "--node", WallId).Out.Should()
             .Contain("Secret = (not captured: disabled)").And.Contain("Nothing = (null)")
             .And.Contain("Broken = (not captured: System.InvalidOperationException)")
-            .And.Contain("builtIn WALL_ATTR_WIDTH_PARAM = 0.6561679790026247  [200 mm]")
+            .And.Contain("builtIn WALL_ATTR_WIDTH_PARAM = 0.6561679790026247  autodesk.spec.aec:length-2.0.0  [200 mm]")
             .And.Contain("Layers = (3 items)");
         Run("query", path, "--node", WallTypeId).Out.Should().Contain("no geometry is recorded");
         Run("query", path, "--node", LevelId).Out.Should().Contain("Only this much was captured");

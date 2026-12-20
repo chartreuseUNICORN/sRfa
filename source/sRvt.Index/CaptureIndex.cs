@@ -281,9 +281,9 @@ public sealed class CaptureIndex : IDisposable
 
     /// <summary>The parameters of a node.</summary>
     public IndexPage<IndexedParameter> Parameters(string key, int limit) => Page(
-        $"SELECT q.kind, q.key, q.storage, q.display, {ValueColumns} FROM node n JOIN parameter q ON q.node = n.id "
+        $"SELECT q.kind, q.key, q.storage, q.spec, q.display, {ValueColumns} FROM node n JOIN parameter q ON q.node = n.id "
         + $"JOIN value v ON v.node = q.node AND v.ord = q.ord {ValueWords} WHERE n.key = $0 ORDER BY q.ord",
-        r => new IndexedParameter(r.GetString(0), r.GetString(1), Text(r, 2), Text(r, 3), ReadValue(r, 4)), limit, key);
+        r => new IndexedParameter(r.GetString(0), r.GetString(1), Text(r, 2), Text(r, 3), Text(r, 4), ReadValue(r, 5)), limit, key);
 
     /// <summary>The shapes of a node. They are themselves only in the capture.</summary>
     public IndexPage<IndexedShape> Shapes(string key, int limit) => Page(

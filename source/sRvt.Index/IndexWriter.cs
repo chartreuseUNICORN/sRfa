@@ -39,7 +39,7 @@ internal sealed class IndexWriter : IDisposable
         _word = Insert("word", 2);
         _node = Insert("node", 8);
         _value = Insert("value", 12);
-        _parameter = Insert("parameter", 6);
+        _parameter = Insert("parameter", 7);
         _ref = Insert("ref", 4);
         _shape = Insert("shape", 4);
     }
@@ -68,7 +68,7 @@ internal sealed class IndexWriter : IDisposable
                 throw new JsonException($"nodes['{key}'] has a parameter without a kind or a key.");
 
             _root = _ord;
-            Run(_parameter, _id, _ord, parameter.Kind, parameter.Key, parameter.StorageType, parameter.Display);
+            Run(_parameter, _id, _ord, parameter.Kind, parameter.Key, parameter.StorageType, parameter.Spec, parameter.Display);
             AddValue(ValuePath.Parameter(parameter.Kind, parameter.Key), parameter.Value, null);
         }
 
@@ -126,7 +126,7 @@ internal sealed class IndexWriter : IDisposable
             Run(_ref, _id, ord, Word(path), value.Ref);
 
         // Revit's objects that hold a number in a unit of their own say which. Other numbers are in Revit's
-        // internal units, and the capture does not say of what quantity.
+        // internal units. Of what quantity is in the spec of a parameter, and nowhere for a member.
         var memberUnit = value.Members is { } members && members.TryGetValue("GetUnitTypeId", out var id) ? id?.AsString : null;
         foreach (var member in Sorted(value.Members))
             AddValue(ValuePath.Member(path, member.Key), member.Value, memberUnit);

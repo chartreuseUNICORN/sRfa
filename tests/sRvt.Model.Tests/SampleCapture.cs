@@ -81,6 +81,7 @@ internal static class SampleCapture
                         Kind = ParameterKinds.BuiltIn,
                         Key = "WALL_ATTR_WIDTH_PARAM",
                         StorageType = "Double",
+                        Spec = "autodesk.spec.aec:length-2.0.0",
                         Value = ValueNode.FromDouble(0.65616797900262469),
                         Display = "200 mm"
                     },
@@ -313,6 +314,7 @@ internal static class SampleCapture
             ["ParameterEntry.Kind"] = c => Wall(c).Parameters[0].Kind = ParameterKinds.Project,
             ["ParameterEntry.Key"] = c => Wall(c).Parameters[0].Key = "WALL_BASE_OFFSET",
             ["ParameterEntry.StorageType"] = c => Wall(c).Parameters[0].StorageType = "String",
+            ["ParameterEntry.Spec"] = c => Wall(c).Parameters[0].Spec = "autodesk.spec.aec:sheetLength-2.0.0",
             ["ParameterEntry.Value"] = c => Wall(c).Parameters[0].Value = ValueNode.FromDouble(0.2),
             ["ParameterEntry.Display"] = c => Wall(c).Parameters[0].Display = "300 mm",
 

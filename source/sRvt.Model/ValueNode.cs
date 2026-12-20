@@ -186,4 +186,7 @@ public static class ValueReasons
 
     /// <summary>The collection had more items than the size budget; see <see cref="ValueNode.Count"/>.</summary>
     public const string MaxCollectionSize = "max-collection-size";
+
+    /// <summary>The value named a shape, and <see cref="GeometryReduction"/> left the shapes out.</summary>
+    public const string GeometryLeftOut = "geometry-left-out";
 }

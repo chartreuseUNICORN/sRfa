@@ -33,6 +33,8 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
     /// <see cref="GeometryChanges.Classify(NodeGeometry, NodeGeometry)"/> tells that case apart. Names still count, because most are the user's own.
     /// <see cref="DocumentCapture.Scope"/> and <see cref="DocumentCapture.ScopeManifestHash"/> do not: they say
     /// what was asked. What another scope left out or added still counts, as do coverage and warnings.
+    /// A <see cref="ParameterEntry.Spec"/> that only one of them has does not count, because older captures did not
+    /// record it. So two captures that each equal a third one can still differ from each other, in a spec.
     /// </summary>
     public static readonly DocumentCaptureComparer Content = new DocumentCaptureComparer(content: true);
 
@@ -161,8 +163,11 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
                && Str(a.Key, b.Key)
                && Str(a.StorageType, b.StorageType)
                && NodeValueEquals(a.Value, b.Value)
-               && (_content || Str(a.Display, b.Display));
+               && (_content ? SameSpec(a.Spec, b.Spec) : Str(a.Spec, b.Spec) && Str(a.Display, b.Display));
     }
+
+    /// <summary>Absent is "not recorded", which says nothing that could differ.</summary>
+    private static bool SameSpec(string? a, string? b) => a is null || b is null || TypeIds.Same(a, b);
 
     private bool NodeValueEquals(ValueNode? a, ValueNode? b) => ValueEquals(a, b, _content);
 

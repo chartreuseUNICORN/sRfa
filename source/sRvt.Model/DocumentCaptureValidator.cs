@@ -278,6 +278,14 @@ public static class DocumentCaptureValidator
                 context.Problems.Add($"{at} ({parameter.Kind} '{parameter.Key}') has no value.");
             else
                 CheckValue(parameter.Value, $"{at}.value", context);
+
+            // By storage type, because a redacted value is no longer a double and keeps its spec.
+            if (parameter.Spec is { } spec && (!TypeIds.IsWellFormed(spec) || parameter.StorageType != "Double"))
+            {
+                context.Problems.Add(
+                    $"{at} ({parameter.Kind} '{parameter.Key}') has spec '{spec}' and storage type '{parameter.StorageType}'; "
+                    + "only a Double has a spec, and it is an id such as autodesk.spec.aec:length-2.0.0.");
+            }
         }
     }
 
