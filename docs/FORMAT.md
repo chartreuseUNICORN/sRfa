@@ -1,8 +1,12 @@
 # The project-capture format: versions and compatibility
 
 This is the compatibility policy for a **project capture**: a JSON document whose top-level `kind`
-is `"project"`. Its shape is in [PROJECT-CAPTURE-PLAN.md](PROJECT-CAPTURE-PLAN.md), "Schema". Family
-files have no `kind`, carry their own `schemaVersion`, and are not covered here.
+is `"project"`. Family files have no `kind`, carry their own `schemaVersion`, and are not covered here.
+
+- [The JSON Schema](schema/project-capture.v1.schema.json) says what each property is, its unit and what its
+  absence means. *Tests:* `tests/sRvt.Model.Tests/CaptureSchemaTests.cs`.
+- [READING.md](READING.md) shows how to read a capture without sRvt.
+- This document has the rules, and what the sections mean together.
 
 **The current version is 1** (`SchemaVersions.DocumentCaptureCurrent`).
 `DocumentCaptureFile.Write` writes only the current version: it throws `InvalidOperationException`,
@@ -11,6 +15,25 @@ serializes whatever it is given and does not check. *Test:*
 `Writing_a_capture_that_is_not_current_is_refused_and_writes_nothing`.
 
 Every test named below is in `tests/sRvt.Model.Tests/DocumentCaptureVersioningTests.cs`.
+
+## Two layouts, one content
+
+A capture is UTF-8 without a byte-order mark, with sorted keys, and ends in one line feed. It comes in two layouts:
+
+| File | Layout | For |
+|---|---|---|
+| `<name>.project.json.gz` | gzip, no indentation | keeping and sending; what Revit offers first |
+| `<name>.project.json` | indented | text editors and diffs |
+
+Keys, order, numbers and escapes are the same in both, and every reader takes both, also a zipped file with
+indentation. `DocumentCaptureFile.Save` and `SaveText` pick the layout by name. `DocumentCaptureFile.Write` always indents, also inside a `.gz`.
+"The same bytes" means the same JSON in the same layout, never the bytes of a `.gz`: .NET versions compress differently.
+
+`srvt convert <capture> -o <out>` goes from one to the other, and back gives the same bytes. It changes only white space:
+fields this library does not know, the order, numbers and escapes stay. It refuses a file that does not validate,
+and every reader refuses text that is not valid UTF-8. It loads the whole capture. With a Release build, a capture of
+299 MB indented (7 MB zipped) took 13 seconds and 2.5 GB of memory from indented to zipped, and 11 seconds and 1.5 GB
+from zipped to indented. *Tests:* `tests/sRvt.Model.Tests/ConvertCliTests.cs`.
 
 ## When the number changes
 
@@ -23,12 +46,15 @@ It goes up by one when a file written under the new rules could be **misread** u
 It does not change when a capture simply contains more: a new element class, member, parameter or
 warning is data. A new optional field does not need a new number either, as long as ignoring it is
 safe and its absence means "not recorded". Geometry came into version 1 this way, and after it the
-type name of an enum value, `types`, `coverage`, `scope` and shapes that are only a summary. *Tests:*
+type name of an enum value, `types`, `coverage`, `scope`, shapes that are only a summary and the `spec`
+of a parameter. *Tests:*
 `The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_unchanged`,
 `The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_unchanged`,
 `A_file_without_types_and_coverage_has_null_for_both_and_does_not_gain_them`,
 `The_frozen_v1_scope_fixture_reads_validates_and_is_written_back_unchanged`,
-`A_file_without_a_scope_has_null_for_it_and_does_not_gain_one`.
+`A_file_without_a_scope_has_null_for_it_and_does_not_gain_one`,
+`The_frozen_v1_spec_fixture_reads_validates_and_is_written_back_unchanged`,
+`A_file_without_specs_has_null_for_them_and_is_the_same_content_as_one_with_them`.
 
 A change to the number comes with an upgrade step in `DocumentCaptureUpgrader.Default` and a frozen
 fixture, `TestData/ProjectCapture/Versions/v<N>.capture.json`, that is never edited afterwards.
@@ -80,7 +106,7 @@ refused for its version, so `srvt validate` can report the kind. *Test:*
 
 **Unknown fields are ignored, and they are not preserved.** A field this library does not know, on
 the envelope, a node or a value, is skipped without an error or a warning. Reading a capture and
-writing it again drops it. *Test:* `Unknown_fields_are_ignored_on_read_and_lost_on_write`.
+writing it again drops it. `srvt convert` works on the JSON and keeps it. *Test:* `Unknown_fields_are_ignored_on_read_and_lost_on_write`.
 
 **Unknown data is preserved.** Keys of maps (`nodes`, `members`, `entries`, `geometry`) and the
 `kind` string of a value are data. A member or value kind the library has never seen is kept and
@@ -150,6 +176,29 @@ differ between releases and is not part of which unit or spec it is, so compare 
 and keys of a map with `TypeIds.Pair`. Two ids in one document that differ only in version stay two
 entries. In a collection without an order, `DocumentCaptureComparer.Content` and the read-back in
 Compose ignore the versions, so they do not notice when one version of an id is replaced by another. *Tests:* `TypeIdsTests.cs`.
+
+## `spec`: which quantity a parameter's number is
+
+Optional, on a parameter whose `storageType` is `Double`. It is the id of the spec that Revit gives as the data type of
+the definition, if that spec has units: `autodesk.spec.aec:length-2.0.0`. The number stays in internal units; `spec` says
+for which quantity.
+
+- **Absent means "not recorded",** never "no unit". Captures made before it was added lack it, and for some
+  parameters Revit names no spec.
+- **Comparing:** `DocumentCaptureComparer.Content` ignores a `spec` that only one side has, so an older and a newer
+  capture of one model have the same content. Two specs that differ in more than the version are a difference, with
+  equal numbers too. `Instance` compares bytes and so does differ. Compose and its read-back ignore `spec`.
+- **Form:** a namespace with a dot in it, a colon, a name, and perhaps a hyphen and a version that starts with a digit.
+  Any namespace and version will do, so that ids of later releases pass. `TypeIds.IsWellFormed` has the rule.
+- **`validate`** and the schema reject another form; `validate` also reports one that is not on a `Double`.
+- **Redaction** keeps a well-formed one, which names the quantity and not the value, and removes any other text.
+
+A double in `members` has none, because the API does not tell its unit, and some are not in internal units
+(`VoltageType.ActualValue` is in volts). Nothing in the file is a guess at it. *Tests:* `ParameterSpecTests.cs`,
+`A_spec_counts_when_both_captures_recorded_it_without_its_version`,
+`A_spec_that_is_no_id_or_not_of_a_double_fails`, `A_redacted_number_keeps_its_spec_and_the_capture_validates`,
+`A_spec_that_is_no_id_is_removed`, `The_schema_and_the_validator_accept_the_same_specs`,
+`A_spec_is_carried_and_does_not_count_when_an_object_is_read_back`.
 
 ## `types`: what the names in the file are
 
@@ -275,8 +324,29 @@ shapes that do not fit `scope.geometry`. *Tests:* `tests/sRvt.Model.Tests/Captur
 document holds. If two scopes gave different nodes, `coverage` or `warnings`, the captures still differ. `Instance` compares
 everything. *Test:* `Everything_counts_as_content_but_the_display_and_what_was_asked_for`.
 
+### Geometry left out after the capture
+
+`srvt convert --geometry summary` or `none` (`GeometryReduction.Reduce`) makes a smaller copy. It can only take away.
+The copy says so, so that nobody takes "left out" for "none":
+
+- `scope.geometry` has the new level, and the first entry of `warnings` gives the old and the new one.
+- With `summary`, the file holds what is described above for that level, and may have more stubs: a material that only
+  the list of a shape's faces named keeps its stub, though nothing refers to it any more. A summary that Revit
+  made does not have those.
+- With `none`, `geometry` is empty and no node has shapes, a placement or a box. A value of kind `geometry` becomes
+  `denied` with the reason `geometry-left-out`.
+- Nodes that are there only for their geometry stay, without it, and `coverage` still counts them as `geometryOnly`.
+- `types` loses the names that only shapes used.
+- `scopeManifestHash` stays. It identifies the capture that was made, not the copy.
+- Fields this library does not know stay. Those of an entry of `geometry`, and with `none` those of placements, go with
+  what they belong to, and a warning names them. What is nested deeper in a shape goes without being named.
+- A file without `scope` gets one, with `allElements` false, and a warning that this is assumed.
+
+*Tests:* `tests/sRvt.Model.Tests/GeometryReductionTests.cs`.
+
 ## Not in the format
 
+- **The unit or spec of a double in `members`.** The API does not tell it; [READING.md](READING.md#units) has what helps.
 - **A logical key for a node.** It is not stored, because it is computed from the class, the category and
   the name.
 - **Construction inputs**, what is needed to create an element again. They will be added as optional data

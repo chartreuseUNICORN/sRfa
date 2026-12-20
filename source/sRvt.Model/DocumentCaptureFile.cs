@@ -118,7 +118,30 @@ public static class DocumentCaptureFile
     /// <see cref="Parse(string)"/> of a newer file. Nothing is written: the file would claim a
     /// version whose data this library has already dropped.
     /// </exception>
-    public static void Write(DocumentCapture capture, string path)
+    public static void Write(DocumentCapture capture, string path) => Write(capture, path, indented: true);
+
+    /// <summary>
+    /// As <see cref="Write(DocumentCapture, string)"/>, but a path ending in <c>.gz</c> is written without
+    /// indentation. Nobody reads a zipped file as it is, and the indentation is most of a large capture.
+    /// Any other path gets the readable form.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">As <see cref="Write(DocumentCapture, string)"/>.</exception>
+    public static void Save(DocumentCapture capture, string path) => Write(capture, path, indented: !CanonicalJson.IsGzipPath(path));
+
+    /// <summary>
+    /// Write the JSON of a capture as it is, in the layout <see cref="Save"/> would choose: only the white space
+    /// can change. What this library does not know stays, unlike with <see cref="Save"/>.
+    /// </summary>
+    /// <param name="json">Well-formed JSON, such as a text that <see cref="Parse(string)"/> has read. It is not checked.</param>
+    /// <param name="path">As for <see cref="Save"/>.</param>
+    public static void SaveText(string json, string path)
+    {
+        if (json is null) throw new ArgumentNullException(nameof(json));
+
+        CanonicalJson.WriteFile(path, destination => JsonLayout.Write(json, destination, indented: !CanonicalJson.IsGzipPath(path)));
+    }
+
+    private static void Write(DocumentCapture capture, string path, bool indented)
     {
         if (capture is null) throw new ArgumentNullException(nameof(capture));
 
@@ -129,6 +152,6 @@ public static class DocumentCaptureFile
                 + $"writes only v{DocumentCaptureUpgrader.Text(SchemaVersions.DocumentCaptureCurrent)}.");
         }
 
-        CanonicalJson.WriteFile(capture, path);
+        CanonicalJson.WriteFile(capture, path, indented);
     }
 }

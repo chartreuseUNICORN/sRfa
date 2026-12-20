@@ -1,0 +1,237 @@
+# Reading a project capture without sRvt
+
+A capture is JSON in UTF-8. The name says whether it is zipped: `model.project.json.gz` is gzip around the same
+JSON without indentation, and `model.project.json` is indented text. Any language with gzip and JSON can read it.
+[The schema](schema/project-capture.v1.schema.json) describes every property, and [FORMAT.md](FORMAT.md) has
+the rules. Check that `kind` is `project` and `schemaVersion` is 1, and ignore properties you do not know.
+
+## The shape of the file
+
+| Property | What is in it |
+|---|---|
+| `nodes` | Elements, categories and other objects, by key. The key of an element is its Revit `UniqueId` |
+| `geometry` | Every shape once, by hash. In two real files, 28% of one with every element and 84% of one with settings and types only |
+| `types` | Base classes, and the numbers behind enum names |
+| `coverage`, `scope`, `warnings` | How much of the document is here, and what was left out |
+
+A node has a `class`, `category`, `name`, `members` (what the API object says), `parameters` and, if it has a
+shape, `geometry`. Every value is an object with a `kind`, and the value is beside it:
+
+| `kind` | Read |
+|---|---|
+| `double`, `int`, `bool` | `asDouble`, `asInteger`, `asBool`. A double that is not finite is text in `asString` |
+| `string`, `enum`, `typeId` | `asString` |
+| `ref` | `ref`: a key of `nodes`. If it is not there, it is a built-in name such as `BuiltInCategory.OST_Walls` |
+| `object`, `list`, `map` | `members`, `items`, `entries`, with more values in them |
+| `geometry` | `ref`: a key of the top-level `geometry` |
+| `null` | Read, and there was nothing |
+
+`members` are what the API object says and `parameters` are what Revit's Properties palette shows. Doubles need a
+unit: see [Units](#units).
+
+**Two kinds of node.** `scope.allElements` says whether the capture read every element.
+
+- If it is true, elements have their members and parameters.
+- If it is false ("project settings and types" in Revit), model elements such as ducts and walls are there **only for
+  their geometry**. They have a class, category, name and shapes, one member, `GetTypeId`, and no parameters. Their type
+  is usually only a stub: its class, category and name. `GetTypeId` is `null` where Revit has no type. Their
+  length, level, system and so on are **not recorded**; capture every element to get them.
+  `coverage.classes` counts these nodes by class, as `geometryOnly`.
+
+## Examples
+
+Python, standard library only. Each example continues the one before.
+
+Open a file, zipped or not:
+
+```python
+import csv, gzip, json
+
+def read(path):
+    with open(path, "rb") as file:
+        zipped = file.read(2) == b"\x1f\x8b"
+    with (gzip.open if zipped else open)(path, "rt", encoding="utf-8") as file:
+        capture = json.load(file)
+    if capture.get("kind") != "project" or capture.get("schemaVersion") != 1:
+        raise ValueError("not a project capture of version 1")
+    return capture
+
+capture = read("model.project.json.gz")
+nodes = capture["nodes"]
+```
+
+List the ducts with their length, which only a capture of every element has. `spec` says which quantity a number is,
+and so what to multiply it by:
+
+```python
+FT = 0.3048
+
+# Spec id without its version: factor from Revit's internal unit to SI, and the SI unit. More are under "Units".
+SI = {
+    "autodesk.spec.aec:length": (FT, "m"),
+    "autodesk.spec.aec:area": (FT ** 2, "m2"),
+    "autodesk.spec.aec:volume": (FT ** 3, "m3"),
+    "autodesk.spec.aec:angle": (1, "rad"),
+    "autodesk.spec.aec:slope": (1, "rise/run"),
+    "autodesk.spec.aec:number": (1, ""),
+    "autodesk.spec.aec.hvac:ductSize": (FT, "m"),
+    "autodesk.spec.aec.hvac:airFlow": (FT ** 3, "m3/s"),
+    "autodesk.spec.aec.hvac:velocity": (FT, "m/s"),
+    "autodesk.spec.aec.hvac:pressure": (1 / FT, "Pa"),
+    "autodesk.spec.aec.hvac:friction": (1 / FT ** 2, "Pa/m"),
+    "autodesk.spec.aec.hvac:temperature": (1, "K"),
+    "autodesk.spec.aec.piping:pipeSize": (FT, "m"),
+    "autodesk.spec.aec.electrical:potential": (FT ** 2, "V"),
+    "autodesk.spec.aec.electrical:apparentPower": (FT ** 2, "VA"),
+}
+
+def parameter(node, key):
+    for entry in node.get("parameters", []):
+        if entry["key"] == key:
+            return entry
+
+def si(entry):
+    """The number of a parameter and its unit. Where the unit is not known, the number is as it is in the file."""
+    if not entry or "asDouble" not in entry["value"]:
+        return None, "not recorded"
+    number, spec = entry["value"]["asDouble"], entry.get("spec")
+    if spec is None:
+        return number, "in internal units, spec not recorded"
+    if spec.rsplit("-", 1)[0] not in SI:
+        return number, "in internal units of " + spec
+    factor, unit = SI[spec.rsplit("-", 1)[0]]
+    return number * factor, unit
+
+ducts = {key: node for key, node in nodes.items()
+         if node.get("class") == "Autodesk.Revit.DB.Mechanical.Duct" and not node.get("stub")}
+
+for key, duct in ducts.items():
+    length, unit = si(parameter(duct, "CURVE_ELEM_LENGTH"))
+    print(key, "length", unit if length is None else f"{length:.3f} {unit}")
+```
+
+Follow a reference, here from a duct to its type. The member `GetTypeId` is there in both kinds of node.
+The type may be a stub, which has a name but no members or parameters:
+
+```python
+def follow(value):
+    """The node a ref names, or None for a built-in name and for any other kind of value."""
+    return nodes.get(value["ref"]) if value and value["kind"] == "ref" else None
+
+for key, duct in ducts.items():
+    duct_type = follow(duct["members"].get("GetTypeId"))
+    print(key, duct_type.get("name") if duct_type else "no type in the file")
+```
+
+Write a CSV. The unit has a column of its own, because not every file says which it is:
+
+```python
+with open("ducts.csv", "w", newline="", encoding="utf-8") as file:
+    table = csv.writer(file)
+    table.writerow(["id", "type", "length", "unit"])
+    for key, duct in ducts.items():
+        duct_type = follow(duct["members"].get("GetTypeId"))
+        length, unit = si(parameter(duct, "CURVE_ELEM_LENGTH"))
+        table.writerow([key, duct_type.get("name") if duct_type else "", "" if length is None else length, unit])
+```
+
+## When something is missing
+
+| What you see | Meaning |
+|---|---|
+| No such property, member or parameter | Not recorded. It does not mean "none" |
+| A node with only the member `GetTypeId` and no parameters | It is there only for its geometry; nothing else was read |
+| `denied` with a `reason` | Left out by a rule, which the reason names |
+| `error` | Revit gave an exception, named in `typeName`, instead of a value. Mostly the member does not apply to this object, such as `Width` of a round duct. It does not mean that a value exists |
+| `truncated` | There was more, and it was cut short |
+| `denied` with the reason `redacted` | Removed on purpose. Whether there was a value is not known |
+| A node with `stub: true` | Only its class, category and name, because another node refers to it |
+| No such node | See `scope` and `coverage`: the capture may not have read every element |
+
+## Units
+
+**The rule.** A double is in Revit's internal units, whatever the project shows. They are built from the foot, kilogram,
+second, ampere, kelvin and radian. Only the length is not SI, so a quantity with length to the power *n* is multiplied by
+0.3048 to the power *n* to get SI. A pressure is kg/(ft·s²), so *n* is -1.
+
+| Quantity | Internal unit | Multiply by, to get SI |
+|---|---|---|
+| Length, also text size and other sizes on paper | ft | 0.3048 m |
+| Area | ft² | 0.09290304 m² |
+| Volume | ft³ | 0.028316846592 m³ |
+| Angle | rad | 1 rad (57.29578 for degrees) |
+| Slope; percentage, such as a reflectance or humidity | rise/run; fraction | 1 (100 for percent) |
+| Temperature | K | 1 K (subtract 273.15 for °C) |
+| Velocity | ft/s | 0.3048 m/s |
+| Air flow | ft³/s | 0.028316846592 m³/s |
+| Air flow per area | ft/s | 0.3048 m³/(s·m²) |
+| Pressure, stress, modulus of elasticity | kg/(ft·s²) | 3.280839895 Pa |
+| Pressure drop per length | kg/(ft²·s²) | 10.763910417 Pa/m |
+| Power, heat gain, apparent power | kg·ft²/s³ | 0.09290304 W or VA |
+| Power per area | kg/s³ | 1 W/m² |
+| Voltage (parameters) | kg·ft²/(s³·A) | 0.09290304 V |
+| Mass density | kg/ft³ | 35.314666721 kg/m³ |
+| Unit weight | kg/(ft²·s²) | 10.763910417 N/m³ |
+| Heat transfer coefficient | kg/(s³·K) | 1 W/(m²·K) |
+| Thermal resistance | s³·K/kg | 1 m²·K/W |
+| Thermal mass per area | kg/(s²·K) | 1 J/(m²·K) |
+| Thermal conductivity | kg·ft/(s³·K) | 0.3048 W/(m·K) |
+| Specific heat | ft²/(s²·K) | 0.09290304 J/(kg·K) |
+| Thermal expansion | 1/K | 1 1/K |
+| Viscosity | kg/(ft·s) | 3.280839895 Pa·s |
+| Permeability | s/ft | 3.280839895 kg/(Pa·s·m²) |
+| Electrical resistivity | kg·ft³/(s³·A²) | 0.028316846592 ohm·m |
+
+For example, a lighting load of 320.97 is 29.82 W. Every factor was checked against a real capture of every element, by
+comparing each number with the text Revit showed for it. **Not verified,** because that file has only zeros or nothing
+for them: illuminance, luminous flux and intensity, current, frequency, force, moment, mass, section properties and heat
+of vaporization. The rule should hold where only the units above are involved.
+
+**Which quantity a number is.** A parameter that stores a double has a `spec`, such as
+`autodesk.spec.aec:length-2.0.0`. Leave off the version at the end, take the quantity from the rest, and use the table.
+
+**A parameter without `spec`: not recorded.** It does not mean that the number has no unit. Files made before `spec` was
+added have none, and for some parameters Revit names none. What helps then:
+
+1. The name: a `builtIn` key is a name of `BuiltInParameter`.
+2. `display`, if it is there, ends in a unit. That is the unit Revit showed, not the unit of the double, and it depends on
+   the project and the language. Use it to recognize the quantity, not as the value.
+3. The same parameter in a newer capture, or its node of class `SharedParameterElement` or `ParameterElement` in a capture
+   of every element, where `GetDefinition` has `GetDataType`, the spec id.
+
+**Doubles in `members` never have a spec,** because the Revit API does not tell it. Look up the property in the API
+documentation. Most are in internal units, but not all:
+
+- In the members of an object that also has `GetUnitTypeId`, that id names the unit, as for `Accuracy` in unit formats and
+  for distances in appearance assets.
+- A few are in the unit the API documents: `VoltageType.ActualValue` is in volts, while the same voltage as a parameter is
+  internal, and `SiteLocation.TimeZone` is in hours.
+- Counts, factors and ratios have no unit.
+
+The node `Document:Units` gives the unit the project shows for each spec id.
+
+## Shapes
+
+A node's `geometry` has a `box` in model coordinates and a list of `shapes`. Each names an entry of the top-level
+`geometry` and has the `placement` that puts it in the model. The entry has a `summary` (volume, area, counts)
+and the exact solids. `scope.geometry` says how much is there: `none`, `summary` or `full`.
+
+**To skip shapes,** do not look at the top-level `geometry`. A JSON library still loads it: a capture of
+299 MB indented (7 MB zipped) took Python 3 to 5 seconds, with 0.9 GB of memory from the zipped file and 1.2 GB from the
+indented one. To avoid that, use a parser that streams, or make a smaller file first. Without `srvt`, capture again in Revit with shapes "None".
+
+```
+srvt convert model.project.json.gz -o small.project.json.gz --geometry none
+srvt convert model.project.json.gz -o readable.project.json
+```
+
+The second command makes a file for a text editor. `srvt` is in this repository; see the [README](../README.md).
+
+## What you cannot do from the file alone
+
+- **Draw or measure exact shapes without a geometry kernel.** Solids are surfaces and trimmed edges, not triangles.
+  Boxes, volumes and areas are in the file as numbers. Only a few shapes have triangles.
+- **Get what the capture did not record.** `coverage.notCaptured` lists known losses, such as the overrides of a view.
+- **Calculate what Revit calculates,** such as joins, schedules as Revit prints them or the flow in a system.
+- **Turn it back into a Revit model.** That needs Revit.
+- **Check it fully.** The schema checks the structure. `srvt validate` also checks that references and hashes are right.

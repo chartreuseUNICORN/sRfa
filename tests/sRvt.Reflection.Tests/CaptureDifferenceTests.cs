@@ -184,6 +184,20 @@ public class CaptureDifferenceTests
     }
 
     [Fact]
+    public void A_spec_that_only_one_capture_recorded_is_not_a_difference_and_is_named_where_bytes_are_explained()
+    {
+        static DocumentCapture Capture(string? spec, double value) => Nodes(("a", new Node
+        {
+            Class = "Wall",
+            Parameters = { new ParameterEntry { Kind = "builtIn", Key = "WIDTH", StorageType = "Double", Spec = spec, Value = ValueNode.FromDouble(value) } }
+        }));
+
+        CaptureDifference.Nodes(Capture(null, 1), Capture("a:length-1.0.0", 1)).Should().BeEmpty();
+        CaptureDifference.Places(Capture(null, 1), Capture("a:length-1.0.0", 1)).Should().Equal("1 x Wall parameter builtIn WIDTH (only its spec), such as a");
+        CaptureDifference.Places(Capture(null, 1), Capture("a:length-1.0.0", 2)).Should().Equal("1 x Wall parameter builtIn WIDTH, such as a");
+    }
+
+    [Fact]
     public void Keys_are_spread_evenly()
     {
         CaptureDifference.Spread(["d", "a", "c", "b", "f", "e"], 3).Should().Equal("a", "c", "e");

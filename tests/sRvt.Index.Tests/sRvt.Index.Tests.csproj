@@ -18,6 +18,11 @@
         <Using Include="Xunit" />
     </ItemGroup>
 
+    <!-- The add-in may not reference sRvt.Index, so it recognises an index by itself. CliTests checks that it still does. -->
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Addin\EarlierIndex.cs" Link="Linked\EarlierIndex.cs" />
+    </ItemGroup>
+
     <ItemGroup>
         <Content Include="..\sRvt.Model.Tests\TestData\ProjectCapture\**\*" LinkBase="TestData\ProjectCapture" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>

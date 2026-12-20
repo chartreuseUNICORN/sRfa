@@ -50,9 +50,10 @@ public sealed record IndexedValue(
 /// <param name="Kind">One of <see cref="ParameterKinds"/>.</param>
 /// <param name="Key">What identifies it within its kind.</param>
 /// <param name="StorageType">Revit's <c>StorageType</c> name.</param>
+/// <param name="Spec">The Revit spec id that says which quantity a double is. The number is in Revit's internal unit for it. Null: not recorded.</param>
 /// <param name="Display">What Revit showed. It depends on language and project units, and is not the value.</param>
 /// <param name="Value">The value.</param>
-public sealed record IndexedParameter(string Kind, string Key, string? StorageType, string? Display, IndexedValue Value);
+public sealed record IndexedParameter(string Kind, string Key, string? StorageType, string? Spec, string? Display, IndexedValue Value);
 
 /// <param name="Source">The node that refers.</param>
 /// <param name="Path">The member or parameter that does.</param>

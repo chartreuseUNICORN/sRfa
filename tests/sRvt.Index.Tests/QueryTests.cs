@@ -44,7 +44,7 @@ public sealed class QueryTests : Files
             index.Node(key).Should().Be(new IndexedNode(key, node.Class, node.Category, node.Name, node.Stub == true, node.Geometry is not null));
             index.Members(key, All).Items.Should().Equal(Members(node));
             index.Parameters(key, All).Items.Should().Equal(node.Parameters.Select(p =>
-                new IndexedParameter(p.Kind!, p.Key!, p.StorageType, p.Display, Flat($"parameters['{p.Kind}:{p.Key}']", p.Value!, null).First())));
+                new IndexedParameter(p.Kind!, p.Key!, p.StorageType, p.Spec, p.Display, Flat($"parameters['{p.Kind}:{p.Key}']", p.Value!, null).First())));
             index.Shapes(key, All).Items.Should().Equal(
                 (node.Geometry?.Shapes ?? []).Select(s => new IndexedShape(s.Shape!, s.PlacementHash)));
         }
@@ -134,7 +134,7 @@ public sealed class QueryTests : Files
             ("geometry.shapes[0].faceMaterials", "BuiltInCategory.OST_Walls"),
             ("geometry.shapes[0].faceMaterials", "BuiltInCategory.OST_Doors"));
         Keys(index, new NodeQuery { Values = { ValueTest.Parameter("WALL_ATTR_WIDTH_PARAM") } }).Should().Equal(WallId);
-        index.Parameters(WallId, All).Items[0].Should().Be(new IndexedParameter("builtIn", "WALL_ATTR_WIDTH_PARAM", "Double", "200 mm",
+        index.Parameters(WallId, All).Items[0].Should().Be(new IndexedParameter("builtIn", "WALL_ATTR_WIDTH_PARAM", "Double", "autodesk.spec.aec:length-2.0.0", "200 mm",
             new IndexedValue("parameters['builtIn:WALL_ATTR_WIDTH_PARAM']", "double", ValueState.Value, null, 0.6561679790026247, null, null, null, null)));
     }
 

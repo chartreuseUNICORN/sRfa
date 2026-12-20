@@ -134,6 +134,7 @@ material whose manufacturer is "Autodesk" loses its manufacturer.
 
 ## How it shows
 
+- A parameter's `spec` stays if it has the form of an id, and is removed if it is any other text.
 - A value becomes `{ "kind": "denied", "reason": "redacted" }`, and the parameter's `display` is
   removed. A reader can tell it from a blank.
 - `source` and node names, which are plain strings, become `redacted`.

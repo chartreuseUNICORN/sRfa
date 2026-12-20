@@ -143,6 +143,13 @@ public class ParameterEntry
     /// <summary>Revit's <c>StorageType</c> member name: <c>Double</c>, <c>Integer</c>, <c>String</c>, <c>ElementId</c>, <c>None</c>.</summary>
     public string? StorageType { get; set; }
 
+    /// <summary>
+    /// The id of the spec that says which quantity a double is, and so which internal unit it has, such as
+    /// <c>autodesk.spec.aec:length-2.0.0</c>. With its version, as Revit gives it (<see cref="TypeIds"/>). Null means
+    /// "not recorded", never "no unit": older captures lack it, and for some parameters Revit names none.
+    /// </summary>
+    public string? Spec { get; set; }
+
     /// <summary>Doubles in internal units; an ElementId as a <c>ref</c>.</summary>
     public ValueNode? Value { get; set; }
 

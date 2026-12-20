@@ -42,6 +42,11 @@
         <Compile Include="..\..\source\sRvt.Geometry\FaceMaterials.cs" Link="Linked\FaceMaterials.cs" />
     </ItemGroup>
 
+    <!-- ParameterSpecTests: compiles against RevitStubs.cs too. -->
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Capture.Project\ParameterSpec.cs" Link="Linked\ParameterSpec.cs" />
+    </ItemGroup>
+
     <!-- SpecKeysTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests, CoverageCountTests: the Revit-free part of the project
          capture, linked for the same reason as the manifest below. -->
     <ItemGroup>
@@ -66,6 +71,8 @@
         <Compile Include="..\..\source\sRvt.Addin\CaptureChoices.cs" Link="Linked\CaptureChoices.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureAttempt.cs" Link="Linked\ProjectCaptureAttempt.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureFlow.cs" Link="Linked\ProjectCaptureFlow.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ProjectFileName.cs" Link="Linked\ProjectFileName.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\EarlierIndex.cs" Link="Linked\EarlierIndex.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ExceptionText.cs" Link="Linked\ExceptionText.cs" />
     </ItemGroup>
 

@@ -5,8 +5,8 @@ and query the capture without loading it. The capture stays the master: delete a
 build it again.
 
 **An index holds the same private data as its capture**, and so does the temporary file of a build,
-`~*.srvt-index.tmp`. Redact the capture first, then make the index. `srvt redact` deletes an index beside its
-output, because that is of an older capture.
+`~*.srvt-index.tmp`. Redact the capture first, then make the index. `srvt redact`, `srvt convert` and the save in
+Revit delete an index beside their output, because that is of an older capture.
 `sRvt.Index` brings a native SQLite library, so nothing that runs inside Revit may reference it.
 
 ## Use
@@ -36,8 +36,8 @@ emoji, come last in the list of nodes; canonical JSON puts them before U+E000.) 
 | `Damaged` | Cut short or corrupt | build it again |
 | `NotAnIndex` | Some other file | stop; the file is never overwritten |
 
-The check against the capture is a sha256 of its decompressed JSON, so the plain and the `.gz` file share an
-index. It reads the whole capture each time. `CaptureIndex.Open` takes an index alone and does not check.
+The check against the capture is a sha256 of its decompressed JSON. A readable file and a zipped one without
+indentation differ in that, so each has its own index, with the same content. It reads the whole capture each time. `CaptureIndex.Open` takes an index alone and does not check.
 
 A build writes its temporary file beside the index and renames it when it is complete. A build that was killed
 leaves the file; the next build in that folder deletes it once it is ten minutes old. If another program has the
@@ -71,7 +71,8 @@ A path is `Definition.Fields[2].Name`. Keys of a map, and names that are not ide
 `geometry.shapes[0].faceMaterials`; the latter has each material once.
 
 Numbers are in Revit's internal units. `Unit` is set only where the object that holds a number names its unit
-(`GetUnitTypeId`), because the capture records no other.
+(`GetUnitTypeId`). `IndexedParameter.Spec` says which quantity the number of a parameter is, if the capture has it.
+[READING.md](READING.md#units) has the unit of each.
 
 ## Changing the layout
 

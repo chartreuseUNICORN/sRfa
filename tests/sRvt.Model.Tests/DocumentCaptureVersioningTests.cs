@@ -116,6 +116,33 @@ public class DocumentCaptureVersioningTests
         CanonicalJson.Serialize(capture).Should().NotContain("\"scope\"");
     }
 
+    /// <summary>The spec of a parameter, which v1 gained without a new number too.</summary>
+    [Fact]
+    public void The_frozen_v1_spec_fixture_reads_validates_and_is_written_back_unchanged()
+    {
+        var text = File.ReadAllText(Path.Combine(Fixtures, "Versions", "v1-spec.capture.json")).Replace("\r\n", "\n");
+
+        var capture = DocumentCaptureFile.Parse(text);
+
+        DocumentCaptureValidator.Validate(capture, text).Should().BeEmpty();
+        capture.Nodes.Values.SelectMany(n => n.Parameters).Should().ContainSingle().Which.Spec.Should().Be("autodesk.spec.aec:length-2.0.0");
+        CanonicalJson.Serialize(capture).Should().Be(text);
+    }
+
+    [Fact]
+    public void A_file_without_specs_has_null_for_them_and_is_the_same_content_as_one_with_them()
+    {
+        var before = DocumentCaptureFile.Read(Path.Combine(Fixtures, "Versions", "v1.capture.json"));
+        var after = DocumentCaptureFile.Read(Path.Combine(Fixtures, "Versions", "v1-spec.capture.json"));
+
+        before.Nodes.Values.SelectMany(n => n.Parameters).Should().ContainSingle().Which.Spec.Should().BeNull("absent means not recorded");
+        DocumentCaptureValidator.Validate(before).Should().BeEmpty();
+        CanonicalJson.Serialize(before).Should().NotContain("\"spec\"");
+        DocumentCaptureComparer.Content.Equals(before, after).Should().BeTrue();
+        DocumentCaptureComparer.Content.GetHashCode(before).Should().Be(DocumentCaptureComparer.Content.GetHashCode(after));
+        DocumentCaptureComparer.Instance.Equals(before, after).Should().BeFalse("that one compares bytes");
+    }
+
     [Theory]
     [InlineData("v1.capture.json")]
     [InlineData("v1-geometry.capture.json")]

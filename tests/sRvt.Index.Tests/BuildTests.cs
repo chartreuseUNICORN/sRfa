@@ -302,6 +302,37 @@ public sealed class BuildTests : Files
         open.Should().Throw<Exception>().Which.Should().BeAssignableTo(error, what);
     }
 
+    /// <summary>Also in a section that is passed over, and in the last bytes of a buffer.</summary>
+    [Theory]
+    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"name\":\"?\"}}}")]
+    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{},\"geometry\":{\"a\":{\"b\":\"?\"}}}")]
+    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{},\"other\":\"?\"}")]
+    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{}}?")]
+    public void Text_that_is_not_utf8_is_refused(string json)
+    {
+        var bytes = System.Text.Encoding.ASCII.GetBytes(json);
+        bytes[Array.IndexOf(bytes, (byte)'?')] = 0xE9;
+        File.WriteAllBytes(In("a.json"), bytes);
+
+        var build = () => CaptureIndex.Build(In("a.json"));
+        build.Should().Throw<JsonException>().WithMessage("*not valid UTF-8*");
+        Names().Should().Equal("a.json");
+    }
+
+    /// <summary>The bytes of one character can be in two reads.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Text_of_several_bytes_a_character_is_read_at_every_offset(int offset)
+    {
+        var name = new string('x', offset) + string.Concat(Enumerable.Repeat("\u20ac", 100_000));
+        var path = Write("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"class\":\"C\",\"name\":\"" + name + "\"}}}");
+
+        using var index = Indexed(path);
+        index.Node("a")!.Name.Should().Be(name);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

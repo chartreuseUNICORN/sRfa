@@ -59,6 +59,28 @@ public sealed class TypeUses
         return uses;
     }
 
+    /// <summary>The part of a type table that these uses need: what is used, and the bases of that.</summary>
+    internal Dictionary<string, TypeDef> Needed(Dictionary<string, TypeDef> types)
+    {
+        var needed = new Dictionary<string, TypeDef>(StringComparer.Ordinal);
+        foreach (var used in _types.Concat(_enums.Keys))
+        {
+            for (var name = used;
+                 name is not null && !needed.ContainsKey(name) && types.TryGetValue(name, out var type) && type is not null;
+                 name = type.Base)
+            {
+                needed.Add(name, new TypeDef
+                {
+                    Base = type.Base,
+                    Values = type.Values?
+                        .Where(v => _enums.TryGetValue(name, out var names) && names.Contains(v.Key))
+                        .ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal)
+                });
+            }
+        }
+        return needed;
+    }
+
     internal static string WithoutRepeatSuffix(string parameterKey) => RepeatSuffix.Replace(parameterKey, "");
 
     /// <summary>The curves, the surfaces and the free geometry of a shape.</summary>

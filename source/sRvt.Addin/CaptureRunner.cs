@@ -24,7 +24,8 @@ namespace sRvt.Addin;
 /// </para>
 /// <para>
 /// <b>Project</b> documents go through <see cref="ProjectCapture"/> and are written as a
-/// <see cref="DocumentCapture"/> (<c>kind: "project"</c>) to <c>&lt;name&gt;.project.json</c>.
+/// <see cref="DocumentCapture"/> (<c>kind: "project"</c>) to <c>&lt;name&gt;.project.json.gz</c>, or
+/// unzipped and indented to <c>&lt;name&gt;.project.json</c>.
 /// <see cref="ProjectCaptureFlow"/> has the order of the steps. The person chooses first what goes in
 /// (<see cref="CaptureOptionsDialog"/>); a family has no such choice, because its format has no redaction.
 /// The capture (<see cref="ProjectCaptureAttempt"/>) is checked the way <see cref="ProjectCaptureRun"/>
@@ -39,7 +40,6 @@ namespace sRvt.Addin;
 internal static class CaptureRunner
 {
     private const string FamilyExtension = ".family.json";
-    private const string ProjectExtension = ".project.json";
 
     /// <summary>Capture <paramref name="doc"/>, ask where to save it, write it and report. Never throws.</summary>
     public static void Run(Document? doc)
@@ -89,10 +89,7 @@ internal static class CaptureRunner
             CaptureOptionsDialog.Ask,
             (ScopeManifest manifest, CancellationToken cancellation, out List<string> rootFailures) =>
                 ProjectCapture.Capture(doc, manifest, UtcNowInSeconds(), out _, out rootFailures, cancellation),
-            suggested => AskWhereToSave(
-                suggested, suggested, ProjectExtension, doc,
-                "Save project capture JSON",
-                "Project capture JSON (*.json)|*.json|All files (*.*)|*.*"),
+            suggested => AskWhereToSaveProject(suggested, doc),
             Show).Run();
 
     private static DateTime UtcNowInSeconds()
@@ -104,8 +101,46 @@ internal static class CaptureRunner
     private static string? AskWhereToSave(string? name, string fallbackName, string extension, Document doc,
         string title, string filter)
     {
-        string suggested = (string.IsNullOrEmpty(name) ? fallbackName : name!) + extension;
+        using var dialog = new WinForms.SaveFileDialog
+        {
+            Title = title,
+            FileName = (string.IsNullOrEmpty(name) ? fallbackName : name!) + extension,
+            DefaultExt = "json",
+            Filter = filter,
+            OverwritePrompt = true,
+            AddExtension = true,
+        };
+        return Ask(dialog, doc) ? dialog.FileName : null;
+    }
 
+    /// <summary>
+    /// <see cref="ProjectFileName"/> sets the extension, so the dialog must not, and the question before an
+    /// overwrite has to be about the name that comes out of it.
+    /// </summary>
+    private static string? AskWhereToSaveProject(string name, Document doc)
+    {
+        using var dialog = new WinForms.SaveFileDialog
+        {
+            Title = "Save project capture",
+            FileName = name + ProjectFileName.Extension,
+            Filter = ProjectFileName.Filter,
+            OverwritePrompt = false,
+            AddExtension = false,
+        };
+        dialog.FileOk += (_, e) =>
+        {
+            string path = ProjectFileName.For(dialog.FileName, dialog.FilterIndex);
+            e.Cancel = File.Exists(path) && WinForms.MessageBox.Show(
+                $"{Path.GetFileName(path)} already exists.\nDo you want to replace it?", dialog.Title,
+                WinForms.MessageBoxButtons.YesNo, WinForms.MessageBoxIcon.Warning,
+                WinForms.MessageBoxDefaultButton.Button2) != WinForms.DialogResult.Yes;
+        };
+        return Ask(dialog, doc) ? ProjectFileName.For(dialog.FileName, dialog.FilterIndex) : null;
+    }
+
+    /// <summary>Show the dialog, starting in the folder of the document. False when the person cancelled.</summary>
+    private static bool Ask(WinForms.SaveFileDialog dialog, Document doc)
+    {
         string? initial = null;
         try
         {
@@ -117,20 +152,10 @@ internal static class CaptureRunner
             // An unsaved document has no directory to start from; the dialog picks its own.
         }
 
-        using var dialog = new WinForms.SaveFileDialog
-        {
-            Title = title,
-            FileName = suggested,
-            DefaultExt = "json",
-            Filter = filter,
-            OverwritePrompt = true,
-            AddExtension = true,
-        };
-
         if (!string.IsNullOrEmpty(initial) && Directory.Exists(initial))
             dialog.InitialDirectory = initial;
 
-        return dialog.ShowDialog() == WinForms.DialogResult.OK ? dialog.FileName : null;
+        return dialog.ShowDialog() == WinForms.DialogResult.OK;
     }
 
     private static void Show(string instruction, string content)

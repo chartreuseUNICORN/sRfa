@@ -91,6 +91,12 @@ internal sealed class ProjectCaptureFlow
         {
             path = _askWhereToSave(choices.Remove ? NeutralName : SanitizeFileName(attempt.Capture!.Source));
             if (path is null) return; // cancelled
+            if (EarlierIndex.Delete(path) is { } blocked)
+            {
+                _show("Nothing was written", blocked);
+                return;
+            }
+
             attempt.Write(path);
         }
         catch (Exception ex)
@@ -158,7 +164,7 @@ internal sealed class ProjectCaptureFlow
         report.Append("  shapes      ").AppendLine(choices.ShapesText);
         report.Append("  nodes       ").Append(Count(capture.Nodes.Count))
               .Append(" (").Append(Count(stubs)).AppendLine(" stubs)");
-        report.Append("  bytes       ").AppendLine(Count(new UTF8Encoding(false).GetByteCount(attempt.Json)));
+        report.Append("  bytes       ").AppendLine(new FileInfo(path).Length.ToString(CultureInfo.InvariantCulture));
         report.AppendLine();
 
         if (attempt.Removed is { } removed)
@@ -177,7 +183,7 @@ internal sealed class ProjectCaptureFlow
         }
 
         report.AppendLine();
-        report.AppendLine("Every root captured and the validator found no problems in the text that was written.");
+        report.AppendLine("Every root captured and the validator found no problems.");
         report.AppendLine();
         report.Append(Count(capture.Warnings.Count))
               .AppendLine(" capture warning(s); they are in the file's warnings list.");

@@ -9,8 +9,8 @@ using System.Text.Json.Serialization.Metadata;
 namespace sRvt.Serialization;
 
 /// <summary>
-/// Writes exactly the bytes of <see cref="CanonicalJson.Serialize{T}"/> to a stream, without
-/// building the whole document as a node tree or as one string.
+/// Writes exactly the bytes of <see cref="CanonicalJson.Serialize{T}"/> to a stream, or those without
+/// the indentation, without building the whole document as a node tree or as one string.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -36,8 +36,8 @@ internal static class CanonicalJsonStreamWriter
 
     private const int FlushThreshold = 64 * 1024;
 
-    private static readonly JsonWriterOptions OutputOptions =
-        new JsonWriterOptions { Indented = true }.WithRelaxedEscaping();
+    private static JsonWriterOptions OutputOptions(bool indented) =>
+        new JsonWriterOptions { Indented = indented }.WithRelaxedEscaping();
 
     // One per nesting level a value is converted at. A value converted on its own starts again at
     // depth 0, so its limit is reduced by the levels already open around it; a document is then
@@ -54,10 +54,10 @@ internal static class CanonicalJsonStreamWriter
         TypeInfoResolver = new DefaultJsonTypeInfoResolver()
     };
 
-    public static void Write<T>(T value, Stream destination)
+    public static void Write<T>(T value, Stream destination, bool indented)
     {
         var output = new LfStream(destination);
-        using (var writer = new Utf8JsonWriter(output, OutputOptions))
+        using (var writer = new Utf8JsonWriter(output, OutputOptions(indented)))
         {
             if (value is not null && SeparableProperties(typeof(T)) is { } properties)
                 WriteProperties(writer, value, properties);

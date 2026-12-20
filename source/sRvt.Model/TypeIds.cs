@@ -17,6 +17,15 @@ public static class TypeIds
 {
     private static readonly Regex Version = new(@"(-[0-9]+\.[0-9]+\.[0-9]+)+\z", RegexOptions.CultureInvariant);
 
+    // The same as the pattern of "spec" in docs/schema. Any namespace and version, so that the ids of later releases pass.
+    private static readonly Regex Form = new(@"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+:[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*(-[0-9][0-9A-Za-z.-]*)?\z", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Whether a text has the form of an id: a namespace with a dot in it, a colon, a name, and perhaps a hyphen and a
+    /// version. A path, a URL or a sentence does not. It does not say that Revit knows the id.
+    /// </summary>
+    public static bool IsWellFormed(string? typeId) => typeId is not null && Form.IsMatch(typeId);
+
     /// <summary>The id without a trailing <c>-major.minor.patch</c>.</summary>
     public static string WithoutVersion(string typeId) => Version.Replace(typeId, "");
 

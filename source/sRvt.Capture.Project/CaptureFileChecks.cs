@@ -63,7 +63,7 @@ internal sealed class CaptureFileChecks
     public void ReadBack(string path) =>
         Try("reading the first file back", () =>
         {
-            var text = File.ReadAllText(path);
+            var text = CanonicalJson.ReadText(path);
             Problems = DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(text), text);
         });
 

@@ -50,6 +50,22 @@ public class ContentComparisonTests
         }
     }
 
+    [Theory]
+    [InlineData("a.spec:length-2.0.0", "a.spec:length-2.0.1", true)]
+    [InlineData("a.spec:length-2.0.0", "a.spec:area-2.0.0", false)]
+    [InlineData("a.spec:length-2.0.0", null, true)]
+    [InlineData(null, "a.spec:length-2.0.0", true)]
+    public void A_spec_counts_when_both_captures_recorded_it_without_its_version(string? a, string? b, bool same)
+    {
+        static DocumentCapture With(string? spec) => new()
+        {
+            Nodes = { ["n"] = new Node { Parameters = { new ParameterEntry { Key = "K", StorageType = "Double", Spec = spec, Value = ValueNode.FromDouble(1) } } } }
+        };
+
+        DocumentCaptureComparer.Content.Equals(With(a), With(b)).Should().Be(same);
+        DocumentCaptureComparer.Instance.Equals(With(a), With(b)).Should().BeFalse();
+    }
+
     [Fact]
     public void Another_version_of_an_id_is_the_same_content_and_another_id_is_not()
     {
