@@ -35,6 +35,7 @@ public static class DocumentCaptureFile
 
     private static string? DetectKindCore(string json)
     {
+        CaptureLimits.Check(json);
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Object)
             return null;
@@ -103,6 +104,10 @@ public static class DocumentCaptureFile
 
     private static DocumentCapture Load(string json, DocumentCaptureUpgrader upgrader, bool refuseNewer, bool lenient = false)
     {
+        if (json is null) throw new ArgumentNullException(nameof(json));
+
+        // Half of a surrogate pair, and a piece larger than a reader takes, are refused in the same words on every path.
+        CaptureLimits.Check(json);
         if (!DocumentCaptureUpgrader.TryReadProjectVersion(json, out var declared))
             return CanonicalJson.Deserialize<DocumentCapture>(json);
 

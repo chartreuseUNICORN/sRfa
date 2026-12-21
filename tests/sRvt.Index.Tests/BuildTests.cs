@@ -479,8 +479,28 @@ public sealed class BuildTests : Files
             file.Write("\"}}}");
         }
 
+        // The limits every reader keeps refuse the text at 16 MiB, before the index would hold the value.
         var build = () => CaptureIndex.Build(path);
-        build.Should().Throw<NotSupportedException>().WithMessage("*too large to index*");
+        build.Should().Throw<JsonException>().WithMessage("*longer than 16 MiB*docs/FORMAT.md*");
+        Names().Should().Equal("a.json");
+    }
+
+    [Fact]
+    public void An_entry_too_large_for_memory_is_refused_before_it_is_held()
+    {
+        // Short strings, so that only the size of the entry is over a limit: 129 MiB in one node.
+        var path = In("a.json");
+        using (var file = new StreamWriter(path))
+        {
+            file.Write("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"members\":[");
+            var block = string.Join(",", Enumerable.Repeat("\"xxxxxxxxxxxxxx\"", 1 << 16));
+            for (var i = 0; i < 129; i++)
+                file.Write((i == 0 ? "" : ",") + block);
+            file.Write("]}}}");
+        }
+
+        var build = () => CaptureIndex.Build(path);
+        build.Should().Throw<JsonException>().WithMessage("*An entry of nodes or geometry is longer than 128 MiB*");
         Names().Should().Equal("a.json");
     }
 

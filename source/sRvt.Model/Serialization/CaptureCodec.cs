@@ -35,6 +35,7 @@ internal static class CaptureCodec
     /// <summary>As <see cref="Encode(string, CaptureLayout)"/>, to a stream, which is left open.</summary>
     public static void Encode(string json, Stream destination, CaptureLayout layout)
     {
+        CaptureLimits.Check(json);
         using var document = JsonDocument.Parse(json, ReadOptions);
         Encode(document.RootElement, destination, layout);
     }
@@ -57,6 +58,7 @@ internal static class CaptureCodec
     /// <exception cref="JsonException">A value that cannot be decoded.</exception>
     public static string Decode(string json)
     {
+        CaptureLimits.Check(json);
         using var document = JsonDocument.Parse(json, ReadOptions);
         using var expanded = Expanded(document.RootElement, problems: null);
         using var output = new MemoryStream();
@@ -413,12 +415,14 @@ internal static class CaptureCodec
         {
             if (ReadModelByEntries(() => new StringUtf8Stream(json), lenient) is { } capture) return capture;
         }
-        catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException
-                                              or ArgumentException or FormatException or InvalidDataException)
+        catch (Exception exception) when (exception is not RefusedTextException
+                                          and (JsonException or NotSupportedException or InvalidOperationException
+                                              or ArgumentException or FormatException or InvalidDataException))
         {
             // The whole text decides, and says what is wrong in its own words.
         }
 
+        CaptureLimits.Check(json);
         using var document = JsonDocument.Parse(json, ReadOptions);
         using var expanded = Expanded(document.RootElement, lenient ? new List<string>() : null);
         return expanded.RootElement.Deserialize<DocumentCapture>(CanonicalJson.Options.DeserializeOptions)

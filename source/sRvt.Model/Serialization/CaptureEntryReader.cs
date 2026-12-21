@@ -141,7 +141,7 @@ internal static class CaptureEntryReader
         MaxDepth = CanonicalJson.Options.DeserializeOptions.MaxDepth
     };
 
-    /// <summary>Reads the stream <paramref name="open"/> gives, refusing a byte-order mark and bytes that are not UTF-8.</summary>
+    /// <summary>Reads the stream <paramref name="open"/> gives, refusing bytes that are not UTF-8 and text that breaks <see cref="CaptureLimits"/>.</summary>
     /// <returns>Null when the pass or the envelope gave up.</returns>
     public static CaptureEnvelope? Read(Func<Stream> open, CaptureEntryPass pass)
     {
@@ -275,7 +275,18 @@ internal static class CaptureEntryReader
 
         public override TableName ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            var name = new TableName(reader.GetString()!);
+            string text;
+            try
+            {
+                text = reader.GetString()!;
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Half of a surrogate pair: the checks of the bytes refuse it first, so this is only a backstop.
+                throw new JsonException("A table name is not valid text.", ex);
+            }
+
+            var name = new TableName(text);
             _table = name.Text;
             return name;
         }
@@ -302,21 +313,24 @@ internal static class CaptureEntryReader
         private readonly CaptureEntryPass _pass = _current ?? throw new InvalidOperationException("No capture pass is running.");
         private readonly HashSet<string> _names = new(StringComparer.Ordinal);
 
-        /// <summary>A table named twice gives up: the whole text reports it.</summary>
-        private void Visit(TableName key)
+        /// <summary>
+        /// A table named twice, or one that is null rather than an object of rows, gives up: the whole text reports it.
+        /// The serializer hands a null table over as a null map, having read no rows.
+        /// </summary>
+        private void Visit(TableName key, RowMap? value)
         {
-            if (!_names.Add(key.Text)) _pass.GaveUp = true;
+            if (!_names.Add(key.Text) || value is null) _pass.GaveUp = true;
         }
 
         public RowMap this[TableName key]
         {
             get => throw new NotSupportedException();
-            set => Visit(key);
+            set => Visit(key, value);
         }
 
-        public void Add(TableName key, RowMap value) => Visit(key);
+        public void Add(TableName key, RowMap value) => Visit(key, value);
 
-        public void Add(KeyValuePair<TableName, RowMap> item) => Visit(item.Key);
+        public void Add(KeyValuePair<TableName, RowMap> item) => Visit(item.Key, item.Value);
 
         public bool IsReadOnly => false;
 
@@ -417,13 +431,15 @@ internal static class CaptureEntryReader
     }
 
     /// <summary>
-    /// Passes bytes through, refusing what <see cref="CanonicalJson.ReadText"/> would read otherwise: a byte-order mark,
-    /// which it drops, and bytes that are not UTF-8, which it refuses.
+    /// Passes bytes through, refusing what <see cref="CanonicalJson.ReadText"/> refuses: bytes that are not UTF-8, and
+    /// text that breaks <see cref="CaptureLimits"/>. A byte-order mark passes, and the serializer skips it, as
+    /// <see cref="CanonicalJson.ReadText"/> drops it.
     /// </summary>
     private sealed class Utf8CheckingStream : Stream
     {
         private readonly Stream _inner;
         private readonly Decoder _decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetDecoder();
+        private readonly JsonTextCheck _check = new();
         private char[] _chars = new char[4096];
         private long _position;
 
@@ -438,21 +454,12 @@ internal static class CaptureEntryReader
                 return 0;
             }
 
-            for (var i = 0; i < read && _position + i < _head.Length; i++)
-                _head[_position + i] = buffer[offset + i];
-            if (_position < _head.Length && _position + read >= _head.Length
-                && _head[0] == 0xEF && _head[1] == 0xBB && _head[2] == 0xBF)
-            {
-                throw new InvalidDataException("The file starts with a byte-order mark.");
-            }
-
             if (_chars.Length < read) _chars = new char[read];
             _decoder.Convert(buffer, offset, read, _chars, 0, _chars.Length, flush: false, out _, out _, out _);
+            _check.Feed(_inner, buffer, offset, read);
             _position += read;
             return read;
         }
-
-        private readonly byte[] _head = new byte[3];
 
         public override bool CanRead => true;
         public override bool CanSeek => false;

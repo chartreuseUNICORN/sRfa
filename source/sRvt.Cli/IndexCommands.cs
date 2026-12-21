@@ -34,6 +34,8 @@ internal static class IndexCommands
         output ??= CaptureIndex.DefaultPath(input);
         CaptureIndex.Build(input, output);
         Console.Error.WriteLine($"wrote {output}");
+        using var index = CaptureIndex.Open(output);
+        NoteSlice(index);
     }
 
     public static void Query(string[] args)
@@ -103,7 +105,17 @@ internal static class IndexCommands
         var index = CaptureIndex.OpenOrBuild(capture, out string? built);
         if (built is not null)
             Console.Error.WriteLine($"note: {built} Wrote {CaptureIndex.DefaultPath(capture)}");
+        NoteSlice(index);
         return index;
+    }
+
+    /// <summary>Otherwise the answers of a fetched slice look like answers about the whole document.</summary>
+    private static void NoteSlice(CaptureIndex index)
+    {
+        if (!CaptureFetch.IsFetchedSlice(index.Envelope)) return;
+        int full = index.Envelope.Scope?.Selection?.UniqueIds?.Count ?? 0;
+        Console.Error.WriteLine($"note: this is a fetched slice of {full.ToString(CultureInfo.InvariantCulture)} full node(s); "
+                                + "the other nodes are stubs, and the answers are about the slice, not the whole capture.");
     }
 
     /// <summary>Otherwise an empty result looks like an answer about the document.</summary>
@@ -133,7 +145,7 @@ internal static class IndexCommands
 
         // Otherwise a short list looks like a document with few of them.
         string? ofClass = query.Class is null || query.Class.Contains('.') ? query.Class : "Autodesk.Revit.DB." + query.Class;
-        if (ofClass is not null && index.Envelope.Coverage?.Classes?.GetValueOrDefault(ofClass)?.OutOfScope() is { } missing and > 0)
+        if (ofClass is not null && !CaptureFetch.IsFetchedSlice(index.Envelope) && index.Envelope.Coverage?.Classes?.GetValueOrDefault(ofClass)?.OutOfScope() is { } missing and > 0)
             Console.Error.WriteLine($"note: {missing.ToString(CultureInfo.InvariantCulture)} more of this class are in the document and not in the capture.");
     }
 

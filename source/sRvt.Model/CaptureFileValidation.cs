@@ -22,7 +22,7 @@ namespace sRvt;
 /// What stays in memory is a key per node and shape, the small sections, and the problems.
 /// </para>
 /// <para>
-/// <b>Anything unusual gives up</b>, and the caller validates the whole text instead: a byte-order mark, bytes that
+/// <b>Anything unusual gives up</b>, and the caller validates the whole text instead: bytes that
 /// are not UTF-8, a top-level name that is unknown or spelled in another case or given twice, a duplicate node or
 /// shape key, a null map, a kind other than <c>project</c>, a version other than 1 or the current number,
 /// <c>declarations</c> after the entries or in a version 1 file, and any exception. Those are the cases where the
@@ -39,23 +39,30 @@ internal static class CaptureFileValidation
     private const string GeometryName = CaptureEntryReader.GeometryName;
 
     /// <returns>False when the file is not one this can read; then <paramref name="problems"/> is null.</returns>
-    public static bool TryValidate(Func<Stream> open, out List<string> problems)
+    public static bool TryValidate(Func<Stream> open, out List<string> problems) => TryValidateWithEnvelope(open, out problems, out _);
+
+    /// <param name="open">Opens the file, once for each pass.</param>
+    /// <param name="problems">What is wrong; null when this returns false.</param>
+    /// <param name="envelope">The capture without its nodes and shapes, as the file states it; null when this returns false.</param>
+    public static bool TryValidateWithEnvelope(Func<Stream> open, out List<string> problems, out DocumentCapture? envelope)
     {
         problems = null!;
+        envelope = null;
         try
         {
             var keys = new KeysPass();
-            var envelope = Read(open, keys);
-            if (envelope is null) return false;
+            var read = Read(open, keys);
+            if (read is null) return false;
 
-            var head = Head(envelope, out var version);
+            var head = Head(read, out var version);
             if (head is null) return false;
             if (version == 1 && keys.HasDeclarations) return false;
 
             var checks = new ChecksPass(keys, decode: version >= CaptureCodec.Version);
             if (Read(open, checks) is null) return false;
 
-            problems = Assemble(head, envelope, keys, checks);
+            problems = Assemble(head, read, keys, checks);
+            envelope = head;
             return true;
         }
         catch (Exception exception) when (IsFallback(exception))
@@ -70,9 +77,10 @@ internal static class CaptureFileValidation
     /// failure of the process rather than of the file, goes to the caller: reading the whole text would only make it
     /// worse.
     /// </summary>
-    private static bool IsFallback(Exception exception) => exception is JsonException
+    /// <remarks>Text refused before it is parsed is refused by the whole text in the same words, so it goes to the caller.</remarks>
+    private static bool IsFallback(Exception exception) => exception is not RefusedTextException and (JsonException
         or IOException
-        or InvalidDataException // the byte-order mark, and a broken .gz
+        or InvalidDataException // a broken .gz
         or DecoderFallbackException
         or NotSupportedException
         or FormatException
@@ -80,7 +88,7 @@ internal static class CaptureFileValidation
         or InvalidCastException
         or KeyNotFoundException
         or ArgumentException
-        or InvalidOperationException;
+        or InvalidOperationException);
 
     private static CaptureEntryReader.CaptureEnvelope? Read(Func<Stream> open, CaptureEntryPass pass)
     {

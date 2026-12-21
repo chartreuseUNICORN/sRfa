@@ -133,8 +133,9 @@ public class CaptureFetchTests : IDisposable
         one.Nodes["x1"].Name.Should().Be("x", "a stub in the source stays as it is");
 
         var all = Fetched(["w1"], new FetchOptions());
-        all.Scope!.Selection!.UniqueIds.Should().Equal(Category, "g1", "l1", "m1", "p1", "t1", "w1", "x1");
-        Stubs(all).Should().BeEmpty();
+        // x1 is a stub in the source: taken, and still a stub, so it is not one of the full nodes the slice lists.
+        all.Scope!.Selection!.UniqueIds.Should().Equal(Category, "g1", "l1", "m1", "p1", "t1", "w1");
+        Stubs(all).Should().Equal("x1");
     }
 
     [Fact]
@@ -176,7 +177,7 @@ public class CaptureFetchTests : IDisposable
 
         var result = Fetched(["w1"], options);
 
-        Stubs(result).Should().Equal("l1");
+        Stubs(result).Should().Equal("l1", "x1");
         result.Nodes.Should().NotContainKey("p1");
         result.Warnings.Last().Should().Contain("; stop at Autodesk.Revit.DB.Level");
     }

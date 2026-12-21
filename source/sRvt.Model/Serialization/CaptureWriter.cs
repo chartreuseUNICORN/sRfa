@@ -271,8 +271,9 @@ internal static class CaptureWriter
         {
             envelope = CaptureEntryReader.Read(open, observe);
         }
-        catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException
-                                              or ArgumentException or FormatException or InvalidDataException)
+        catch (Exception exception) when (exception is not RefusedTextException
+                                          and (JsonException or NotSupportedException or InvalidOperationException
+                                              or ArgumentException or FormatException or InvalidDataException))
         {
             // The whole text decides, and says what is wrong in its own words.
         }

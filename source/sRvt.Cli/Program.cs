@@ -283,8 +283,14 @@ static int Coverage(string[] args)
         return Fail("coverage works on project captures only; this is not one.", ExitInput);
     if (Unsupported(capture) is { } reason) return Fail(reason, ExitInput);
 
-    Console.WriteLine($"{capture.Source ?? "<unnamed>"}");
+    Console.WriteLine($"{capture.Source ?? "<unnamed>"}{SliceNote(capture)}");
     Console.WriteLine();
+    if (CaptureFetch.IsFetchedSlice(capture))
+    {
+        Console.WriteLine("  The counts below are those of the capture the slice was fetched from, not of the slice.");
+        Console.WriteLine();
+    }
+
     if (capture.Coverage is not { } coverage)
     {
         Console.WriteLine("  coverage is not recorded in this file.");
@@ -331,7 +337,7 @@ static int ShowCapture(DocumentCapture capture)
     capture.Geometry ??= new();
     capture.Warnings ??= new();
 
-    Console.WriteLine($"{capture.Source ?? "<unnamed>"}");
+    Console.WriteLine($"{capture.Source ?? "<unnamed>"}{SliceNote(capture)}");
     Console.WriteLine($"  kind            {capture.Kind}");
     Console.WriteLine($"  schema          v{capture.SchemaVersion.ToString(CultureInfo.InvariantCulture)} (document capture)");
     Console.WriteLine($"  revit version   {capture.RevitVersion ?? "<not recorded>"}");
@@ -357,6 +363,14 @@ static int ShowCapture(DocumentCapture capture)
     }
 
     return ExitOk;
+}
+
+// A fetched slice says so wherever counts are shown, which are of the slice and not of the model (docs/READING.md).
+static string SliceNote(DocumentCapture capture)
+{
+    if (!CaptureFetch.IsFetchedSlice(capture)) return "";
+    int full = capture.Scope?.Selection?.UniqueIds?.Count ?? 0;
+    return $" (a fetched slice: {full.ToString(CultureInfo.InvariantCulture)} full node(s), the rest stubs)";
 }
 
 static string ByClass(DocumentCapture capture)
@@ -394,14 +408,18 @@ static int ValidateCommand(string[] args)
     if (args.Length != 1) return Fail("validate takes exactly one file.", ExitUsage);
 
     List<string> problems;
-    if (File.Exists(args[0]) && DocumentCaptureValidator.TryValidateFile(args[0], out var streamed))
+    string slice = "";
+    if (File.Exists(args[0]) && DocumentCaptureValidator.TryValidateFile(args[0], out var streamed, out var envelope))
     {
         // A project capture as srvt writes one, an entry at a time (issue 20).
         problems = streamed;
+        slice = SliceNote(envelope!);
     }
-    else if (CaptureFile.TryRead(args[0], out var capture, out var json))
+    else if (CaptureFile.TryReadText(args[0], out var json))
     {
-        problems = DocumentCaptureValidator.Validate(capture, json);
+        // What the library's file validation gives, so that the command and the library agree on every file.
+        problems = DocumentCaptureValidator.ValidateText(json, out var capture);
+        slice = SliceNote(capture);
     }
     else
     {
@@ -411,11 +429,11 @@ static int ValidateCommand(string[] args)
 
     if (problems.Count == 0)
     {
-        Console.WriteLine($"{args[0]}: ok");
+        Console.WriteLine($"{args[0]}: ok{slice}");
         return ExitOk;
     }
 
-    Console.WriteLine($"{args[0]}: {problems.Count.ToString(CultureInfo.InvariantCulture)} problem(s)");
+    Console.WriteLine($"{args[0]}: {problems.Count.ToString(CultureInfo.InvariantCulture)} problem(s){slice}");
     foreach (string problem in problems)
         Console.WriteLine("  - " + problem);
 

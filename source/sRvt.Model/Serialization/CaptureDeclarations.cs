@@ -21,11 +21,14 @@ public sealed class CaptureDeclarations
     public static CaptureDeclarations Empty { get; } = new(Declarations.Empty);
 
     /// <summary>Read the value of the top-level <c>declarations</c> member.</summary>
-    /// <exception cref="JsonException">It is not JSON, or not declarations.</exception>
+    /// <exception cref="JsonException">It is not JSON, not declarations, or breaks one of <see cref="CaptureLimits"/>.</exception>
     public static CaptureDeclarations Parse(string json)
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > CaptureLimits.MaxDeclarationsBytes)
+            throw new RefusedTextException($"declarations is longer than {CaptureLimits.MaxDeclarationsBytes >> 20} MiB, the most a reader takes (docs/FORMAT.md, \"Limits\").");
+        CaptureLimits.Check(json);
         using var document = JsonDocument.Parse(json, ReadOptions);
         return new CaptureDeclarations(Declarations.Read(document.RootElement, null));
     }
@@ -45,6 +48,7 @@ public sealed class CaptureDeclarations
         if (key is null) throw new ArgumentNullException(nameof(key));
         if (json is null) throw new ArgumentNullException(nameof(json));
 
+        CaptureLimits.Check(json);
         using var document = JsonDocument.Parse(json, ReadOptions);
         using var output = new MemoryStream();
         var where = tableClass is null ? $"nodes['{key}']" : $"{CaptureCodec.TablesName}['{tableClass}']['{key}']";
@@ -64,6 +68,7 @@ public sealed class CaptureDeclarations
         if (hash is null) throw new ArgumentNullException(nameof(hash));
         if (json is null) throw new ArgumentNullException(nameof(json));
 
+        CaptureLimits.Check(json);
         using var document = JsonDocument.Parse(json, ReadOptions);
         using var output = new MemoryStream();
         using (var writer = new Utf8JsonWriter(output, CaptureCodec.WriterOptions))

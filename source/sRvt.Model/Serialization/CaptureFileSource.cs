@@ -53,6 +53,11 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
             {
                 if (source.Scan()) return source;
             }
+            catch (JsonException exception) when (exception is not RefusedTextException)
+            {
+                // Not the line layout as sRvt writes it, though it starts like it: written again below, which reads
+                // any capture as the other readers do and refuses a broken one in their words.
+            }
             catch
             {
                 source.Dispose();
@@ -153,7 +158,8 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
         string? table = null;
         var depth = 0;
         long offset = 0;
-        var lines = new LineReader(_file);
+        var tables = new HashSet<string>(StringComparer.Ordinal);
+        var lines = new LineReader(CaptureLimits.Checked(_file));
         while (lines.Next(out var line, out var length))
         {
             var start = offset;
@@ -192,6 +198,7 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
                     if (length == 0 || line[length - 1] != (byte)'{')
                         throw new JsonException($"A line of tables at byte {start} is not the start of a table.");
                     table = Key(line, length, out _);
+                    if (!tables.Add(table)) throw new JsonException($"The table '{table}' is named twice.");
                     section = Section.Table;
                     break;
             }
@@ -213,7 +220,10 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
         }
 
         Envelope = DocumentCaptureFile.Parse(text);
-        return true;
+
+        // Every node and shape is on a line of its own in its section, which the envelope leaves out; any left in it
+        // were written another way, and the file is read as any other is.
+        return Envelope.Nodes is not { Count: > 0 } && Envelope.Geometry is not { Count: > 0 };
     }
 
     private void Entry(Dictionary<string, Place> places, string? table, byte[] line, int length, long start)
@@ -268,13 +278,17 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
         public int Length;
     }
 
-    /// <summary>The lines of a stream, without their LF, in a buffer that is reused.</summary>
+    /// <summary>
+    /// The lines of a stream, without their LF, in a buffer that is reused. A line longer than
+    /// <see cref="CaptureLimits.MaxEntryBytes"/> is refused before it is held.
+    /// </summary>
     private sealed class LineReader(Stream stream)
     {
         private readonly byte[] _read = new byte[1 << 20];
         private byte[] _line = new byte[1 << 16];
         private int _at;
         private int _end;
+        private long _lineStart;
 
         public bool Next(out byte[] line, out int length)
         {
@@ -296,13 +310,20 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
                 any = true;
                 var stop = Array.IndexOf(_read, (byte)'\n', _at, _end - _at);
                 var take = (stop < 0 ? _end : stop) - _at;
-                if (_line.Length < length + take) Array.Resize(ref _line, Math.Max(length + take, _line.Length * 2));
+                if ((long)length + take > CaptureLimits.MaxEntryBytes)
+                {
+                    throw new RefusedTextException(
+                        $"A line of the capture is longer than {CaptureLimits.MaxEntryBytes >> 20} MiB at byte {_lineStart}, the most a reader takes (docs/FORMAT.md, \"Limits\").");
+                }
+
+                if (_line.Length < length + take) Array.Resize(ref _line, (int)Math.Min(Math.Max(length + take, (long)_line.Length * 2), CaptureLimits.MaxEntryBytes));
                 Buffer.BlockCopy(_read, _at, _line, length, take);
                 length += take;
                 _at += take;
                 if (stop >= 0)
                 {
                     _at++;
+                    _lineStart += length + 1;
                     line = _line;
                     return true;
                 }

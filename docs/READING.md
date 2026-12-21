@@ -13,14 +13,15 @@ indented` writes the same content indented, for a text editor.
 | Property | What is in it |
 |---|---|
 | `tables` | Elements, categories and other objects: one table per class, and in it each node by key. The key of an element is its Revit `UniqueId`. `tables["Autodesk.Revit.DB.Mechanical.Duct"]` holds every duct |
-| `nodes` | Only in a file with a node that has no class; such a node is here, by key. A version 1 file has every node here |
+| `nodes` | Nodes by key, each with its `class` if it has one: a node without a class is always here, and a node may also be here in the long form that version 1 writes, with its class. sRvt writes classed nodes in their tables, but other writers need not, so read both. A version 1 file has every node here |
 | `declarations` | The shape of each member of each class, and the definition of each parameter, given once for the file |
 | `geometry` | Every shape once, by hash. In two real files, 28% of one with every element and 84% of one with settings and types only |
 | `types` | Base classes, and the numbers behind enum names |
 | `coverage`, `scope`, `warnings` | How much of the document is here, and what was left out |
 
 A node has a `class` (the name of its table, which the row itself does not repeat), `category`, `name`, `members`
-(what the API object says), `parameters` and, if it has a shape, `geometry`. A key is in one table only. Every value is, once read, an object with a `kind`, and the value is beside it:
+(what the API object says), `parameters` and, if it has a shape, `geometry`. A key is in one place only: one table,
+or `nodes`. Every value is, once read, an object with a `kind`, and the value is beside it:
 
 | `kind` | Read |
 |---|---|
@@ -154,8 +155,8 @@ for name, table in capture.get("tables", {}).items():
 
 `nodes` now has every node by key, with its class, as a version 1 file writes it.
 
-List the ducts with their length, which only a capture of every element has. The ducts are the keys of their table
-(in version 1, the nodes of that class). `spec` says which quantity a number is, and so what to multiply it by:
+List the ducts with their length, which only a capture of every element has. The ducts are the nodes of that class,
+wherever they were in the file: most are in their table, and some can be in `nodes`. `spec` says which quantity a number is, and so what to multiply it by:
 
 ```python
 FT = 0.3048
@@ -197,7 +198,7 @@ def si(entry):
     return number * factor, unit
 
 DUCT = "Autodesk.Revit.DB.Mechanical.Duct"
-keys = capture.get("tables", {}).get(DUCT) or [key for key, node in nodes.items() if node.get("class") == DUCT]
+keys = sorted(key for key, node in nodes.items() if node.get("class") == DUCT)
 ducts = {key: nodes[key] for key in keys if not nodes[key].get("stub")}
 
 for key, duct in ducts.items():
@@ -311,7 +312,17 @@ A node's `geometry` has a `box` in model coordinates and a list of `shapes`. Eac
 `geometry` and has the `placement` that puts it in the model. The entry has a `summary` (volume, area, counts)
 and the exact solids. `scope.geometry` says how much is there: `none`, `summary` or `full`.
 
-The members of a shape's curves, surfaces and primitives are read as those of a node, with `members(raw,
+An entry of `geometry` holds:
+
+| Property | What is in it |
+|---|---|
+| `summary` | Volume, surface area, the box, the centroid and counts, in internal units. Without it the shape was not measured |
+| `solids` | The exact B-reps. Each has `edges`, each with its `curve`, and `faces`, each with its `surface`, its `loops` of co-edges (an edge's `edgeId` and whether it is `reversed`) and sometimes a `mesh` |
+| `meshes` | Geometry that Revit holds only as triangles: `vertices` and `triangles` |
+| `primitives` | What bounds nothing: free curves, points and polylines |
+
+A `curve`, a `surface` and each of `primitives` is a primitive: a `type`, the name of its Revit class such as
+`Autodesk.Revit.DB.Line`, and `members`, which are read as those of a node, with `members(raw["members"],
 raw["type"])`. Here, the volume of each shape of each duct:
 
 ```python
@@ -336,6 +347,13 @@ srvt convert model.project.json.gz -o readable.project.json --layout indented
 
 The second command makes a file for a text editor. `srvt` is in this repository; see the [README](../README.md).
 
+## A fetched slice
+
+`srvt fetch` writes some nodes and what they depend on as a capture of its own, read like any other. The full nodes
+are the keys in `scope.selection.uniqueIds`; every other node is a stub, which has a class, category and name only.
+The last entry of `warnings` that begins `fetched:` says it is a slice and of what. `coverage` counts the document the
+slice was fetched from, not the slice. [FORMAT.md](FORMAT.md#a-fetched-slice) has the rest.
+
 ## Version 1
 
 A version 1 file has no `declarations` and no `tables`: every node is in `nodes`, with its `class`. It writes every
@@ -350,4 +368,6 @@ new.project.json` writes it as version 2; nothing in it changes but the way it i
 - **Get what the capture did not record.** `coverage.notCaptured` lists known losses, such as the overrides of a view.
 - **Calculate what Revit calculates,** such as joins, schedules as Revit prints them or the flow in a system.
 - **Turn it back into a Revit model.** That needs Revit.
-- **Check it fully.** The schema checks the structure. `srvt validate` also checks that references and hashes are right.
+- **Check it fully.** The schema checks the structure. `srvt validate` also checks that references and hashes are right,
+  that values fit their declarations and that a shape's counts fit its solids; Revit's measures, such as volume, it
+  cannot check ([FORMAT.md](FORMAT.md#what-validate-checks)).

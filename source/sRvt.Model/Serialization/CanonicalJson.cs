@@ -301,11 +301,15 @@ public static class CanonicalJson
     /// The file is gzip but truncated, corrupt or made of several members, or is named <c>.gz</c>
     /// and is not gzip. Also when the text is not valid UTF-8.
     /// </exception>
+    /// <exception cref="JsonException">
+    /// The text breaks one of <see cref="CaptureLimits"/>, or holds half of a surrogate pair as an escape. It is
+    /// refused as it is read, before the piece that breaks the limit is held whole.
+    /// </exception>
     public static string ReadText(string path)
     {
         try
         {
-            using var content = OpenRead(path);
+            using var content = CaptureLimits.Checked(OpenRead(path));
             using var reader = new StreamReader(content, StrictUtf8, detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd();
         }

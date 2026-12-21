@@ -54,7 +54,10 @@ node with `class` set to its table's name, so the model is the same as from vers
 
 ## Two layouts, one content
 
-A capture is UTF-8 without a byte-order mark, with sorted keys and LF line ends, and ends in one line feed. Keys,
+A capture is UTF-8 without a byte-order mark, with sorted keys and LF line ends, and ends in one line feed. Writers
+never write a byte-order mark. Readers read past one, as they always have, and all of them alike: the whole text,
+an entry at a time, `srvt fetch` and `srvt index` take a file with a mark as the same file without it, and give the
+same problems for it (*test:* `A_byte_order_mark_is_read_past_by_every_reader_and_never_written`). Keys,
 order, numbers and escapes are the same in both layouts:
 
 | Layout | What it is | For |
@@ -90,6 +93,48 @@ With a Release build, for a capture of every element that is 299 MB as version 1
 | `SpooledCapture.Save`, as Revit writes it, with the nodes spooled to disk | 5 s | 1 to 3 MB more than the capture held before |
 | `srvt fetch`, version 2 lines, one element with no depth limit (382 nodes) | 3.5 s | 141 MB |
 | `srvt fetch --direction both --depth 1` of a level, without an index, with one, and from version 1 zipped | 4.4 s, 1.4 s, 9.8 s | 84 MB, 80 MB, 104 MB |
+
+## Limits
+
+Captures can come from anyone, so every reader stops at a piece of text larger than any capture holds, before it
+holds that piece, and refuses the file with a `JsonException` that names the limit and the byte where it was passed
+(`srvt` exits 3). The checks run on the bytes as they arrive, in `CanonicalJson.ReadText`, in the entry-at-a-time
+readers of validation, upgrade and convert, in `srvt fetch` and in `srvt index`, so a file one of them refuses,
+all of them refuse, in the same words. The constants are in `CaptureLimits` (sRvt.Model):
+
+| Limit | Value | Largest in a real capture of every element (299 MB as version 1 indented) |
+|---|---|---|
+| a JSON string, in bytes as written | 16 MiB (`MaxStringBytes`) | 5.3 KB |
+| an entry of `nodes` or `geometry`, a row of a table, any other top-level member, and a line of the lines layout | 128 MiB (`MaxEntryBytes`) | 6.2 MB indented, 1.9 MB compact |
+| `declarations` | 16 MiB (`MaxDeclarationsBytes`) | 384 KB indented, 279 KB in lines |
+| one shape in `declarations`, in characters | 4,096 (`MaxShapeLength`) | 85 |
+| shapes in `declarations`, member shapes and parameters together | 262,144 (`MaxDeclaredShapes`) | 4,660 |
+| nesting of objects and arrays | 64 (`MaxDepth`, the default of System.Text.Json) | under 20 |
+
+Each is 20 or more times the largest seen. The text must also be valid Unicode: half of a surrogate pair written as
+an escape (`"\ud800"`), which is valid JSON, is refused by every reader in the same words. Writers never write one:
+they write U+FFFD in its place.
+
+What the limits do not bound is the whole file. A reader that holds the whole text (`DocumentCaptureFile.Read` and
+`Parse`, `srvt show` and `coverage`, `convert --geometry`) needs memory in proportion to the file; the readers that
+go an entry at a time hold one entry, at most `MaxEntryBytes` of text, and a line reader's buffer grows by doubling
+to at most that. The parser itself (System.Text.Json) cannot bound one token before it buffers it, which is why the
+bytes are counted before they reach it. *Tests:* `tests/sRvt.Model.Tests/Serialization/HostileCaptureTests.cs`,
+`An_entry_too_large_for_memory_is_refused_before_it_is_held` in sRvt.Index.Tests.
+
+## What validate checks
+
+`srvt validate` and `DocumentCaptureValidator` check what can be checked from the file alone: the envelope, that
+every ref and shape hash resolves, that each shape hashes to its key, that a value fits its declared shape (a bare
+`2.5` or `2.0` where `int` is declared, `1e400` where `double` is, a fraction for an enum, an array for an object, are
+problems at their place), duplicate keys, and of a shape's `summary` what its B-rep decides: `solidCount` is the
+number of solids, `faceCount` the number of their faces, and `faceSurfaceTypes` adds up to `faceCount`. The rest of a
+summary is Revit's: `edgeCount` counts edges otherwise than a solid's edge list does, and `volume`, `surfaceArea`,
+the box and the centroid are Revit's measures, so none of them is checked. Nor are the counts of a shape that holds
+SAT, whose solids may be in it. The validator that goes an entry at a time and the one that reads the whole text give
+the same problems for every file, or refuse it in the same words. *Tests:* `Both_validators_and_the_readers_agree_on_a_structural_fault`,
+`A_summary_count_that_does_not_fit_the_recorded_solids_is_a_problem`, `What_only_Revit_can_measure_is_not_checked`,
+`A_bare_value_that_does_not_fit_is_a_problem_at_its_place`.
 
 ## When the number changes
 
@@ -429,6 +474,12 @@ order, until `--limit` full nodes (default 1,000 on the command line, none in th
 - `geometry` holds the shapes the full nodes use, and `types` the names the slice uses.
 - `coverage`, `scopeManifestHash`, `source` and the time are those of the whole capture, so `coverage` counts the
   document, not the slice.
+- A node that is already a stub in the source stays one: it is never in `scope.selection.uniqueIds`, and `srvt fetch`
+  counts it among the stubs.
+
+`CaptureFetch.IsFetchedSlice(capture)` says whether a capture is a slice, from the `fetched:` warning the file holds.
+`srvt show`, `coverage`, `validate`, `index` and `query` say so when it is one: the counts they show are of the slice,
+or for `coverage` of the capture it came from. *Test:* `tests/sRvt.Model.Tests/SliceCliTests.cs`.
 
 An unknown key fails with exit 3 and writes nothing. *Tests:* `tests/sRvt.Model.Tests/Serialization/CaptureFetchTests.cs`,
 `tests/sRvt.Model.Tests/FetchCliTests.cs`.

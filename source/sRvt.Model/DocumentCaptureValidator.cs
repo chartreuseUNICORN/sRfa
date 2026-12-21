@@ -86,8 +86,23 @@ public static class DocumentCaptureValidator
         if (TryValidateFile(path, out var problems))
             return problems;
 
-        var json = CanonicalJson.ReadText(path);
-        return Validate(DocumentCaptureFile.ParseForValidation(json), json);
+        return ValidateText(CanonicalJson.ReadText(path));
+    }
+
+    /// <summary>
+    /// Validate the text of a capture: what <see cref="ValidateFile"/> gives for a file that holds it. A structural
+    /// fault that can be reported in place is a problem; a file that cannot be read as a capture at all throws.
+    /// </summary>
+    /// <exception cref="JsonException">As <see cref="DocumentCaptureFile.Parse(string)"/>.</exception>
+    /// <exception cref="NotSupportedException">As <see cref="DocumentCaptureFile.Parse(string)"/>.</exception>
+    public static List<string> ValidateText(string json) => ValidateText(json, out _);
+
+    /// <summary><see cref="ValidateText(string)"/>, and the capture as it was read for it, faults and all.</summary>
+    public static List<string> ValidateText(string json, out DocumentCapture capture)
+    {
+        if (json is null) throw new ArgumentNullException(nameof(json));
+        capture = DocumentCaptureFile.ParseForValidation(json);
+        return Validate(capture, json);
     }
 
     /// <summary>
@@ -95,12 +110,18 @@ public static class DocumentCaptureValidator
     /// is read an entry at a time. False for any other file, which this does not read whole: not a project capture,
     /// another version, or one whose meaning depends on reading the whole of it (see <see cref="ValidateFile"/>).
     /// </summary>
-    public static bool TryValidateFile(string path, out List<string> problems)
+    public static bool TryValidateFile(string path, out List<string> problems) => TryValidateFile(path, out problems, out _);
+
+    /// <summary>
+    /// <see cref="TryValidateFile(string, out List{string})"/>, and the capture without its nodes and shapes, as the
+    /// file states it: enough to tell, for one, whether it is a fetched slice (<see cref="CaptureFetch.IsFetchedSlice"/>).
+    /// </summary>
+    public static bool TryValidateFile(string path, out List<string> problems, out DocumentCapture? envelope)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A source path is required.", nameof(path));
 
-        return CaptureFileValidation.TryValidate(() => CanonicalJson.OpenRead(path), out problems);
+        return CaptureFileValidation.TryValidateWithEnvelope(() => CanonicalJson.OpenRead(path), out problems, out envelope);
     }
 
     /// <summary>Kind, version and time: the checks of the envelope alone.</summary>
@@ -454,7 +475,40 @@ public static class DocumentCaptureValidator
         var expected = GeometryHasher.Shape(blob);
         if (!string.Equals(key, expected, StringComparison.Ordinal))
             context.Problems.Add($"{where} holds a shape that hashes to '{expected}'.");
+
+        CheckSummary(blob, where, context);
     }
+
+    /// <summary>
+    /// What of a summary the shape beside it decides, which the hash leaves out: how many solids and faces it has,
+    /// and that the faces by surface type add up to them (docs/FORMAT.md, "What validate checks").
+    /// </summary>
+    /// <remarks>
+    /// The edge count is Revit's, which counts edges otherwise than the edge list of a solid does, and volume, area,
+    /// box and centroid are Revit's measures: none can be checked without Revit. A shape kept as SAT has no solids
+    /// to count.
+    /// </remarks>
+    private static void CheckSummary(GeometryBlob blob, string where, Context context)
+    {
+        if (blob.Summary is not { } summary || blob.Sat is not null) return;
+
+        if (summary.SolidCount != blob.Solids.Count)
+            context.Problems.Add($"{where}.summary.solidCount is {Text(summary.SolidCount)}, but the shape holds {Text(blob.Solids.Count)} solid(s).");
+
+        long faces = blob.Solids.Sum(s => (long)(s?.Faces?.Count ?? 0));
+        if (summary.FaceCount != faces)
+            context.Problems.Add($"{where}.summary.faceCount is {Text(summary.FaceCount)}, but its solids hold {Text(faces)} face(s).");
+
+        if (summary.FaceSurfaceTypes is { } types)
+        {
+            if (types.Values.Any(count => count < 0))
+                context.Problems.Add($"{where}.summary.faceSurfaceTypes has a count below zero.");
+            else if (types.Values.Sum(count => (long)count) != summary.FaceCount)
+                context.Problems.Add($"{where}.summary.faceSurfaceTypes adds up to {Text(types.Values.Sum(count => (long)count))}, not to its faceCount of {Text(summary.FaceCount)}.");
+        }
+    }
+
+    private static string Text(long number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static void CheckBRep(BRepDef brep, string where, Context context)
     {

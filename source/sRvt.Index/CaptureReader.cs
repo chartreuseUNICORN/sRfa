@@ -27,7 +27,8 @@ internal static class CaptureReader
     /// <exception cref="IOException">It cannot be read, or is damaged gzip.</exception>
     public static (DocumentCapture Envelope, string Hash) Read(string path, Action<string, Node, long> onNode)
     {
-        using var content = Open(path);
+        // The limits every reader of sRvt.Model keeps, checked as the bytes arrive, so a file is refused here as there.
+        using var content = CaptureLimits.Checked(Open(path));
         return Guard(path, () => ReadContent(content, onNode));
     }
 
@@ -117,7 +118,7 @@ internal static class CaptureReader
     private static void ReadNodes(Tokens json, CaptureDeclarations? declarations, Action<string, Node, long> onNode, Seen seen)
     {
         if (!json.Next(out var type, out _) || type != JsonTokenType.StartObject)
-            throw new JsonException("nodes is not an object.");
+            throw new JsonException($"nodes is {KindName(type)}; it must be an object.");
 
         while (json.Next(out type, out var key) && type == JsonTokenType.PropertyName)
         {
@@ -140,15 +141,15 @@ internal static class CaptureReader
     private static void ReadTables(Tokens json, CaptureDeclarations declarations, Action<string, Node, long> onNode, Seen seen)
     {
         if (!json.Next(out var type, out _) || type != JsonTokenType.StartObject)
-            throw new JsonException("tables is not an object.");
+            throw new JsonException($"tables is {KindName(type)}; it must be an object.");
 
         var tables = new HashSet<string>(StringComparer.Ordinal);
         while (json.Next(out type, out var table) && type == JsonTokenType.PropertyName)
         {
             if (!tables.Add(table!))
-                throw new JsonException($"tables['{table}'] appears more than once.");
+                throw new JsonException($"duplicate key '{table}' in $['tables'].");
             if (!json.Next(out type, out _) || type != JsonTokenType.StartObject)
-                throw new JsonException($"tables['{table}'] is not an object.");
+                throw new JsonException($"tables['{table}'] is {KindName(type)}; a table is an object of rows.");
 
             while (json.Next(out type, out var key) && type == JsonTokenType.PropertyName)
             {
@@ -160,13 +161,27 @@ internal static class CaptureReader
                 }
                 catch (JsonException ex)
                 {
-                    throw new JsonException($"tables['{table}']['{key}']: {ex.Message}", ex);
+                    // A declared value's problem already names its place.
+                    var where = $"tables['{table}']['{key}']";
+                    throw new JsonException(ex.Message.StartsWith(where, StringComparison.Ordinal) ? ex.Message : $"{where}: {ex.Message}", ex);
                 }
 
                 onNode(key!, node, json.BytesRead);
             }
         }
     }
+
+    /// <summary>The words sRvt.Model uses for a value of the wrong JSON type, so that every reader says the same.</summary>
+    private static string KindName(JsonTokenType type) => type switch
+    {
+        JsonTokenType.StartObject => "an object",
+        JsonTokenType.StartArray => "an array",
+        JsonTokenType.String => "a string",
+        JsonTokenType.Number => "a number",
+        JsonTokenType.True or JsonTokenType.False => "a boolean",
+        JsonTokenType.Null => "null",
+        _ => "missing"
+    };
 
     private static DocumentCapture ParseEnvelope(string json, bool hasDeclarations, Seen seen)
     {

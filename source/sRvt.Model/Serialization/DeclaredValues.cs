@@ -46,20 +46,34 @@ internal static class Shapes
     public static bool IsTerminal(string shape) => shape is Double or Int or Bool or String or TypeId or Ref or Geometry;
 
     /// <summary>Whether <paramref name="shape"/> is in the grammar; <c>any</c> only as an item.</summary>
+    /// <remarks>One pass over the text, which is not copied: the time is linear in its length.</remarks>
     public static bool IsValid(string? shape, bool item = false)
     {
+        if (shape is null) return false;
+        var at = 0;
         while (true)
         {
-            if (shape is null) return false;
-            if (shape == Any) return item;
-            if (IsTerminal(shape)) return true;
-            if (shape.StartsWith(EnumHead, StringComparison.Ordinal)) return shape.Length > EnumHead.Length;
-            if (shape.StartsWith(ObjectHead, StringComparison.Ordinal)) return shape.Length > ObjectHead.Length;
-            if (ContainerHead(shape) is not { } head) return false;
-            shape = shape.Substring(head.Length);
+            if (IsAt(shape, at, Any)) return item;
+            if (IsAt(shape, at, Double) || IsAt(shape, at, Int) || IsAt(shape, at, Bool) || IsAt(shape, at, String)
+                || IsAt(shape, at, TypeId) || IsAt(shape, at, Ref) || IsAt(shape, at, Geometry))
+            {
+                return true;
+            }
+
+            if (StartsAt(shape, at, EnumHead)) return shape.Length - at > EnumHead.Length;
+            if (StartsAt(shape, at, ObjectHead)) return shape.Length - at > ObjectHead.Length;
+            var head = StartsAt(shape, at, ListHead) ? ListHead : StartsAt(shape, at, SetHead) ? SetHead : StartsAt(shape, at, MapHead) ? MapHead : null;
+            if (head is null) return false;
+            at += head.Length;
             item = true;
         }
     }
+
+    private static bool IsAt(string shape, int at, string word) =>
+        shape.Length - at == word.Length && string.CompareOrdinal(shape, at, word, 0, word.Length) == 0;
+
+    private static bool StartsAt(string shape, int at, string head) =>
+        shape.Length - at >= head.Length && string.CompareOrdinal(shape, at, head, 0, head.Length) == 0;
 
     /// <summary>The join of the evidence at one place: null is no evidence, <see cref="Any"/> is mixed.</summary>
     public static string? Join(string? a, string? b)
@@ -99,9 +113,11 @@ internal static class Shapes
         if (fields.Kind is not { } kind || fields.Odd) return null;
         switch (kind)
         {
-            case Double when fields.Count == 2 && fields.AsDouble.ValueKind == JsonValueKind.Number:
+            // Only what reads back as it was: a bare number that the decoder would refuse stays tagged.
+            case Double when fields.Count == 2 && fields.AsDouble.ValueKind == JsonValueKind.Number
+                                                && fields.AsDouble.TryGetDouble(out var number) && !double.IsNaN(number) && !double.IsInfinity(number):
                 return Double;
-            case Int when fields.Count == 2 && fields.AsInteger.ValueKind == JsonValueKind.Number:
+            case Int when fields.Count == 2 && fields.AsInteger.ValueKind == JsonValueKind.Number && fields.AsInteger.TryGetInt64(out _):
                 return Int;
             case Bool when fields.Count == 2 && fields.AsBool.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 return Bool;
@@ -228,6 +244,13 @@ internal static class Json
         return properties;
     }
 
+    /// <summary>The raw text of <paramref name="element"/> for a message: its first 80 characters, and an ellipsis for the rest.</summary>
+    public static string Excerpt(JsonElement element)
+    {
+        var text = element.GetRawText();
+        return text.Length <= 80 ? text : text.Substring(0, 80) + "...";
+    }
+
     public static string KindName(JsonValueKind kind) => kind switch
     {
         JsonValueKind.Object => "an object",
@@ -350,15 +373,16 @@ internal sealed class Declarations
         }
 
         Duplicates(element, "$['declarations']", problems);
+        var count = new ShapeCount();
         foreach (var section in element.EnumerateObject())
         {
             switch (section.Name)
             {
                 case "parameters":
-                    ReadParameters(section.Value, parameters, problems);
+                    ReadParameters(section.Value, parameters, problems, count);
                     break;
                 case "types":
-                    ReadTypes(section.Value, types, problems);
+                    ReadTypes(section.Value, types, problems, count);
                     break;
                 default:
                     Fail(problems, $"declarations has a member '{section.Name}'; its members are parameters and types.");
@@ -369,7 +393,39 @@ internal sealed class Declarations
         return result;
     }
 
-    private static void ReadTypes(JsonElement element, Dictionary<string, Dictionary<string, string>> types, List<string>? problems)
+    /// <summary>How many shapes have been read, against <see cref="CaptureLimits.MaxDeclaredShapes"/>.</summary>
+    private sealed class ShapeCount
+    {
+        private int _count;
+
+        /// <summary>False, with the fault, once there are more than the limit; reading then stops.</summary>
+        public bool Take(List<string>? problems)
+        {
+            if (++_count <= CaptureLimits.MaxDeclaredShapes) return true;
+            Fail(problems, $"declarations holds more than {CaptureLimits.MaxDeclaredShapes} shapes, the most a reader takes (docs/FORMAT.md, \"Limits\").");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The shape at <paramref name="where"/>, or null with the fault: not text in the grammar, or longer than
+    /// <see cref="CaptureLimits.MaxShapeLength"/>, which the fault says without quoting all of it.
+    /// </summary>
+    private static string? Shape(JsonElement value, string where, List<string>? problems)
+    {
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString()! : null;
+        if (text is { Length: > CaptureLimits.MaxShapeLength })
+        {
+            Fail(problems, $"{where} is a shape of {text.Length} characters; a shape is at most {CaptureLimits.MaxShapeLength} (docs/FORMAT.md, \"Limits\").");
+            return null;
+        }
+
+        if (Shapes.IsValid(text)) return text;
+        Fail(problems, $"{where} is {Json.Excerpt(value)}, which is not a shape.");
+        return null;
+    }
+
+    private static void ReadTypes(JsonElement element, Dictionary<string, Dictionary<string, string>> types, List<string>? problems, ShapeCount count)
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
@@ -393,19 +449,14 @@ internal sealed class Declarations
 
             foreach (var member in type.Value.EnumerateObject())
             {
-                var shape = member.Value.ValueKind == JsonValueKind.String ? member.Value.GetString() : null;
-                if (!Shapes.IsValid(shape))
-                {
-                    Fail(problems, $"{where}['{member.Name}'] is {member.Value.GetRawText()}, which is not a shape.");
-                    continue;
-                }
-
-                members[member.Name] = shape!;
+                if (!count.Take(problems)) return;
+                if (Shape(member.Value, $"{where}['{member.Name}']", problems) is { } shape)
+                    members[member.Name] = shape;
             }
         }
     }
 
-    private static void ReadParameters(JsonElement element, Dictionary<string, ParameterDefinition> parameters, List<string>? problems)
+    private static void ReadParameters(JsonElement element, Dictionary<string, ParameterDefinition> parameters, List<string>? problems, ShapeCount count)
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
@@ -416,6 +467,7 @@ internal sealed class Declarations
         Duplicates(element, "$['declarations']['parameters']", problems);
         foreach (var entry in element.EnumerateObject())
         {
+            if (!count.Take(problems)) return;
             var where = $"declarations.parameters['{entry.Name}']";
             if (entry.Value.ValueKind != JsonValueKind.Object)
             {
@@ -463,12 +515,8 @@ internal sealed class Declarations
             string? shape = null;
             if (value.ValueKind != JsonValueKind.Undefined)
             {
-                shape = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-                if (!Shapes.IsValid(shape))
-                {
-                    Fail(problems, $"{where}.value is {value.GetRawText()}, which is not a shape.");
-                    ok = false;
-                }
+                shape = Shape(value, $"{where}.value", problems);
+                if (shape is null) ok = false;
             }
 
             if (!ok) continue;
@@ -1117,7 +1165,14 @@ internal sealed class DeclaredValueDecoder(Declarations declarations, List<strin
     {
         if (node.ValueKind != JsonValueKind.Object)
         {
-            if (rowClass is not null) Fail($"{where} is not an object.");
+            if (rowClass is not null)
+            {
+                // Reported here, in place; what is left is a null node, which the model takes and validation reports.
+                Fail($"{where} is {Json.KindName(node.ValueKind)}; a row is an object.");
+                writer.WriteNullValue();
+                return;
+            }
+
             node.WriteTo(writer);
             return;
         }
@@ -1460,7 +1515,15 @@ internal sealed class DeclaredValueDecoder(Declarations declarations, List<strin
         switch (shape)
         {
             case Shapes.Double or Shapes.Int:
+                // What the model can hold: an int in a long, a double that is finite. A bare non-finite is never
+                // written (it is tagged), and 1e400 is no double.
                 if (json != JsonValueKind.Number) return false;
+                if (shape == Shapes.Int ? !value.TryGetInt64(out _)
+                        : !value.TryGetDouble(out var number) || double.IsNaN(number) || double.IsInfinity(number))
+                {
+                    return false;
+                }
+
                 writer.WriteStartObject();
                 writer.WriteString("kind", shape);
                 writer.WritePropertyName(shape == Shapes.Double ? "asDouble" : "asInteger");

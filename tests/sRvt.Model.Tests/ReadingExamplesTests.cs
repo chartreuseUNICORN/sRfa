@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace sRvt.Model.Tests;
@@ -77,12 +78,24 @@ public sealed class ReadingExamplesTests : IDisposable
     private static readonly Node DuctType = new() { Class = "Autodesk.Revit.DB.Mechanical.DuctType", Name = "Round \u00d8" };
 
     /// <summary>Runs every block in order, as one program, and gives what it printed and the lines of the CSV.</summary>
-    private (string Output, string[] Csv) RunExamples(DocumentCapture capture)
+    private (string Output, string[] Csv) RunExamples(DocumentCapture capture, Action<JsonObject>? edit = null)
     {
         var blocks = Regex.Matches(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "READING.md")).Replace("\r\n", "\n"),
             "^```python\n(.*?)^```", RegexOptions.Singleline | RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
         blocks.Should().HaveCount(8);
         DocumentCaptureFile.Save(capture, Path.Combine(_folder, "model.project.json.gz"));
+        if (edit is not null)
+        {
+            // As another writer may write it: the same content, laid out otherwise.
+            var plain = Path.Combine(_folder, "model.project.json");
+            DocumentCaptureFile.Save(capture, plain);
+            var root = JsonNode.Parse(File.ReadAllText(plain))!.AsObject();
+            edit(root);
+            File.Delete(Path.Combine(_folder, "model.project.json.gz"));
+            File.WriteAllText(plain, root.ToJsonString());
+            File.Move(plain, Path.Combine(_folder, "model.project.json.gz"));
+        }
+
         File.WriteAllText(Path.Combine(_folder, "example.py"), string.Join("\n", blocks));
 
         var (exit, output, error) = Run(Python!, _folder, "-X", "utf8", "example.py");
@@ -122,6 +135,29 @@ public sealed class ReadingExamplesTests : IDisposable
         csv.Should().Equal("id,type,length,unit", "duct-1,Round \u00d8,3.048,m", "duct-2,,,not recorded",
             "duct-4,Round \u00d8,10,\"in internal units, spec not recorded\"",
             "duct-5,Round \u00d8,10,in internal units of autodesk.spec.aec:other-1.0.0");
+    }
+
+    /// <summary>A classed node in <c>nodes</c>, in the long form, is valid in version 2 and is found as its table's rows are.</summary>
+    [PythonFact]
+    public void The_examples_find_a_node_written_in_the_long_form_in_nodes()
+    {
+        var capture = new DocumentCapture
+        {
+            Nodes = { ["duct-1"] = Duct(ValueNode.FromDouble(10), TypeKey), ["duct-2"] = Duct(ValueNode.FromDouble(20), TypeKey), [TypeKey] = DuctType }
+        };
+        var (output, _) = RunExamples(capture, root =>
+        {
+            var table = root["tables"]![Duct(ValueNode.Null(), TypeKey).Class!]!.AsObject();
+            var row = table["duct-1"]!.AsObject();
+            table.Remove("duct-1");
+            row["class"] = "Autodesk.Revit.DB.Mechanical.Duct";
+            root["nodes"] = new JsonObject { ["duct-1"] = row };
+        });
+
+        var text = File.ReadAllText(Path.Combine(_folder, "model.project.json.gz"));
+        DocumentCaptureValidator.ValidateText(text).Should().BeEmpty("a classed node in nodes is the long form, which is valid");
+        text.Should().Contain("\"nodes\":{\"duct-1\":{");
+        output.Should().StartWith("duct-1 length 3.048 m\nduct-2 length 6.096 m\nduct-1 Round \u00d8\nduct-2 Round \u00d8\n");
     }
 
     [PythonFact]

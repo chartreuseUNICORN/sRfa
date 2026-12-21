@@ -206,7 +206,12 @@ public static class CaptureFetch
             {
                 AllElements = envelope.Scope?.AllElements ?? false,
                 Geometry = envelope.Scope?.Geometry ?? (shapes.Values.Any(s => s.IsSummaryOnly()) ? GeometryLevels.Summary : GeometryLevels.Full),
-                Selection = new ScopeSelection { UniqueIds = taken.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList() }
+                // The full nodes, and only those: a node that is a stub in the source stays one, and is no more
+                // selected here than any other stub.
+                Selection = new ScopeSelection
+                {
+                    UniqueIds = taken.Where(p => p.Value.Stub != true).Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal).ToList()
+                }
             },
             Warnings = new List<string>(envelope.Warnings ?? new List<string>()) { Note(first, options) }
         };
@@ -243,6 +248,18 @@ public static class CaptureFetch
         if (options.StopAt.Count > 0) note += $"; stop at {string.Join(", ", options.StopAt.OrderBy(c => c, StringComparer.Ordinal))}";
         if (options.SourceSha256 is { } sha) note += $"; from a capture of sha256 {sha}";
         return note + ".";
+    }
+
+    /// <summary>
+    /// Whether <paramref name="capture"/> is a fetched slice rather than a whole capture, as the capture states it:
+    /// <see cref="Fetch"/> adds a warning that starts with <see cref="WarningPrefix"/>, and a capture of a model has
+    /// none. Its <c>scope.selection.uniqueIds</c> are then the full nodes; every other node is a stub, and counts of
+    /// it are counts of the slice, not of the model.
+    /// </summary>
+    public static bool IsFetchedSlice(DocumentCapture capture)
+    {
+        if (capture is null) throw new ArgumentNullException(nameof(capture));
+        return capture.Warnings?.Any(w => w is not null && w.StartsWith(WarningPrefix, StringComparison.Ordinal)) == true;
     }
 
     /// <summary>The name of a direction as the CLI takes it.</summary>
