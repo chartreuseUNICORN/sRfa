@@ -81,7 +81,7 @@ public sealed class ReadingExamplesTests : IDisposable
     {
         var blocks = Regex.Matches(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "READING.md")).Replace("\r\n", "\n"),
             "^```python\n(.*?)^```", RegexOptions.Singleline | RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
-        blocks.Should().HaveCount(4);
+        blocks.Should().HaveCount(7);
         DocumentCaptureFile.Save(capture, Path.Combine(_folder, "model.project.json.gz"));
         File.WriteAllText(Path.Combine(_folder, "example.py"), string.Join("\n", blocks));
 
@@ -132,6 +132,32 @@ public sealed class ReadingExamplesTests : IDisposable
 
         output.Should().Be("duct-1 length not recorded\nduct-2 length not recorded\nduct-1 Round \u00d8\nduct-2 no type in the file\n");
         csv.Should().Equal("id,type,length,unit", "duct-1,Round \u00d8,,not recorded", "duct-2,,,not recorded");
+    }
+
+    /// <summary>The four steps read a v2 file to exactly the nodes of its v1 twin, whose values are all written in full.</summary>
+    [PythonFact]
+    public void The_steps_read_a_v2_file_as_its_v1_twin()
+    {
+        var blocks = Regex.Matches(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "READING.md")).Replace("\r\n", "\n"),
+            "^```python\n(.*?)^```", RegexOptions.Singleline | RegexOptions.Multiline).Select(m => m.Groups[1].Value).Take(4).ToList();
+        var versions = Path.Combine(AppContext.BaseDirectory, "TestData", "ProjectCapture", "Versions");
+        foreach (var (v1, v2) in new[] { ("v1.capture.json", "v2.capture.json"), ("v1-geometry.capture.json", "v2-geometry.capture.json") })
+        {
+            File.Copy(Path.Combine(versions, v2), Path.Combine(_folder, "model.project.json.gz"), overwrite: true);
+            File.Copy(Path.Combine(versions, v1), Path.Combine(_folder, "v1.json"), overwrite: true);
+            File.WriteAllText(Path.Combine(_folder, "example.py"), string.Join("\n", blocks) + """
+
+                with open("v1.json", encoding="utf-8") as file:
+                    twin = json.load(file)["nodes"]
+                print("same" if nodes == twin else "different")
+                print("v1 itself", "same" if {key: node(raw) for key, raw in twin.items()} == twin else "different")
+                """);
+
+            var (exit, output, error) = Run(Python!, _folder, "-X", "utf8", "example.py");
+
+            exit.Should().Be(0, error);
+            output.Should().Be("same\nv1 itself same\n", v2);
+        }
     }
 
     /// <summary>The API does not tell the unit of a double in a member, so a reader must be warned and the model has no place to guess one.</summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using sRvt.Serialization;
 
@@ -138,10 +139,10 @@ public class DocumentCaptureValidatorTests
     public void An_unknown_schema_version_fails()
     {
         var capture = SampleCapture.Populated();
-        capture.SchemaVersion = 2;
+        capture.SchemaVersion = 3;
 
         DocumentCaptureValidator.Validate(capture).Should().ContainSingle().Which.Should().Be(
-            "schemaVersion is 2, expected 1.");
+            "schemaVersion is 3, expected 2.");
     }
 
     [Fact]
@@ -455,5 +456,81 @@ public class DocumentCaptureValidatorTests
 
         json.Split(new[] { "\"stub\": true" }, StringSplitOptions.None).Length.Should().Be(2, "only the level is a stub");
         json.Should().NotContain("\"stub\": false");
+    }
+
+    // ---- version 2's encoding ----
+
+    private static readonly string V2Fixture = Path.Combine(AppContext.BaseDirectory, "TestData", "ProjectCapture", "Versions", "v2.capture.json");
+
+    /// <summary>The lenient parse that ValidateFile falls back to, which is internal.</summary>
+    private static DocumentCapture ParseForValidation(string text) =>
+        (DocumentCapture)typeof(DocumentCaptureFile).GetMethod("ParseForValidation", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, [text])!;
+
+    /// <summary>What the file reader, an entry at a time, and the whole-text reader report for one text, which must agree.</summary>
+    private static List<string> ProblemsOfText(string text)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".project.json");
+        try
+        {
+            File.WriteAllText(path, text);
+            var whole = DocumentCaptureValidator.Validate(ParseForValidation(text), text);
+            DocumentCaptureValidator.TryValidateFile(path, out var streamed).Should().BeTrue();
+            streamed.Should().Equal(whole);
+            return whole;
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static string V2(string from, string to)
+    {
+        var text = File.ReadAllText(V2Fixture).Replace("\r\n", "\n");
+        text.Should().Contain(from);
+        return text.Replace(from, to);
+    }
+
+    [Fact]
+    public void A_bare_value_that_does_not_fit_its_shape_is_reported()
+    {
+        ProblemsOfText(V2("\"LevelId\":\"11111111-2222-4333-8444-555555555555-00000002\"", "\"LevelId\":7")).Should().ContainSingle()
+            .Which.Should().Be("nodes['11111111-2222-4333-8444-555555555555-00000001'].members['LevelId'] is a bare number, which does not fit its shape 'ref'.");
+    }
+
+    [Fact]
+    public void A_bare_value_where_no_shape_is_declared_is_reported()
+    {
+        ProblemsOfText(V2("\"Location\":{\"kind\":\"denied\",\"reason\":\"disabled\"}", "\"Location\":\"here\"")).Should().ContainSingle()
+            .Which.Should().Be("nodes['11111111-2222-4333-8444-555555555555-00000001'].members['Location'] is a bare string, but no shape is declared there.");
+    }
+
+    [Fact]
+    public void A_declaration_that_is_not_a_shape_is_reported()
+    {
+        ProblemsOfText(V2("{\"Geometry\":\"geometry\",\"LevelId\":\"ref\"}", "{\"Geometry\":\"geometry\",\"LevelId\":\"ref\",\"Other\":\"number\"}"))
+            .Should().Contain(p => p.StartsWith("declarations.types['Autodesk.Revit.DB.Wall']['Other']", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_compact_parameter_without_a_definition_is_reported()
+    {
+        ProblemsOfText(V2("[[\"WALL_USER_HEIGHT_PARAM\",", "[[\"OTHER_PARAM\",")).Should()
+            .Contain(p => p.Contains("names 'OTHER_PARAM', which has no definition in declarations.parameters.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_json_null_value_is_reported()
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "ProjectCapture", "Versions", "v1.capture.json"))
+            .Replace("\r\n", "\n");
+        var at = text.IndexOf("\"Location\": {", StringComparison.Ordinal);
+        at.Should().BePositive();
+        var end = text.IndexOf('}', at);
+        text = text.Substring(0, at) + "\"Location\": null" + text.Substring(end + 1);
+
+        DocumentCaptureValidator.Validate(ParseForValidation(text), text).Should()
+            .Contain("nodes['11111111-2222-4333-8444-555555555555-00000001'].members['Location'] is null; every value is an object with a kind.");
     }
 }

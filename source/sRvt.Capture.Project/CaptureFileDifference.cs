@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using sRvt.Serialization;
 
 namespace sRvt.Capture.Project;
 
@@ -32,14 +33,61 @@ internal static class CaptureFileDifference
     }
 
     /// <summary>
-    /// The JSON path of the first difference between two files that <c>CanonicalJson</c> wrote, in document
-    /// order, and what differs. Null when no line differs.
+    /// The JSON path of the first difference between two files that sRvt wrote, in document order, and what
+    /// differs. Null when no line differs.
     /// </summary>
     /// <remarks>
-    /// It reads the indentation, not the JSON: canonical text has one key or item in a line, and two spaces for
-    /// each level.
+    /// It reads the indentation, not the JSON: indented text has one key or item in a line, and two spaces for
+    /// each level. A capture in the lines layout is first written indented to a temporary file, a part at a time;
+    /// one that is not JSON, such as a file cut off, is compared as it is.
     /// </remarks>
     public static string? First(string left, string right)
+    {
+        var temporary = new List<string>();
+        try
+        {
+            string a, b;
+            try
+            {
+                a = Indented(left, temporary);
+                b = Indented(right, temporary);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // A file cut off, or otherwise not JSON: compared as it is, which still finds where it ends. The
+                // exception is not named, because only sRvt.Model may refer to System.Text.Json.
+                (a, b) = (left, right);
+            }
+
+            return FirstIndented(a, b);
+        }
+        finally
+        {
+            foreach (var path in temporary)
+                File.Delete(path);
+        }
+    }
+
+    /// <summary>The file, or an indented copy of it when it is a capture in the lines layout.</summary>
+    private static string Indented(string path, List<string> temporary)
+    {
+        if (!InLines(path))
+            return path;
+
+        var copy = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "srvt-difference-" + Guid.NewGuid().ToString("N") + ".json");
+        temporary.Add(copy);
+        DocumentCaptureFile.SaveFile(path, copy, CaptureLayout.Indented);
+        return copy;
+    }
+
+    /// <summary>Whether the first member is on the second line without indentation, as the lines layout writes it.</summary>
+    private static bool InLines(string path)
+    {
+        using var reader = new StreamReader(CanonicalJson.OpenRead(path), Encoding.UTF8);
+        return reader.ReadLine() == "{" && reader.ReadLine() is { } second && second.StartsWith("\"", StringComparison.Ordinal);
+    }
+
+    private static string? FirstIndented(string left, string right)
     {
         using var a = new StreamReader(left, Encoding.UTF8);
         using var b = new StreamReader(right, Encoding.UTF8);

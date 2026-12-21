@@ -106,13 +106,13 @@ public class DocumentCaptureRoundTripTests
         using var document = JsonDocument.Parse(CanonicalJson.Serialize(new DocumentCapture()));
 
         document.RootElement.GetProperty("kind").GetString().Should().Be("project");
-        document.RootElement.GetProperty("schemaVersion").GetInt32().Should().Be(1);
+        document.RootElement.GetProperty("schemaVersion").GetInt32().Should().Be(2);
     }
 
     [Fact]
     public void Document_capture_schema_is_registered_beside_the_family_schema()
     {
-        SchemaVersions.DocumentCaptureCurrent.Should().Be(1);
+        SchemaVersions.DocumentCaptureCurrent.Should().Be(2);
         SchemaVersions.Current.Should().Be(2, "the family schema is versioned independently");
     }
 
@@ -150,9 +150,17 @@ public class DocumentCaptureRoundTripTests
 
             var bytes = File.ReadAllBytes(path);
             bytes.Take(3).Should().NotEqual(new byte[] { 0xEF, 0xBB, 0xBF }, "no BOM");
-            Encoding.UTF8.GetString(bytes).Should().Be(CanonicalJson.Serialize(original));
+            var text = Encoding.UTF8.GetString(bytes);
+            text.Should().StartWith("{\n\"capturedUtc\":").And.Contain("\n\"declarations\":{\n\"parameters\":{\n")
+                .And.Contain("\n\"schemaVersion\":2,\n").And.EndWith("\n}\n").And.NotContain("\r");
 
-            Comparer.Equals(original, DocumentCaptureFile.Read(path)).Should().BeTrue();
+            var read = DocumentCaptureFile.Read(path);
+            Comparer.Equals(original, read).Should().BeTrue();
+            CanonicalJson.Serialize(read).Should().Be(CanonicalJson.Serialize(original));
+
+            // Save, load and save again: the same bytes.
+            DocumentCaptureFile.Write(read, path);
+            File.ReadAllBytes(path).Should().Equal(bytes);
         }
         finally
         {

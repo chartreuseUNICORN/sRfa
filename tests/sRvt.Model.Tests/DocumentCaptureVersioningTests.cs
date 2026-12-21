@@ -22,10 +22,12 @@ public class DocumentCaptureVersioningTests
     // ---- older and current versions stay readable ----
 
     [Fact]
-    public void The_small_v1_fixture_still_reads()
+    public void The_small_fixture_reads()
     {
+        // small.capture.json is the sample as this library serializes it, so it has the current number; the frozen
+        // files under Versions keep the older ones.
         var path = Path.Combine(Fixtures, "small.capture.json");
-        DocumentCaptureUpgrader.ReadDeclaredVersion(File.ReadAllText(path)).Should().Be(1);
+        DocumentCaptureUpgrader.ReadDeclaredVersion(File.ReadAllText(path)).Should().Be(Current);
 
         var capture = DocumentCaptureFile.Read(path);
 
@@ -59,7 +61,7 @@ public class DocumentCaptureVersioningTests
 
     /// <summary>Solids, meshes, primitives and placements, which v1 gained without a new number: older files lack them.</summary>
     [Fact]
-    public void The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_unchanged()
+    public void The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_as_v2()
     {
         var text = File.ReadAllText(Path.Combine(Fixtures, "Versions", "v1-geometry.capture.json")).Replace("\r\n", "\n");
 
@@ -68,12 +70,12 @@ public class DocumentCaptureVersioningTests
         DocumentCaptureValidator.Validate(capture).Should().BeEmpty();
         capture.Geometry.Values.Should().Contain(shape => shape.Solids.Count > 0);
         capture.Nodes.Values.Should().Contain(node => node.Geometry != null);
-        CanonicalJson.Serialize(capture).Should().Be(text);
+        CanonicalJson.Serialize(capture).Should().Be(AsCurrent(text));
     }
 
     /// <summary>Enum type names, the type table and the coverage, which v1 gained without a new number too.</summary>
     [Fact]
-    public void The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_unchanged()
+    public void The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_as_v2()
     {
         var text = File.ReadAllText(Path.Combine(Fixtures, "Versions", "v1-types-coverage.capture.json")).Replace("\r\n", "\n");
 
@@ -84,12 +86,12 @@ public class DocumentCaptureVersioningTests
         capture.Types["Autodesk.Revit.DB.WallType"].Base.Should().Be("Autodesk.Revit.DB.ElementType");
         capture.Coverage!.Classes["Autodesk.Revit.DB.Wall"].OutOfScope().Should().Be(5);
         capture.Coverage.NotCaptured.Should().ContainSingle();
-        CanonicalJson.Serialize(capture).Should().Be(text);
+        CanonicalJson.Serialize(capture).Should().Be(AsCurrent(text));
     }
 
     /// <summary>The scope, and shapes of which there is only a summary, which v1 gained without a new number too.</summary>
     [Fact]
-    public void The_frozen_v1_scope_fixture_reads_validates_and_is_written_back_unchanged()
+    public void The_frozen_v1_scope_fixture_reads_validates_and_is_written_back_as_v2()
     {
         var text = File.ReadAllText(Path.Combine(Fixtures, "Versions", "v1-scope.capture.json")).Replace("\r\n", "\n");
 
@@ -101,7 +103,51 @@ public class DocumentCaptureVersioningTests
         capture.Scope.Selection!.Classes.Should().Equal("Wall");
         capture.Scope.Selection.Views.Should().BeNull();
         capture.Geometry.Should().ContainSingle().Which.Value.IsSummaryOnly().Should().BeTrue();
-        CanonicalJson.Serialize(capture).Should().Be(text);
+        CanonicalJson.Serialize(capture).Should().Be(AsCurrent(text));
+    }
+
+    /// <summary>Upgrading a v1 fixture gives its v2 twin, and writing a v2 file again gives the same bytes.</summary>
+    [Theory]
+    [InlineData("v1.capture.json", "v2.capture.json")]
+    [InlineData("v1-geometry.capture.json", "v2-geometry.capture.json")]
+    public void Writing_a_v1_fixture_gives_its_v2_twin_and_a_v2_file_itself(string v1, string v2)
+    {
+        var twin = File.ReadAllBytes(Path.Combine(Fixtures, "Versions", v2));
+        var output = Path.Combine(Path.GetTempPath(), "srvt-v2-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            foreach (var source in new[] { v1, v2 })
+            {
+                var path = Path.Combine(Fixtures, "Versions", source);
+                DocumentCaptureFile.SaveFile(path, output);
+                File.ReadAllBytes(output).Should().Equal(twin, source + " through SaveFile");
+                DocumentCaptureFile.SaveText(File.ReadAllText(path), output);
+                File.ReadAllBytes(output).Should().Equal(twin, source + " through SaveText");
+                // Not through the model: it writes the empty lists that these older files leave out.
+            }
+        }
+        finally
+        {
+            File.Delete(output);
+        }
+    }
+
+    /// <summary>Version 2 writes the same content another way: a v1 fixture and its v2 twin are one model.</summary>
+    [Theory]
+    [InlineData("v1.capture.json", "v2.capture.json")]
+    [InlineData("v1-geometry.capture.json", "v2-geometry.capture.json")]
+    public void A_v1_fixture_and_its_v2_twin_load_to_the_same_model(string v1, string v2)
+    {
+        var path = Path.Combine(Fixtures, "Versions", v2);
+        var text = File.ReadAllText(path);
+
+        var before = DocumentCaptureFile.Read(Path.Combine(Fixtures, "Versions", v1));
+        var after = DocumentCaptureFile.Read(path);
+
+        CanonicalJson.Serialize(after).Should().Be(CanonicalJson.Serialize(before));
+        DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(text), text).Should().BeEmpty();
+        DocumentCaptureValidator.TryValidateFile(path, out var problems).Should().BeTrue("a file this library writes is read an entry at a time");
+        problems.Should().BeEmpty();
     }
 
     [Theory]
@@ -118,7 +164,7 @@ public class DocumentCaptureVersioningTests
 
     /// <summary>The spec of a parameter, which v1 gained without a new number too.</summary>
     [Fact]
-    public void The_frozen_v1_spec_fixture_reads_validates_and_is_written_back_unchanged()
+    public void The_frozen_v1_spec_fixture_reads_validates_and_is_written_back_as_v2()
     {
         var text = File.ReadAllText(Path.Combine(Fixtures, "Versions", "v1-spec.capture.json")).Replace("\r\n", "\n");
 
@@ -126,7 +172,7 @@ public class DocumentCaptureVersioningTests
 
         DocumentCaptureValidator.Validate(capture, text).Should().BeEmpty();
         capture.Nodes.Values.SelectMany(n => n.Parameters).Should().ContainSingle().Which.Spec.Should().Be("autodesk.spec.aec:length-2.0.0");
-        CanonicalJson.Serialize(capture).Should().Be(text);
+        CanonicalJson.Serialize(capture).Should().Be(AsCurrent(text));
     }
 
     [Fact]
@@ -462,6 +508,13 @@ public class DocumentCaptureVersioningTests
     }
 
     // ---- harness ----
+
+    /// <summary>
+    /// A version 1 fixture as the model writes it after reading: only the number changes, because the step from v1
+    /// only stamps it (docs/SCHEMA-V2-DESIGN.md, "Upgrade and compatibility").
+    /// </summary>
+    private static string AsCurrent(string v1) =>
+        v1.Replace("\n  \"schemaVersion\": 1,\n", $"\n  \"schemaVersion\": {Current},\n", StringComparison.Ordinal);
 
     private static string Minimal(string version, string? extra = null) =>
         $"{{\"kind\":\"project\",\"schemaVersion\":{version}{(extra is null ? "" : "," + extra)}}}";

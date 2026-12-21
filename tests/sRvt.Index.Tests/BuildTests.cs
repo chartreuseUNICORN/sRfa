@@ -16,7 +16,7 @@ public sealed class BuildTests : Files
         using var first = Indexed(path);
 
         // The same data in another order, and compressed.
-        var reversed = Write(Reversed(JsonNode.Parse(FixtureText(fixture))!).ToJsonString(), "b.json");
+        var reversed = Write(DeclarationsFirst(Reversed(JsonNode.Parse(FixtureText(fixture))!)).ToJsonString(), "b.json");
         CanonicalJson.WriteFile(JsonNode.Parse(FixtureText(fixture)), In("c.json.gz"));
         using var second = Indexed(reversed);
         using var third = Indexed(In("c.json.gz"));
@@ -27,6 +27,18 @@ public sealed class BuildTests : Files
         Answers(third).Should().Be(Answers(first));
         Answers(again).Should().Be(Answers(first));
         again.CaptureHash.Should().Be(first.CaptureHash).And.NotBe(second.CaptureHash);
+    }
+
+    /// <summary>Version 2 writes the same content as version 1 another way, so the two index alike.</summary>
+    [Theory]
+    [InlineData("v1.capture.json", "v2.capture.json")]
+    [InlineData("v1-geometry.capture.json", "v2-geometry.capture.json")]
+    public void A_v1_capture_and_its_v2_twin_give_the_same_answers(string v1, string v2)
+    {
+        using var before = Indexed(Write(FixtureText(Path.Combine("Versions", v1)), "a.json"));
+        using var after = Indexed(Write(FixtureText(Path.Combine("Versions", v2)), "b.json"));
+
+        Answers(after).Should().Be(Answers(before));
     }
 
     [Fact]
@@ -268,15 +280,20 @@ public sealed class BuildTests : Files
             { "something after it", good + "{}", typeof(JsonException) },
             { "no kind", good.Replace("\"kind\": \"project\",\n", ""), typeof(JsonException) },
             { "another kind", good.Replace("\"kind\": \"project\"", "\"kind\": \"drawing\""), typeof(NotSupportedException) },
-            { "newer", good.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2"), typeof(NotSupportedException) },
-            { "no version", good.Replace("  \"schemaVersion\": 1,\n", ""), typeof(JsonException) },
+            { "newer", good.Replace("\"schemaVersion\": 2", "\"schemaVersion\": 3"), typeof(NotSupportedException) },
+            { "no version", good.Replace("  \"schemaVersion\": 2,\n", ""), typeof(JsonException) },
             { "a node twice", good.Replace($"\"{LevelId}\": {{", $"\"{LevelId}\": {{}}, \"{LevelId}\": {{"), typeof(JsonException) },
             { "nodes twice", good.Replace("\"nodes\": {", "\"Nodes\": {}, \"nodes\": {"), typeof(JsonException) },
             { "null nodes", "{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":null}", typeof(JsonException) },
             { "half a character as kind", "{\"kind\":\"\\ud800\",\"schemaVersion\":1,\"nodes\":{}}", typeof(JsonException) },
             { "half a character in a node", "{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"name\":\"\\ud800\"}}}", typeof(JsonException) },
             { "a null node", "{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":null}}", typeof(JsonException) },
-            { "a null value", "{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"members\":{\"M\":null}}}}", typeof(JsonException) }
+            { "a null value", "{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"members\":{\"M\":null}}}}", typeof(JsonException) },
+            { "declarations after nodes", "{\"kind\":\"project\",\"schemaVersion\":2,\"nodes\":{},\"declarations\":{}}", typeof(JsonException) },
+            { "declarations in version 1", "{\"declarations\":{},\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{}}", typeof(JsonException) },
+            { "declarations that are no shape", "{\"declarations\":{\"types\":{\"C\":{\"M\":\"number\"}}},\"kind\":\"project\",\"schemaVersion\":2,\"nodes\":{}}", typeof(JsonException) },
+            { "a bare value with no shape", "{\"declarations\":{},\"kind\":\"project\",\"schemaVersion\":2,\"nodes\":{\"a\":{\"class\":\"C\",\"members\":{\"M\":1}}}}", typeof(JsonException) },
+            { "a bare value that does not fit", "{\"declarations\":{\"types\":{\"C\":{\"M\":\"ref\"}}},\"kind\":\"project\",\"schemaVersion\":2,\"nodes\":{\"a\":{\"class\":\"C\",\"members\":{\"M\":1}}}}", typeof(JsonException) }
         };
     }
 
@@ -477,6 +494,22 @@ public sealed class BuildTests : Files
             n, Members = index.Members(n.Key, 1000), Parameters = index.Parameters(n.Key, 1000), Shapes = index.Shapes(n.Key, 1000),
             From = index.RefsFrom(n.Key, 1000), To = index.RefsTo(n.Key, 1000)
         })) + Text(index.Envelope);
+    }
+
+    /// <summary>Version 2's declarations must come before the nodes, so that a node can be read on its own.</summary>
+    private static JsonNode DeclarationsFirst(JsonNode capture)
+    {
+        var o = capture.AsObject();
+        if (o["declarations"] is not { } declarations) return capture;
+        o.Remove("declarations");
+        var result = new JsonObject { ["declarations"] = declarations };
+        foreach (var p in o.ToList())
+        {
+            o.Remove(p.Key);
+            result[p.Key] = p.Value;
+        }
+
+        return result;
     }
 
     private static JsonNode Reversed(JsonNode node) => node switch

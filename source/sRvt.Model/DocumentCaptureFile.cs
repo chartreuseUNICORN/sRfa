@@ -94,81 +94,145 @@ public static class DocumentCaptureFile
     public static DocumentCapture Read(string path) =>
         JsonDependencies.Guard(() => Load(CanonicalJson.ReadText(path), DocumentCaptureUpgrader.Default, refuseNewer: true));
 
-    private static DocumentCapture Load(string json, DocumentCaptureUpgrader upgrader, bool refuseNewer)
+    /// <summary>
+    /// <see cref="Parse(string)"/> for a validator: faults in a version 2 file's declarations and values are left out
+    /// (a value becomes the null value) rather than thrown, because the validator reports them with their paths.
+    /// </summary>
+    internal static DocumentCapture ParseForValidation(string json) =>
+        JsonDependencies.Guard(() => Load(json, DocumentCaptureUpgrader.Default, refuseNewer: false, lenient: true));
+
+    private static DocumentCapture Load(string json, DocumentCaptureUpgrader upgrader, bool refuseNewer, bool lenient = false)
     {
         if (!DocumentCaptureUpgrader.TryReadProjectVersion(json, out var declared))
             return CanonicalJson.Deserialize<DocumentCapture>(json);
 
-        if (refuseNewer || declared <= upgrader.Target)
-            return CanonicalJson.Deserialize<DocumentCapture>(upgrader.Upgrade(json, declared));
+        if (declared > upgrader.Target)
+        {
+            if (refuseNewer) throw upgrader.Newer(DocumentCaptureUpgrader.Text(declared));
 
-        try
-        {
-            return CanonicalJson.Deserialize<DocumentCapture>(json);
+            try
+            {
+                return Decoded(json, declared, lenient);
+            }
+            catch (JsonException ex)
+            {
+                // The version explains the failure; a token-type message from inside the body does not.
+                throw upgrader.Newer(DocumentCaptureUpgrader.Text(declared), ex);
+            }
         }
-        catch (JsonException ex)
+
+        // Version 2 changed how values are written, and the reader undoes that before any step runs; every step
+        // works on the expanded form (docs/SCHEMA-V2-DESIGN.md, "Upgrade and compatibility").
+        if (declared == upgrader.Target || upgrader.OnlyStamps(declared))
         {
-            // The version explains the failure; a token-type message from inside the body does not.
-            throw upgrader.Newer(DocumentCaptureUpgrader.Text(declared), ex);
+            var capture = Decoded(json, declared, lenient);
+            capture.SchemaVersion = upgrader.Target;
+            return capture;
         }
+
+        var expanded = declared >= CaptureCodec.Version ? CaptureCodec.DecodeText(json, lenient) : json;
+        return CanonicalJson.Deserialize<DocumentCapture>(upgrader.Upgrade(expanded, declared));
     }
 
-    /// <summary>Write canonical JSON: UTF-8 without BOM, LF, sorted keys (<see cref="CanonicalJson.WriteFile{T}"/>).</summary>
+    /// <summary>The model of <paramref name="json"/>, decoded when its version has declared values.</summary>
+    private static DocumentCapture Decoded(string json, int declared, bool lenient) =>
+        declared >= CaptureCodec.Version
+            ? CaptureCodec.ReadModel(json, lenient)
+            : CanonicalJson.Deserialize<DocumentCapture>(json);
+
+    /// <summary>
+    /// Write version 2 in the line layout (docs/FORMAT.md): UTF-8 without BOM, LF, sorted keys, values declared once
+    /// and written bare. Zipped when the path ends in <c>.gz</c>. The same as <see cref="Save(DocumentCapture, string)"/>.
+    /// </summary>
     /// <exception cref="InvalidOperationException">
     /// The capture is not at <see cref="SchemaVersions.DocumentCaptureCurrent"/>, as after
     /// <see cref="Parse(string)"/> of a newer file. Nothing is written: the file would claim a
     /// version whose data this library has already dropped.
     /// </exception>
-    public static void Write(DocumentCapture capture, string path) => Write(capture, path, indented: true);
+    /// <exception cref="JsonException">A value is a JSON null, which version 2 cannot tell from the null value.</exception>
+    public static void Write(DocumentCapture capture, string path) => Save(capture, path, CaptureLayout.Lines);
 
     /// <summary>
-    /// As <see cref="Write(DocumentCapture, string)"/>, but a path ending in <c>.gz</c> is written without
-    /// indentation. Nobody reads a zipped file as it is, and the indentation is most of a large capture.
-    /// Any other path gets the readable form.
+    /// As <see cref="Write(DocumentCapture, string)"/>: the line layout, whether the path ends in <c>.gz</c> or not. One
+    /// layout serves both, because a line per node costs almost nothing over no white space at all.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="Write(DocumentCapture, string)"/>.</exception>
-    public static void Save(DocumentCapture capture, string path) => Write(capture, path, indented: !CanonicalJson.IsGzipPath(path));
+    /// <exception cref="JsonException">As <see cref="Write(DocumentCapture, string)"/>.</exception>
+    public static void Save(DocumentCapture capture, string path) => Save(capture, path, CaptureLayout.Lines);
 
-    /// <summary>
-    /// Write the JSON of a capture as it is, in the layout <see cref="Save"/> would choose: only the white space
-    /// can change. What this library does not know stays, unlike with <see cref="Save"/>.
-    /// </summary>
-    /// <param name="json">Well-formed JSON, such as a text that <see cref="Parse(string)"/> has read. It is not checked.</param>
-    /// <param name="path">As for <see cref="Save"/>.</param>
-    public static void SaveText(string json, string path)
-    {
-        if (json is null) throw new ArgumentNullException(nameof(json));
-
-        CanonicalJson.WriteFile(path, destination => JsonLayout.Write(json, destination, indented: !CanonicalJson.IsGzipPath(path)));
-    }
-
-    /// <summary>
-    /// As <see cref="SaveText"/>, for the JSON in the file <paramref name="sourcePath"/>, plain or zipped, which is read
-    /// a part at a time. Only the white space can change.
-    /// </summary>
-    /// <param name="sourcePath">Well-formed JSON, such as a file that <see cref="DocumentCaptureValidator.ValidateFile"/> has read. It is not checked.</param>
-    /// <param name="path">As for <see cref="Save"/>. Not <paramref name="sourcePath"/>.</param>
-    /// <exception cref="IOException">As <see cref="CanonicalJson.ReadText"/>.</exception>
-    public static void SaveFile(string sourcePath, string path)
-    {
-        if (string.IsNullOrWhiteSpace(sourcePath))
-            throw new ArgumentException("A source path is required.", nameof(sourcePath));
-
-        CanonicalJson.WriteFile(path, destination =>
-        {
-            using var source = CanonicalJson.OpenRead(sourcePath);
-            // As CanonicalJson.ReadText decodes.
-            using var reader = new StreamReader(source, CanonicalJson.StrictUtf8, detectEncodingFromByteOrderMarks: true, bufferSize: 1 << 16);
-            JsonLayout.Write(reader, destination, indented: !CanonicalJson.IsGzipPath(path));
-        });
-    }
-
-    private static void Write(DocumentCapture capture, string path, bool indented)
+    /// <summary>As <see cref="Save(DocumentCapture, string)"/>, in <paramref name="layout"/>.</summary>
+    /// <exception cref="InvalidOperationException">As <see cref="Write(DocumentCapture, string)"/>.</exception>
+    /// <exception cref="JsonException">As <see cref="Write(DocumentCapture, string)"/>.</exception>
+    public static void Save(DocumentCapture capture, string path, CaptureLayout layout)
     {
         if (capture is null) throw new ArgumentNullException(nameof(capture));
 
         RequireCurrent(capture);
-        CanonicalJson.WriteFile(capture, path, indented);
+        CanonicalJson.WriteFile(path, destination => Write(capture, destination, layout));
+    }
+
+    /// <summary>As <see cref="Save(DocumentCapture, string, CaptureLayout)"/>, to a stream, which is left open.</summary>
+    /// <exception cref="InvalidOperationException">As <see cref="Write(DocumentCapture, string)"/>.</exception>
+    /// <exception cref="JsonException">As <see cref="Write(DocumentCapture, string)"/>.</exception>
+    public static void Write(DocumentCapture capture, Stream destination, CaptureLayout layout)
+    {
+        if (capture is null) throw new ArgumentNullException(nameof(capture));
+        if (destination is null) throw new ArgumentNullException(nameof(destination));
+
+        RequireCurrent(capture);
+        JsonDependencies.Guard(() =>
+        {
+            CaptureWriter.Write(capture, destination, layout);
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// Write the JSON of a project capture of version 1 or 2 as version 2, in the line layout. The declarations are
+    /// derived again from the content, so only the encoding and the white space can change. What this library does not
+    /// know stays, unlike with <see cref="Save(DocumentCapture, string)"/>.
+    /// </summary>
+    /// <param name="json">A project capture, such as a text that <see cref="Parse(string)"/> has read. It is not validated.</param>
+    /// <param name="path">As for <see cref="Save(DocumentCapture, string)"/>.</param>
+    /// <exception cref="JsonException">Not a project capture of version 1 or 2, or a value with no version 2 encoding.</exception>
+    public static void SaveText(string json, string path) => SaveText(json, path, CaptureLayout.Lines);
+
+    /// <summary>As <see cref="SaveText(string, string)"/>, in <paramref name="layout"/>.</summary>
+    /// <exception cref="JsonException">As <see cref="SaveText(string, string)"/>.</exception>
+    public static void SaveText(string json, string path, CaptureLayout layout)
+    {
+        if (json is null) throw new ArgumentNullException(nameof(json));
+
+        CanonicalJson.WriteFile(path, destination => JsonDependencies.Guard(() =>
+        {
+            CaptureWriter.WriteText(() => new StringUtf8Stream(json), () => json, destination, layout);
+            return true;
+        }));
+    }
+
+    /// <summary>
+    /// As <see cref="SaveText(string, string)"/>, for the JSON in the file <paramref name="sourcePath"/>, plain or zipped,
+    /// which is read twice, an entry at a time.
+    /// </summary>
+    /// <param name="sourcePath">A project capture, such as a file that <see cref="DocumentCaptureValidator.ValidateFile"/> has read. It is not validated.</param>
+    /// <param name="path">As for <see cref="Save(DocumentCapture, string)"/>. Not <paramref name="sourcePath"/>.</param>
+    /// <exception cref="IOException">As <see cref="CanonicalJson.ReadText"/>.</exception>
+    /// <exception cref="JsonException">As <see cref="SaveText(string, string)"/>.</exception>
+    public static void SaveFile(string sourcePath, string path) => SaveFile(sourcePath, path, CaptureLayout.Lines);
+
+    /// <summary>As <see cref="SaveFile(string, string)"/>, in <paramref name="layout"/>.</summary>
+    /// <exception cref="IOException">As <see cref="CanonicalJson.ReadText"/>.</exception>
+    /// <exception cref="JsonException">As <see cref="SaveText(string, string)"/>.</exception>
+    public static void SaveFile(string sourcePath, string path, CaptureLayout layout)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath))
+            throw new ArgumentException("A source path is required.", nameof(sourcePath));
+
+        CanonicalJson.WriteFile(path, destination => JsonDependencies.Guard(() =>
+        {
+            CaptureWriter.WriteText(() => CanonicalJson.OpenRead(sourcePath), () => CanonicalJson.ReadText(sourcePath), destination, layout);
+            return true;
+        }));
     }
 
     /// <summary>Nothing is written of a capture at another version: the file would claim a version whose data this library has already dropped.</summary>

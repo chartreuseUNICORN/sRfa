@@ -49,7 +49,7 @@ public static class DocumentCaptureValidator
         CheckEnvelope(capture, problems);
 
         if (sourceJson is not null)
-            problems.AddRange(FindDuplicateKeys(sourceJson));
+            problems.AddRange(JsonDependencies.Guard(() => SourceProblems(sourceJson)));
 
         var nodes = capture.Nodes ?? new Dictionary<string, Node>();
         var geometry = capture.Geometry ?? new Dictionary<string, GeometryBlob>();
@@ -87,7 +87,7 @@ public static class DocumentCaptureValidator
             return problems;
 
         var json = CanonicalJson.ReadText(path);
-        return Validate(DocumentCaptureFile.Parse(json), json);
+        return Validate(DocumentCaptureFile.ParseForValidation(json), json);
     }
 
     /// <summary>
@@ -202,6 +202,41 @@ public static class DocumentCaptureValidator
         if (json is null) throw new ArgumentNullException(nameof(json));
 
         return JsonDependencies.Guard(() => FindDuplicateKeysCore(json));
+    }
+
+    /// <summary>
+    /// What only the text shows: for a version 2 file, the problems of its declarations and of the values that do not
+    /// decode, in the order of the file; then the duplicate keys, found in the decoded text so that a path names a
+    /// member as version 1 does.
+    /// </summary>
+    private static List<string> SourceProblems(string json)
+    {
+        var problems = new List<string>();
+        using var document = JsonDocument.Parse(json);
+        if (HasDeclaredValues(json))
+        {
+            using var expanded = CaptureCodec.Expanded(document.RootElement, problems, keepDeclarations: true);
+            FindDuplicateKeys(expanded.RootElement, typeof(DocumentCapture), "$", problems);
+        }
+        else
+        {
+            FindDuplicateKeys(document.RootElement, typeof(DocumentCapture), "$", problems);
+        }
+
+        return problems;
+    }
+
+    /// <summary>A project capture of version 2 or later, as the reader decides it.</summary>
+    private static bool HasDeclaredValues(string json)
+    {
+        try
+        {
+            return DocumentCaptureUpgrader.TryReadProjectVersion(json, out var declared) && declared >= CaptureCodec.Version;
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     internal static List<string> FindDuplicateKeysCore(string json)
@@ -543,7 +578,13 @@ public static class DocumentCaptureValidator
 
     private static void CheckValue(ValueNode? value, string where, Context context)
     {
-        if (value is null) return;
+        // Version 1 let a JSON null stand where a value belongs, and nothing reported it. Version 2 writes the null
+        // value as null, so in the model a missing object is always a fault (docs/SCHEMA-V2-DESIGN.md, question 5).
+        if (value is null)
+        {
+            context.Problems.Add($"{where} is null; every value is an object with a kind.");
+            return;
+        }
 
         switch (value.Kind)
         {

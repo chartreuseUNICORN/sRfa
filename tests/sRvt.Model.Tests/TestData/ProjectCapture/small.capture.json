@@ -1210,7 +1210,7 @@
     }
   },
   "revitVersion": "2025",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "scope": {
     "allElements": true,
     "geometry": "full",

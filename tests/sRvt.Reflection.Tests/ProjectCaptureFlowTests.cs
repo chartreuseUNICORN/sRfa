@@ -132,6 +132,14 @@ public sealed class ProjectCaptureFlowTests : IDisposable
         File.ReadAllText(Target).Should().Contain(Model);
     }
 
+    /// <summary>The bytes the library writes for a capture: version 2 in the lines layout.</summary>
+    private static string Lines(DocumentCapture capture)
+    {
+        using var bytes = new MemoryStream();
+        DocumentCaptureFile.Write(capture, bytes, CaptureLayout.Lines);
+        return System.Text.Encoding.UTF8.GetString(bytes.ToArray());
+    }
+
     [Fact]
     public void Without_the_removal_the_file_is_the_capture_and_the_report_says_so()
     {
@@ -139,7 +147,8 @@ public sealed class ProjectCaptureFlowTests : IDisposable
 
         Run();
 
-        File.ReadAllText(Target).Should().Be(CanonicalJson.Serialize(Project()));
+        File.ReadAllText(Target).Should().Be(Lines(Project()));
+        CanonicalJson.Serialize(DocumentCaptureFile.Read(Target)).Should().Be(CanonicalJson.Serialize(Project()));
         _suggested.Should().Equal(Model);
         Shown.Should().Contain("Wrote " + Target).And.Contain("Nothing was removed");
     }
@@ -192,7 +201,7 @@ public sealed class ProjectCaptureFlowTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void A_zipped_file_is_the_same_capture_without_indentation(bool remove)
+    public void A_zipped_file_is_the_same_bytes_zipped(bool remove)
     {
         _choices.Remove = remove;
 
@@ -202,8 +211,7 @@ public sealed class ProjectCaptureFlowTests : IDisposable
         string zipped;
         using (var reader = new StreamReader(new GZipStream(File.OpenRead(Zipped), CompressionMode.Decompress)))
             zipped = reader.ReadToEnd();
-        zipped.TrimEnd('\n').Should().NotContain("\n").And.NotContain(": {");
-        CanonicalJson.Serialize(DocumentCaptureFile.Parse(zipped)).Should().Be(File.ReadAllText(Target));
+        zipped.Should().Be(File.ReadAllText(Target)).And.NotContain(": {");
         if (remove) NothingPlantedIn(zipped);
         _shown.Should().HaveCount(2);
         _shown[1].Should().Contain($"  bytes       {new FileInfo(Zipped).Length}\r\n", "the size is that of the file");

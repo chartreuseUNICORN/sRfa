@@ -212,6 +212,24 @@ public sealed class NodeSpool : IDisposable
         writer.WriteEndObject();
     }
 
+    /// <summary>
+    /// Every node in key order as its JSON, and its geometry apart, read back from the file when it is reached. On disk
+    /// only. Nothing may be added meanwhile.
+    /// </summary>
+    internal IEnumerable<NodeEntry> Entries()
+    {
+        ThrowIfDisposed();
+        var keys = new List<string>(_entries!.Keys);
+        keys.Sort(string.CompareOrdinal);
+        foreach (var key in keys)
+        {
+            ThrowIfDisposed();
+            var entry = _entries[key];
+            var node = Parse(entry.Offset, entry.Length);
+            yield return new NodeEntry(key, node, entry.GeometryOffset < 0 ? null : Parse(entry.GeometryOffset, entry.GeometryLength));
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;

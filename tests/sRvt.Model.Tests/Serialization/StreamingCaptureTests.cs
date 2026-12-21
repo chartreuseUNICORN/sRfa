@@ -72,6 +72,46 @@ public class StreamingCaptureTests : IDisposable
         return stream.ToArray();
     }
 
+    private static readonly MethodInfo EncodeExpanded = typeof(DocumentCaptureFile).Assembly.GetType("sRvt.Serialization.CaptureCodec", throwOnError: true)!
+        .GetMethod("EncodeExpanded", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>
+    /// What the writers must give: the codec's encoding of the whole capture's canonical text, whatever its kind. Null
+    /// when it has none.
+    /// </summary>
+    private static byte[]? Encoded(DocumentCapture capture, CaptureLayout layout)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(CanonicalJson.Serialize(capture));
+            using var output = new MemoryStream();
+            EncodeExpanded.Invoke(null, [document.RootElement, output, layout]);
+            return output.ToArray();
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static readonly MethodInfo EncodeText = typeof(DocumentCaptureFile).Assembly.GetType("sRvt.Serialization.CaptureCodec", throwOnError: true)!
+        .GetMethod("Encode", BindingFlags.Public | BindingFlags.Static, null, [typeof(string), typeof(CaptureLayout)], null)!;
+
+    /// <summary>What the writers of a text must give: the codec's encoding of the text as one tree. Null when it has none.</summary>
+    private static byte[]? EncodedText(string json, CaptureLayout layout)
+    {
+        try
+        {
+            return Encoding.UTF8.GetBytes((string)EncodeText.Invoke(null, [json, layout])!);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static readonly CaptureLayout[] Layouts = [CaptureLayout.Lines, CaptureLayout.Indented];
+
     /// <summary>
     /// The nodes into a spool on disk, every other one with its geometry set after it was added, as the project
     /// capture does when the geometry pass finds a node's shapes.
@@ -122,11 +162,22 @@ public class StreamingCaptureTests : IDisposable
         using var spooled = Spool(capture);
         spooled.Nodes.IsOnDisk.Should().BeTrue();
 
-        foreach (var indented in new[] { true, false })
+        foreach (var layout in Layouts)
         {
             using var stream = new MemoryStream();
-            spooled.Write(stream, indented);
-            SameBytes(Whole(capture, indented), stream.ToArray());
+            using var whole = new MemoryStream();
+            if (Encoded(capture, layout) is not { } expected)
+            {
+                // A JSON null where a value belongs has no version 2 encoding, whichever way it is written.
+                FluentActions.Invoking(() => spooled.Write(stream, layout)).Should().Throw<System.Text.Json.JsonException>();
+                FluentActions.Invoking(() => DocumentCaptureFile.Write(capture, whole, layout)).Should().Throw<System.Text.Json.JsonException>();
+                continue;
+            }
+
+            spooled.Write(stream, layout);
+            SameBytes(expected, stream.ToArray());
+            DocumentCaptureFile.Write(capture, whole, layout);
+            SameBytes(expected, whole.ToArray());
         }
 
         SameBytes(Whole(capture, false), Whole(spooled.ToCapture(), false));
@@ -140,6 +191,7 @@ public class StreamingCaptureTests : IDisposable
         if (capture.Nodes.Values.Any(n => n is null) || capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent) return;
 
         using var spooled = Spool(capture);
+        if (Encoded(capture, CaptureLayout.Lines) is null) return;
         foreach (var extension in new[] { ".json", ".json.gz" })
         {
             DocumentCaptureFile.Save(capture, PathFor("whole" + extension));
@@ -190,7 +242,7 @@ public class StreamingCaptureTests : IDisposable
         capture.SchemaVersion = 99;
         using var spooled = Spool(capture);
 
-        FluentActions.Invoking(() => spooled.Write(new MemoryStream(), indented: false)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => spooled.Write(new MemoryStream(), CaptureLayout.Lines)).Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -200,9 +252,12 @@ public class StreamingCaptureTests : IDisposable
         capture.Nodes["odd\uD800key"] = new Node { Class = "Autodesk.Revit.DB.Element" };
         using var spooled = Spool(capture);
 
-        using var stream = new MemoryStream();
-        spooled.Write(stream, indented: true);
-        SameBytes(Whole(capture, true), stream.ToArray());
+        foreach (var layout in Layouts)
+        {
+            using var stream = new MemoryStream();
+            spooled.Write(stream, layout);
+            SameBytes(Encoded(capture, layout)!, stream.ToArray());
+        }
     }
 
     // ---- layout from a file ----
@@ -215,12 +270,22 @@ public class StreamingCaptureTests : IDisposable
         File.WriteAllBytes(PathFor("source.json"), compact);
         var text = CanonicalJson.ReadText(PathFor("source.json"));
 
+        var expected = EncodedText(text, CaptureLayout.Lines);
         foreach (var extension in new[] { ".json", ".json.gz" })
         {
+            if (expected is null)
+            {
+                FluentActions.Invoking(() => DocumentCaptureFile.SaveText(text, PathFor("text" + extension))).Should().Throw<System.Text.Json.JsonException>();
+                FluentActions.Invoking(() => DocumentCaptureFile.SaveFile(PathFor("source.json"), PathFor("file" + extension))).Should().Throw<System.Text.Json.JsonException>();
+                continue;
+            }
+
             DocumentCaptureFile.SaveText(text, PathFor("text" + extension));
             DocumentCaptureFile.SaveFile(PathFor("source.json"), PathFor("file" + extension));
             SameBytes(Bytes(PathFor("text" + extension)), Bytes(PathFor("file" + extension)));
         }
+
+        if (expected is not null) SameBytes(expected, Bytes(PathFor("file.json")));
     }
 
     // ---- validating a file ----

@@ -34,7 +34,7 @@ public class CliTests
         stdout.Should().Be(string.Join("\n",
             @"C:\projects\small.rvt",
             "  kind            project",
-            "  schema          v1 (document capture)",
+            "  schema          v2 (document capture)",
             "  revit version   2025",
             "  captured        2026-07-23T12:57:58.2860283Z",
             "  scope manifest  c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
@@ -115,7 +115,7 @@ public class CliTests
         var (exit, stdout, _) = RunOnCapture(capture, "validate");
 
         exit.Should().Be(1);
-        stdout.Should().Contain("schemaVersion is 7, expected 1.");
+        stdout.Should().Contain("schemaVersion is 7, expected 2.");
     }
 
     /// <summary>

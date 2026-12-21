@@ -35,7 +35,8 @@ try
         "diff" => Diff(Rest(args)),
         "migrate" => Migrate(Rest(args)),
         "redact" => Redact(Rest(args)),
-        "convert" => ConvertCapture(Rest(args)),
+        "convert" => ConvertCapture(Rest(args), "convert"),
+        "upgrade" => ConvertCapture(Rest(args), "upgrade"),
         "coverage" => Coverage(Rest(args)),
         "index" => Run(IndexCommands.Index, Rest(args)),
         "query" => Run(IndexCommands.Query, Rest(args)),
@@ -96,8 +97,9 @@ static void PrintUsage()
           srvt migrate <file> [-o out]  rewrite as canonical schema v1
           srvt redact <file> -o <out> [--only cat,cat]
                                         copy a project capture without known sensitive fields
-          srvt convert <file> -o <out> [--geometry none|summary|full]
-                                        rewrite a project capture zipped or readable
+          srvt convert <file> -o <out> [--layout lines|indented] [--geometry none|summary|full]
+                                        rewrite a project capture, zipped or not, in a layout
+          srvt upgrade <file> -o <out>  rewrite a project capture of an older version as the current one
           srvt coverage <file>          list how much of the document a project capture holds
           srvt index <capture> [-o out] make an index of a project capture, for fast queries
           srvt query <capture or index> [options]
@@ -121,7 +123,7 @@ static void PrintUsage()
         detected from the document, not the file name. show and validate also read
         project captures: a document whose top-level "kind" is set is a capture, one
         without "kind" is a family file. diff and migrate are family-only; redact,
-        convert, coverage, index and query are capture-only.
+        convert, upgrade, coverage, index and query are capture-only.
 
         REDACTION
           Categories: client, location, organization, path, person, project. All of them
@@ -132,10 +134,16 @@ static void PrintUsage()
           the geometry itself can still identify a project: read the copy before sharing
           it. docs/REDACTION.md lists what is covered.
 
-        CONVERT
-          The name of the output decides: .json.gz is zipped, without indentation; any
-          other name is indented JSON, as text editors and diffs like it. The input can be
-          either. Only white space changes. docs/READING.md says how to read both without srvt.
+        CONVERT AND UPGRADE
+          Both write the current version of the format, schema v2, from a capture of v1 or
+          v2 that validates. A name ending in .gz is zipped. Only the way values are written
+          and the white space change; fields that srvt does not know stay. upgrade is convert
+          without options, for the one-time job. docs/READING.md says how to read both
+          versions without srvt.
+
+          --layout lines (the default) writes each node, shape and table entry on a line of
+          its own, so that grep and diff work per entry. indented writes the same content
+          indented by two spaces. One turns into the other with the same bytes.
 
           --geometry leaves shapes out, and the copy says so in its scope and warnings:
             none     no shapes, placements or boxes
@@ -541,11 +549,15 @@ static int Redact(string[] args)
     return ExitOk;
 }
 
-static int ConvertCapture(string[] args)
+// convert, and upgrade, which is convert without options.
+static int ConvertCapture(string[] args, string verb)
 {
     string? input = null;
     string? output = null;
     GeometryLevel? geometry = null;
+    CaptureLayout? layout = null;
+    bool options = verb == "convert";
+    string done = verb == "convert" ? "converted" : "upgraded";
 
     for (int i = 0; i < args.Length; i++)
     {
@@ -555,13 +567,25 @@ static int ConvertCapture(string[] args)
             if (output is not null) return Fail("-o is given twice.", ExitUsage);
             output = args[++i];
         }
-        else if (args[i] == "--geometry")
+        else if (options && args[i] == "--geometry")
         {
             if (i + 1 >= args.Length) return Fail("--geometry needs none, summary or full.", ExitUsage);
             if (geometry is not null) return Fail("--geometry is given twice.", ExitUsage);
             string level = args[++i];
             if (!GeometryLevels.IsKnown(level)) return Fail($"--geometry is '{level}'; it is none, summary or full.", ExitUsage);
             geometry = Enum.GetValues<GeometryLevel>().Single(l => GeometryLevels.Name(l) == level);
+        }
+        else if (options && args[i] == "--layout")
+        {
+            if (i + 1 >= args.Length) return Fail("--layout needs lines or indented.", ExitUsage);
+            if (layout is not null) return Fail("--layout is given twice.", ExitUsage);
+            layout = args[++i] switch
+            {
+                "lines" => CaptureLayout.Lines,
+                "indented" => CaptureLayout.Indented,
+                _ => null
+            };
+            if (layout is null) return Fail($"--layout is '{args[i]}'; it is lines or indented.", ExitUsage);
         }
         else if (args[i].StartsWith("-", StringComparison.Ordinal))
         {
@@ -577,30 +601,31 @@ static int ConvertCapture(string[] args)
         }
     }
 
-    if (input is null) return Fail("convert needs an input file.", ExitUsage);
-    if (string.IsNullOrWhiteSpace(output)) return Fail("convert needs -o <out>; it never writes to stdout.", ExitUsage);
-    if (OutputProblem("convert", input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
+    if (input is null) return Fail($"{verb} needs an input file.", ExitUsage);
+    if (string.IsNullOrWhiteSpace(output)) return Fail($"{verb} needs -o <out>; it never writes to stdout.", ExitUsage);
+    if (OutputProblem(verb, input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
+    CaptureLayout chosen = layout ?? CaptureLayout.Lines;
 
     // A project capture as srvt writes one is checked and copied a part at a time (issue 20). Leaving out
     // geometry needs the whole text.
     if (geometry is null && File.Exists(input) && DocumentCaptureValidator.TryValidateFile(input, out var streamed))
     {
-        if (streamed.Count > 0) return Fail(InvalidText(input, streamed.Count, "converted"), ExitInput);
-        Replace(input, output, path => DocumentCaptureFile.SaveFile(input, path));
+        if (streamed.Count > 0) return Fail(InvalidText(input, streamed.Count, done), ExitInput);
+        Replace(input, output, path => DocumentCaptureFile.SaveFile(input, path, chosen));
         Console.Error.WriteLine($"wrote {output}");
         return ExitOk;
     }
 
     if (!CaptureFile.TryRead(input, out var capture, out var json))
-        return Fail("convert works on project captures only; this is not one.", ExitInput);
+        return Fail($"{verb} works on project captures only; this is not one.", ExitInput);
 
     // What does not validate, such as a repeated key, could lose something without a word.
-    if (Invalid(input, capture, json, "converted") is { } invalid) return Fail(invalid, ExitInput);
+    if (Invalid(input, capture, json, done) is { } invalid) return Fail(invalid, ExitInput);
 
     // The text and not the capture read from it, which lacks every field that srvt does not know.
     List<string> added = [];
     if (geometry is { } wanted) json = GeometryReduction.Reduce(json, capture, wanted, out added);
-    Replace(input, output, path => DocumentCaptureFile.SaveText(json, path));
+    Replace(input, output, path => DocumentCaptureFile.SaveText(json, path, chosen));
 
     Console.Error.WriteLine($"wrote {output}");
     foreach (string warning in added) Console.Error.WriteLine(warning);

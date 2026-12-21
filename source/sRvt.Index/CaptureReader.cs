@@ -69,17 +69,25 @@ internal static class CaptureReader
 
         var envelope = new StringBuilder("{");
         var large = new HashSet<string>(StringComparer.Ordinal);
+        CaptureDeclarations? declarations = null;
         while (json.Next(out type, out var name) && type == JsonTokenType.PropertyName)
         {
             // The deserializer ignores case too.
             var section = name!.ToLowerInvariant();
-            if (section is "nodes" or "geometry" or "types")
+            if (section is "nodes" or "geometry" or "types" or "declarations")
             {
                 if (!large.Add(section))
                     throw new JsonException($"{section} appears more than once (property names match regardless of case).");
 
-                if (section == "nodes")
-                    ReadNodes(json, onNode);
+                if (section == "declarations")
+                {
+                    // Sorted keys put it first, and a node read without them would mean something else.
+                    if (large.Contains("nodes"))
+                        throw new JsonException("declarations comes after nodes; this reader needs it first, as sRvt writes it.");
+                    declarations = CaptureDeclarations.Parse(json.Value());
+                }
+                else if (section == "nodes")
+                    ReadNodes(json, declarations, onNode);
                 else
                     json.Skip();
                 continue;
@@ -93,10 +101,11 @@ internal static class CaptureReader
         {
         }
 
-        return (ValidText(() => ParseEnvelope(envelope.Append('}').ToString())), Hex(hash.GetHashAndReset()));
+        var text = envelope.Append('}').ToString();
+        return (ValidText(() => ParseEnvelope(text, declarations is not null)), Hex(hash.GetHashAndReset()));
     }
 
-    private static void ReadNodes(Tokens json, Action<string, Node, long> onNode)
+    private static void ReadNodes(Tokens json, CaptureDeclarations? declarations, Action<string, Node, long> onNode)
     {
         if (!json.Next(out var type, out _) || type != JsonTokenType.StartObject)
             throw new JsonException("nodes is not an object.");
@@ -106,7 +115,8 @@ internal static class CaptureReader
             Node node;
             try
             {
-                node = CanonicalJson.Deserialize<Node>(json.Value());
+                // A file with declarations is version 2's encoding; one without is read as it always was.
+                node = declarations is null ? CanonicalJson.Deserialize<Node>(json.Value()) : declarations.ReadNode(key!, json.Value());
             }
             catch (JsonException ex)
             {
@@ -117,21 +127,25 @@ internal static class CaptureReader
         }
     }
 
-    private static DocumentCapture ParseEnvelope(string json)
+    private static DocumentCapture ParseEnvelope(string json, bool hasDeclarations)
     {
         var kind = DocumentCaptureFile.DetectKind(json)
                    ?? throw new JsonException("The document has no kind, so it is not a project capture.");
         if (kind != DocumentKinds.Project)
             throw new NotSupportedException($"document kind '{kind}' is not supported; expected '{DocumentKinds.Project}'.");
 
-        // An older version would have to be upgraded as a whole before its nodes are read. There is none yet;
-        // the test that indexes every frozen version fails when there is.
+        // Version 1 holds the same content without declarations, so its nodes read as they are. An older version
+        // that needs more than a new number would have to be upgraded as a whole before its nodes are read; the test
+        // that indexes every frozen version fails when there is one.
         var version = DocumentCaptureUpgrader.ReadDeclaredVersion(json);
-        if (version != SchemaVersions.DocumentCaptureCurrent)
+        if (version is < 1 or > SchemaVersions.DocumentCaptureCurrent)
         {
             throw new NotSupportedException(
-                $"This project capture is schema v{version}, and an index can be made only of v{SchemaVersions.DocumentCaptureCurrent}.");
+                $"This project capture is schema v{version}, and an index can be made only of v1 to v{SchemaVersions.DocumentCaptureCurrent}.");
         }
+
+        if (version == 1 && hasDeclarations)
+            throw new JsonException("A version 1 capture has no declarations; this one has, so it is neither version.");
 
         return DocumentCaptureFile.Parse(json);
     }

@@ -1,21 +1,25 @@
 # Reading a project capture without sRvt
 
-A capture is JSON in UTF-8. The name says whether it is zipped: `model.project.json.gz` is gzip around the same
-JSON without indentation, and `model.project.json` is indented text. Any language with gzip and JSON can read it.
-[The schema](schema/project-capture.v1.schema.json) describes every property, and [FORMAT.md](FORMAT.md) has
-the rules. Check that `kind` is `project` and `schemaVersion` is 1, and ignore properties you do not know.
+A capture is JSON in UTF-8. `model.project.json.gz` is gzip around the same bytes as `model.project.json`. Any
+language with gzip and JSON can read it. [The schema](schema/project-capture.v2.schema.json) describes every
+property, and [FORMAT.md](FORMAT.md) has the rules. Check that `kind` is `project` and `schemaVersion` is 2 (or 1:
+see [Version 1](#version-1)), and ignore properties you do not know.
+
+sRvt writes one node, shape or table entry per line, so `grep` and `diff` work per entry. `srvt convert --layout
+indented` writes the same content indented, for a text editor.
 
 ## The shape of the file
 
 | Property | What is in it |
 |---|---|
 | `nodes` | Elements, categories and other objects, by key. The key of an element is its Revit `UniqueId` |
+| `declarations` | The shape of each member of each class, and the definition of each parameter, given once for the file |
 | `geometry` | Every shape once, by hash. In two real files, 28% of one with every element and 84% of one with settings and types only |
 | `types` | Base classes, and the numbers behind enum names |
 | `coverage`, `scope`, `warnings` | How much of the document is here, and what was left out |
 
 A node has a `class`, `category`, `name`, `members` (what the API object says), `parameters` and, if it has a
-shape, `geometry`. Every value is an object with a `kind`, and the value is beside it:
+shape, `geometry`. Every value is, once read, an object with a `kind`, and the value is beside it:
 
 | `kind` | Read |
 |---|---|
@@ -25,6 +29,12 @@ shape, `geometry`. Every value is an object with a `kind`, and the value is besi
 | `object`, `list`, `map` | `members`, `items`, `entries`, with more values in them |
 | `geometry` | `ref`: a key of the top-level `geometry` |
 | `null` | Read, and there was nothing |
+
+The file does not repeat the kind where the declarations already say it. `"Width": 1.5` in a node whose class
+declares `Width` as `double` is the value `{"kind": "double", "asDouble": 1.5}`, and a parameter is written
+`["CURVE_ELEM_LENGTH", 10]`, its kind, storage type and spec taken from its definition. The four steps below turn
+the file back into objects with a `kind`. JSON Schema cannot check that a value fits its declaration; `srvt
+validate` does.
 
 `members` are what the API object says and `parameters` are what Revit's Properties palette shows. Doubles need a
 unit: see [Units](#units).
@@ -42,7 +52,7 @@ unit: see [Units](#units).
 
 Python, standard library only. Each example continues the one before.
 
-Open a file, zipped or not:
+**1. Parse the file,** zipped or not:
 
 ```python
 import csv, gzip, json
@@ -52,12 +62,90 @@ def read(path):
         zipped = file.read(2) == b"\x1f\x8b"
     with (gzip.open if zipped else open)(path, "rt", encoding="utf-8") as file:
         capture = json.load(file)
-    if capture.get("kind") != "project" or capture.get("schemaVersion") != 1:
-        raise ValueError("not a project capture of version 1")
+    if capture.get("kind") != "project" or capture.get("schemaVersion") not in (1, 2):
+        raise ValueError("not a project capture of version 1 or 2")
     return capture
 
 capture = read("model.project.json.gz")
-nodes = capture["nodes"]
+```
+
+**2. Load the declarations.** `types[T][m]` is the shape of member `m` of class or type `T`, such as `"double"`,
+`"enum Autodesk.Revit.DB.WallKind"` or `"list ref"`. `parameters[id]` defines a parameter:
+
+```python
+declarations = capture.get("declarations", {})
+types = declarations.get("types", {})
+parameters = declarations.get("parameters", {})
+```
+
+**3. Read a value at its place.** `null` is the null value. An object with a `kind` is written in full, as in
+version 1; only what is inside it is read in turn. Anything else is bare: the shape of its place says what it is.
+The place of a member is the class of its node, the `typeName` of its object or the `type` of its shape primitive; the
+place of an item is the item shape of its bare list or map:
+
+```python
+SCALARS = {"double": "asDouble", "int": "asInteger", "bool": "asBool", "string": "asString",
+           "typeId": "asString", "ref": "ref", "geometry": "ref"}
+
+def value(raw, shape=None):
+    """The value as an object with a kind. shape is what the place declares, or None."""
+    if raw is None:
+        return {"kind": "null"}
+    if isinstance(raw, dict) and "kind" in raw:
+        tagged = dict(raw)
+        if "members" in raw:
+            tagged["members"] = members(raw["members"], raw.get("typeName"))
+        if "items" in raw:
+            tagged["items"] = [value(item) for item in raw["items"]]
+        if "entries" in raw:
+            tagged["entries"] = {key: value(entry) for key, entry in raw["entries"].items()}
+        return tagged
+    if shape in (None, "any"):
+        raise ValueError(f"{raw!r} has no kind and no declared shape")
+    head, _, rest = shape.partition(" ")
+    if head in SCALARS:
+        return {"kind": head, SCALARS[head]: raw}
+    if head == "enum":
+        return {"kind": "enum", "typeName": rest, "asString": raw}
+    if head == "object":
+        return {"kind": "object", "typeName": rest, "members": members(raw, rest)}
+    if head in ("list", "set"):
+        return {"kind": "list", "items": [value(item, rest) for item in raw], "ordered": head == "list"}
+    if head == "map":
+        return {"kind": "map", "entries": {key: value(entry, rest) for key, entry in raw.items()}}
+    raise ValueError(f"unknown shape {shape!r}")
+
+def members(raw, type_name):
+    declared = types.get(type_name, {})
+    return {name: value(member, declared.get(name)) for name, member in raw.items()}
+```
+
+**4. Read the parameters** in order. `[id, value]` or `[id, value, display]` takes the rest from its definition. An
+object is written in full, and its `value` has no declared shape:
+
+```python
+def parameter_entry(raw):
+    if isinstance(raw, list):
+        definition = parameters[raw[0]]
+        entry = {field: definition[field] for field in ("kind", "key", "storageType", "spec") if field in definition}
+        entry["value"] = value(raw[1], definition.get("value"))
+        if len(raw) > 2:
+            entry["display"] = raw[2]
+        return entry
+    entry = dict(raw)
+    if "value" in entry:
+        entry["value"] = value(entry["value"])
+    return entry
+
+def node(raw):
+    read = dict(raw)
+    if "members" in raw:
+        read["members"] = members(raw["members"], raw.get("class"))
+    if "parameters" in raw:
+        read["parameters"] = [parameter_entry(entry) for entry in raw["parameters"]]
+    return read
+
+nodes = {key: node(raw) for key, raw in capture["nodes"].items()}
 ```
 
 List the ducts with their length, which only a capture of every element has. `spec` says which quantity a number is,
@@ -216,16 +304,27 @@ A node's `geometry` has a `box` in model coordinates and a list of `shapes`. Eac
 `geometry` and has the `placement` that puts it in the model. The entry has a `summary` (volume, area, counts)
 and the exact solids. `scope.geometry` says how much is there: `none`, `summary` or `full`.
 
-**To skip shapes,** do not look at the top-level `geometry`. A JSON library still loads it: a capture of
+The members of a shape's curves, surfaces and primitives are read as those of a node, with `members(raw,
+raw["type"])`.
+
+**To skip shapes,** do not look at the top-level `geometry`. A JSON library still loads it: a version 1 capture of
 299 MB indented (7 MB zipped) took Python 3 to 5 seconds, with 0.9 GB of memory from the zipped file and 1.2 GB from the
-indented one. To avoid that, use a parser that streams, or make a smaller file first. Without `srvt`, capture again in Revit with shapes "None".
+indented one. To avoid that, read the file a line at a time: each line of `nodes` is one node, and `json.loads("{" +
+line.rstrip(",\n") + "}")` parses it. `declarations` comes before `geometry` and `nodes`. Or make a smaller file first.
+Without `srvt`, capture again in Revit with shapes "None".
 
 ```
 srvt convert model.project.json.gz -o small.project.json.gz --geometry none
-srvt convert model.project.json.gz -o readable.project.json
+srvt convert model.project.json.gz -o readable.project.json --layout indented
 ```
 
 The second command makes a file for a text editor. `srvt` is in this repository; see the [README](../README.md).
+
+## Version 1
+
+A version 1 file has no `declarations`, writes every value as an object with a `kind` and every parameter as an
+object, and is indented when it is not zipped. The four steps read it unchanged. `srvt upgrade old.project.json -o
+new.project.json` writes it as version 2; nothing in it changes but the way it is written.
 
 ## What you cannot do from the file alone
 

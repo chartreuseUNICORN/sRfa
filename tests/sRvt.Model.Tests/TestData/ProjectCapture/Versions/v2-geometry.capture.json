@@ -1,0 +1,43 @@
+{
+"capturedUtc":"2026-07-23T12:57:58.2860283Z",
+"declarations":{
+"parameters":{
+"3f2504e0-4f89-11d3-9a0c-0305e82c3301":{"key":"3f2504e0-4f89-11d3-9a0c-0305e82c3301","kind":"shared","storageType":"Integer","value":"int"},
+"ELEM_TYPE_PARAM":{"key":"ELEM_TYPE_PARAM","kind":"builtIn","storageType":"ElementId","value":"ref"},
+"WALL_ATTR_WIDTH_PARAM":{"key":"WALL_ATTR_WIDTH_PARAM","kind":"builtIn","storageType":"Double","value":"double"},
+"project:Fire Rating":{"key":"Fire Rating","kind":"project","storageType":"String","value":"string"}
+},
+"types":{
+"Another.Product.Clothoid":{"Name":"string","Stations":"set double","Style":"ref","Unit":"typeId"},
+"Autodesk.Revit.DB.Arc":{"Center":"object Autodesk.Revit.DB.XYZ","GetEndParameter":"map double","IsBound":"bool","Radius":"double","XDirection":"object Autodesk.Revit.DB.XYZ","YDirection":"object Autodesk.Revit.DB.XYZ"},
+"Autodesk.Revit.DB.CylindricalSurface":{"Axis":"object Autodesk.Revit.DB.XYZ","Origin":"object Autodesk.Revit.DB.XYZ","Radius":"double"},
+"Autodesk.Revit.DB.HermiteSurface":{"NurbsData":"object Autodesk.Revit.DB.NurbsSurfaceData"},
+"Autodesk.Revit.DB.Line":{"GetEndPoint":"map object Autodesk.Revit.DB.XYZ"},
+"Autodesk.Revit.DB.LocationCurve":{"JoinCount":"int","Level":"ref"},
+"Autodesk.Revit.DB.NurbSpline":{"CtrlPoints":"list object Autodesk.Revit.DB.XYZ","Degree":"int","Knots":"list double","Weights":"list double","isRational":"bool"},
+"Autodesk.Revit.DB.NurbsSurfaceData":{"DegreeU":"int","GetControlPoints":"list object Autodesk.Revit.DB.XYZ","GetKnotsU":"list double"},
+"Autodesk.Revit.DB.Plane":{"Normal":"object Autodesk.Revit.DB.XYZ","Origin":"object Autodesk.Revit.DB.XYZ","XVec":"object Autodesk.Revit.DB.XYZ","YVec":"object Autodesk.Revit.DB.XYZ"},
+"Autodesk.Revit.DB.RevolvedSurface":{"Axis":"object Autodesk.Revit.DB.XYZ","GetProfileCurve":"object Autodesk.Revit.DB.Line","Origin":"object Autodesk.Revit.DB.XYZ"},
+"Autodesk.Revit.DB.RuledSurface":{"GetFirstProfilePoint":"object Autodesk.Revit.DB.XYZ","GetSecondProfileCurve":"object Autodesk.Revit.DB.Line","HasFirstProfilePoint":"bool"},
+"Autodesk.Revit.DB.Wall":{"Flipped":"bool","Geometry":"geometry","Layers":"list any","Location":"object Autodesk.Revit.DB.LocationCurve","Overrides":"map any","WallType":"ref","Width":"double"},
+"Autodesk.Revit.DB.WallType":{"WidthParameter":"ref"},
+"Autodesk.Revit.DB.XYZ":{"X":"double","Y":"double","Z":"double"}
+}
+},
+"geometry":{
+"b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98":{"meshes":[{"triangles":[0,1,2],"vertices":[{"x":0,"y":0,"z":0.5},{"x":1.25,"y":0,"z":0.5},{"x":0,"y":1.75,"z":0.5}]}],"primitives":[{"members":{"GetEndPoint":{"0":{"X":0,"Y":0,"Z":0},"1":{"X":0,"Y":0,"Z":4}}},"type":"Autodesk.Revit.DB.Line"}],"sat":{"data":"QUNJUyBTQVQ=","format":"acis-sat","sha256":"60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752"},"solids":[{"buildOrder":[5,4,3,2,1,0],"edges":[{"curve":{"members":{"Center":{"X":1,"Y":2,"Z":3},"GetEndParameter":{"0":0.25,"1":1.5},"IsBound":true,"Radius":0.10000000000000001,"XDirection":{"X":1,"Y":0,"Z":0},"YDirection":{"X":0,"Y":1,"Z":0}},"type":"Autodesk.Revit.DB.Arc"},"id":0},{"curve":{"members":{"Cut":{"count":5000,"kind":"truncated","reason":"max-collection-size"},"Cyclic":{"kind":"truncated","reason":"cycle"},"Denied":{"kind":"denied","reason":"determinism"},"Threw":{"kind":"error","typeName":"System.InvalidOperationException"}},"type":"Another.Product.Broken"},"id":1},{"curve":{"members":{"GetEndPoint":{"0":{"X":0,"Y":0,"Z":0},"1":{"X":1.5,"Y":0,"Z":0}}},"type":"Autodesk.Revit.DB.Line"},"id":2},{"curve":{"members":{"CtrlPoints":[{"X":0,"Y":0,"Z":0},{"X":1,"Y":1.125,"Z":0},{"X":2,"Y":0,"Z":0}],"Degree":2,"Knots":[0,0,0,1,1,1],"Weights":[1,0.5,1],"isRational":true},"type":"Autodesk.Revit.DB.NurbSpline"},"id":3},{"curve":{"members":{"Curvature":{"asString":"Infinity","kind":"double"},"Name":"a \"quoted\" \\ name\nin two lines","Parent":null,"Stations":[1,2],"Style":"BuiltInCategory.OST_Lines","Tag":{"asString":"Left","kind":"enum"},"Unit":"autodesk.unit.unit:feet-1.0.1"},"type":"Another.Product.Clothoid"},"id":4}],"faces":[{"loops":[{"coEdges":[{"edgeId":0,"reversed":true}]}],"orientationMatchesSurface":false,"surface":{"members":{"Axis":{"X":0,"Y":0,"Z":1},"Origin":{"X":1,"Y":2,"Z":3},"Radius":0.25},"type":"Autodesk.Revit.DB.CylindricalSurface"}},{"loops":[{"coEdges":[{"edgeId":1,"reversed":false}]}],"orientationMatchesSurface":true,"surface":{"members":{"NurbsData":{"DegreeU":1,"GetControlPoints":[{"X":0,"Y":0,"Z":0},{"X":0,"Y":1,"Z":0},{"X":1,"Y":0,"Z":0},{"X":1,"Y":1,"Z":0.25}],"GetKnotsU":[0,0,1,1]}},"type":"Autodesk.Revit.DB.HermiteSurface"}},{"loops":[{"coEdges":[{"edgeId":2,"reversed":false}]}],"orientationMatchesSurface":true,"surface":{"members":{"Normal":{"X":0,"Y":0,"Z":1},"Origin":{"X":1,"Y":2,"Z":3},"XVec":{"X":1,"Y":0,"Z":0},"YVec":{"X":0,"Y":1,"Z":0}},"type":"Autodesk.Revit.DB.Plane"}},{"loops":[{"coEdges":[{"edgeId":3,"reversed":false}]}],"orientationMatchesSurface":true,"surface":{"members":{"Axis":{"X":0,"Y":0,"Z":1},"GetProfileCurve":{"GetEndPoint":{"0":{"X":1,"Y":0,"Z":0},"1":{"X":2,"Y":0,"Z":3}}},"Origin":{"X":1,"Y":2,"Z":3}},"type":"Autodesk.Revit.DB.RevolvedSurface"}},{"loops":[{"coEdges":[{"edgeId":4,"reversed":true}]}],"orientationMatchesSurface":false,"surface":{"members":{"GetFirstProfilePoint":{"X":0,"Y":0,"Z":7},"GetSecondProfileCurve":{"GetEndPoint":{"0":{"X":0,"Y":1,"Z":0},"1":{"X":1,"Y":1,"Z":1}}},"HasFirstProfilePoint":true},"type":"Autodesk.Revit.DB.RuledSurface"}},{"loops":[{"coEdges":[{"edgeId":2,"reversed":true}]}],"mesh":{"triangles":[0,1,2],"vertices":[{"x":0,"y":0,"z":0.5},{"x":1.25,"y":0,"z":0.5},{"x":0,"y":1.75,"z":0.5}]},"orientationMatchesSurface":false}],"fallback":{"triangles":[0,1,2],"vertices":[{"x":0,"y":0,"z":0.5},{"x":1.25,"y":0,"z":0.5},{"x":0,"y":1.75,"z":0.5}]},"kind":"OpenShell"}],"summary":{"boundingBoxMax":{"x":8.5,"y":0.25,"z":10},"boundingBoxMin":{"x":-1.5,"y":-0.25,"z":0},"centroid":{"x":3.5,"y":0.10000000000000001,"z":5},"edgeCount":12,"faceCount":6,"faceSurfaceTypes":{"Plane":6},"solidCount":1,"surfaceArea":60.25,"volume":12.5}}
+},
+"kind":"project",
+"nodes":{
+"60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b":{"category":"OST_Walls","class":"Autodesk.Revit.DB.WallType","members":{"Kind":{"asString":"Basic","kind":"enum"},"WidthParameter":"BuiltInParameter.WALL_ATTR_WIDTH_PARAM"},"name":"Generic - 200mm","parameters":[]},
+"60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0c":{"category":"OST_Walls","class":"Autodesk.Revit.DB.Wall","geometry":{"box":{"max":{"x":10.25,"y":-11.5,"z":10},"min":{"x":9.75,"y":-21.5,"z":0}},"shapes":[{"faceMaterials":["BuiltInCategory.OST_Walls",null,"BuiltInCategory.OST_Doors","BuiltInCategory.OST_Doors","BuiltInCategory.OST_Doors","BuiltInCategory.OST_Doors","BuiltInCategory.OST_Doors"],"placement":{"basisX":{"x":0,"y":1,"z":0},"basisY":{"x":-1,"y":0,"z":0},"basisZ":{"x":0,"y":0,"z":1},"origin":{"x":10,"y":-20,"z":0.10000000000000001},"scale":1},"placementHash":"0784c0a1beecf24043345e480f8b563e3949faab595f0b6b4001a4811e336d19","shape":"b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98"}]},"members":{"Broken":{"kind":"error","typeName":"System.InvalidOperationException"},"Flipped":true,"Geometry":"b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98","Layers":[{"asString":"Finish","kind":"string"},{"asString":"Structure","kind":"enum"},{"kind":"ref","ref":"a1b2c3d4-0000-4000-8000-000000000001-00000137"}],"Location":{"JoinCount":2,"Level":"a1b2c3d4-0000-4000-8000-000000000001-00000137"},"Many":{"count":5000,"kind":"truncated","reason":"max-collection-size"},"Nothing":null,"Overrides":{"Category":{"kind":"ref","ref":"BuiltInCategory.OST_Walls"},"OST_Walls":{"asString":"autodesk.unit.unit:millimeters-1.0.1","kind":"typeId"}},"Secret":{"kind":"denied","reason":"disabled"},"WallType":"60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b","Width":0.10000000000000001},"name":"Basic Wall","parameters":[["WALL_ATTR_WIDTH_PARAM",0.65616797900262469,"200 mm"],["ELEM_TYPE_PARAM","60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b"],["3f2504e0-4f89-11d3-9a0c-0305e82c3301",3],["project:Fire Rating","1 hr"]]},
+"a1b2c3d4-0000-4000-8000-000000000001-00000137":{"class":"Autodesk.Revit.DB.Level","members":{},"name":"Level 1","parameters":[],"stub":true}
+},
+"revitVersion":"2025",
+"schemaVersion":2,
+"scopeManifestHash":"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+"source":"C:\\projects\\small.rvt",
+"warnings":[
+"Wall 60f91daf-...-0001fd0c: member Secret was disabled by a descriptor."
+]
+}

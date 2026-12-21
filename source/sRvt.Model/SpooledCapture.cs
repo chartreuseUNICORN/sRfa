@@ -9,7 +9,7 @@ namespace sRvt;
 
 /// <summary>
 /// A capture whose nodes are in a <see cref="NodeSpool"/>: the envelope, the geometry and the rest in memory,
-/// the nodes perhaps on disk. Writes the same bytes as <see cref="CanonicalJson.Write{T}(T, Stream, bool)"/>
+/// the nodes perhaps on disk. Writes the same bytes as <see cref="DocumentCaptureFile.Write(DocumentCapture, Stream, CaptureLayout)"/>
 /// of the whole capture.
 /// </summary>
 /// <remarks>
@@ -53,34 +53,36 @@ public sealed class SpooledCapture : IDisposable
     }
 
     /// <summary>
-    /// Write canonical JSON as <see cref="CanonicalJson.Write{T}(T, Stream, bool)"/> would write <see cref="ToCapture"/>.
-    /// The stream is left open.
+    /// Write version 2 as <see cref="DocumentCaptureFile.Write(DocumentCapture, Stream, CaptureLayout)"/> would write
+    /// <see cref="ToCapture"/>, reading the nodes twice: once for the declarations and once to write them. The stream is
+    /// left open.
     /// </summary>
     /// <exception cref="InvalidOperationException">As <see cref="DocumentCaptureFile.Write(DocumentCapture, string)"/>.</exception>
-    public void Write(Stream destination, bool indented)
+    /// <exception cref="JsonException">As <see cref="DocumentCaptureFile.Write(DocumentCapture, string)"/>.</exception>
+    public void Write(Stream destination, CaptureLayout layout)
     {
         if (destination is null) throw new ArgumentNullException(nameof(destination));
         DocumentCaptureFile.RequireCurrent(Envelope);
 
-        if (!Nodes.IsOnDisk || Nodes.HasOddKeys)
+        if (Nodes.HasOddKeys || CaptureWriter.HasOddKeys(Envelope.Geometry?.Keys))
         {
-            CanonicalJson.Write(ToCapture(), destination, indented);
+            DocumentCaptureFile.Write(ToCapture(), destination, layout);
             return;
         }
 
         JsonDependencies.Guard(() =>
         {
-            CanonicalJsonStreamWriter.Write(Envelope, destination, indented,
-                new Dictionary<string, Action<Utf8JsonWriter>>(StringComparer.Ordinal) { ["nodes"] = Nodes.WriteEntries });
+            CaptureWriter.WriteModel(Envelope,
+                () => Nodes.IsOnDisk ? Nodes.Entries() : CaptureWriter.Sorted(Nodes.Read(sorted: false)), destination, layout);
             return true;
         });
     }
 
-    /// <summary>As <see cref="DocumentCaptureFile.Save"/>: zipped and without indentation for a path ending in <c>.gz</c>.</summary>
+    /// <summary>As <see cref="DocumentCaptureFile.Save(DocumentCapture, string)"/>: the line layout, zipped for a path ending in <c>.gz</c>.</summary>
     public void Save(string path)
     {
         DocumentCaptureFile.RequireCurrent(Envelope);
-        CanonicalJson.WriteFile(path, destination => Write(destination, indented: !CanonicalJson.IsGzipPath(path)));
+        CanonicalJson.WriteFile(path, destination => Write(destination, CaptureLayout.Lines));
     }
 
     /// <summary>

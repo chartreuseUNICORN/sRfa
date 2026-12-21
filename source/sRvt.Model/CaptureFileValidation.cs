@@ -23,18 +23,19 @@ namespace sRvt;
 /// <para>
 /// <b>Anything unusual gives up</b>, and the caller validates the whole text instead: a byte-order mark, bytes that
 /// are not UTF-8, a top-level name that is unknown or spelled in another case or given twice, a duplicate node or
-/// shape key, a null map, a kind other than <c>project</c>, a version other than the current number, and any
-/// exception. Those are the cases where the meaning of the file depends on how the whole of it is read.
+/// shape key, a null map, a kind other than <c>project</c>, a version other than 1 or the current number,
+/// <c>declarations</c> after the entries or in a version 1 file, and any exception. Those are the cases where the
+/// meaning of the file depends on how the whole of it is read.
+/// </para>
+/// <para>
+/// A version 2 file is decoded an entry at a time against its declarations, which sort before the entries
+/// (docs/SCHEMA-V2-DESIGN.md, "Validation"); a version 1 file is read as it is.
 /// </para>
 /// </remarks>
 internal static class CaptureFileValidation
 {
-    private const string NodesName = "nodes";
-    private const string GeometryName = "geometry";
-
-    /// <summary>The map being read, for the maps the serializer makes. One pass at a time on a thread.</summary>
-    [ThreadStatic]
-    private static Pass? _current;
+    private const string NodesName = CaptureEntryReader.NodesName;
+    private const string GeometryName = CaptureEntryReader.GeometryName;
 
     /// <returns>False when the file is not one this can read; then <paramref name="problems"/> is null.</returns>
     public static bool TryValidate(Func<Stream> open, out List<string> problems)
@@ -44,13 +45,14 @@ internal static class CaptureFileValidation
         {
             var keys = new KeysPass();
             var envelope = Read(open, keys);
-            if (envelope is null || keys.GaveUp) return false;
+            if (envelope is null) return false;
 
-            var head = Head(envelope);
+            var head = Head(envelope, out var version);
             if (head is null) return false;
+            if (version == 1 && keys.HasDeclarations) return false;
 
-            var checks = new ChecksPass(keys);
-            if (Read(open, checks) is null || checks.GaveUp) return false;
+            var checks = new ChecksPass(keys, decode: version >= CaptureCodec.Version);
+            if (Read(open, checks) is null) return false;
 
             problems = Assemble(head, envelope, keys, checks);
             return true;
@@ -79,27 +81,19 @@ internal static class CaptureFileValidation
         or ArgumentException
         or InvalidOperationException;
 
-    private static Envelope? Read(Func<Stream> open, Pass pass)
+    private static CaptureEntryReader.CaptureEnvelope? Read(Func<Stream> open, CaptureEntryPass pass)
     {
-        var previous = _current;
-        _current = pass;
-        try
-        {
-            using var source = open();
-            using var checkedSource = new Utf8CheckingStream(source);
-            var envelope = JsonSerializer.Deserialize<Envelope>(checkedSource, Options);
-            if (envelope is null || envelope.GaveUp || envelope.Extra is { Count: > 0 }) return null;
-            return envelope;
-        }
-        finally
-        {
-            _current = previous;
-        }
+        var envelope = CaptureEntryReader.Read(open, pass);
+        return envelope is null || envelope.Extra is { Count: > 0 } ? null : envelope;
     }
 
-    /// <summary>The capture without its nodes and shapes, bound as <see cref="DocumentCaptureFile.Parse(string)"/> binds it.</summary>
-    private static DocumentCapture? Head(Envelope envelope)
+    /// <summary>
+    /// The capture without its nodes and shapes, bound as <see cref="DocumentCaptureFile.Parse(string)"/> binds it:
+    /// version 1 is stamped as the current one, as its upgrade does.
+    /// </summary>
+    private static DocumentCapture? Head(CaptureEntryReader.CaptureEnvelope envelope, out int number)
     {
+        number = 0;
         if (!envelope.Small.TryGetValue("kind", out var kind) || kind.ValueKind != JsonValueKind.String
             || kind.GetString() != DocumentKinds.Project)
         {
@@ -107,7 +101,7 @@ internal static class CaptureFileValidation
         }
 
         if (!envelope.Small.TryGetValue("schemaVersion", out var version) || version.ValueKind != JsonValueKind.Number
-            || !version.TryGetInt32(out var number) || number != SchemaVersions.DocumentCaptureCurrent
+            || !version.TryGetInt32(out number) || number is not (1 or SchemaVersions.DocumentCaptureCurrent)
             || version.GetRawText() != number.ToString(System.Globalization.CultureInfo.InvariantCulture))
         {
             return null;
@@ -119,6 +113,7 @@ internal static class CaptureFileValidation
             writer.WriteStartObject();
             foreach (var pair in envelope.Small)
             {
+                if (pair.Key == "declarations") continue;
                 writer.WritePropertyName(pair.Key);
                 pair.Value.WriteTo(writer);
             }
@@ -128,15 +123,18 @@ internal static class CaptureFileValidation
 
         bytes.Position = 0;
         var head = JsonSerializer.Deserialize<DocumentCapture>(bytes, CanonicalJson.Options.DeserializeOptions);
-        if (head is null || head.Kind != DocumentKinds.Project || head.SchemaVersion != SchemaVersions.DocumentCaptureCurrent)
+        if (head is null || head.Kind != DocumentKinds.Project || head.SchemaVersion != number)
             return null;
+        head.SchemaVersion = SchemaVersions.DocumentCaptureCurrent;
         return head;
     }
 
-    private static List<string> Assemble(DocumentCapture head, Envelope envelope, KeysPass keys, ChecksPass checks)
+    private static List<string> Assemble(DocumentCapture head, CaptureEntryReader.CaptureEnvelope envelope, KeysPass keys, ChecksPass checks)
     {
         var problems = new List<string>();
         DocumentCaptureValidator.CheckEnvelope(head, problems);
+        if (keys.DeclarationProblems is { } declarationProblems) problems.AddRange(declarationProblems);
+        problems.AddRange(keys.DecodeProblems);
 
         // Duplicate keys in the order of the document, as one walk over the whole of it would find them.
         foreach (var name in envelope.Seen)
@@ -161,31 +159,21 @@ internal static class CaptureFileValidation
         return problems;
     }
 
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        // Names must be as written; anything else lands in Extra, and that gives up.
-        PropertyNameCaseInsensitive = false,
-        MaxDepth = CanonicalJson.Options.DeserializeOptions.MaxDepth
-    };
-
-    /// <summary>What a pass does with each entry of the two maps.</summary>
-    private abstract class Pass
-    {
-        public bool GaveUp { get; set; }
-
-        public abstract void Node(string key, JsonElement element);
-
-        public abstract void Shape(string key, JsonElement element);
-    }
-
-    private sealed class KeysPass : Pass
+    /// <summary>
+    /// The first pass decodes when the declarations have come, which in a file as this library writes one is before
+    /// any entry; then the version is not yet known, but a version 1 file with declarations gives up afterwards.
+    /// </summary>
+    private sealed class KeysPass : CaptureEntryPass
     {
         private readonly HashSet<string> _nodes = new(StringComparer.Ordinal);
+
+        protected override bool Lenient => true;
 
         public List<string> NodeKeys { get; } = new();
         public List<string> ShapeKeys { get; } = new();
         public List<string> NodeDuplicates { get; } = new();
         public List<string> ShapeDuplicates { get; } = new();
+        public List<string> DecodeProblems { get; } = new();
         public Dictionary<string, int?> FaceCounts { get; } = new(StringComparer.Ordinal);
         public TypeUses Uses { get; } = TypeUses.Empty();
         public int Shapes { get; private set; }
@@ -193,7 +181,7 @@ internal static class CaptureFileValidation
 
         public bool HasNode(string key) => _nodes.Contains(key);
 
-        public override void Node(string key, JsonElement element)
+        protected override void Node(string key, JsonElement element)
         {
             if (!_nodes.Add(key))
             {
@@ -202,11 +190,13 @@ internal static class CaptureFileValidation
             }
 
             NodeKeys.Add(key);
-            DocumentCaptureValidator.FindDuplicateKeys(element, typeof(Node), $"$['{NodesName}']['{key}']", NodeDuplicates);
-            Uses.AddNode(element.Deserialize<Node>(CanonicalJson.Options.DeserializeOptions));
+            using var expanded = HasDeclarations ? Expand(node: true, key, element, DecodeProblems) : null;
+            var node = expanded?.RootElement ?? element;
+            DocumentCaptureValidator.FindDuplicateKeys(node, typeof(Node), $"$['{NodesName}']['{key}']", NodeDuplicates);
+            Uses.AddNode(node.Deserialize<Node>(CanonicalJson.Options.DeserializeOptions));
         }
 
-        public override void Shape(string key, JsonElement element)
+        protected override void Shape(string key, JsonElement element)
         {
             if (FaceCounts.ContainsKey(key))
             {
@@ -215,8 +205,10 @@ internal static class CaptureFileValidation
             }
 
             ShapeKeys.Add(key);
-            DocumentCaptureValidator.FindDuplicateKeys(element, typeof(GeometryBlob), $"$['{GeometryName}']['{key}']", ShapeDuplicates);
-            var shape = element.Deserialize<GeometryBlob>(CanonicalJson.Options.DeserializeOptions);
+            using var expanded = HasDeclarations ? Expand(node: false, key, element, DecodeProblems) : null;
+            var blob = expanded?.RootElement ?? element;
+            DocumentCaptureValidator.FindDuplicateKeys(blob, typeof(GeometryBlob), $"$['{GeometryName}']['{key}']", ShapeDuplicates);
+            var shape = blob.Deserialize<GeometryBlob>(CanonicalJson.Options.DeserializeOptions);
             FaceCounts.Add(key, DocumentCaptureValidator.Context.FacesOf(shape));
             Uses.AddShape(shape);
             if (shape is null) return;
@@ -225,192 +217,38 @@ internal static class CaptureFileValidation
         }
     }
 
-    private sealed class ChecksPass : Pass
+    private sealed class ChecksPass : CaptureEntryPass
     {
+        private readonly bool _decode;
         private readonly DocumentCaptureValidator.Context _nodeContext;
         private readonly DocumentCaptureValidator.Context _shapeContext;
 
-        public ChecksPass(KeysPass keys)
+        /// <param name="keys">The first pass.</param>
+        /// <param name="decode">Whether the file is of a version with declared values; the first pass has reported what does not decode.</param>
+        public ChecksPass(KeysPass keys, bool decode)
         {
+            _decode = decode;
             _nodeContext = new DocumentCaptureValidator.Context(keys.HasNode, keys.FaceCounts.ContainsKey, Faces, NodeProblems);
             _shapeContext = new DocumentCaptureValidator.Context(keys.HasNode, keys.FaceCounts.ContainsKey, Faces, ShapeProblems);
 
             int? Faces(string key) => keys.FaceCounts.TryGetValue(key, out var count) ? count : null;
         }
 
+        protected override bool Lenient => true;
+
         public List<string> NodeProblems { get; } = new();
         public List<string> ShapeProblems { get; } = new();
 
-        public override void Node(string key, JsonElement element) =>
-            DocumentCaptureValidator.CheckNode(key, element.Deserialize<Node>(CanonicalJson.Options.DeserializeOptions), _nodeContext);
-
-        public override void Shape(string key, JsonElement element) =>
-            DocumentCaptureValidator.CheckShape(key, element.Deserialize<GeometryBlob>(CanonicalJson.Options.DeserializeOptions), _shapeContext);
-    }
-
-    /// <summary>The top level of a capture: the two maps handed to the pass an entry at a time, the rest kept as it is.</summary>
-    private sealed class Envelope
-    {
-        public List<string> Seen { get; } = new();
-        public Dictionary<string, JsonElement> Small { get; } = new(StringComparer.Ordinal);
-        public bool GaveUp { get; private set; }
-
-        [JsonExtensionData]
-        public Dictionary<string, JsonElement>? Extra { get; set; }
-
-        [JsonPropertyName("capturedUtc")] public JsonElement CapturedUtc { get => default; set => Keep("capturedUtc", value); }
-        [JsonPropertyName("coverage")] public JsonElement Coverage { get => default; set => Keep("coverage", value); }
-        [JsonPropertyName("kind")] public JsonElement Kind { get => default; set => Keep("kind", value); }
-        [JsonPropertyName("revitVersion")] public JsonElement RevitVersion { get => default; set => Keep("revitVersion", value); }
-        [JsonPropertyName("schemaVersion")] public JsonElement SchemaVersion { get => default; set => Keep("schemaVersion", value); }
-        [JsonPropertyName("scope")] public JsonElement Scope { get => default; set => Keep("scope", value); }
-        [JsonPropertyName("scopeManifestHash")] public JsonElement ScopeManifestHash { get => default; set => Keep("scopeManifestHash", value); }
-        [JsonPropertyName("source")] public JsonElement Source { get => default; set => Keep("source", value); }
-        [JsonPropertyName("types")] public JsonElement Types { get => default; set => Keep("types", value); }
-        [JsonPropertyName("warnings")] public JsonElement Warnings { get => default; set => Keep("warnings", value); }
-
-        [JsonPropertyName(NodesName)]
-        public NodeMap? Nodes { get => null; set => Map(NodesName, value); }
-
-        [JsonPropertyName(GeometryName)]
-        public ShapeMap? Geometry { get => null; set => Map(GeometryName, value); }
-
-        private void Keep(string name, JsonElement value)
+        protected override void Node(string key, JsonElement element)
         {
-            if (!See(name)) return;
-            Small[name] = value.Clone();
+            using var expanded = _decode ? Expand(node: true, key, element, new List<string>()) : null;
+            DocumentCaptureValidator.CheckNode(key, (expanded?.RootElement ?? element).Deserialize<Node>(CanonicalJson.Options.DeserializeOptions), _nodeContext);
         }
 
-        private void Map(string name, object? value)
+        protected override void Shape(string key, JsonElement element)
         {
-            if (See(name) && value is null) GaveUp = true;
+            using var expanded = _decode ? Expand(node: false, key, element, new List<string>()) : null;
+            DocumentCaptureValidator.CheckShape(key, (expanded?.RootElement ?? element).Deserialize<GeometryBlob>(CanonicalJson.Options.DeserializeOptions), _shapeContext);
         }
-
-        private bool See(string name)
-        {
-            if (Seen.Contains(name))
-            {
-                GaveUp = true;
-                return false;
-            }
-
-            Seen.Add(name);
-            return true;
-        }
-    }
-
-    private sealed class NodeMap : EntryMap
-    {
-        protected override void Visit(Pass pass, string key, JsonElement value) => pass.Node(key, value);
-    }
-
-    private sealed class ShapeMap : EntryMap
-    {
-        protected override void Visit(Pass pass, string key, JsonElement value) => pass.Shape(key, value);
-    }
-
-    /// <summary>
-    /// A map that keeps nothing: each entry the serializer adds goes to the pass. The serializer reads a map an entry
-    /// at a time from a stream, so only one entry is in memory.
-    /// </summary>
-    private abstract class EntryMap : IDictionary<string, JsonElement>
-    {
-        private readonly Pass _pass = _current ?? throw new InvalidOperationException("No validation pass is running.");
-
-        protected abstract void Visit(Pass pass, string key, JsonElement value);
-
-        public JsonElement this[string key]
-        {
-            get => throw new NotSupportedException();
-            set => Visit(_pass, key, value);
-        }
-
-        public void Add(string key, JsonElement value) => Visit(_pass, key, value);
-
-        public void Add(KeyValuePair<string, JsonElement> item) => Visit(_pass, item.Key, item.Value);
-
-        public bool IsReadOnly => false;
-
-        public int Count => 0;
-
-        public ICollection<string> Keys => Array.Empty<string>();
-
-        public ICollection<JsonElement> Values => Array.Empty<JsonElement>();
-
-        public bool ContainsKey(string key) => false;
-
-        public bool TryGetValue(string key, out JsonElement value)
-        {
-            value = default;
-            return false;
-        }
-
-        public bool Remove(string key) => false;
-
-        public bool Remove(KeyValuePair<string, JsonElement> item) => false;
-
-        public void Clear()
-        {
-        }
-
-        public bool Contains(KeyValuePair<string, JsonElement> item) => false;
-
-        public void CopyTo(KeyValuePair<string, JsonElement>[] array, int arrayIndex)
-        {
-        }
-
-        public IEnumerator<KeyValuePair<string, JsonElement>> GetEnumerator() =>
-            ((IEnumerable<KeyValuePair<string, JsonElement>>)Array.Empty<KeyValuePair<string, JsonElement>>()).GetEnumerator();
-
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-    }
-
-    /// <summary>
-    /// Passes bytes through, refusing what <see cref="CanonicalJson.ReadText"/> would read otherwise: a byte-order mark,
-    /// which it drops, and bytes that are not UTF-8, which it refuses.
-    /// </summary>
-    private sealed class Utf8CheckingStream : Stream
-    {
-        private readonly Stream _inner;
-        private readonly Decoder _decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetDecoder();
-        private char[] _chars = new char[4096];
-        private long _position;
-
-        public Utf8CheckingStream(Stream inner) => _inner = inner;
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            var read = _inner.Read(buffer, offset, count);
-            if (read == 0)
-            {
-                _decoder.Convert(Array.Empty<byte>(), 0, 0, _chars, 0, _chars.Length, flush: true, out _, out _, out _);
-                return 0;
-            }
-
-            for (var i = 0; i < read && _position + i < _head.Length; i++)
-                _head[_position + i] = buffer[offset + i];
-            if (_position < _head.Length && _position + read >= _head.Length
-                && _head[0] == 0xEF && _head[1] == 0xBB && _head[2] == 0xBF)
-            {
-                throw new InvalidDataException("The file starts with a byte-order mark.");
-            }
-
-            if (_chars.Length < read) _chars = new char[read];
-            _decoder.Convert(buffer, offset, read, _chars, 0, _chars.Length, flush: false, out _, out _, out _);
-            _position += read;
-            return read;
-        }
-
-        private readonly byte[] _head = new byte[3];
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => _position; set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

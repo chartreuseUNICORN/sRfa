@@ -1,6 +1,8 @@
 # Project-capture schema version 2: declare once, write values bare
 
-Status: design, approved direction, not implemented. Nothing in this document is in the code yet.
+Status: implemented, steps 1 to 5 of the [implementation plan](#implementation-plan), with the open questions decided
+as each recommends. Step 6 (the live check in Revit) and step 7 (stub identifying members) are still to do.
+[As implemented](#as-implemented) lists where the code differs from this document, and why.
 
 A version 1 capture repeats the type of every value next to the value. A double reads
 `{"asDouble": 9.5, "kind": "double"}`, an enum repeats its full type name, and every parameter repeats its
@@ -645,6 +647,44 @@ Analog: `DocumentCaptureUpgrader` (JSON-tree work between file and model) for th
      `CaptureContext` (where element stubs are made), and by the validator's stub rule.
    - `CaptureKeyIndex` stops reporting those stubs as unkeyable.
    - Needs a Revit run.
+
+## As implemented
+
+The C# writer gives the same bytes as the prototype for the repository's fixtures, the example above and both real
+captures (57,075,858 and 18,155,992 bytes). Where the code differs from the text above:
+
+- **The codec works on `JsonElement` and `Utf8JsonWriter`,** not on `JsonNode` trees. It reads a value and writes
+  its encoding or decoding without building a second tree, so a node is the most it holds. Number tokens are copied
+  as raw text, as planned.
+- **Writers that start from text fall back to the whole tree** when the file is unusual: a key with a lone
+  surrogate, `geometry` after `nodes`, or an unknown member whose name differs from a known one only by case.
+  `convert` and `upgrade` are such writers. The output is the same; only the memory differs. The writers that start
+  from the model (`DocumentCaptureFile.Write`, `SpooledCapture.Save`) do the same for a key with a lone surrogate.
+- **The writers from the model do not check `kind`,** as `DocumentCaptureFile.Write` never did. Only the text
+  writers require `kind` `"project"`, because they need it to know the file.
+- **A version 1 file whose upgrade steps only stamp the number is not rewritten as text** before it is
+  deserialized: the number is set on the model. With one step, 1→2, that is every version 1 file.
+- **The validator reports the encoding problems first,** with their paths, then the version 1 checks of what
+  could be decoded. Repeated keys inside `declarations` are reported, not thrown, when validating.
+- **The index reader (`sRvt.Index`) needs `declarations` before `nodes`,** and says so, where the streaming
+  validator falls back to the whole text: the index has no whole-text path. It reads both versions; an index made
+  from a version 1 capture is made again, because the index format follows the current version. It uses a new
+  public `sRvt.Serialization.CaptureDeclarations`, because only sRvt.Model may use System.Text.Json.
+- **`SpooledCapture.Write(Stream, bool indented)` became `Write(Stream, CaptureLayout)`,** and
+  `DocumentCaptureFile` gained `Save(capture, path, layout)` and `Write(capture, stream, layout)`. Every writer
+  writes the lines layout unless told otherwise. `srvt redact` writes lines too.
+- **Old fixtures through the model are not their v2 twins.** The model writes the empty lists of a shape
+  (`"meshes":[]`) that the frozen version 1 files leave out; that was already so in version 1. Text writers give
+  the twin exactly. The tests compare text paths with the twins and model paths with the encoding of the model.
+- **READING.md** gives the four steps as three short functions (seven example blocks with the duct examples), and
+  a test checks that they read each v2 twin to exactly the nodes of its version 1 fixture. It does not reproduce
+  this document's example.
+- **The add-in's check of a double capture** (`CaptureFileDifference.First`) finds the first difference by
+  indentation, so it writes each lines-layout file indented to a temporary file first, a part at a time. Its paths
+  are those of the version 2 text: `['Boundary'][1]['IsReadOnly']`, no longer `['Boundary']['items'][1]['members']
+  ['IsReadOnly']['asBool']`.
+- **`convert --geometry`** still loads the whole text (2.2 GB for the full capture), as before; everything else
+  streams. Measurements are in [FORMAT.md](FORMAT.md#two-layouts-one-content).
 
 ## Open questions
 

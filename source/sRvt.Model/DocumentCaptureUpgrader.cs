@@ -41,6 +41,12 @@ public sealed class DocumentCaptureUpgradeStep
 
     /// <summary>Edits the capture's root object in place.</summary>
     public Action<JsonObject> Apply { get; }
+
+    /// <summary>True for a step whose new version means what the old one meant, so that only the number changes.</summary>
+    internal bool IsStampOnly { get; private init; }
+
+    /// <summary>A step that changes nothing but the number, which a reader can take without editing a tree.</summary>
+    internal static DocumentCaptureUpgradeStep StampOnly(int from) => new(from, _ => { }) { IsStampOnly = true };
 }
 
 /// <summary>
@@ -63,8 +69,12 @@ public sealed class DocumentCaptureUpgrader
     /// The chain captures are read with. Raising <see cref="SchemaVersions.DocumentCaptureCurrent"/>
     /// means adding the step from the previous version here.
     /// </summary>
+    /// <remarks>
+    /// v1 → v2 only stamps the number: version 2 changes how values are written, not what they mean, and the
+    /// reader undoes the encoding before this chain runs (docs/SCHEMA-V2-DESIGN.md, "Upgrade and compatibility").
+    /// </remarks>
     public static DocumentCaptureUpgrader Default { get; } =
-        new DocumentCaptureUpgrader(SchemaVersions.DocumentCaptureCurrent);
+        new DocumentCaptureUpgrader(SchemaVersions.DocumentCaptureCurrent, DocumentCaptureUpgradeStep.StampOnly(1));
 
     /// <summary>The version this chain produces, and the newest it accepts.</summary>
     public int Target { get; }
@@ -141,6 +151,20 @@ public sealed class DocumentCaptureUpgrader
     /// </exception>
     public string Upgrade(string json) =>
         JsonDependencies.Guard(() => Upgrade(json, ReadDeclaredVersion(json)));
+
+    /// <summary>
+    /// True when every step from <paramref name="declared"/> to <see cref="Target"/> only stamps the number, so that
+    /// a reader can deserialize the text as it is and set the version, with no tree.
+    /// </summary>
+    internal bool OnlyStamps(int declared)
+    {
+        for (var version = declared; version < Target; version++)
+        {
+            if (!_steps.TryGetValue(version, out var step) || !step.IsStampOnly) return false;
+        }
+
+        return true;
+    }
 
     internal string Upgrade(string json, int declared)
     {

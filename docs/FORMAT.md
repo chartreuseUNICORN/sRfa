@@ -3,12 +3,14 @@
 This is the compatibility policy for a **project capture**: a JSON document whose top-level `kind`
 is `"project"`. Family files have no `kind`, carry their own `schemaVersion`, and are not covered here.
 
-- [The JSON Schema](schema/project-capture.v1.schema.json) says what each property is, its unit and what its
-  absence means. *Tests:* `tests/sRvt.Model.Tests/CaptureSchemaTests.cs`.
+- [The JSON Schema](schema/project-capture.v2.schema.json) says what each property is, its unit and what its
+  absence means; [version 1's](schema/project-capture.v1.schema.json) is kept for older files. *Tests:*
+  `tests/sRvt.Model.Tests/CaptureSchemaTests.cs`.
+- [SCHEMA-V2-DESIGN.md](SCHEMA-V2-DESIGN.md) has the rules of version 2's encoding in full, with the reasons.
 - [READING.md](READING.md) shows how to read a capture without sRvt.
 - This document has the rules, and what the sections mean together.
 
-**The current version is 1** (`SchemaVersions.DocumentCaptureCurrent`).
+**The current version is 2** (`SchemaVersions.DocumentCaptureCurrent`).
 `DocumentCaptureFile.Write` writes only the current version: it throws `InvalidOperationException`,
 naming both versions, for a capture at any other. Write captures through it. `CanonicalJson`
 serializes whatever it is given and does not check. *Test:*
@@ -16,24 +18,59 @@ serializes whatever it is given and does not check. *Test:*
 
 Every test named below is in `tests/sRvt.Model.Tests/DocumentCaptureVersioningTests.cs`.
 
+## Versions
+
+| Version | What changed |
+|---|---|
+| 1 | Every value is an object with a `kind`, and every parameter an object. |
+| 2 | The same content. `declarations` gives the shape of each member of each class and the definition of each parameter once, and a value that fits its declaration is written bare: `"Width": 1.5`, not `{"kind": "double", "asDouble": 1.5}`. A parameter that fits its definition is `[id, value]` or `[id, value, display]`. A JSON `null` is the null value. |
+
+A version 1 reader would misread a version 2 file, so the number changed. The model in memory is the same for
+both: reading version 2 decodes it to version 1's shape first, and the upgrade step from 1 to 2 only stamps the
+number. Declarations are derived from the content each time a file is written; nothing configures them. *Tests:*
+`A_v1_fixture_and_its_v2_twin_load_to_the_same_model`, `Writing_a_v1_fixture_gives_its_v2_twin_and_a_v2_file_itself`,
+`tests/sRvt.Model.Tests/Serialization/DeclaredValuesTests.cs`.
+
+**Everything reads both versions, and writes version 2 only.** `srvt upgrade <capture> -o <out>` rewrites an
+older file. It refuses a file that does not validate and never writes over its input. Fields this library does
+not know stay. *Tests:* `tests/sRvt.Model.Tests/UpgradeCliTests.cs`.
+
 ## Two layouts, one content
 
-A capture is UTF-8 without a byte-order mark, with sorted keys, and ends in one line feed. It comes in two layouts:
+A capture is UTF-8 without a byte-order mark, with sorted keys and LF line ends, and ends in one line feed. Keys,
+order, numbers and escapes are the same in both layouts:
 
-| File | Layout | For |
+| Layout | What it is | For |
 |---|---|---|
-| `<name>.project.json.gz` | gzip, no indentation | keeping and sending; what Revit offers first |
-| `<name>.project.json` | indented | text editors and diffs |
+| lines (the default) | the top level and `declarations` and `coverage` one member per line; each entry of `nodes`, `geometry`, `types`, `declarations.parameters`, `declarations.types`, `coverage.classes`, `coverage.notCaptured` and `warnings` one per line; all else compact | everything: `grep`, `diff` and `git diff` work per node, and any JSON parser reads it |
+| indented | two spaces for each level | text editors |
 
-Keys, order, numbers and escapes are the same in both, and every reader takes both, also a zipped file with
-indentation. `DocumentCaptureFile.Save` and `SaveText` pick the layout by name. `DocumentCaptureFile.Write` always indents, also inside a `.gz`.
-"The same bytes" means the same JSON in the same layout, never the bytes of a `.gz`: .NET versions compress differently.
+The name decides only whether a file is zipped: `<name>.project.json.gz` is gzip around exactly the bytes of
+`<name>.project.json`. Every reader takes either layout, zipped or not, and a version 1 file. Every LF in a file
+is structural, because a string cannot hold a raw one, so a line of `nodes` is one node: strip a trailing `,` and
+parse `{` + line + `}`. "The same bytes" means the same JSON in the same layout, never the bytes of a `.gz`:
+.NET versions compress differently.
 
-`srvt convert <capture> -o <out>` goes from one to the other, and back gives the same bytes. It changes only white space:
-fields this library does not know, the order, numbers and escapes stay. It refuses a file that does not validate,
-and every reader refuses text that is not valid UTF-8. It loads the whole capture. With a Release build, a capture of
-299 MB indented (7 MB zipped) took 13 seconds and 2.5 GB of memory from indented to zipped, and 11 seconds and 1.5 GB
-from zipped to indented. *Tests:* `tests/sRvt.Model.Tests/ConvertCliTests.cs`.
+`DocumentCaptureFile.Save`, `SaveText`, `SaveFile`, `Write` and `SpooledCapture.Save` write the lines layout;
+`Save(capture, path, layout)` and `Write(capture, stream, layout)` take either.
+
+`srvt convert <capture> -o <out> [--layout lines|indented]` goes from one to the other, and back gives the same
+bytes. Only the white space and the way values are written change: fields this library does not know, the
+order, numbers and escapes stay. It refuses a file that does not validate, and every reader refuses text that
+is not valid UTF-8. *Tests:* `tests/sRvt.Model.Tests/ConvertCliTests.cs`.
+
+**Memory and time.** A capture is checked and rewritten a part at a time; only `--geometry` loads the whole text.
+With a Release build, for a capture of every element that is 299 MB as version 1 indented (6.8 MB zipped), and
+57 MB as version 2 lines (4.7 MB zipped):
+
+| | Time | Peak working set |
+|---|---|---|
+| `srvt upgrade`, version 1 zipped to version 2 lines | 15 s | 113 MB |
+| `srvt validate`, version 2 lines | 11 s | 108 MB |
+| `srvt validate`, version 1 zipped | 9 s | 114 MB |
+| `srvt convert`, lines to indented (115 MB) and back to zipped | 19 s, 20 s | 126 MB, 172 MB |
+| `srvt convert --geometry summary`, version 1 zipped | 17 s | 2.2 GB |
+| `SpooledCapture.Save`, as Revit writes it, with the nodes spooled to disk | 5 s | 1 to 3 MB more than the capture held before |
 
 ## When the number changes
 
@@ -48,12 +85,12 @@ warning is data. A new optional field does not need a new number either, as long
 safe and its absence means "not recorded". Geometry came into version 1 this way, and after it the
 type name of an enum value, `types`, `coverage`, `scope`, shapes that are only a summary and the `spec`
 of a parameter. *Tests:*
-`The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_unchanged`,
-`The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_unchanged`,
+`The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_as_v2`,
+`The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_as_v2`,
 `A_file_without_types_and_coverage_has_null_for_both_and_does_not_gain_them`,
-`The_frozen_v1_scope_fixture_reads_validates_and_is_written_back_unchanged`,
+`The_frozen_v1_scope_fixture_reads_validates_and_is_written_back_as_v2`,
 `A_file_without_a_scope_has_null_for_it_and_does_not_gain_one`,
-`The_frozen_v1_spec_fixture_reads_validates_and_is_written_back_unchanged`,
+`The_frozen_v1_spec_fixture_reads_validates_and_is_written_back_as_v2`,
 `A_file_without_specs_has_null_for_them_and_is_the_same_content_as_one_with_them`.
 
 A change to the number comes with an upgrade step in `DocumentCaptureUpgrader.Default` and a frozen
@@ -64,15 +101,15 @@ fixture, `TestData/ProjectCapture/Versions/v<N>.capture.json`, that is never edi
 
 | The file's `schemaVersion` | `DocumentCaptureFile.Read` | `DocumentCaptureFile.Parse` |
 |---|---|---|
-| current | reads it | reads it |
-| older | upgrades it, then reads it | the same |
+| current (2) | decodes it, then reads it | the same |
+| older (1) | upgrades it, then reads it | the same |
 | newer | `NotSupportedException` naming both versions | reads what it can and leaves the version for the validator; the same exception if the shape does not fit |
 | missing, repeated, `null`, not an integer, or below 1 | `JsonException` | the same |
 
 **Every earlier version stays readable.** There is no end date. Upgrading happens in memory, one
 version at a time; the file on disk is not changed. *Tests:*
 `Every_version_up_to_current_has_a_frozen_fixture_that_reads_and_validates`,
-`The_small_v1_fixture_still_reads`, `The_frozen_v1_fixture_keeps_its_data`,
+`The_small_fixture_reads`, `The_frozen_v1_fixture_keeps_its_data`,
 `An_older_capture_is_upgraded_on_read`,
 `Steps_run_in_order_from_the_declared_version_and_stop_at_the_target`,
 `A_missing_step_is_an_error_and_no_step_runs`, `A_current_capture_is_not_touched`,
@@ -106,7 +143,8 @@ refused for its version, so `srvt validate` can report the kind. *Test:*
 
 **Unknown fields are ignored, and they are not preserved.** A field this library does not know, on
 the envelope, a node or a value, is skipped without an error or a warning. Reading a capture and
-writing it again drops it. `srvt convert` works on the JSON and keeps it. *Test:* `Unknown_fields_are_ignored_on_read_and_lost_on_write`.
+writing it again drops it. `srvt convert` and `srvt upgrade` work on the JSON and keep it. In version 2 such a
+field on a value makes the value tagged, so it is kept there too. *Test:* `Unknown_fields_are_ignored_on_read_and_lost_on_write`.
 
 **Unknown data is preserved.** Keys of maps (`nodes`, `members`, `entries`, `geometry`) and the
 `kind` string of a value are data. A member or value kind the library has never seen is kept and
@@ -354,4 +392,4 @@ The copy says so, so that nobody takes "left out" for "none":
 
 **Spec keys have two forms.** Captures made before geometry was added key unit formats by the whole spec id
 (`autodesk.spec.aec.electrical:power-2.0.1`), and later ones leave the version off
-(`autodesk.spec.aec.electrical:power`). Both are version 1, so look a spec up with `TypeIds.Pair`, which finds either.
+(`autodesk.spec.aec.electrical:power`). Both are valid in either version, so look a spec up with `TypeIds.Pair`, which finds either.
