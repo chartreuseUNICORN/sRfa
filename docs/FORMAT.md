@@ -252,6 +252,11 @@ that it denies, because reading them is unsafe or does not repeat, or because th
 not the model (`IsReadOnly`, `IsModifiable`); that entry's `members` names those the
 capture met, and no object in the file has them.
 
+A capture of every element excludes print settings (`PrintSetting`, the area "print settings"): reading one asks
+the printer and takes seconds, and it is how one office prints, not design data. They have no node, and are
+counted in `present` and not in `captured`. An element that refers to one gets a `stub` node for it, as for any
+element outside the scope, and its `ref` resolves.
+
 The entry "objects that are not of the model" names the members that gave an object whose type is not in the
 `Autodesk` namespace, itself or in a collection. Such an object is `denied` with the reason `unsupported`, and the
 rest of the collection is recorded. It can be an object that describes code, a bitmap or a stream, but also a

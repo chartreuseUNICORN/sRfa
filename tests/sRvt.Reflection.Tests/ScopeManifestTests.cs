@@ -165,7 +165,7 @@ public class ScopeManifestTests
     public void The_hash_of_a_manifest_without_the_new_parts_is_what_it_was()
     {
         ScopeManifest.LoadDefault().ComputeHash().Should().Be("95bfcddc282128ed3c22ca597298536b578d06ea6a7897ca95f04a8fb3236dc3");
-        ScopeManifest.LoadWide().ComputeHash().Should().Be("b8dd1475957beae497562c432b49fc0853d46f864ff68ea558eb5e6adfa36eec");
+        ScopeManifest.LoadWide().ComputeHash().Should().Be("6cbbae96dfa236b7d63db4760de0661890f64b32d0fb8c05102c3ff253fa774c");
     }
 
     [Fact]

@@ -8,6 +8,11 @@
       "class": "Element",
       "withoutCategory": true,
       "reason": "The API has neither a class nor a category for them, so nothing says what they are."
+    },
+    {
+      "area": "print settings",
+      "class": "PrintSetting",
+      "reason": "Reading one asks the printer and takes seconds, and it is how one office prints, not design data."
     }
   ],
   "notCaptured": [
