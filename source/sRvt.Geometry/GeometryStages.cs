@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using sRvt.Reflection.Binding;
 
 namespace sRvt.Geometry;
 
@@ -48,6 +49,9 @@ public sealed class GeometryStages
     /// <summary>Meshes, curves and points.</summary>
     public const string Free = "meshes and free objects";
 
+    /// <summary>The fingerprint of a part, when <c>GeometryReadOptions.RecogniseRepeats</c> is on.</summary>
+    public const string Fingerprint = "fingerprint of a part";
+
     public const string Summary = "summary";
     public const string Canonicalize = "canonicalize";
     public const string ShapeHash = "shape hash";
@@ -73,7 +77,38 @@ public sealed class GeometryStages
     private readonly List<(long Ticks, string Class)> _slowest = new();
     private readonly HashSet<string> _shapes = new(StringComparer.Ordinal);
     private readonly Stack<Entry> _open = new();
+    private readonly SortedDictionary<string, BinderCounts> _binders = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Stage, string Type), int> _exceptions = new();
     private long _last;
+
+    /// <summary>The binder counts of one user of a binder, such as the rebuild test. Made when first asked for.</summary>
+    public BinderCounts Binder(string user)
+    {
+        if (!_binders.TryGetValue(user, out var counts))
+            _binders[user] = counts = new BinderCounts();
+        return counts;
+    }
+
+    /// <summary>The users of <see cref="Binder"/>.</summary>
+    public const string ReadBinder = "reading: check the record suffices";
+    public const string TestBinder = "rebuild test";
+
+    /// <summary>
+    /// Count a first-chance exception, by its type name, in the stage that is open. One thrown outside every
+    /// stage counts as <see cref="Outside"/>. Throws nothing, for it is called from an exception handler.
+    /// </summary>
+    public void Exception(string typeName)
+    {
+        var key = (_open.Count > 0 ? _open.Peek().Name : Outside, typeName);
+        _exceptions.TryGetValue(key, out var count);
+        _exceptions[key] = count + 1;
+    }
+
+    /// <summary>The stage of an exception thrown outside every stage of the geometry.</summary>
+    public const string Outside = "(not in a geometry stage)";
+
+    /// <summary>First-chance exceptions counted so far.</summary>
+    public int Exceptions => _exceptions.Values.Sum();
 
     /// <summary>For tests: the clock, in <see cref="Stopwatch"/> ticks.</summary>
     internal Func<long> Clock { get; set; } = Stopwatch.GetTimestamp;
@@ -99,11 +134,19 @@ public sealed class GeometryStages
     /// <summary>Solids recorded with triangles, beside their exact form or instead of it.</summary>
     public int SolidsWithTriangles { get; internal set; }
 
+    /// <summary>Parts whose fingerprint an earlier part had, so that they were not read: see <c>GeometryReadOptions.RecogniseRepeats</c>.</summary>
+    public int RepeatsRecognised { get; internal set; }
+
+    /// <summary>Curves and surfaces of the rebuild test that reading had already created from the same record.</summary>
+    public int CreatesReused { get; internal set; }
+
+    internal void CreateReused() => CreatesReused++;
+
     /// <summary>The time of all stages.</summary>
     public long Ticks => _stages.Values.Sum(e => e.Ticks);
 
     /// <summary>Whether anything was measured.</summary>
-    public bool IsEmpty => _stages.Count == 0 && ElementsAsked == 0 && _classes.Count == 0;
+    public bool IsEmpty => _stages.Count == 0 && ElementsAsked == 0 && _classes.Count == 0 && _exceptions.Count == 0;
 
     /// <summary>Start a stage, which lasts until the result is disposed. Null measures nothing.</summary>
     /// <param name="stages">Where to count it. Null for nothing.</param>
@@ -116,7 +159,7 @@ public sealed class GeometryStages
     {
         Charge();
         if (!_stages.TryGetValue(stage, out var entry))
-            _stages[stage] = entry = new Entry();
+            _stages[stage] = entry = new Entry { Name = stage };
         if (counted)
             entry.Count++;
         _open.Push(entry);
@@ -184,6 +227,33 @@ public sealed class GeometryStages
         yield return Count("solids", Solids);
         yield return Count("faces", Faces);
         yield return Count("solids that needed triangles", SolidsWithTriangles);
+        yield return Count("rebuild creates served by the object reading made", CreatesReused);
+        yield return Count("parts recognised by their fingerprint, not read", RepeatsRecognised);
+
+        foreach (var binder in _binders)
+        {
+            var b = binder.Value;
+            yield return $"  binder, {binder.Key}:";
+            yield return Long("objects asked for (not nested)", b.Creates);
+            yield return Long("  of which proven / unproven / failed", b.Proven, b.Unproven, b.Failed);
+            yield return Long("objects nested in them, created along the way", b.Nested);
+            yield return Long("factories called", b.Tried);
+            yield return Long("  per object asked for", b.Creates == 0 ? 0 : (double)b.Tried / b.Creates);
+            yield return Long("  of which rejected after reading back / threw", b.Rejected, b.Threw);
+            yield return Long("candidates passed over, an argument missing", b.NotTried);
+            yield return Long("read-backs", b.ReadBacks);
+            yield return Long("  per object asked for", b.Creates == 0 ? 0 : (double)b.ReadBacks / b.Creates);
+            yield return Long("read-backs left out (bool property contradicts the record)", b.ReadsSkipped);
+            yield return Long("objects adjusted", b.Adjusted);
+        }
+
+        if (_exceptions.Count > 0)
+        {
+            yield return "  first-chance exceptions by stage and type, while the profile ran:";
+            foreach (var entry in _exceptions.OrderByDescending(e => e.Value).ThenBy(e => e.Key.Stage, StringComparer.Ordinal)
+                         .ThenBy(e => e.Key.Type, StringComparer.Ordinal))
+                yield return string.Format(CultureInfo.InvariantCulture, "  {0,10}     {1}: {2}", entry.Value, entry.Key.Stage, entry.Key.Type);
+        }
 
         yield return $"  slowest classes (first {classes}):";
         foreach (var entry in _classes.OrderByDescending(c => c.Value.Ticks).ThenBy(c => c.Key, StringComparer.Ordinal).Take(classes))
@@ -197,6 +267,9 @@ public sealed class GeometryStages
             whole > 0 ? ticks * 100.0 / whole : 0.0, name);
 
         static string Count(string name, int value) => string.Format(CultureInfo.InvariantCulture, "  {0,10}     {1}", value, name);
+
+        static string Long(string name, params object[] values) => string.Format(CultureInfo.InvariantCulture, "  {0,10}     {1}",
+            string.Join(" / ", values.Select(v => v is double d ? d.ToString("0.00", CultureInfo.InvariantCulture) : Convert.ToString(v, CultureInfo.InvariantCulture))), name);
     }
 
     /// <summary>Milliseconds of <see cref="Stopwatch"/> ticks.</summary>
@@ -204,6 +277,7 @@ public sealed class GeometryStages
 
     private sealed class Entry
     {
+        public string Name = "";
         public long Ticks;
         public int Count;
     }

@@ -130,8 +130,11 @@ A check that throws, for example because a file is too large or is not valid JSO
 with the reason. The report is then `FAIL`, and the results of the other checks stay. If the first file cannot be
 read back, no sRvt tool can read it.
 
-Each capture may take 15 minutes (`WideCaptureCommand.Limit`). One that takes longer is dropped and no other is
-started. The report is then `FAIL`, with the times so far and the number of elements left. The limit is checked
+Each capture may take `CaptureLimit.ForElements` of the document's element count, types included: 15 minutes plus
+0.1 second for each element, at most 4 hours. A model of 28,551 elements gets about 63 minutes, against an
+estimate of 22. The Capture Document button uses the same rule, says the limit in its notice, in the report and in
+the message when it is passed, and shows no progress and offers no cancel while Revit is read. One that takes
+longer is dropped and no other is started. The report is then `FAIL`, with the times so far and the number of elements left. The limit is checked
 between members, so one slow call into Revit can pass it.
 
 **The CLI stops waiting before the command ends.** `reload-run` waits 120 seconds by default and never more than
@@ -175,9 +178,24 @@ How to read it:
 - The first pass still enumerates every element to apply the selection, and builds coverage for all of them.
   Those costs are in `other` and in `stubs, coverage and types`, and they do not shrink with the sample.
 - A stage with a high `x` and low ms costs little per call. A few slow calls show up in the slowest elements.
+- Each geometry stage table is followed by two binder blocks, one for `reading: check the record suffices` and one
+  for `rebuild test`: objects asked for and how they ended (proven, unproven, failed), nested objects made along the
+  way, factories called and rejected, read-backs per object, and read-backs left out because a bool property
+  contradicted the record. `rebuild creates served by the object reading made` counts the curves and surfaces the
+  rebuild test took from the reading instead of creating them again.
+- `first-chance exceptions by stage and type` counts every exception thrown on Revit's thread while the first and
+  second passes run, by the innermost geometry stage open and the exception's type name. An exception costs far
+  more inside Revit than outside, so a stage with many is worth a look even when it is caught.
 - `document` must say `not modified`. Otherwise the result is `FAIL`, as it is when a pass passes its limit of
   10 minutes (`CaptureProfile.Limit`). The CLI stops waiting before the command ends, as for `wide-capture`: check
   that the `started` time is yours.
+
+`sRvt.Addin.Dev.CaptureProfileCheckRepeatsCommand` (as `capture-profile-repeats`) adds a fourth pass. It reads the
+geometry of every element with shapes twice, once plainly and once with `GeometryReadOptions.RecogniseRepeats`, with
+no rebuild test, and compares the nodes, shapes and problems as text. `nodes differ` and `shapes differ` must both
+be 0, or the result is `FAIL`. It reads the whole model, so give it the time of a capture without the rebuild test.
+`RecogniseRepeats` stays off by default until this has passed on real models: see its remarks for why it cannot be
+proven safe.
 
 ### Checking Compose
 

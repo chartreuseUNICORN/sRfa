@@ -25,6 +25,9 @@ public class CaptureProfileCommand : ExternalCommand
 
     public static string ReportPath => Path.Combine(OutputDirectory, "capture-profile.txt");
 
+    /// <summary>Whether to add the pass that checks <c>GeometryReadOptions.RecogniseRepeats</c> against reading every part.</summary>
+    protected virtual bool CheckRepeats => false;
+
     public override void Execute()
     {
         Document? doc = Application.ActiveUIDocument?.Document;
@@ -43,11 +46,15 @@ public class CaptureProfileCommand : ExternalCommand
             if (!doc.IsModifiable && !doc.IsReadOnly)
                 throw new InvalidOperationException("No transaction is open that would be rolled back. Run this with the harness's gate closed.");
 
-            CaptureProfileReport profile = CaptureProfile.Run(doc, ScopeManifest.LoadWide(), ProfileSample.Target, CaptureProfile.Limit);
+            CaptureProfileReport profile = CaptureProfile.Run(doc, ScopeManifest.LoadWide(), ProfileSample.Target, CaptureProfile.Limit, CheckRepeats);
             report = profile.ToText();
             ErrorMessage = (profile.TimedOut is { } stopped ? $"timed out in {stopped}; " : "") +
                            $"{profile.Sampled} of {profile.Elements} elements, N = {profile.Step}; " +
-                           $"document {(profile.ModifiedDocument ? "MODIFIED" : "not modified")}; {profile.TotalMs} ms";
+                           $"document {(profile.ModifiedDocument ? "MODIFIED" : "not modified")}; {profile.TotalMs} ms" +
+                           (profile.RepeatCheck.Ran
+                               ? $"; repeats: {profile.RepeatCheck.NodesDiffer} nodes and {profile.RepeatCheck.BytesDiffer} shapes differ" +
+                                 (profile.RepeatCheck.TimedOut ? " (timed out)" : "")
+                               : "");
             if (!profile.Passed)
                 Result = Autodesk.Revit.UI.Result.Failed;
         }
@@ -61,4 +68,16 @@ public class CaptureProfileCommand : ExternalCommand
         Directory.CreateDirectory(OutputDirectory);
         File.WriteAllText(ReportPath, report);
     }
+}
+
+/// <summary>
+/// <see cref="CaptureProfileCommand"/> with a fourth pass: every element's geometry read with and without
+/// <c>GeometryReadOptions.RecogniseRepeats</c>, compared as a capture would write it. Fails when any element differs.
+/// Writes the same report. Development-only.
+/// </summary>
+[RvtDevHarness.HarnessQuery]
+[Transaction(TransactionMode.ReadOnly)]
+public class CaptureProfileCheckRepeatsCommand : CaptureProfileCommand
+{
+    protected override bool CheckRepeats => true;
 }

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using Autodesk.Revit.DB;
 using sRvt.Geometry;
@@ -17,6 +19,7 @@ namespace sRvt.Capture.Project;
 /// The first pass is the real capture, narrowed by <see cref="ScopeManifest.Selection"/> to the sample, so it
 /// measures the same code. The second reads the geometry of the same elements without the rebuild test, by a
 /// reader of its own: the capture always tests a full capture, and this does not change it.
+/// While the first two run, every first-chance exception of this thread is counted in the stage it was thrown in.
 /// </remarks>
 public static class CaptureProfile
 {
@@ -27,7 +30,9 @@ public static class CaptureProfile
     /// <param name="manifest">What to read. Must have no selection of its own; it has none afterwards either.</param>
     /// <param name="target">About how many elements to read: see <see cref="ProfileSample"/>.</param>
     /// <param name="limit">How long each pass may take. Null for no limit.</param>
-    public static CaptureProfileReport Run(Document document, ScopeManifest manifest, int target = ProfileSample.Target, TimeSpan? limit = null)
+    /// <param name="checkRepeats">Add a pass that reads every element's geometry with and without <see cref="GeometryReadOptions.RecogniseRepeats"/>.</param>
+    public static CaptureProfileReport Run(Document document, ScopeManifest manifest, int target = ProfileSample.Target, TimeSpan? limit = null,
+        bool checkRepeats = false)
     {
         if (document is null) throw new ArgumentNullException(nameof(document));
         if (manifest is null) throw new ArgumentNullException(nameof(manifest));
@@ -44,10 +49,34 @@ public static class CaptureProfile
         var sample = Sample(document, report.Step);
         report.Sampled = sample.Count;
 
-        if (FirstPass(document, manifest, sample, capturedUtc, report, limit))
+        // Counted only on this thread, which is the one that reads: Revit's API is single-threaded.
+        var thread = Environment.CurrentManagedThreadId;
+        GeometryStages? counting = null;
+        void Count(object? sender, FirstChanceExceptionEventArgs e)
         {
-            SecondPass(document, sample, report, limit);
-            ThirdPass(document, report.Repeats, limit);
+            if (Environment.CurrentManagedThreadId == thread)
+                counting?.Exception(e.Exception.GetType().Name);
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += Count;
+        try
+        {
+            counting = report.WithTest.Geometry;
+            var finished = FirstPass(document, manifest, sample, capturedUtc, report, limit);
+            counting = report.WithoutTest;
+            if (finished)
+                SecondPass(document, sample, report, limit);
+            counting = null;
+            if (finished)
+            {
+                ThirdPass(document, report.Repeats, limit);
+                if (checkRepeats)
+                    FourthPass(document, report.RepeatCheck, limit);
+            }
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= Count;
         }
 
         report.ModifiedDocument = document.IsModified != modified;
@@ -179,6 +208,57 @@ public static class CaptureProfile
         }
 
         repeats.Ticks = Stopwatch.GetTimestamp() - start;
+    }
+
+    /// <summary>
+    /// Every element's geometry by two readers, one with <see cref="GeometryReadOptions.RecogniseRepeats"/>: their
+    /// results must be the same, key and bytes. Without the rebuild test, which neither the fingerprint nor the
+    /// key depends on.
+    /// </summary>
+    private static void FourthPass(Document document, RepeatCheck check, TimeSpan? limit)
+    {
+        check.Ran = true;
+        var start = Stopwatch.GetTimestamp();
+        var watch = Stopwatch.StartNew();
+        var plain = new GeometryReader(new GeometryReadOptions { TestRebuild = false }) { Stages = check.Plain };
+        var recognising = new GeometryReader(new GeometryReadOptions { TestRebuild = false, RecogniseRepeats = true }) { Stages = check.Recognising };
+        using var collector = new FilteredElementCollector(document).WhereElementIsNotElementType();
+        foreach (var element in collector)
+        {
+            if (limit is { } most && watch.Elapsed > most)
+            {
+                check.TimedOut = true;
+                break;
+            }
+
+            try
+            {
+                var begun = Stopwatch.GetTimestamp();
+                var expected = Text(plain.Read(element));
+                check.PlainTicks += Stopwatch.GetTimestamp() - begun;
+                begun = Stopwatch.GetTimestamp();
+                var actual = Text(recognising.Read(element));
+                check.RecognisingTicks += Stopwatch.GetTimestamp() - begun;
+                check.Add(expected, actual);
+            }
+            catch (Exception)
+            {
+                // The reader throws nothing; serializing what it gives does not either.
+            }
+            finally
+            {
+                GC.KeepAlive(element);
+            }
+        }
+
+        check.Ticks = Stopwatch.GetTimestamp() - start;
+
+        // What a capture would write of the element's geometry: the node, its shapes, its problems.
+        static string? Text(ElementGeometry read) => read.Node is null
+            ? null
+            : sRvt.Serialization.CanonicalJson.Serialize(read.Node) + "\n" +
+              string.Join("\n", read.Blobs.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => b.Key + " " + sRvt.Serialization.CanonicalJson.Serialize(b.Value))) +
+              "\n" + string.Join("\n", read.Problems);
     }
 
     /// <summary>Appends the fingerprint of a container's solids and instances, in Revit's order.</summary>

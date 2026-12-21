@@ -31,15 +31,20 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
     private readonly WinForms.Label _problem = Paragraph("");
     private readonly WinForms.Button _capture = new() { Text = "&Capture", AutoSize = true, DialogResult = WinForms.DialogResult.OK };
 
+    /// <summary>Elements of the document, for the time limit: see <see cref="CaptureChoices.Elements"/>.</summary>
+    private readonly int _elements;
+
     /// <summary>The choices of the person, or null when they cancelled.</summary>
-    public static CaptureChoices? Ask()
+    /// <param name="elements">How many elements the document has, types included.</param>
+    public static CaptureChoices? Ask(int elements)
     {
-        using var dialog = new CaptureOptionsDialog(new CaptureChoices());
+        using var dialog = new CaptureOptionsDialog(new CaptureChoices { Elements = elements });
         return dialog.ShowDialog() == WinForms.DialogResult.OK ? dialog.Choices : null;
     }
 
     public CaptureOptionsDialog(CaptureChoices choices)
     {
+        _elements = choices.Elements;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = WinForms.AutoScaleMode.Dpi;
@@ -97,6 +102,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         {
             var choices = new CaptureChoices
             {
+                Elements = _elements,
                 EveryElement = _everyElement.Checked,
                 Shapes = _shapes.Single(s => s.Value.Checked).Key,
                 Remove = _remove.Checked

@@ -87,6 +87,86 @@ public sealed class RepeatCount
 }
 
 /// <summary>
+/// Whether recognising a repeated part by its fingerprint changes what is read: every element read by a reader
+/// with <c>GeometryReadOptions.RecogniseRepeats</c> and by one without, compared as a capture would write them.
+/// Names no element. Revit-free.
+/// </summary>
+public sealed class RepeatCheck
+{
+    /// <summary>Whether the pass ran: only when asked for.</summary>
+    public bool Ran { get; set; }
+
+    public bool TimedOut { get; set; }
+
+    /// <summary>Elements read both ways, types not included.</summary>
+    public int Elements { get; private set; }
+
+    /// <summary>Of those, with geometry by the reader without fingerprints.</summary>
+    public int WithShapes { get; private set; }
+
+    /// <summary>Elements whose node differs: which shapes, where, or their materials.</summary>
+    public int NodesDiffer { get; private set; }
+
+    /// <summary>Elements whose shapes or problems differ while the node is the same.</summary>
+    public int BytesDiffer { get; private set; }
+
+    public GeometryStages Plain { get; } = new();
+
+    public GeometryStages Recognising { get; } = new();
+
+    /// <summary>Time of each reader, and of the whole pass, in <see cref="Stopwatch"/> ticks.</summary>
+    public long PlainTicks { get; set; }
+
+    public long RecognisingTicks { get; set; }
+
+    public long Ticks { get; set; }
+
+    /// <summary>Count one element.</summary>
+    /// <param name="expected">What the reader without fingerprints gave: its node, a line, then its shapes and problems. Null for no geometry.</param>
+    /// <param name="actual">The same of the other reader.</param>
+    public void Add(string? expected, string? actual)
+    {
+        Elements++;
+        if (expected is not null)
+            WithShapes++;
+        if (string.Equals(expected, actual, StringComparison.Ordinal))
+            return;
+
+        if (expected is null || actual is null || FirstLine(expected) != FirstLine(actual))
+            NodesDiffer++;
+        else
+            BytesDiffer++;
+
+        static string FirstLine(string text) => text.IndexOf('\n') is var end and >= 0 ? text.Substring(0, end) : text;
+    }
+
+    public IEnumerable<string> Lines()
+    {
+        if (!Ran)
+        {
+            yield return "  not run (CaptureProfileCheckRepeatsCommand runs it)";
+            yield break;
+        }
+
+        if (TimedOut)
+            yield return "  timed out: the numbers cover the elements read until then";
+        yield return Line(Elements, "elements read both ways, types not included");
+        yield return Line(WithShapes, "elements with geometry");
+        yield return Line(Recognising.RepeatsRecognised, "parts recognised by their fingerprint, not read");
+        yield return Line(NodesDiffer, "elements whose node differs (shape keys, placements, materials): must be 0");
+        yield return Line(BytesDiffer, "elements whose shapes or problems differ with the same node: must be 0");
+        yield return string.Format(CultureInfo.InvariantCulture, "  {0,10:0} ms  reading without fingerprints", GeometryStages.Ms(PlainTicks));
+        yield return string.Format(CultureInfo.InvariantCulture, "  {0,10:0} ms  reading with fingerprints", GeometryStages.Ms(RecognisingTicks));
+        yield return string.Format(CultureInfo.InvariantCulture, "  {0,10:0} ms  time of the pass", GeometryStages.Ms(Ticks));
+        yield return "  --- reader with fingerprints, by stage ---";
+        foreach (var line in Recognising.Lines(RecognisingTicks, classes: 0))
+            yield return line;
+
+        static string Line(int value, string name) => string.Format(CultureInfo.InvariantCulture, "  {0,10}     {1}", value, name);
+    }
+}
+
+/// <summary>
 /// What a capture profile measured, and its report. Never part of a capture, and names no element: the
 /// report may be pasted into a public issue. Revit-free.
 /// </summary>
@@ -123,6 +203,9 @@ public sealed class CaptureProfileReport
     /// <summary>The third pass: how often the same geometry comes back, over every element of the document.</summary>
     public RepeatCount Repeats { get; } = new();
 
+    /// <summary>The fourth pass, when asked for: recognising repeats by fingerprint against reading every part.</summary>
+    public RepeatCheck RepeatCheck { get; } = new();
+
     /// <summary>Roots that failed, and other failures the first pass reported.</summary>
     public List<string> Failures { get; set; } = new();
 
@@ -134,8 +217,8 @@ public sealed class CaptureProfileReport
 
     public long TotalMs { get; set; }
 
-    /// <summary>Whether it finished and left the document as it was.</summary>
-    public bool Passed => TimedOut is null && !ModifiedDocument;
+    /// <summary>Whether it finished and left the document as it was, and a check of repeats that ran found no difference.</summary>
+    public bool Passed => TimedOut is null && !ModifiedDocument && RepeatCheck.NodesDiffer + RepeatCheck.BytesDiffer == 0;
 
     public string ToText()
     {
@@ -183,6 +266,11 @@ public sealed class CaptureProfileReport
         text.AppendLine();
         text.AppendLine("=== third pass: repeated geometry over every element, direct Revit calls only ===");
         foreach (var line in Repeats.Lines())
+            text.AppendLine(line);
+
+        text.AppendLine();
+        text.AppendLine("=== fourth pass: every element read with and without recognising repeats by fingerprint, rebuild test off ===");
+        foreach (var line in RepeatCheck.Lines())
             text.AppendLine(line);
 
         return text.ToString();

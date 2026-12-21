@@ -86,7 +86,7 @@ internal static class CaptureRunner
 
     private static void RunProject(Document doc) =>
         new ProjectCaptureFlow(
-            CaptureOptionsDialog.Ask,
+            () => CaptureOptionsDialog.Ask(ProjectCapture.CountElements(doc)),
             (ScopeManifest manifest, NodeSpool nodes, CancellationToken cancellation, out List<string> rootFailures) =>
                 ProjectCapture.Capture(doc, manifest, UtcNowInSeconds(), nodes, null, out _, out rootFailures, cancellation),
             suggested => AskWhereToSaveProject(suggested, doc),

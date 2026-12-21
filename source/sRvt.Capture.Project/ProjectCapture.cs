@@ -301,6 +301,9 @@ public static class ProjectCapture
         return count + types.GetElementCount();
     }
 
+    /// <summary>How many elements the document has, types included: what <see cref="CaptureLimit.ForElements"/> takes.</summary>
+    public static int CountElements(Document document) => Count(document, geometry: false, out _);
+
     /// <summary>Every element of the document, types included, by ascending id.</summary>
     internal static IEnumerable<Element> Everything(Document document)
     {

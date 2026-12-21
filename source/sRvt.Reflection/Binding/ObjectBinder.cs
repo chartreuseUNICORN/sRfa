@@ -51,6 +51,9 @@ public sealed class ObjectBinder
     private readonly Dictionary<(Type, string, int), MethodInfo?> _adjusters = new();
     private readonly SortedDictionary<string, BindingTally> _tallies = new(StringComparer.Ordinal);
 
+    /// <summary>The public bool properties of a type, by name, for <see cref="BinderOptions.QuickReject"/>.</summary>
+    private readonly Dictionary<Type, Dictionary<string, PropertyInfo>> _flags = new();
+
     public ObjectBinder(BinderOptions options)
     {
         _options = options;
@@ -58,6 +61,9 @@ public sealed class ObjectBinder
 
     /// <summary>Results so far, by recorded type name. Objects nested in others are not counted.</summary>
     public IReadOnlyDictionary<string, BindingTally> Tallies => _tallies;
+
+    /// <summary>What the binder did to get its results, for a profile. Can be shared between binders.</summary>
+    public BinderCounts Counts { get; set; } = new();
 
     /// <summary>Recreate <paramref name="recorded"/>, a node of kind <c>object</c>. Does not throw.</summary>
     public BindingResult Create(ValueNode recorded) => Count(recorded, CreateAny(recorded));
@@ -77,6 +83,14 @@ public sealed class ObjectBinder
 
     private BindingResult Count(ValueNode recorded, BindingResult result)
     {
+        Counts.Creates++;
+        if (result.Value is null)
+            Counts.Failed++;
+        else if (result.Unproven is not null)
+            Counts.Unproven++;
+        else
+            Counts.Proven++;
+
         var name = recorded.TypeName ?? "(no type)";
         if (!_tallies.TryGetValue(name, out var tally))
             _tallies[name] = tally = new BindingTally();
@@ -180,12 +194,14 @@ public sealed class ObjectBinder
     {
         if (plan.Missing is not null)
         {
+            Counts.NotTried++;
             problems.Add($"{candidate.Text}: {plan.Missing}");
             return null;
         }
 
         try
         {
+            Counts.Tried++;
             var value = Invoke(candidate, plan, doubts);
             if (value is null)
             {
@@ -193,10 +209,27 @@ public sealed class ObjectBinder
                 return null;
             }
 
-            var actual = _options.Read(value);
-            var mismatch = Mismatch(recorded, actual, new Trail());
-            if (mismatch is not null && Adjust(value, recorded, type))
-                mismatch = Mismatch(recorded, actual = _options.Read(value), new Trail());
+            ValueNode actual;
+            string? mismatch;
+            if (_options.QuickReject && HasAdjustment(type) && Contradicts(recorded, value))
+            {
+                // Reading it back first would give a mismatch (see Contradicts), and then adjust it. Unadjusted,
+                // the one read below is that same read, with the same mismatch text.
+                Counts.ReadsSkipped++;
+                if (Adjust(value, recorded, type))
+                    Counts.Adjusted++;
+                mismatch = Mismatch(recorded, actual = Read(value), new Trail());
+            }
+            else
+            {
+                mismatch = Mismatch(recorded, actual = Read(value), new Trail());
+                if (mismatch is not null && Adjust(value, recorded, type))
+                {
+                    Counts.Adjusted++;
+                    mismatch = Mismatch(recorded, actual = Read(value), new Trail());
+                }
+            }
+
             if (mismatch is null)
             {
                 var unrecorded = new List<string>();
@@ -211,14 +244,70 @@ public sealed class ObjectBinder
                 return value;
             }
 
+            Counts.Rejected++;
             problems.Add($"{candidate.Text}: {mismatch}");
         }
         catch (Exception exception)
         {
+            Counts.Threw++;
             problems.Add($"{candidate.Text}: {Describe(exception)}");
         }
 
         return null;
+    }
+
+    private ValueNode Read(object value)
+    {
+        Counts.ReadBacks++;
+        return _options.Read(value);
+    }
+
+    private bool HasAdjustment(Type type)
+    {
+        for (var level = type; level is not null; level = level.BaseType)
+        {
+            if (level.FullName is not null && _options.Catalog.Adjustments.ContainsKey(level.FullName))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a public bool property of the object has another value than the record gives it. Reading the
+    /// object back would then not match: see <see cref="BinderOptions.QuickReject"/>. A property that throws
+    /// tells nothing.
+    /// </summary>
+    private bool Contradicts(ValueNode recorded, object value)
+    {
+        var type = value.GetType();
+        if (!_flags.TryGetValue(type, out var flags))
+        {
+            _flags[type] = flags = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(p => p.PropertyType == typeof(bool) && p.GetIndexParameters().Length == 0 && p.GetGetMethod() is not null)
+                .GroupBy(p => p.Name, StringComparer.Ordinal)
+                .Where(g => g.Count() == 1)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        }
+
+        foreach (var member in recorded.Members!)
+        {
+            if (member.Value.Kind != ValueKinds.Bool || member.Value.AsBool is not { } expected ||
+                _options.Catalog.NotCompared.Contains(member.Key) || !flags.TryGetValue(member.Key, out var property))
+                continue;
+
+            try
+            {
+                if (Call(property.GetGetMethod()!, value, []) is bool actual && actual != expected)
+                    return true;
+            }
+            catch (Exception)
+            {
+                // Then the read-back decides.
+            }
+        }
+
+        return false;
     }
 
     private bool Adjust(object value, ValueNode recorded, Type type)
@@ -612,6 +701,7 @@ public sealed class ObjectBinder
                 return ToCollection(node, target, doubts);
 
             case ValueKinds.Object:
+                Counts.Nested++;
                 var result = CreateAny(node);
                 if (result.Value is null)
                     throw new BindingException(result.Problem!);

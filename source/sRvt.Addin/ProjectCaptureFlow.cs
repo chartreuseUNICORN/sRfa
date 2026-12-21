@@ -82,7 +82,7 @@ internal sealed class ProjectCaptureFlow
         if (attempt is null)
         {
             _show("Capture stopped — nothing was written",
-                $"Reading took longer than {choices.Limit!.Value.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes. "
+                $"Reading took longer than {choices.LimitText}. "
                 + "Project settings and types alone, or no shapes, take less.");
             return;
         }
@@ -179,6 +179,8 @@ internal sealed class ProjectCaptureFlow
         report.Append("  source      ").AppendLine(capture.Source ?? "<none>");
         report.Append("  read        ").AppendLine(choices.ScopeText);
         report.Append("  shapes      ").AppendLine(choices.ShapesText);
+        if (choices.LimitText is { } limit)
+            report.Append("  time limit  ").AppendLine(limit);
         report.Append("  nodes       ").Append(Count(capture.Nodes))
               .Append(" (").Append(Count(capture.Stubs)).AppendLine(" stubs)");
         report.Append("  bytes       ").AppendLine(new FileInfo(path).Length.ToString(CultureInfo.InvariantCulture));

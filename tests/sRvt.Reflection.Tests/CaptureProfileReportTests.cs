@@ -115,4 +115,19 @@ public class CaptureProfileReportTests
             .And.Contain("  members: 0 of 0 elements read")
             .And.Contain("  not run");
     }
+
+    [Fact]
+    public void A_repeat_check_tells_a_different_node_from_different_shapes_with_the_same_node()
+    {
+        var check = new RepeatCheck { Ran = true };
+        check.Add(null, null);
+        check.Add("node\nshape a", "node\nshape a");
+        check.Add("node\nshape a", "node\nshape b");
+        check.Add("node\nshape a", "other node\nshape a");
+        check.Add("node", null);
+
+        (check.Elements, check.WithShapes, check.NodesDiffer, check.BytesDiffer).Should().Be((5, 4, 2, 1));
+        check.Lines().Should().Contain(l => l.Contains("elements read both ways"));
+        new RepeatCheck().Lines().Should().Equal("  not run (CaptureProfileCheckRepeatsCommand runs it)");
+    }
 }

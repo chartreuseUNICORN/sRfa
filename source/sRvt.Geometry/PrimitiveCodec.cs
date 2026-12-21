@@ -35,12 +35,21 @@ internal sealed class PrimitiveCodec
         _binder = new ObjectBinder(new BinderOptions(ReadNode, ResolveType)
         {
             Catalog = GeometryCatalog.Create(),
-            ExceptionMessages = exceptionMessages
+            ExceptionMessages = exceptionMessages,
+            // The walker above reads a bool property as it is: no converter or descriptor gives one.
+            QuickReject = true
         });
     }
 
     /// <summary>What became of every primitive recreated so far, by recorded type name.</summary>
     public IReadOnlyDictionary<string, BindingTally> Tallies => _binder.Tallies;
+
+    /// <summary>What the binder did, for a profile.</summary>
+    public BinderCounts Counts
+    {
+        get => _binder.Counts;
+        set => _binder.Counts = value;
+    }
 
     /// <summary>The object's type and every member policy allows and that did not throw.</summary>
     public PrimitiveDef Read(object value)

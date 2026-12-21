@@ -47,7 +47,8 @@ public class WideCaptureCommand : ExternalCommand
             if (!doc.IsModifiable && !doc.IsReadOnly)
                 throw new InvalidOperationException("No transaction is open that would be rolled back. Run this with the harness's gate closed.");
 
-            ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, OutputDirectory, ScopeManifest.LoadWide(), PartSize, CaptureLimit.EveryElement);
+            ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, OutputDirectory, ScopeManifest.LoadWide(), PartSize,
+                CaptureLimit.ForElements(ProjectCapture.CountElements(doc)));
             report = run.ToReport();
             ErrorMessage = (run.TimedOut is { } stopped ? $"timed out: {stopped}; " : "") + $"nodes {run.NodeCount}; {run.FirstBytes} bytes; byte-identical {(run.Identical ? "yes" : "no")}; " +
                            $"validator problems {run.Problems.Count}; failed checks {run.FailedChecks.Count}; root failures {run.RootFailures.Count}; " +

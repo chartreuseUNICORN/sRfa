@@ -39,6 +39,19 @@ public sealed class GeometryReadOptions
     /// read. Off, they give the type alone, so that they can be stored: see <see cref="ExceptionText.Describe"/>.
     /// </summary>
     public bool ExceptionMessages { get; set; }
+
+    /// <summary>
+    /// Before reading a part whose objects are all solids, take a fingerprint of it from Revit's own calls: per
+    /// solid its volume, area, faces and edges; per face its class, area, orientation, parameter box and three
+    /// points of it; per edge its curve class, end parameters and three points. Where an earlier part had the
+    /// same fingerprint and its shape's test stands, that shape is used without reading this part.
+    /// </summary>
+    /// <remarks>
+    /// Off by default: an equal fingerprint does not prove an equal record. What it does not see is the inside
+    /// of a curve or surface between the points it takes, such as a spline's other control points. The dev
+    /// command <c>CaptureProfileCheckRepeatsCommand</c> reads every element both ways and reports any difference.
+    /// </remarks>
+    public bool RecogniseRepeats { get; set; }
 }
 
 /// <summary>What <see cref="GeometryReader.Read(Element)"/> found.</summary>
@@ -83,6 +96,20 @@ public sealed class GeometryReader
     private readonly Dictionary<string, string> _texts = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// What reading the shape in hand created from each record that stayed as it was, by the record itself:
+    /// see <see cref="GeometryRebuilder.Known"/>. Holds the objects until the shape's test is done.
+    /// </summary>
+    private readonly Dictionary<object, BindingResult> _created = new(ReferenceComparer.Instance);
+
+    /// <summary>For <see cref="GeometryReadOptions.RecogniseRepeats"/>: what reading a part with this fingerprint gave.</summary>
+    private readonly Dictionary<string, Repeat> _repeats = new(StringComparer.Ordinal);
+
+    /// <param name="Key">The shape's key.</param>
+    /// <param name="Order">Its canonical order, which places the materials of the next one.</param>
+    /// <param name="Problems">What reading each solid reported.</param>
+    private sealed record Repeat(string Key, CanonicalOrder Order, List<List<string>> Problems);
+
+    /// <summary>
     /// For <see cref="GeometryRoundTrip"/>: when set, receives how a shape differs from the equal one
     /// whose record is used for it. That noise is not in the result, so nothing else shows it.
     /// </summary>
@@ -92,7 +119,12 @@ public sealed class GeometryReader
     public GeometryStages? Stages
     {
         get => _stages;
-        set => _stages = _tester.Stages = value;
+        set
+        {
+            _stages = _tester.Stages = value;
+            _codec.Counts = value?.Binder(GeometryStages.ReadBinder) ?? new BinderCounts();
+            _tester.Counts = value?.Binder(GeometryStages.TestBinder) ?? new BinderCounts();
+        }
     }
 
     private GeometryStages? _stages;
@@ -102,7 +134,10 @@ public sealed class GeometryReader
     {
         _options = options ?? new GeometryReadOptions();
         _codec = new PrimitiveCodec(_options.ExceptionMessages);
-        _tester = new GeometryRebuilder(_options.ExceptionMessages);
+        _tester = new GeometryRebuilder(_options.ExceptionMessages)
+        {
+            Known = record => _created.TryGetValue(record, out var known) ? known : null
+        };
     }
 
     // ---------------------------------------------------------------- elements
@@ -330,10 +365,35 @@ public sealed class GeometryReader
     private (string Key, GeometryBlob Blob, List<string?>? Materials)? ReadObjects(
         List<GeometryObject> objects, Func<ElementId, string?>? materialRef, ICollection<string> problems)
     {
+        _created.Clear();
+        try
+        {
+            return ReadShape(objects, materialRef, problems);
+        }
+        finally
+        {
+            _created.Clear();
+        }
+    }
+
+    private (string Key, GeometryBlob Blob, List<string?>? Materials)? ReadShape(
+        List<GeometryObject> objects, Func<ElementId, string?>? materialRef, ICollection<string> problems)
+    {
+        string? fingerprint = null;
+        if (_options.RecogniseRepeats && Reused is null && objects.Count > 0 && objects.TrueForAll(o => o is Solid))
+        {
+            using (Stage(GeometryStages.Fingerprint))
+                fingerprint = Fingerprint(objects);
+            if (fingerprint is not null && _repeats.TryGetValue(fingerprint, out var repeat) && Stands(_tested[repeat.Key]))
+                return Repeated(repeat);
+        }
+
         var blob = new GeometryBlob();
         var solids = new List<Solid>();
         var solidMaterials = new List<List<string?>>();
         var meshMaterials = new List<string?>();
+        var solidProblems = new List<List<string>>();
+        var failed = false;
         foreach (var item in objects)
         {
             try
@@ -344,9 +404,21 @@ public sealed class GeometryReader
                         List<string?> materials;
                         using (Stage(GeometryStages.Materials))
                             materials = Boundary.Faces(solid).Select(f => Material(Held.Call(f, x => x.MaterialElementId))).ToList();
-                        blob.Solids.Add(ReadSolid(solid, problems));
+                        var own = new List<string>();
+                        try
+                        {
+                            blob.Solids.Add(ReadSolid(solid, own));
+                        }
+                        finally
+                        {
+                            // In the order they were found: nothing else adds to them meanwhile.
+                            foreach (var problem in own)
+                                problems.Add(problem);
+                        }
+
                         solids.Add(solid);
                         solidMaterials.Add(materials);
+                        solidProblems.Add(own);
                         break;
                     case Mesh mesh:
                         string? material;
@@ -364,6 +436,7 @@ public sealed class GeometryReader
             }
             catch (Exception exception)
             {
+                failed = true;
                 problems.Add($"A {item.GetType().Name} {ReadProblems.Missing}: {Describe(exception)}");
             }
         }
@@ -394,7 +467,7 @@ public sealed class GeometryReader
             key = GeometryHasher.Shape(blob);
         Stages?.ShapeRead(key);
         var text = Reused is null ? null : CanonicalJson.Serialize(blob);
-        if (_tested.TryGetValue(key, out var tested) && tested.Blob.Solids.TrueForAll(s => s.Fallback is null) && tested.Tests.TrueForAll(t => t.Unproven is null))
+        if (_tested.TryGetValue(key, out var tested) && Stands(tested))
         {
             if (Stages is not null)
                 Stages.TestsReused++;
@@ -412,12 +485,108 @@ public sealed class GeometryReader
             _tested[key] = tested = (blob, found, tests);
         }
 
+        if (fingerprint is not null && !failed)
+            _repeats[fingerprint] = new Repeat(key, order, solidProblems);
+
         foreach (var problem in tested.Problems)
             problems.Add(problem);
         GC.KeepAlive(objects);
         return (key, tested.Blob, faceMaterials);
 
         string? Material(ElementId id) => id is null || id == ElementId.InvalidElementId ? null : materialRef?.Invoke(id);
+
+        // What the steps above give for a part like an earlier one, in the same order: materials and
+        // problems of each solid, then the tested shape.
+        (string, GeometryBlob, List<string?>?) Repeated(Repeat earlier)
+        {
+            var materials = new List<List<string?>>();
+            for (var i = 0; i < objects.Count; i++)
+            {
+                using (Stage(GeometryStages.Materials))
+                    materials.Add(Boundary.Faces((Solid)objects[i]).Select(f => Material(Held.Call(f, x => x.MaterialElementId))).ToList());
+                foreach (var problem in earlier.Problems[i])
+                    problems.Add(problem);
+            }
+
+            var all = earlier.Order.Solids.SelectMany((solid, i) => earlier.Order.Faces[i].Select(face => materials[solid][face])).ToList();
+            var faceMaterials = all.TrueForAll(m => m is null) ? null
+                : all.TrueForAll(m => m == all[0]) ? all.GetRange(0, 1)
+                : all;
+            Stages?.ShapeRead(earlier.Key);
+            if (Stages is not null)
+            {
+                Stages.TestsReused++;
+                Stages.RepeatsRecognised++;
+            }
+
+            var tested = _tested[earlier.Key];
+            foreach (var problem in tested.Problems)
+                problems.Add(problem);
+            GC.KeepAlive(objects);
+            return (earlier.Key, tested.Blob, faceMaterials);
+        }
+    }
+
+    /// <summary>Whether the test of a shape stands for another with its key: see <see cref="ReadShape"/>.</summary>
+    private static bool Stands((GeometryBlob Blob, List<string> Problems, List<SolidTest> Tests) tested) =>
+        tested.Blob.Solids.TrueForAll(s => s.Fallback is null) && tested.Tests.TrueForAll(t => t.Unproven is null);
+
+    /// <summary>See <see cref="GeometryReadOptions.RecogniseRepeats"/>. Null when a call throws.</summary>
+    private static string? Fingerprint(List<GeometryObject> solids)
+    {
+        var text = new System.Text.StringBuilder();
+        var alive = new List<object>();
+        try
+        {
+            foreach (Solid solid in solids)
+            {
+                var faces = Boundary.Faces(solid);
+                var edges = Boundary.Edges(solid);
+                alive.Add(faces);
+                alive.Add(edges);
+                text.Append("S ").Append(faces.Count).Append(' ').Append(edges.Count).Append(' ')
+                    .Append(Number(solid.Volume)).Append(' ').Append(Number(solid.SurfaceArea)).Append('\n');
+                foreach (var face in faces)
+                {
+                    var box = Held.Call(face, f => f.GetBoundingBox());
+                    var (min, max) = (Held.Call(box, b => b.Min), Held.Call(box, b => b.Max));
+                    alive.Add(box);
+                    text.Append("F ").Append(face.GetType().FullName).Append(' ').Append(Number(Held.Call(face, f => f.Area)))
+                        .Append(Held.Call(face, f => f.OrientationMatchesSurfaceOrientation) ? " + " : " - ")
+                        .Append(Number(min.U)).Append(' ').Append(Number(min.V)).Append(' ').Append(Number(max.U)).Append(' ').Append(Number(max.V));
+                    foreach (var at in new[] { min, max, new UV((min.U + max.U) / 2, (min.V + max.V) / 2) })
+                        Point(Held.Call(face, f => f.Evaluate(at)));
+                    text.Append('\n');
+                }
+
+                foreach (var edge in edges)
+                {
+                    var curve = Held.Call(edge, e => e.AsCurve());
+                    alive.Add(curve);
+                    text.Append("E ").Append(curve.GetType().FullName);
+                    if (curve.IsBound)
+                        text.Append(' ').Append(Number(curve.GetEndParameter(0))).Append(' ').Append(Number(curve.GetEndParameter(1)));
+                    foreach (var at in new[] { 0.0, 0.5, 1.0 })
+                        Point(Held.Call(edge, e => e.Evaluate(at)));
+                    text.Append('\n');
+                }
+            }
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            GC.KeepAlive(alive);
+            GC.KeepAlive(solids);
+        }
+
+        return text.ToString();
+
+        void Point(XYZ p) => text.Append(' ').Append(Number(p.X)).Append(' ').Append(Number(p.Y)).Append(' ').Append(Number(p.Z));
+
+        static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -536,14 +705,22 @@ public sealed class GeometryReader
         if (solid is null) throw new ArgumentNullException(nameof(solid));
         if (problems is null) throw new ArgumentNullException(nameof(problems));
 
-        var blob = BRepCanonicalizer.Canonicalize(new GeometryBlob { Solids = { ReadSolid(solid, problems) } }, out var order);
-        var recorded = blob.Solids[0];
-        var found = new List<string>();
-        Test(recorded, solid, order.Faces[0], found);
-        foreach (var problem in found)
-            problems.Add(problem);
-        GC.KeepAlive(solid);
-        return recorded;
+        _created.Clear();
+        try
+        {
+            var blob = BRepCanonicalizer.Canonicalize(new GeometryBlob { Solids = { ReadSolid(solid, problems) } }, out var order);
+            var recorded = blob.Solids[0];
+            var found = new List<string>();
+            Test(recorded, solid, order.Faces[0], found);
+            foreach (var problem in found)
+                problems.Add(problem);
+            GC.KeepAlive(solid);
+            return recorded;
+        }
+        finally
+        {
+            _created.Clear();
+        }
     }
 
     private BRepDef ReadSolid(Solid solid, ICollection<string> problems)
@@ -654,10 +831,12 @@ public sealed class GeometryReader
         PrimitiveDef recorded;
         using (Stage(GeometryStages.EdgeCurve))
             recorded = _codec.Read(curve);
-        bool suffices;
+        BindingResult created;
         using (Stage(GeometryStages.EdgeCheck))
-            suffices = Suffices(_codec.Create(recorded));
-        if (!suffices)
+            created = _codec.Create(recorded);
+        if (Suffices(created))
+            _created[recorded] = created;
+        else
             AddPoints(recorded, curve);
         return recorded;
     }
@@ -735,6 +914,8 @@ public sealed class GeometryReader
         problem = null;
         var recorded = _codec.Read(surface);
         var created = _codec.Create(recorded);
+        // The rebuild test creates the record again unless a NURBS form is added below.
+        _created[recorded] = created;
         var complete = Suffices(created);
         if (complete && Held.Call((Surface)created.Value!, BRepBuilder.IsPermittedSurfaceType))
             return recorded;
@@ -746,6 +927,8 @@ public sealed class GeometryReader
             var form = _codec.Create(node);
             if (Suffices(form))
             {
+                _created.Remove(recorded);
+                _created[node] = form;
                 recorded.Members[GeometryCatalog.NurbsMember] = node;
                 return recorded;
             }
@@ -944,4 +1127,13 @@ public sealed class GeometryReader
 
     /// <summary>A stage of <see cref="Stages"/>; without them, one that does nothing.</summary>
     private GeometryStage Stage(string stage, bool counted = true) => GeometryStages.Enter(Stages, stage, counted);
+
+    private sealed class ReferenceComparer : IEqualityComparer<object>
+    {
+        public static readonly ReferenceComparer Instance = new();
+
+        public new bool Equals(object? x, object? y) => ReferenceEquals(x, y);
+
+        public int GetHashCode(object obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+    }
 }

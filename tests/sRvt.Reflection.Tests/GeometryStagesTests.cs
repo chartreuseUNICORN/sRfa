@@ -103,6 +103,8 @@ public class GeometryStagesTests
             "           4     solids",
             "          24     faces",
             "           1     solids that needed triangles",
+            "           0     rebuild creates served by the object reading made",
+            "           0     parts recognised by their fingerprint, not read",
             "  slowest classes (first 2):",
             "          42 ms         6 x  Wall",
             "          36 ms         6 x  Duct",
@@ -118,5 +120,42 @@ public class GeometryStagesTests
             "           5 ms  Duct",
             "           4 ms  Wall");
         stages.ElementTicks.Should().Be(90 * Ms);
+    }
+
+    [Fact]
+    public void Exceptions_are_charged_to_the_innermost_open_stage_and_listed_most_first()
+    {
+        var (stages, _) = Clocked();
+        stages.Exception("System.ArgumentException");
+        using (GeometryStages.Enter(stages, "outer"))
+        {
+            stages.Exception("System.InvalidOperationException");
+            using (GeometryStages.Enter(stages, "inner"))
+            {
+                stages.Exception("System.InvalidOperationException");
+                stages.Exception("System.InvalidOperationException");
+            }
+        }
+
+        stages.Exceptions.Should().Be(4);
+        stages.IsEmpty.Should().BeFalse();
+        stages.Lines(total: null).SkipWhile(l => !l.StartsWith("  first-chance", StringComparison.Ordinal)).Take(4).Should().Equal(
+            "  first-chance exceptions by stage and type, while the profile ran:",
+            "           2     inner: System.InvalidOperationException",
+            "           1     (not in a geometry stage): System.ArgumentException",
+            "           1     outer: System.InvalidOperationException");
+    }
+
+    [Fact]
+    public void A_binder_is_listed_under_the_name_of_its_user_once_asked_for()
+    {
+        var stages = new GeometryStages();
+        stages.Lines(total: null).Should().NotContain(l => l.Contains("binder,"));
+
+        stages.Binder(GeometryStages.TestBinder).Should().BeSameAs(stages.Binder(GeometryStages.TestBinder));
+        stages.Lines(total: null).SkipWhile(l => !l.StartsWith("  binder,", StringComparison.Ordinal)).Take(3).Should().Equal(
+            "  binder, rebuild test:",
+            "           0     objects asked for (not nested)",
+            "   0 / 0 / 0       of which proven / unproven / failed");
     }
 }
