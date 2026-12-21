@@ -81,7 +81,7 @@ public sealed class ReadingExamplesTests : IDisposable
     {
         var blocks = Regex.Matches(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "READING.md")).Replace("\r\n", "\n"),
             "^```python\n(.*?)^```", RegexOptions.Singleline | RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
-        blocks.Should().HaveCount(7);
+        blocks.Should().HaveCount(8);
         DocumentCaptureFile.Save(capture, Path.Combine(_folder, "model.project.json.gz"));
         File.WriteAllText(Path.Combine(_folder, "example.py"), string.Join("\n", blocks));
 
@@ -94,11 +94,18 @@ public sealed class ReadingExamplesTests : IDisposable
     [PythonFact]
     public void The_examples_run_on_a_capture_of_every_element()
     {
+        var duct = Duct(ValueNode.FromDouble(10), TypeKey);
+        duct.Geometry = new NodeGeometry { Shapes = { new PlacedShape { Shape = "shape-1" }, new PlacedShape { Shape = "shape-2" } } };
         var (output, csv) = RunExamples(new DocumentCapture
         {
+            Geometry =
+            {
+                ["shape-1"] = new GeometryBlob { Summary = new GeometrySummary { Volume = 2.5 } },
+                ["shape-2"] = new GeometryBlob()
+            },
             Nodes =
             {
-                ["duct-1"] = Duct(ValueNode.FromDouble(10), TypeKey),
+                ["duct-1"] = duct,
                 ["duct-2"] = Duct(ValueNode.Denied(CaptureRedactor.Redacted), "BuiltInCategory.OST_DuctCurves"),
                 ["duct-4"] = Duct(ValueNode.FromDouble(10), TypeKey, null),
                 ["duct-5"] = Duct(ValueNode.FromDouble(10), TypeKey, "autodesk.spec.aec:other-1.0.0"),
@@ -110,7 +117,8 @@ public sealed class ReadingExamplesTests : IDisposable
         output.Should().Be("duct-1 length 3.048 m\nduct-2 length not recorded\n"
                            + "duct-4 length 10.000 in internal units, spec not recorded\n"
                            + "duct-5 length 10.000 in internal units of autodesk.spec.aec:other-1.0.0\n"
-                           + "duct-1 Round \u00d8\nduct-2 no type in the file\nduct-4 Round \u00d8\nduct-5 Round \u00d8\n");
+                           + "duct-1 Round \u00d8\nduct-2 no type in the file\nduct-4 Round \u00d8\nduct-5 Round \u00d8\n"
+                           + "duct-1 shape volume 2.500 ft3\nduct-1 shape volume not recorded\n");
         csv.Should().Equal("id,type,length,unit", "duct-1,Round \u00d8,3.048,m", "duct-2,,,not recorded",
             "duct-4,Round \u00d8,10,\"in internal units, spec not recorded\"",
             "duct-5,Round \u00d8,10,in internal units of autodesk.spec.aec:other-1.0.0");

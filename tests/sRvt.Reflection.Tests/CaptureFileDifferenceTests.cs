@@ -50,9 +50,9 @@ public sealed class CaptureFileDifferenceTests : IDisposable
         var left = Write("1", Curves(false, false, false));
 
         CaptureFileDifference.First(left, Write("2", Curves(false, true, true))).Should()
-            .Be("""$['nodes']['b\"]: {']['members']['Boundary'][1]['IsReadOnly'] (false vs true)""");
+            .Be("""$['tables']['Zone']['b\"]: {']['members']['Boundary'][1]['IsReadOnly'] (false vs true)""");
         CaptureFileDifference.First(left, Write("3", Curves(false, false))).Should()
-            .Be("""$['nodes']['b\"]: {']['members']['Boundary'][2] (only in the first)""");
+            .Be("""$['tables']['Zone']['b\"]: {']['members']['Boundary'][2] (only in the first)""");
         CaptureFileDifference.SameBytes(left, Path.Combine(_directory, "2")).Should().BeFalse();
     }
 

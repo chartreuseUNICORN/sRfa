@@ -30,7 +30,10 @@ internal sealed class JsonLayout : Stream
     };
 
     /// <summary>The objects on the way to a line table.</summary>
-    private static readonly HashSet<string> Paths = new(StringComparer.Ordinal) { "", "declarations", "coverage" };
+    private static readonly HashSet<string> Paths = new(StringComparer.Ordinal) { "", "declarations", "coverage", "tables" };
+
+    /// <summary>Every member of this object is a line table: <c>tables</c> holds one for each class.</summary>
+    private const string TableOfTables = "tables";
 
     private readonly Stream _destination;
     private readonly bool _indented;
@@ -197,7 +200,8 @@ internal sealed class JsonLayout : Stream
         {
             var path = parent.Path.Length == 0 ? key : parent.Path + "/" + key;
             frame.Path = path;
-            frame.Mode = Tables.Contains(path) ? Mode.Table : Paths.Contains(path) && isObject ? Mode.Path : Mode.Compact;
+            frame.Mode = Tables.Contains(path) || parent.Path == TableOfTables ? Mode.Table
+                : Paths.Contains(path) && isObject ? Mode.Path : Mode.Compact;
         }
         else
         {

@@ -172,9 +172,18 @@ public class DeclaredValuesTests
         + (other is null ? "" : ",\"b\":{\"class\":\"W\",\"members\":" + other + ",\"name\":\"b\",\"category\":null,\"parameters\":[]}")
         + "}}";
 
+    /// <summary>The node of <paramref name="key"/> as written: a row of its class's table, or in <c>nodes</c> without a class.</summary>
     private static JsonElement Node(string v2, string key)
     {
         using var document = JsonDocument.Parse(v2);
+        if (document.RootElement.TryGetProperty("tables", out var tables))
+        {
+            foreach (var table in tables.EnumerateObject())
+            {
+                if (table.Value.TryGetProperty(key, out var row)) return row.Clone();
+            }
+        }
+
         return document.RootElement.GetProperty("nodes").GetProperty(key).Clone();
     }
 

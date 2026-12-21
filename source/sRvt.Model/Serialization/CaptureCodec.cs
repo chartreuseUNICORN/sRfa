@@ -93,20 +93,33 @@ internal static class CaptureCodec
 
         if (number == 1 && Json.Has(root, "declarations"))
             throw new JsonException("This v1 project capture has a 'declarations' member, which only v2 may have.");
+        if (number == 1 && Json.Has(root, TablesName))
+            throw new JsonException($"This v1 project capture has a '{TablesName}' member, which only v2 may have.");
 
         return number;
     }
 
+    /// <summary>The top-level member that holds a table of nodes for each class (docs/SCHEMA-V2-RELATIONAL.md).</summary>
+    internal const string TablesName = "tables";
+
     /// <summary>
     /// The document with every node and geometry entry decoded against its declarations, and the declarations left
-    /// out. With <paramref name="problems"/>, faults are added to it and decoding goes on; without, they throw.
+    /// out. The rows of <c>tables</c> join the nodes of <c>nodes</c>, each with its table's name as its <c>class</c>, in
+    /// one <c>nodes</c> where the first of the two was. With <paramref name="problems"/>, faults are added to it and
+    /// decoding goes on; without, they throw.
     /// </summary>
+    /// <remarks>
+    /// Faults of the tables (docs/SCHEMA-V2-RELATIONAL.md): a key in two places (the first stays), a row with a
+    /// <c>class</c> of its own, and a table that is not an object. A node with a class in <c>nodes</c> is the long form,
+    /// which stays valid; a writer puts it in its table.
+    /// </remarks>
     internal static JsonDocument Expanded(JsonElement root, List<string>? problems, bool keepDeclarations = false)
     {
         var declarations = Json.Get(root, "declarations") is { ValueKind: not JsonValueKind.Undefined } found
             ? Declarations.Read(found, problems)
             : Declarations.Empty;
         var decoder = new DeclaredValueDecoder(declarations, problems);
+        var nodesWritten = false;
 
         using var output = new MemoryStream();
         using (var writer = new Utf8JsonWriter(output, WriterOptions))
@@ -116,19 +129,23 @@ internal static class CaptureCodec
             {
                 if (property.Name == "declarations" && !keepDeclarations) continue;
 
-                writer.WritePropertyName(property.Name);
-                if (property.Name is "nodes" or "geometry" && property.Value.ValueKind == JsonValueKind.Object)
+                if (property.Name is "nodes" or TablesName)
                 {
-                    var isNodes = property.Name == "nodes";
+                    if (nodesWritten) continue;
+                    nodesWritten = true;
+                    writer.WritePropertyName("nodes");
+                    Nodes(writer, Json.Get(root, "nodes"), Json.Get(root, TablesName), decoder, problems);
+                    continue;
+                }
+
+                writer.WritePropertyName(property.Name);
+                if (property.Name == "geometry" && property.Value.ValueKind == JsonValueKind.Object)
+                {
                     writer.WriteStartObject();
                     foreach (var entry in property.Value.EnumerateObject())
                     {
                         writer.WritePropertyName(entry.Name);
-                        var where = $"{property.Name}['{entry.Name}']";
-                        if (isNodes)
-                            decoder.Node(writer, entry.Value, where);
-                        else
-                            decoder.Shape(writer, entry.Value, where);
+                        decoder.Shape(writer, entry.Value, $"geometry['{entry.Name}']");
                     }
 
                     writer.WriteEndObject();
@@ -145,6 +162,87 @@ internal static class CaptureCodec
         output.Position = 0; // the Stream overload: the byte[] one needs System.Memory on .NET Framework
 
         return JsonDocument.Parse(output, ReadOptions);
+    }
+
+    /// <summary>The nodes of <c>nodes</c>, then the rows of <c>tables</c>, decoded into one map.</summary>
+    private static void Nodes(Utf8JsonWriter writer, JsonElement nodes, JsonElement tables, DeclaredValueDecoder decoder, List<string>? problems)
+    {
+        if (nodes.ValueKind is not (JsonValueKind.Object or JsonValueKind.Undefined) && tables.ValueKind == JsonValueKind.Undefined)
+        {
+            nodes.WriteTo(writer); // not a map: the model says so in its own words
+            return;
+        }
+
+        var places = new Dictionary<string, KeyValuePair<string, string>>(StringComparer.Ordinal);
+        writer.WriteStartObject();
+        if (nodes.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var entry in nodes.EnumerateObject())
+            {
+                var where = $"nodes['{entry.Name}']";
+                if (!Place(entry.Name, "\0nodes", where, places, problems)) continue;
+
+                writer.WritePropertyName(entry.Name);
+                decoder.Node(writer, entry.Value, where);
+            }
+        }
+        else if (nodes.ValueKind != JsonValueKind.Undefined)
+        {
+            Fail(problems, $"nodes is {Json.KindName(nodes.ValueKind)}; it must be an object.");
+        }
+
+        if (tables.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var table in tables.EnumerateObject())
+            {
+                if (!names.Add(table.Name))
+                    Fail(problems, $"duplicate key '{table.Name}' in $['{TablesName}'].");
+                if (table.Value.ValueKind != JsonValueKind.Object)
+                {
+                    Fail(problems, $"{TablesName}['{table.Name}'] is {Json.KindName(table.Value.ValueKind)}; a table is an object of rows.");
+                    continue;
+                }
+
+                foreach (var row in table.Value.EnumerateObject())
+                {
+                    var where = $"{TablesName}['{table.Name}']['{row.Name}']";
+                    if (!Place(row.Name, table.Name, where, places, problems)) continue;
+
+                    writer.WritePropertyName(row.Name);
+                    decoder.Node(writer, row.Value, where, table.Name);
+                }
+            }
+        }
+        else if (tables.ValueKind != JsonValueKind.Undefined)
+        {
+            Fail(problems, $"{TablesName} is {Json.KindName(tables.ValueKind)}; it must be an object.");
+        }
+
+        writer.WriteEndObject();
+    }
+
+    /// <summary>
+    /// Records where a node's key is; false, with the fault, when it is already in another map. A key repeated in one
+    /// map is written twice, for the duplicate-key check to report as it does in version 1.
+    /// </summary>
+    private static bool Place(string key, string map, string where, Dictionary<string, KeyValuePair<string, string>> places, List<string>? problems)
+    {
+        if (places.TryGetValue(key, out var first))
+        {
+            if (first.Key == map) return true;
+            Fail(problems, $"{where} has the key of {first.Value}; a key is in one place only.");
+            return false;
+        }
+
+        places[key] = new KeyValuePair<string, string>(map, where);
+        return true;
+    }
+
+    private static void Fail(List<string>? problems, string message)
+    {
+        if (problems is null) throw new JsonException(message);
+        problems.Add(message);
     }
 
     /// <summary>Encodes an expanded document: derives its declarations, then writes it.</summary>
@@ -164,18 +262,49 @@ internal static class CaptureCodec
         }
 
         var encoder = new DeclaredValueEncoder(builder.Build());
-        var properties = new List<JsonProperty>();
+        var properties = new List<KeyValuePair<string, JsonElement>>();
+        List<JsonProperty>? classless = null;
+        SortedDictionary<string, List<JsonProperty>>? tables = null;
         foreach (var property in root.EnumerateObject())
         {
-            if (property.Name != "declarations") properties.Add(property);
+            if (property.Name == "declarations") continue;
+            if (property.Name == "nodes" && property.Value.ValueKind == JsonValueKind.Object)
+            {
+                Group(Json.Sorted(property.Value), out classless, out tables);
+                properties.Add(new KeyValuePair<string, JsonElement>(TablesName, default));
+                if (classless.Count > 0) properties.Add(new KeyValuePair<string, JsonElement>("nodes", default));
+                continue;
+            }
+
+            properties.Add(new KeyValuePair<string, JsonElement>(property.Name, property.Value));
         }
 
         WriteDocument(destination, layout, encoder.Declarations, properties, (writer, name, value) =>
         {
-            if (name == "nodes" && value.ValueKind == JsonValueKind.Object)
+            if (name == TablesName && tables is not null)
             {
                 writer.WriteStartObject();
-                foreach (var node in Json.Sorted(value))
+                foreach (var table in tables)
+                {
+                    writer.WritePropertyName(table.Key);
+                    writer.WriteStartObject();
+                    foreach (var node in table.Value)
+                    {
+                        writer.WritePropertyName(node.Name);
+                        encoder.Node(writer, node.Value, asRow: true);
+                    }
+
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndObject();
+                return true;
+            }
+
+            if (name == "nodes" && classless is not null)
+            {
+                writer.WriteStartObject();
+                foreach (var node in classless)
                 {
                     writer.WritePropertyName(node.Name);
                     encoder.Node(writer, node.Value);
@@ -203,17 +332,38 @@ internal static class CaptureCodec
     }
 
     /// <summary>
+    /// Nodes in key order, parted into those without a text class, which version 2 writes in <c>nodes</c>, and a table
+    /// for each class, in ordinal order of the classes, each in key order.
+    /// </summary>
+    private static void Group(List<JsonProperty> sorted, out List<JsonProperty> classless, out SortedDictionary<string, List<JsonProperty>> tables)
+    {
+        classless = new List<JsonProperty>();
+        tables = new SortedDictionary<string, List<JsonProperty>>(StringComparer.Ordinal);
+        foreach (var node in sorted)
+        {
+            if (Json.Text(Json.Get(node.Value, "class")) is not { } type)
+            {
+                classless.Add(node);
+                continue;
+            }
+
+            if (!tables.TryGetValue(type, out var rows)) tables[type] = rows = new List<JsonProperty>();
+            rows.Add(node);
+        }
+    }
+
+    /// <summary>
     /// Writes the top level of a version 2 document in key order: <c>declarations</c>, <c>schemaVersion</c> <see cref="Version"/>, and
     /// the given members, each by <paramref name="write"/> or, when that returns false, sorted as it is.
     /// </summary>
     internal static void WriteDocument(Stream destination, CaptureLayout layout, Declarations declarations,
-        IEnumerable<JsonProperty> members, Func<Utf8JsonWriter, string, JsonElement, bool> write)
+        IEnumerable<KeyValuePair<string, JsonElement>> members, Func<Utf8JsonWriter, string, JsonElement, bool> write)
     {
         var top = new List<KeyValuePair<string, JsonElement>>();
         foreach (var member in members)
         {
-            if (member.Name is not ("declarations" or "schemaVersion"))
-                top.Add(new KeyValuePair<string, JsonElement>(member.Name, member.Value));
+            if (member.Key is not ("declarations" or "schemaVersion"))
+                top.Add(member);
         }
 
         top.Add(new KeyValuePair<string, JsonElement>("declarations", default));
@@ -299,7 +449,7 @@ internal static class CaptureCodec
 
         var capture = JsonSerializer.Deserialize<DocumentCapture>(bytes, CanonicalJson.Options.DeserializeOptions);
         if (capture is null) return null;
-        if (envelope.Seen.Contains(CaptureEntryReader.NodesName)) capture.Nodes = pass.Nodes;
+        if (envelope.Seen.Contains(CaptureEntryReader.NodesName) || envelope.Seen.Contains(TablesName)) capture.Nodes = pass.Nodes;
         if (envelope.Seen.Contains(CaptureEntryReader.GeometryName)) capture.Geometry = pass.Geometry;
         return capture;
     }

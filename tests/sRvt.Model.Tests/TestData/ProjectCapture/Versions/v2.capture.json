@@ -12,14 +12,18 @@
 "0f0e0d0c0b0a09080706050403020100ffeeddccbbaa99887766554433221100":{"summary":{"edgeCount":12,"faceCount":6,"faceSurfaceTypes":{"Plane":6},"solidCount":1,"surfaceArea":6,"volume":1}}
 },
 "kind":"project",
-"nodes":{
-"11111111-2222-4333-8444-555555555555-00000001":{"category":"OST_Walls","class":"Autodesk.Revit.DB.Wall","members":{"Geometry":"0f0e0d0c0b0a09080706050403020100ffeeddccbbaa99887766554433221100","LevelId":"11111111-2222-4333-8444-555555555555-00000002","Location":{"kind":"denied","reason":"disabled"}},"name":"Frozen wall","parameters":[["WALL_USER_HEIGHT_PARAM",9.8425196850393704,"3000 mm"]]},
-"11111111-2222-4333-8444-555555555555-00000002":{"class":"Autodesk.Revit.DB.Level","members":{},"name":"Level 1","parameters":[],"stub":true}
-},
 "revitVersion":"2024",
 "schemaVersion":2,
 "scopeManifestHash":"c0ffee",
 "source":"frozen-v1.rvt",
+"tables":{
+"Autodesk.Revit.DB.Level":{
+"11111111-2222-4333-8444-555555555555-00000002":{"members":{},"name":"Level 1","parameters":[],"stub":true}
+},
+"Autodesk.Revit.DB.Wall":{
+"11111111-2222-4333-8444-555555555555-00000001":{"category":"OST_Walls","members":{"Geometry":"0f0e0d0c0b0a09080706050403020100ffeeddccbbaa99887766554433221100","LevelId":"11111111-2222-4333-8444-555555555555-00000002","Location":{"kind":"denied","reason":"disabled"}},"name":"Frozen wall","parameters":[["WALL_USER_HEIGHT_PARAM",9.8425196850393704,"3000 mm"]]}
+}
+},
 "warnings":[
 "Frozen schema v1 sample."
 ]

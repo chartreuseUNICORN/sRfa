@@ -38,6 +38,7 @@ try
         "convert" => ConvertCapture(Rest(args), "convert"),
         "upgrade" => ConvertCapture(Rest(args), "upgrade"),
         "coverage" => Coverage(Rest(args)),
+        "fetch" => FetchCommand(Rest(args)),
         "index" => Run(IndexCommands.Index, Rest(args)),
         "query" => Run(IndexCommands.Query, Rest(args)),
         _ => Fail($"unknown command '{args[0]}'.", ExitUsage)
@@ -101,6 +102,8 @@ static void PrintUsage()
                                         rewrite a project capture, zipped or not, in a layout
           srvt upgrade <file> -o <out>  rewrite a project capture of an older version as the current one
           srvt coverage <file>          list how much of the document a project capture holds
+          srvt fetch <capture> <key>... -o <out> [options]
+                                        copy nodes with what they depend on as a capture of their own
           srvt index <capture> [-o out] make an index of a project capture, for fast queries
           srvt query <capture or index> [options]
                                         list nodes, or what one holds or refers to
@@ -123,7 +126,7 @@ static void PrintUsage()
         detected from the document, not the file name. show and validate also read
         project captures: a document whose top-level "kind" is set is a capture, one
         without "kind" is a family file. diff and migrate are family-only; redact,
-        convert, upgrade, coverage, index and query are capture-only.
+        convert, upgrade, coverage, fetch, index and query are capture-only.
 
         REDACTION
           Categories: client, location, organization, path, person, project. All of them
@@ -151,6 +154,21 @@ static void PrintUsage()
             full     everything; the default is what the input holds
           Nothing can be added: a capture with summaries cannot become full. Fields that srvt
           does not know stay, but not inside a shape that is left out; the warnings name those.
+
+        FETCH
+          Writes the nodes named and what they depend on as a valid capture: breadth first,
+          what is not taken becomes a stub (class, category and name), and the shapes and
+          types it uses come along. scope.selection.uniqueIds lists its full nodes, and a
+          warning says what was fetched. A key may be a name such as BuiltInCategory.OST_Walls
+          when the capture has a node of that key.
+            --depth <n>          steps from the starts; 0 takes the starts only (default: all)
+            --direction <d>      uses (default): what they refer to; usedby: what refers to
+                                 them; both
+            --limit <n>          at most n full nodes (default 1000), or none
+            --stop <class>       take nodes of this class as stubs; may be repeated
+            --keys <file>|-      more keys, one per line, from a file or standard input
+            --index <index>      the index of the capture, for usedby and both; the one
+                                 beside it is used when it was made from the capture as it is
 
         COVERAGE
           One line per class of element, types included:
@@ -630,6 +648,150 @@ static int ConvertCapture(string[] args, string verb)
     Console.Error.WriteLine($"wrote {output}");
     foreach (string warning in added) Console.Error.WriteLine(warning);
     return ExitOk;
+}
+
+// fetch: nodes with their dependency chain as a capture of their own (docs/SCHEMA-V2-RELATIONAL.md, "Fetch").
+static int FetchCommand(string[] args)
+{
+    string? input = null;
+    string? output = null;
+    string? keysFrom = null;
+    string? indexPath = null;
+    List<string> starts = [];
+    var options = new FetchOptions { Limit = 1000 };
+    bool depthGiven = false, directionGiven = false, limitGiven = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        string arg = args[i];
+        bool option = arg.StartsWith("-", StringComparison.Ordinal) && arg != "-";
+        if (option && arg is not ("-o" or "--out" or "--depth" or "--direction" or "--limit" or "--stop" or "--keys" or "--index"))
+            return Fail($"unknown option '{arg}'.", ExitUsage);
+        if (option && i + 1 >= args.Length) return Fail($"{arg} needs a value.", ExitUsage);
+
+        switch (option ? arg : null)
+        {
+            case "-o" or "--out":
+                if (output is not null) return Fail("-o is given twice.", ExitUsage);
+                output = args[++i];
+                break;
+            case "--depth":
+                if (depthGiven) return Fail("--depth is given twice.", ExitUsage);
+                depthGiven = true;
+                string depth = args[++i];
+                if (depth != "all")
+                {
+                    if (!int.TryParse(depth, NumberStyles.None, CultureInfo.InvariantCulture, out int steps))
+                        return Fail($"--depth is '{depth}'; it is a number of 0 or more, or all.", ExitUsage);
+                    options.Depth = steps;
+                }
+
+                break;
+            case "--direction":
+                if (directionGiven) return Fail("--direction is given twice.", ExitUsage);
+                directionGiven = true;
+                FetchDirection? direction = args[++i] switch
+                {
+                    "uses" => FetchDirection.Uses,
+                    "usedby" => FetchDirection.UsedBy,
+                    "both" => FetchDirection.Both,
+                    _ => null
+                };
+                if (direction is null) return Fail($"--direction is '{args[i]}'; it is uses, usedby or both.", ExitUsage);
+                options.Direction = direction.Value;
+                break;
+            case "--limit":
+                if (limitGiven) return Fail("--limit is given twice.", ExitUsage);
+                limitGiven = true;
+                string limit = args[++i];
+                if (limit == "none")
+                {
+                    options.Limit = null;
+                }
+                else if (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out int most) || most < 1)
+                {
+                    return Fail($"--limit is '{limit}'; it is a number of 1 or more, or none.", ExitUsage);
+                }
+                else
+                {
+                    options.Limit = most;
+                }
+
+                break;
+            case "--stop":
+                options.StopAt.Add(args[++i]);
+                break;
+            case "--keys":
+                if (keysFrom is not null) return Fail("--keys is given twice.", ExitUsage);
+                keysFrom = args[++i];
+                break;
+            case "--index":
+                if (indexPath is not null) return Fail("--index is given twice.", ExitUsage);
+                indexPath = args[++i];
+                break;
+            default:
+                if (input is null) input = arg;
+                else starts.Add(arg);
+                break;
+        }
+    }
+
+    if (input is null) return Fail("fetch needs a capture.", ExitUsage);
+    if (string.IsNullOrWhiteSpace(output)) return Fail("fetch needs -o <out>; it never writes to stdout.", ExitUsage);
+    if (OutputProblem("fetch", input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
+    if (keysFrom is not null)
+    {
+        IEnumerable<string> lines = keysFrom == "-" ? ReadLines(Console.In) : File.ReadLines(keysFrom);
+        starts.AddRange(lines.Select(l => l.Trim()).Where(l => l.Length > 0));
+    }
+
+    if (starts.Count == 0) return Fail("fetch needs a key to start from.", ExitUsage);
+    if (!File.Exists(input)) return Fail($"No such file: {input}", ExitInput);
+
+    using (var hash = System.Security.Cryptography.SHA256.Create())
+    using (var stream = File.OpenRead(input))
+        options.SourceSha256 = Convert.ToHexString(hash.ComputeHash(stream)).ToLowerInvariant();
+
+    using var source = CaptureFileSource.Open(input, Path.GetDirectoryName(Path.GetFullPath(output)));
+    var keys = source.Keys().ToHashSet(StringComparer.Ordinal);
+    if (starts.FirstOrDefault(k => !keys.Contains(k)) is { } unknown)
+        return Fail($"'{unknown}' is not a node of {input}.", ExitInput);
+
+    using var index = options.Direction == FetchDirection.Uses ? null : IndexOf(input, indexPath);
+    Func<string, IEnumerable<string>>? refsTo = index is null
+        ? null
+        : target => index.RefsTo(target, int.MaxValue).Items.Select(r => r.Source.Key).Distinct(StringComparer.Ordinal).ToList();
+
+    using var result = CaptureFetch.Fetch(source, starts, options, refsTo);
+    Replace(input, output, path => result.Save(path));
+
+    int full = result.Envelope.Scope!.Selection!.UniqueIds!.Count;
+    Console.Error.WriteLine($"wrote {output}: {full.ToString(CultureInfo.InvariantCulture)} full node(s), "
+                            + $"{(result.Nodes.Count - full).ToString(CultureInfo.InvariantCulture)} stub(s), "
+                            + $"{result.Envelope.Geometry.Count.ToString(CultureInfo.InvariantCulture)} shape(s)");
+    foreach (string warning in result.Envelope.Warnings.Where(w => w.StartsWith("fetch: ", StringComparison.Ordinal)))
+        Console.Error.WriteLine(warning);
+    return ExitOk;
+}
+
+static IEnumerable<string> ReadLines(TextReader reader)
+{
+    while (reader.ReadLine() is { } line) yield return line;
+}
+
+// The index of a capture for the reverse references: the one named, which must fit, or the one beside it if it fits.
+static sRvt.Index.CaptureIndex? IndexOf(string capture, string? named)
+{
+    if (named is not null) return sRvt.Index.CaptureIndex.OpenFor(capture, named);
+    if (!File.Exists(sRvt.Index.CaptureIndex.DefaultPath(capture))) return null;
+    try
+    {
+        return sRvt.Index.CaptureIndex.OpenFor(capture);
+    }
+    catch (sRvt.Index.CaptureIndexException)
+    {
+        return null;
+    }
 }
 
 // Why a command that makes a copy of a capture cannot write it to this path, or null.

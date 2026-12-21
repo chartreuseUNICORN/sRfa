@@ -735,7 +735,8 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
     /// <param name="node">The node, expanded.</param>
     /// <param name="extraName">One more property of the node, as <see cref="CanonicalJsonStreamWriter.WriteSorted(Utf8JsonWriter, JsonElement, string?, JsonElement)"/> takes it; null for none.</param>
     /// <param name="extraValue">Its value.</param>
-    public void Node(Utf8JsonWriter writer, JsonElement node, string? extraName = null, JsonElement extraValue = default)
+    /// <param name="asRow">Write it as a row of its class's table: without its <c>class</c>, which is the table's name.</param>
+    public void Node(Utf8JsonWriter writer, JsonElement node, string? extraName = null, JsonElement extraValue = default, bool asRow = false)
     {
         if (node.ValueKind != JsonValueKind.Object)
         {
@@ -745,7 +746,12 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
 
         var type = Json.Text(Json.Get(node, "class"));
         var properties = new List<KeyValuePair<string, JsonElement>>();
-        foreach (var property in node.EnumerateObject()) properties.Add(new KeyValuePair<string, JsonElement>(property.Name, property.Value));
+        foreach (var property in node.EnumerateObject())
+        {
+            if (asRow && property.Name == "class") continue;
+            properties.Add(new KeyValuePair<string, JsonElement>(property.Name, property.Value));
+        }
+
         if (extraName is not null) properties.Add(new KeyValuePair<string, JsonElement>(extraName, extraValue));
         properties.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
 
@@ -1104,20 +1110,30 @@ internal sealed class DeclaredValueDecoder(Declarations declarations, List<strin
 
     /// <param name="writer">The output.</param>
     /// <param name="node">The node as written.</param>
-    /// <param name="where">Its path for problems, such as <c>nodes['k']</c>.</param>
-    public void Node(Utf8JsonWriter writer, JsonElement node, string where)
+    /// <param name="where">Its path for problems, such as <c>nodes['k']</c> or <c>tables['C']['k']</c>.</param>
+    /// <param name="rowClass">For a row of a class table, the table's name, written first as the node's <c>class</c>; null for a node of <c>nodes</c>.</param>
+    /// <remarks>A row that has a <c>class</c> of its own is reported, or throws without a list of problems, and its own is not written.</remarks>
+    public void Node(Utf8JsonWriter writer, JsonElement node, string where, string? rowClass = null)
     {
         if (node.ValueKind != JsonValueKind.Object)
         {
+            if (rowClass is not null) Fail($"{where} is not an object.");
             node.WriteTo(writer);
             return;
         }
 
         _path.Clear().Append(where);
-        var type = Json.Text(Json.Get(node, "class"));
+        var type = rowClass ?? Json.Text(Json.Get(node, "class"));
         writer.WriteStartObject();
+        if (rowClass is not null) writer.WriteString("class", rowClass);
         foreach (var property in node.EnumerateObject())
         {
+            if (rowClass is not null && property.Name == "class")
+            {
+                Fail($"{where} has a member 'class'; a row's class is the name of its table.");
+                continue;
+            }
+
             writer.WritePropertyName(property.Name);
             if (property.Name == "members" && property.Value.ValueKind == JsonValueKind.Object)
             {

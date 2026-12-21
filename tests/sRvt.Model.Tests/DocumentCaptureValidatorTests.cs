@@ -496,14 +496,14 @@ public class DocumentCaptureValidatorTests
     public void A_bare_value_that_does_not_fit_its_shape_is_reported()
     {
         ProblemsOfText(V2("\"LevelId\":\"11111111-2222-4333-8444-555555555555-00000002\"", "\"LevelId\":7")).Should().ContainSingle()
-            .Which.Should().Be("nodes['11111111-2222-4333-8444-555555555555-00000001'].members['LevelId'] is a bare number, which does not fit its shape 'ref'.");
+            .Which.Should().Be("tables['Autodesk.Revit.DB.Wall']['11111111-2222-4333-8444-555555555555-00000001'].members['LevelId'] is a bare number, which does not fit its shape 'ref'.");
     }
 
     [Fact]
     public void A_bare_value_where_no_shape_is_declared_is_reported()
     {
         ProblemsOfText(V2("\"Location\":{\"kind\":\"denied\",\"reason\":\"disabled\"}", "\"Location\":\"here\"")).Should().ContainSingle()
-            .Which.Should().Be("nodes['11111111-2222-4333-8444-555555555555-00000001'].members['Location'] is a bare string, but no shape is declared there.");
+            .Which.Should().Be("tables['Autodesk.Revit.DB.Wall']['11111111-2222-4333-8444-555555555555-00000001'].members['Location'] is a bare string, but no shape is declared there.");
     }
 
     [Fact]

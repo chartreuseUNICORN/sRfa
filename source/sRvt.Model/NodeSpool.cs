@@ -10,7 +10,7 @@ namespace sRvt;
 
 /// <summary>
 /// The nodes of a capture while it is made: in memory, or each written to a temporary file as it comes, so
-/// that a large capture does not hold its graph. <see cref="SpooledCapture"/> writes them out in key order.
+/// that a large capture does not hold its graph. <see cref="SpooledCapture"/> writes them out a table at a time.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -49,7 +49,8 @@ public sealed class NodeSpool : IDisposable
         foreach (var pair in _memory ?? new Dictionary<string, Node>())
         {
             if (pair.Value?.Stub == true) StubCount++;
-            if (CanonicalJsonStreamWriter.HasLoneSurrogate(pair.Key)) HasOddKeys = true;
+            if (CanonicalJsonStreamWriter.HasLoneSurrogate(pair.Key) || CanonicalJsonStreamWriter.HasLoneSurrogate(pair.Value?.Class ?? ""))
+                HasOddKeys = true;
         }
     }
 
@@ -73,6 +74,9 @@ public sealed class NodeSpool : IDisposable
     internal bool HasOddKeys { get; private set; }
 
     public bool Contains(string key) => _memory?.ContainsKey(key) ?? _entries!.ContainsKey(key);
+
+    /// <summary>The keys of the nodes, in no order.</summary>
+    public IEnumerable<string> Keys => (IEnumerable<string>?)_memory?.Keys ?? _entries!.Keys;
 
     /// <exception cref="ArgumentException">A node with the key is there already.</exception>
     public void Add(string key, Node node)
@@ -108,7 +112,16 @@ public sealed class NodeSpool : IDisposable
         }
 
         if (node.Stub == true) StubCount++;
-        if (CanonicalJsonStreamWriter.HasLoneSurrogate(key)) HasOddKeys = true;
+        if (CanonicalJsonStreamWriter.HasLoneSurrogate(key) || CanonicalJsonStreamWriter.HasLoneSurrogate(node.Class ?? "")) HasOddKeys = true;
+    }
+
+    /// <summary>The node of <paramref name="key"/>, whole, or null when there is none. On disk, read back from the file, a new object each time.</summary>
+    public Node? Node(string key)
+    {
+        if (key is null) throw new ArgumentNullException(nameof(key));
+        ThrowIfDisposed();
+        if (_memory is not null) return _memory.TryGetValue(key, out var node) ? node : null;
+        return _entries!.TryGetValue(key, out var entry) ? ReadNode(entry) : null;
     }
 
     /// <summary>Give the node of <paramref name="key"/> its geometry, replacing any it had.</summary>
@@ -213,16 +226,18 @@ public sealed class NodeSpool : IDisposable
     }
 
     /// <summary>
-    /// Every node in key order as its JSON, and its geometry apart, read back from the file when it is reached. On disk
-    /// only. Nothing may be added meanwhile.
+    /// Every node in <see cref="CaptureWriter.TableOrder"/> as its JSON, and its geometry apart, read back from the file
+    /// when it is reached. On disk only. Nothing may be added meanwhile.
     /// </summary>
     internal IEnumerable<NodeEntry> Entries()
     {
         ThrowIfDisposed();
-        var keys = new List<string>(_entries!.Keys);
-        keys.Sort(string.CompareOrdinal);
-        foreach (var key in keys)
+        var order = new List<KeyValuePair<string, string?>>(_entries!.Count);
+        foreach (var pair in _entries) order.Add(new KeyValuePair<string, string?>(pair.Key, pair.Value.Class));
+        order.Sort(CaptureWriter.TableOrder);
+        foreach (var pair in order)
         {
+            var key = pair.Key;
             ThrowIfDisposed();
             var entry = _entries[key];
             var node = Parse(entry.Offset, entry.Length);

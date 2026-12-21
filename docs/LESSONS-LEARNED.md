@@ -146,6 +146,16 @@ being true. Leave out anything private.
   copy one through bytes, not text. `JsonSerializer.Deserialize(Stream)` hands a dictionary to its `Add` an entry
   at a time, and holds only that entry, which is how `sRvt.Model` reads a map without `Span`.
 
+### A new section that holds nodes reads as an empty capture
+
+- **You see:** after nodes moved from `nodes` to `tables` (December 2026), a file read without an error and with
+  `capture.Nodes` empty. Only `The_small_fixture_reads` noticed.
+- **Why:** the reader set `Nodes` only when it had seen a member named `nodes`, so that a file without one keeps
+  null. Every place that asks "did the file have nodes" has to learn each new place nodes can be.
+- **Do:** when nodes can live somewhere new, search for every use of the old member name (`NodesName`,
+  `"nodes"`) in the readers, the validator and the index reader, and add a test that a file with the new form
+  alone reads to the same node count.
+
 ## Reading the API
 
 ### "There is no constructor" does not mean "it cannot be created"

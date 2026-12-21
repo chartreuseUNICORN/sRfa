@@ -70,11 +70,12 @@ internal static class CaptureReader
         var envelope = new StringBuilder("{");
         var large = new HashSet<string>(StringComparer.Ordinal);
         CaptureDeclarations? declarations = null;
+        var seen = new Seen();
         while (json.Next(out type, out var name) && type == JsonTokenType.PropertyName)
         {
             // The deserializer ignores case too.
             var section = name!.ToLowerInvariant();
-            if (section is "nodes" or "geometry" or "types" or "declarations")
+            if (section is "nodes" or "geometry" or "types" or "declarations" or "tables")
             {
                 if (!large.Add(section))
                     throw new JsonException($"{section} appears more than once (property names match regardless of case).");
@@ -82,12 +83,14 @@ internal static class CaptureReader
                 if (section == "declarations")
                 {
                     // Sorted keys put it first, and a node read without them would mean something else.
-                    if (large.Contains("nodes"))
-                        throw new JsonException("declarations comes after nodes; this reader needs it first, as sRvt writes it.");
+                    if (large.Contains("nodes") || large.Contains("tables"))
+                        throw new JsonException("declarations comes after the nodes; this reader needs it first, as sRvt writes it.");
                     declarations = CaptureDeclarations.Parse(json.Value());
                 }
                 else if (section == "nodes")
-                    ReadNodes(json, declarations, onNode);
+                    ReadNodes(json, declarations, onNode, seen);
+                else if (section == "tables")
+                    ReadTables(json, declarations ?? CaptureDeclarations.Empty, onNode, seen);
                 else
                     json.Skip();
                 continue;
@@ -102,10 +105,16 @@ internal static class CaptureReader
         }
 
         var text = envelope.Append('}').ToString();
-        return (ValidText(() => ParseEnvelope(text, declarations is not null)), Hex(hash.GetHashAndReset()));
+        return (ValidText(() => ParseEnvelope(text, declarations is not null, seen)), Hex(hash.GetHashAndReset()));
     }
 
-    private static void ReadNodes(Tokens json, CaptureDeclarations? declarations, Action<string, Node, long> onNode)
+    /// <summary>What the version decides once it is known, which in sorted keys is after the nodes.</summary>
+    private sealed class Seen
+    {
+        public bool Rows;
+    }
+
+    private static void ReadNodes(Tokens json, CaptureDeclarations? declarations, Action<string, Node, long> onNode, Seen seen)
     {
         if (!json.Next(out var type, out _) || type != JsonTokenType.StartObject)
             throw new JsonException("nodes is not an object.");
@@ -127,7 +136,39 @@ internal static class CaptureReader
         }
     }
 
-    private static DocumentCapture ParseEnvelope(string json, bool hasDeclarations)
+    /// <summary>The rows of each table, each a node of the table's class.</summary>
+    private static void ReadTables(Tokens json, CaptureDeclarations declarations, Action<string, Node, long> onNode, Seen seen)
+    {
+        if (!json.Next(out var type, out _) || type != JsonTokenType.StartObject)
+            throw new JsonException("tables is not an object.");
+
+        var tables = new HashSet<string>(StringComparer.Ordinal);
+        while (json.Next(out type, out var table) && type == JsonTokenType.PropertyName)
+        {
+            if (!tables.Add(table!))
+                throw new JsonException($"tables['{table}'] appears more than once.");
+            if (!json.Next(out type, out _) || type != JsonTokenType.StartObject)
+                throw new JsonException($"tables['{table}'] is not an object.");
+
+            while (json.Next(out type, out var key) && type == JsonTokenType.PropertyName)
+            {
+                seen.Rows = true;
+                Node node;
+                try
+                {
+                    node = declarations.ReadNode(key!, json.Value(), table);
+                }
+                catch (JsonException ex)
+                {
+                    throw new JsonException($"tables['{table}']['{key}']: {ex.Message}", ex);
+                }
+
+                onNode(key!, node, json.BytesRead);
+            }
+        }
+    }
+
+    private static DocumentCapture ParseEnvelope(string json, bool hasDeclarations, Seen seen)
     {
         var kind = DocumentCaptureFile.DetectKind(json)
                    ?? throw new JsonException("The document has no kind, so it is not a project capture.");
@@ -146,6 +187,8 @@ internal static class CaptureReader
 
         if (version == 1 && hasDeclarations)
             throw new JsonException("A version 1 capture has no declarations; this one has, so it is neither version.");
+        if (version == 1 && seen.Rows)
+            throw new JsonException("A version 1 capture has no tables; this one has, so it is neither version.");
 
         return DocumentCaptureFile.Parse(json);
     }

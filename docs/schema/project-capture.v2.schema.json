@@ -35,8 +35,24 @@
       "description": "Identifies the settings of the capture. Equal hashes: the same settings. Absent: not recorded.",
       "type": "string"
     },
+    "tables": {
+      "description": "The objects of the document that have a class, one table per class: `tables[class][key]` is the object, without its `class`, which is the table's name. The key of an element is its Revit UniqueId; a built-in category has the key BuiltInCategory.<name>, and other objects one that begins with a word and a colon, such as Document:Units. A key is in one table only, and not also in `nodes`. sRvt always writes it, also when empty.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/row"
+        },
+        "propertyNames": {
+          "minLength": 1
+        }
+      },
+      "propertyNames": {
+        "minLength": 1
+      }
+    },
     "nodes": {
-      "description": "The objects of the document. The key of an element is its Revit UniqueId; a built-in category has the key BuiltInCategory.<name>, and other objects one that begins with a word and a colon, such as Document:Units. sRvt always writes it.",
+      "description": "The objects of the document that have no class, by key, as in `tables`. Absent: there is none. A reader also accepts an object with a class here, the form of version 1, which sRvt does not write in version 2.",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/$defs/node"
@@ -86,6 +102,21 @@
     "schemaVersion"
   ],
   "$defs": {
+    "row": {
+      "description": "An object of a table of `tables`: a node without `class`, which is the name of its table.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/node"
+        },
+        {
+          "not": {
+            "required": [
+              "class"
+            ]
+          }
+        }
+      ]
+    },
     "node": {
       "description": "One element, category or other object of the document.",
       "type": "object",

@@ -12,7 +12,8 @@ namespace sRvt;
 
 /// <summary>
 /// <see cref="DocumentCaptureValidator.ValidateFile"/> for a file as this library writes one, read an entry at a
-/// time: the same problems, in the same order, as validating its text and the graph parsed from it.
+/// time: the same problems, in the same order, as validating its text and the graph parsed from it. The rows of
+/// <c>tables</c> are nodes, each of its table's class.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -136,11 +137,16 @@ internal static class CaptureFileValidation
         if (keys.DeclarationProblems is { } declarationProblems) problems.AddRange(declarationProblems);
         problems.AddRange(keys.DecodeProblems);
 
-        // Duplicate keys in the order of the document, as one walk over the whole of it would find them.
+        // Duplicate keys in the order of the document, as one walk over the whole of it would find them. The rows of
+        // tables join nodes where the first of the two is, as in the decoded text, whose paths these are.
+        var nodesDone = false;
         foreach (var name in envelope.Seen)
         {
-            if (name == NodesName)
-                problems.AddRange(keys.NodeDuplicates);
+            if (name is NodesName or CaptureCodec.TablesName)
+            {
+                if (!nodesDone) problems.AddRange(keys.NodeDuplicates);
+                nodesDone = true;
+            }
             else if (name == GeometryName)
                 problems.AddRange(keys.ShapeDuplicates);
             else if (envelope.Small.TryGetValue(name, out var element) && typeof(DocumentCapture).GetProperty(name,
@@ -190,7 +196,7 @@ internal static class CaptureFileValidation
             }
 
             NodeKeys.Add(key);
-            using var expanded = HasDeclarations ? Expand(node: true, key, element, DecodeProblems) : null;
+            using var expanded = HasDeclarations || RowClass is not null ? Expand(node: true, key, element, DecodeProblems) : null;
             var node = expanded?.RootElement ?? element;
             DocumentCaptureValidator.FindDuplicateKeys(node, typeof(Node), $"$['{NodesName}']['{key}']", NodeDuplicates);
             Uses.AddNode(node.Deserialize<Node>(CanonicalJson.Options.DeserializeOptions));

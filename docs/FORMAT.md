@@ -23,7 +23,7 @@ Every test named below is in `tests/sRvt.Model.Tests/DocumentCaptureVersioningTe
 | Version | What changed |
 |---|---|
 | 1 | Every value is an object with a `kind`, and every parameter an object. |
-| 2 | The same content. `declarations` gives the shape of each member of each class and the definition of each parameter once, and a value that fits its declaration is written bare: `"Width": 1.5`, not `{"kind": "double", "asDouble": 1.5}`. A parameter that fits its definition is `[id, value]` or `[id, value, display]`. A JSON `null` is the null value. |
+| 2 | The same content. `declarations` gives the shape of each member of each class and the definition of each parameter once, and a value that fits its declaration is written bare: `"Width": 1.5`, not `{"kind": "double", "asDouble": 1.5}`. A parameter that fits its definition is `[id, value]` or `[id, value, display]`. A JSON `null` is the null value. Nodes are in a table per class (see [Tables](#tables-one-per-class)). |
 
 A version 1 reader would misread a version 2 file, so the number changed. The model in memory is the same for
 both: reading version 2 decodes it to version 1's shape first, and the upgrade step from 1 to 2 only stamps the
@@ -35,6 +35,23 @@ number. Declarations are derived from the content each time a file is written; n
 older file. It refuses a file that does not validate and never writes over its input. Fields this library does
 not know stay. *Tests:* `tests/sRvt.Model.Tests/UpgradeCliTests.cs`.
 
+## Tables, one per class
+
+In version 2 the nodes are in `tables`: `tables[class][key]` is a node without its `class`, which is the name of
+its table. A node without a class is in `nodes`, which is there only when such a node is. A row is read as the
+node with `class` set to its table's name, so the model is the same as from version 1, where every node is in
+`nodes`. Tables, and the rows of each, are in key order. `tables` is always written, also as `{}`.
+
+- **A key is in one place only.** A key in two tables, or in a table and in `nodes`, makes the file invalid, and so
+  does a row with a `class` member or a table that is not an object. Every reader refuses such a file, and `srvt
+  validate` names the place.
+- **A node with a class in `nodes` is the long form.** Readers accept it, as version 1 wrote it, and a writer puts
+  it in its table. Text that `CanonicalJson` writes from the model is in this form.
+- **A version 1 file with `tables`** is read as version 1 reads it, which ignores a member it does not know; `srvt
+  upgrade` refuses it.
+
+*Tests:* `tests/sRvt.Model.Tests/Serialization/NodeTablesTests.cs`.
+
 ## Two layouts, one content
 
 A capture is UTF-8 without a byte-order mark, with sorted keys and LF line ends, and ends in one line feed. Keys,
@@ -42,13 +59,13 @@ order, numbers and escapes are the same in both layouts:
 
 | Layout | What it is | For |
 |---|---|---|
-| lines (the default) | the top level and `declarations` and `coverage` one member per line; each entry of `nodes`, `geometry`, `types`, `declarations.parameters`, `declarations.types`, `coverage.classes`, `coverage.notCaptured` and `warnings` one per line; all else compact | everything: `grep`, `diff` and `git diff` work per node, and any JSON parser reads it |
+| lines (the default) | the top level and `declarations` and `coverage` one member per line; each row of each table of `tables`, and each entry of `nodes`, `geometry`, `types`, `declarations.parameters`, `declarations.types`, `coverage.classes`, `coverage.notCaptured` and `warnings` one per line; all else compact | everything: `grep`, `diff` and `git diff` work per node, and any JSON parser reads it |
 | indented | two spaces for each level | text editors |
 
 The name decides only whether a file is zipped: `<name>.project.json.gz` is gzip around exactly the bytes of
 `<name>.project.json`. Every reader takes either layout, zipped or not, and a version 1 file. Every LF in a file
-is structural, because a string cannot hold a raw one, so a line of `nodes` is one node: strip a trailing `,` and
-parse `{` + line + `}`. "The same bytes" means the same JSON in the same layout, never the bytes of a `.gz`:
+is structural, because a string cannot hold a raw one, so a line of a table is one node: strip a trailing `,` and
+parse `{` + line + `}`. The line before the first row, `"<class>":{`, names the table. "The same bytes" means the same JSON in the same layout, never the bytes of a `.gz`:
 .NET versions compress differently.
 
 `DocumentCaptureFile.Save`, `SaveText`, `SaveFile`, `Write` and `SpooledCapture.Save` write the lines layout;
@@ -61,16 +78,18 @@ is not valid UTF-8. *Tests:* `tests/sRvt.Model.Tests/ConvertCliTests.cs`.
 
 **Memory and time.** A capture is checked and rewritten a part at a time; only `--geometry` loads the whole text.
 With a Release build, for a capture of every element that is 299 MB as version 1 indented (6.8 MB zipped), and
-57 MB as version 2 lines (4.7 MB zipped):
+57 MB as version 2 lines (4.2 MB zipped):
 
 | | Time | Peak working set |
 |---|---|---|
-| `srvt upgrade`, version 1 zipped to version 2 lines | 15 s | 113 MB |
-| `srvt validate`, version 2 lines | 11 s | 108 MB |
-| `srvt validate`, version 1 zipped | 9 s | 114 MB |
-| `srvt convert`, lines to indented (115 MB) and back to zipped | 19 s, 20 s | 126 MB, 172 MB |
+| `srvt upgrade`, version 1 zipped to version 2 lines | 16 s | 111 MB |
+| `srvt validate`, version 2 lines | 11 s | 106 MB |
+| `srvt validate`, version 1 zipped | 10 s | 109 MB |
+| `srvt convert`, lines to indented (115 MB) and back to zipped | 20 s, 21 s | 107 MB, 135 MB |
 | `srvt convert --geometry summary`, version 1 zipped | 17 s | 2.2 GB |
 | `SpooledCapture.Save`, as Revit writes it, with the nodes spooled to disk | 5 s | 1 to 3 MB more than the capture held before |
+| `srvt fetch`, version 2 lines, one element with no depth limit (382 nodes) | 3.5 s | 141 MB |
+| `srvt fetch --direction both --depth 1` of a level, without an index, with one, and from version 1 zipped | 4.4 s, 1.4 s, 9.8 s | 84 MB, 80 MB, 104 MB |
 
 ## When the number changes
 
@@ -146,7 +165,7 @@ the envelope, a node or a value, is skipped without an error or a warning. Readi
 writing it again drops it. `srvt convert` and `srvt upgrade` work on the JSON and keep it. In version 2 such a
 field on a value makes the value tagged, so it is kept there too. *Test:* `Unknown_fields_are_ignored_on_read_and_lost_on_write`.
 
-**Unknown data is preserved.** Keys of maps (`nodes`, `members`, `entries`, `geometry`) and the
+**Unknown data is preserved.** Keys of maps (`tables` and their rows, `nodes`, `members`, `entries`, `geometry`) and the
 `kind` string of a value are data. A member or value kind the library has never seen is kept and
 written back, and `validate` does not report it. *Test:*
 `Unknown_members_and_value_kinds_are_preserved`.
@@ -381,6 +400,38 @@ The copy says so, so that nobody takes "left out" for "none":
 - A file without `scope` gets one, with `allElements` false, and a warning that this is assumed.
 
 *Tests:* `tests/sRvt.Model.Tests/GeometryReductionTests.cs`.
+
+### A fetched slice
+
+`srvt fetch <capture> <key>... -o <out>` (`CaptureFetch.Fetch` in sRvt.Model) writes nodes and what they depend on
+as a capture of its own, which validates like any other:
+
+```bash
+srvt fetch model.project.json 60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b -o wall.project.json --depth 1
+srvt fetch model.project.json BuiltInCategory.OST_Walls -o walls.project.json --direction usedby --depth 1
+```
+
+It walks breadth first from the starts, to `--depth` steps (default all), following refs in `members`, parameter
+values, the shapes' face materials and the refs inside the node's shapes (`uses`, the default), refs to them
+(`usedby`, which reads the index beside the capture when that fits it, and the capture otherwise), or both. A
+built-in name is followed only where the capture has a node of that key. Within one step nodes are taken in key
+order, until `--limit` full nodes (default 1,000 on the command line, none in the library). A class named by
+`--stop` is not taken. The result is the same bytes for the same input and options.
+
+**A slice says that it is one.** In the result:
+
+- `scope.selection.uniqueIds` lists the full nodes and nothing else; `scope.allElements` is false or copied. Every
+  other node is a stub: `class`, `category`, `name` and `stub: true`, for each ref of a full node that was not taken.
+  A dependent that the limit cut in `usedby` is left out, since nothing in the slice refers to it.
+- The last entry of `warnings` begins `fetched:` and names the starts, the direction, the depth, the limit, the
+  classes stopped at and the SHA-256 of the input file. When the limit cut the walk, one more begins `fetch:` and
+  says at which depth and how many were left.
+- `geometry` holds the shapes the full nodes use, and `types` the names the slice uses.
+- `coverage`, `scopeManifestHash`, `source` and the time are those of the whole capture, so `coverage` counts the
+  document, not the slice.
+
+An unknown key fails with exit 3 and writes nothing. *Tests:* `tests/sRvt.Model.Tests/Serialization/CaptureFetchTests.cs`,
+`tests/sRvt.Model.Tests/FetchCliTests.cs`.
 
 ## Not in the format
 

@@ -5,27 +5,28 @@ language with gzip and JSON can read it. [The schema](schema/project-capture.v2.
 property, and [FORMAT.md](FORMAT.md) has the rules. Check that `kind` is `project` and `schemaVersion` is 2 (or 1:
 see [Version 1](#version-1)), and ignore properties you do not know.
 
-sRvt writes one node, shape or table entry per line, so `grep` and `diff` work per entry. `srvt convert --layout
+sRvt writes one element, shape or table entry per line, so `grep` and `diff` work per entry. `srvt convert --layout
 indented` writes the same content indented, for a text editor.
 
 ## The shape of the file
 
 | Property | What is in it |
 |---|---|
-| `nodes` | Elements, categories and other objects, by key. The key of an element is its Revit `UniqueId` |
+| `tables` | Elements, categories and other objects: one table per class, and in it each node by key. The key of an element is its Revit `UniqueId`. `tables["Autodesk.Revit.DB.Mechanical.Duct"]` holds every duct |
+| `nodes` | Only in a file with a node that has no class; such a node is here, by key. A version 1 file has every node here |
 | `declarations` | The shape of each member of each class, and the definition of each parameter, given once for the file |
 | `geometry` | Every shape once, by hash. In two real files, 28% of one with every element and 84% of one with settings and types only |
 | `types` | Base classes, and the numbers behind enum names |
 | `coverage`, `scope`, `warnings` | How much of the document is here, and what was left out |
 
-A node has a `class`, `category`, `name`, `members` (what the API object says), `parameters` and, if it has a
-shape, `geometry`. Every value is, once read, an object with a `kind`, and the value is beside it:
+A node has a `class` (the name of its table, which the row itself does not repeat), `category`, `name`, `members`
+(what the API object says), `parameters` and, if it has a shape, `geometry`. A key is in one table only. Every value is, once read, an object with a `kind`, and the value is beside it:
 
 | `kind` | Read |
 |---|---|
 | `double`, `int`, `bool` | `asDouble`, `asInteger`, `asBool`. A double that is not finite is text in `asString` |
 | `string`, `enum`, `typeId` | `asString` |
-| `ref` | `ref`: a key of `nodes`. If it is not there, it is a built-in name such as `BuiltInCategory.OST_Walls` |
+| `ref` | `ref`: the key of a node, in whichever table it is. If there is no such node, it is a built-in name such as `BuiltInCategory.OST_Walls` |
 | `object`, `list`, `map` | `members`, `items`, `entries`, with more values in them |
 | `geometry` | `ref`: a key of the top-level `geometry` |
 | `null` | Read, and there was nothing |
@@ -145,11 +146,16 @@ def node(raw):
         read["parameters"] = [parameter_entry(entry) for entry in raw["parameters"]]
     return read
 
-nodes = {key: node(raw) for key, raw in capture["nodes"].items()}
+nodes = {key: node(raw) for key, raw in capture.get("nodes", {}).items()}
+for name, table in capture.get("tables", {}).items():
+    for key, raw in table.items():
+        nodes[key] = node({"class": name, **raw})
 ```
 
-List the ducts with their length, which only a capture of every element has. `spec` says which quantity a number is,
-and so what to multiply it by:
+`nodes` now has every node by key, with its class, as a version 1 file writes it.
+
+List the ducts with their length, which only a capture of every element has. The ducts are the keys of their table
+(in version 1, the nodes of that class). `spec` says which quantity a number is, and so what to multiply it by:
 
 ```python
 FT = 0.3048
@@ -190,8 +196,9 @@ def si(entry):
     factor, unit = SI[spec.rsplit("-", 1)[0]]
     return number * factor, unit
 
-ducts = {key: node for key, node in nodes.items()
-         if node.get("class") == "Autodesk.Revit.DB.Mechanical.Duct" and not node.get("stub")}
+DUCT = "Autodesk.Revit.DB.Mechanical.Duct"
+keys = capture.get("tables", {}).get(DUCT) or [key for key, node in nodes.items() if node.get("class") == DUCT]
+ducts = {key: nodes[key] for key in keys if not nodes[key].get("stub")}
 
 for key, duct in ducts.items():
     length, unit = si(parameter(duct, "CURVE_ELEM_LENGTH"))
@@ -305,12 +312,21 @@ A node's `geometry` has a `box` in model coordinates and a list of `shapes`. Eac
 and the exact solids. `scope.geometry` says how much is there: `none`, `summary` or `full`.
 
 The members of a shape's curves, surfaces and primitives are read as those of a node, with `members(raw,
-raw["type"])`.
+raw["type"])`. Here, the volume of each shape of each duct:
+
+```python
+shapes = capture.get("geometry", {})
+for key, duct in ducts.items():
+    for placed in duct.get("geometry", {}).get("shapes", []):
+        summary = shapes.get(placed["shape"], {}).get("summary")
+        print(key, "shape volume", "not recorded" if summary is None else f"{summary['volume']:.3f} ft3")
+```
 
 **To skip shapes,** do not look at the top-level `geometry`. A JSON library still loads it: a version 1 capture of
 299 MB indented (7 MB zipped) took Python 3 to 5 seconds, with 0.9 GB of memory from the zipped file and 1.2 GB from the
-indented one. To avoid that, read the file a line at a time: each line of `nodes` is one node, and `json.loads("{" +
-line.rstrip(",\n") + "}")` parses it. `declarations` comes before `geometry` and `nodes`. Or make a smaller file first.
+indented one. To avoid that, read the file a line at a time: each line of a table is one node, and `json.loads("{" +
+line.rstrip(",\n") + "}")` parses it; the line `"Autodesk.Revit.DB.Wall":{` before it names its table.
+`declarations` comes before `geometry` and `tables`. Or make a smaller file first.
 Without `srvt`, capture again in Revit with shapes "None".
 
 ```
@@ -322,8 +338,9 @@ The second command makes a file for a text editor. `srvt` is in this repository;
 
 ## Version 1
 
-A version 1 file has no `declarations`, writes every value as an object with a `kind` and every parameter as an
-object, and is indented when it is not zipped. The four steps read it unchanged. `srvt upgrade old.project.json -o
+A version 1 file has no `declarations` and no `tables`: every node is in `nodes`, with its `class`. It writes every
+value as an object with a `kind` and every parameter as an object, and is indented when it is not zipped. The four
+steps read it unchanged. `srvt upgrade old.project.json -o
 new.project.json` writes it as version 2; nothing in it changes but the way it is written.
 
 ## What you cannot do from the file alone

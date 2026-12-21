@@ -1,7 +1,9 @@
 # Project-capture schema version 2: declare once, write values bare
 
 Status: implemented, steps 1 to 5 of the [implementation plan](#implementation-plan), with the open questions decided
-as each recommends. Step 6 (the live check in Revit) and step 7 (stub identifying members) are still to do.
+as each recommends, and with the nodes in a table per class as [SCHEMA-V2-RELATIONAL.md](SCHEMA-V2-RELATIONAL.md)
+recommends: where this document says `nodes`, read `tables[class]`. Step 6 (the live check in Revit) and step 7
+(stub identifying members) are still to do.
 [As implemented](#as-implemented) lists where the code differs from this document, and why.
 
 A version 1 capture repeats the type of every value next to the value. A double reads
@@ -651,8 +653,12 @@ Analog: `DocumentCaptureUpgrader` (JSON-tree work between file and model) for th
 ## As implemented
 
 The C# writer gives the same bytes as the prototype for the repository's fixtures, the example above and both real
-captures (57,075,858 and 18,155,992 bytes). Where the code differs from the text above:
+captures (57,075,858 and 18,155,992 bytes). Those numbers are of the `nodes` layout; with tables the C# writer gives
+the same bytes as the relational prototype (56,646,776 and 17,950,153 bytes). Where the code differs from the text
+above:
 
+- **Nodes are in `tables`.** See [SCHEMA-V2-RELATIONAL.md](SCHEMA-V2-RELATIONAL.md#as-implemented). A file in this
+  document's layout, every node in `nodes`, is still read; a writer puts the nodes in their tables.
 - **The codec works on `JsonElement` and `Utf8JsonWriter`,** not on `JsonNode` trees. It reads a value and writes
   its encoding or decoding without building a second tree, so a node is the most it holds. Number tokens are copied
   as raw text, as planned.

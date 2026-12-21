@@ -20,7 +20,7 @@ public class CaptureSchemaTests
     private static readonly JsonSchema SchemaV1 = JsonSchema.FromText(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "schema", "project-capture.v1.schema.json")));
 
     /// <summary>The definitions version 2 added, which have no type of the model: the file's encoding, not its content.</summary>
-    private static readonly string[] EncodingDefinitions = ["placedValue", "compactParameter", "declaredShape", "parameterDefinition", "declarations"];
+    private static readonly string[] EncodingDefinitions = ["placedValue", "compactParameter", "declaredShape", "parameterDefinition", "declarations", "row"];
 
     private static readonly JsonObject Document = JsonNode.Parse(SchemaText)!.AsObject();
 
@@ -113,6 +113,12 @@ public class CaptureSchemaTests
         ["older version"] = j => j["schemaVersion"] = 1,
         ["time with an offset"] = j => j["capturedUtc"] = "2026-12-20T10:00:00+01:00",
         ["nodes as a list"] = j => j["nodes"] = new JsonArray(),
+        ["tables as a list"] = j => j["tables"] = new JsonArray(),
+        ["table as a list"] = j => j["tables"] = new JsonObject { ["Autodesk.Revit.DB.Wall"] = new JsonArray() },
+        ["row with a class"] = j => j["tables"] = new JsonObject
+        {
+            ["Autodesk.Revit.DB.Wall"] = new JsonObject { ["k"] = new JsonObject { ["class"] = "Autodesk.Revit.DB.Wall" } }
+        },
         ["null in place of absent"] = j => Wall(j)["name"] = null,
         ["stub false"] = j => Wall(j)["stub"] = false,
         // Without a kind it would be a bare value, which only the declarations can judge; srvt validate does.
@@ -188,7 +194,7 @@ public class CaptureSchemaTests
             .Select(p => char.ToLowerInvariant(p.Name[0]) + p.Name[1..]);
 
         Definitions.Should().ContainKey(type, "a new type needs a definition in docs/schema");
-        if (type == "DocumentCapture") properties = properties.Append("declarations"); // the file's, not the model's
+        if (type == "DocumentCapture") properties = properties.Append("declarations").Append("tables"); // the file's, not the model's
         Definition(type)["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(properties);
     }
 

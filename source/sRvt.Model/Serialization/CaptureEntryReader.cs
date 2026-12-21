@@ -11,9 +11,10 @@ namespace sRvt.Serialization;
 
 /// <summary>What one read of a capture file does with what it meets, in the order of the file.</summary>
 /// <remarks>
-/// The small top-level members arrive whole, the entries of <c>nodes</c> and <c>geometry</c> one at a time. A pass
-/// is told the <c>declarations</c> of a version 2 file as they arrive; <see cref="Expand"/> decodes an entry against
-/// them, so a pass can work on the expanded form of either version.
+/// The small top-level members arrive whole, the entries of <c>nodes</c>, of each table of <c>tables</c> and of
+/// <c>geometry</c> one at a time; a row of a table is a node, with <see cref="RowClass"/> set while it is handed over.
+/// A pass is told the <c>declarations</c> of a version 2 file as they arrive; <see cref="Expand"/> decodes an entry
+/// against them, and gives a row its class, so a pass can work on the expanded form of either version.
 /// </remarks>
 internal abstract class CaptureEntryPass
 {
@@ -33,6 +34,12 @@ internal abstract class CaptureEntryPass
 
     /// <summary>Whether a node or shape came before them.</summary>
     protected bool SawEntries { get; private set; }
+
+    /// <summary>The table of the node at hand, which is its class; null for a node of <c>nodes</c>.</summary>
+    protected string? RowClass { get; private set; }
+
+    /// <summary>Whether a row of <c>tables</c> came, which only version 2 has.</summary>
+    public bool SawRows { get; private set; }
 
     /// <summary>
     /// Whether <c>declarations</c> are read leniently: their problems collected, and what is wrong left out. Otherwise
@@ -57,15 +64,32 @@ internal abstract class CaptureEntryPass
         Declarations = Declarations.Read(value, DeclarationProblems);
     }
 
-    public void Entry(bool node, string key, JsonElement element)
+    /// <param name="node">A node, or a shape.</param>
+    /// <param name="key">Its key.</param>
+    /// <param name="element">It, as written.</param>
+    /// <param name="rowClass">For a row of <c>tables</c>, its table.</param>
+    public void Entry(bool node, string key, JsonElement element, string? rowClass = null)
     {
         SawEntries = true;
+        if (rowClass is not null) SawRows = true;
         if (GaveUp) return;
-        if (node)
-            Node(key, element);
-        else
-            Shape(key, element);
+        RowClass = rowClass;
+        try
+        {
+            if (node)
+                Node(key, element);
+            else
+                Shape(key, element);
+        }
+        finally
+        {
+            RowClass = null;
+        }
     }
+
+    /// <summary>Where the node or shape at hand is, for problems: <c>nodes['k']</c>, <c>tables['C']['k']</c> or <c>geometry['k']</c>.</summary>
+    protected string Where(bool node, string key) =>
+        !node ? $"geometry['{key}']" : RowClass is null ? $"nodes['{key}']" : $"{CaptureCodec.TablesName}['{RowClass}']['{key}']";
 
     protected abstract void Node(string key, JsonElement element);
 
@@ -82,9 +106,9 @@ internal abstract class CaptureEntryPass
         using (var writer = new Utf8JsonWriter(output, CaptureCodec.WriterOptions))
         {
             if (node)
-                decoder.Node(writer, element, $"nodes['{key}']");
+                decoder.Node(writer, element, Where(node, key), RowClass);
             else
-                decoder.Shape(writer, element, $"geometry['{key}']");
+                decoder.Shape(writer, element, Where(node, key));
         }
 
         output.Position = 0; // the Stream overload: the byte[] one needs System.Memory on .NET Framework
@@ -129,6 +153,11 @@ internal static class CaptureEntryReader
             using var checkedSource = new Utf8CheckingStream(source);
             var envelope = JsonSerializer.Deserialize<CaptureEnvelope>(checkedSource, Options);
             if (envelope is null || envelope.GaveUp || pass.GaveUp) return null;
+
+            // Rows in a file older than version 2 are no nodes: the whole text decides what they are.
+            var version = envelope.Small.TryGetValue("schemaVersion", out var number) && number.ValueKind == JsonValueKind.Number
+                                                                                       && number.TryGetInt32(out var parsed) ? parsed : 0;
+            if (pass.SawRows && version < CaptureCodec.Version) return null;
             return envelope;
         }
         finally
@@ -169,6 +198,9 @@ internal static class CaptureEntryReader
 
         [JsonPropertyName(GeometryName)]
         public ShapeMap? Geometry { get => null; set => Map(GeometryName, value); }
+
+        [JsonPropertyName(CaptureCodec.TablesName)]
+        public TableMap? Tables { get => null; set => Map(CaptureCodec.TablesName, value); }
 
         /// <summary>Whether a name of <see cref="Extra"/> is a known name in another case, which the model binds.</summary>
         public bool ExtraMatchesKnownName()
@@ -219,6 +251,109 @@ internal static class CaptureEntryReader
         protected override bool IsNodes => true;
     }
 
+    /// <summary>
+    /// The name of a table of <c>tables</c>. It is a key type of its own for its converter: the serializer reads a
+    /// dictionary key before it reads the value, so the rows of a table arrive knowing their class.
+    /// </summary>
+    [JsonConverter(typeof(TableNameConverter))]
+    internal sealed class TableName(string text)
+    {
+        public string Text { get; } = text;
+
+        public override bool Equals(object? obj) => obj is TableName other && other.Text == Text;
+
+        public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Text);
+    }
+
+    internal sealed class TableNameConverter : JsonConverter<TableName>
+    {
+        public override TableName Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException("A table name is only a key.");
+
+        public override void Write(Utf8JsonWriter writer, TableName value, JsonSerializerOptions options) =>
+            throw new NotSupportedException("A table name is only read.");
+
+        public override TableName ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var name = new TableName(reader.GetString()!);
+            _table = name.Text;
+            return name;
+        }
+
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, TableName value, JsonSerializerOptions options) =>
+            throw new NotSupportedException("A table name is only read.");
+    }
+
+    /// <summary>The table whose rows are being read, set by <see cref="TableNameConverter"/>.</summary>
+    [ThreadStatic]
+    private static string? _table;
+
+    /// <summary>The rows of one table: each goes to the pass as a node of that class.</summary>
+    internal sealed class RowMap : EntryMap
+    {
+        protected override bool IsNodes => true;
+
+        protected override string? RowClass { get; } = _table ?? throw new InvalidOperationException("A table was read without its name.");
+    }
+
+    /// <summary><c>tables</c>, which keeps nothing: its tables hand their rows to the pass as they are read.</summary>
+    internal sealed class TableMap : IDictionary<TableName, RowMap>
+    {
+        private readonly CaptureEntryPass _pass = _current ?? throw new InvalidOperationException("No capture pass is running.");
+        private readonly HashSet<string> _names = new(StringComparer.Ordinal);
+
+        /// <summary>A table named twice gives up: the whole text reports it.</summary>
+        private void Visit(TableName key)
+        {
+            if (!_names.Add(key.Text)) _pass.GaveUp = true;
+        }
+
+        public RowMap this[TableName key]
+        {
+            get => throw new NotSupportedException();
+            set => Visit(key);
+        }
+
+        public void Add(TableName key, RowMap value) => Visit(key);
+
+        public void Add(KeyValuePair<TableName, RowMap> item) => Visit(item.Key);
+
+        public bool IsReadOnly => false;
+
+        public int Count => 0;
+
+        public ICollection<TableName> Keys => Array.Empty<TableName>();
+
+        public ICollection<RowMap> Values => Array.Empty<RowMap>();
+
+        public bool ContainsKey(TableName key) => false;
+
+        public bool TryGetValue(TableName key, out RowMap value)
+        {
+            value = null!;
+            return false;
+        }
+
+        public bool Remove(TableName key) => false;
+
+        public bool Remove(KeyValuePair<TableName, RowMap> item) => false;
+
+        public void Clear()
+        {
+        }
+
+        public bool Contains(KeyValuePair<TableName, RowMap> item) => false;
+
+        public void CopyTo(KeyValuePair<TableName, RowMap>[] array, int arrayIndex)
+        {
+        }
+
+        public IEnumerator<KeyValuePair<TableName, RowMap>> GetEnumerator() =>
+            ((IEnumerable<KeyValuePair<TableName, RowMap>>)Array.Empty<KeyValuePair<TableName, RowMap>>()).GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     internal sealed class ShapeMap : EntryMap
     {
         protected override bool IsNodes => false;
@@ -231,7 +366,9 @@ internal static class CaptureEntryReader
 
         protected abstract bool IsNodes { get; }
 
-        private void Visit(string key, JsonElement value) => _pass.Entry(IsNodes, key, value);
+        protected virtual string? RowClass => null;
+
+        private void Visit(string key, JsonElement value) => _pass.Entry(IsNodes, key, value, RowClass);
 
         public JsonElement this[string key]
         {

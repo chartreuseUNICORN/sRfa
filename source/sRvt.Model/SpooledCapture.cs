@@ -13,9 +13,10 @@ namespace sRvt;
 /// of the whole capture.
 /// </summary>
 /// <remarks>
-/// <b>Key order.</b> The properties of the envelope are written in key order, as always, and <c>nodes</c> by
-/// sorting the keys of the spool and reading each node back from it. A node whose geometry came after it was
-/// added gets it at that moment, in its place among the node's properties. Only the keys are sorted in memory.
+/// <b>Key order.</b> The properties of the envelope are written in key order, as always, and the nodes, in
+/// <c>tables</c> and <c>nodes</c>, by sorting the keys of the spool by class and key and reading each node back
+/// from it. A node whose geometry came after it was added gets it at that moment, in its place among the node's
+/// properties. Only the keys and classes are sorted in memory.
 /// </remarks>
 public sealed class SpooledCapture : IDisposable
 {

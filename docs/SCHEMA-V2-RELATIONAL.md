@@ -1,6 +1,7 @@
 # Project-capture schema version 2: a relational layout, and fetch
 
-Status: design proposal, measured, not implemented. It extends [SCHEMA-V2-DESIGN.md](SCHEMA-V2-DESIGN.md)
+Status: implemented: layout T1 as the version 2 layout, and fetch, with the open questions decided as each
+recommends. [As implemented](#as-implemented) lists where the code differs. It extends [SCHEMA-V2-DESIGN.md](SCHEMA-V2-DESIGN.md)
 ("declare once, write values bare") and changes nothing in it except where it says so.
 
 The owner asked for "a similar structure of the data record that revit uses. principles of relational
@@ -597,6 +598,36 @@ Of fetch:
   capture by its logical key.
 - **The result's `coverage` counts the whole document**, not the result. That is FORMAT.md's rule for a selection,
   but a reader who does not know it may misread it.
+
+## As implemented
+
+The C# writer gives the prototype's bytes for every fixture, the example above and both real captures (56,646,776
+and 17,950,153 bytes), and both read to the same model as their version 1 files. `srvt fetch` gives the prototype's
+nodes, stubs and shapes for every row of the table in [Prototype results](#prototype-results) and of the default
+scope, and every result validates. Where the code differs from the text above:
+
+- **A classed node in `nodes` is accepted,** not refused: the long form that step 2 still wrote. Every reader
+  takes it and every writer puts it in its table. Text that `CanonicalJson` writes from the model is in this form.
+  Refused, by every reader and with a path by `srvt validate`: a key in two tables or in a table and `nodes`, a row
+  with a `class`, and a table that is not an object. A version 1 file with `tables` is refused by `upgrade`.
+- **The writer orders by class through a temporary file.** `SpooledCapture.Save` reads the spool by class, as
+  planned; a writer from text (`convert`, `upgrade`) encodes the nodes to a temporary file in file order and then
+  copies them in table order.
+- **The streaming validator falls back to the whole text** for a file with a fault in its tables; the problems it
+  then reports are the same.
+- **Fetch counts a stub of the source as taken,** as the prototype does: it is copied as it is and counts toward
+  the limit. **A dependent that the limit cut in `usedby` is left out,** not stubbed: nothing in the result refers
+  to it, so a stub would be an orphan.
+- **`scope.selection` of a result is replaced,** not merged: `{uniqueIds: the full nodes}`. A source without
+  `scope` gives `allElements` false and the geometry level its shapes show.
+- **`types` is pruned** to what the result uses, so results are about 0.1 MB smaller than the table's bytes: the
+  full capture's duct at depth 1 is 214,819 bytes, not 321,107.
+- **`FetchOptions.SourceSha256`** puts the input's hash in the `fetched:` warning; the library cannot hash a source
+  it does not read whole. The CLI sets it.
+- **The line-file source (`CaptureFileSource`) reads only a version 2 lines file;** any other (zipped, indented,
+  version 1) is converted once to a temporary lines file beside the output, deleted afterwards. The scan of the full
+  capture and a fetch take 1.4 s with the index and 4.4 s without it, from the command line.
+- The format is in [FORMAT.md](FORMAT.md#tables-one-per-class) and [FORMAT.md](FORMAT.md#a-fetched-slice).
 
 ## Open questions
 
