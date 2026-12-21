@@ -140,6 +140,45 @@ in Revit. Do not retry: wait until `project-capture.txt` is written, which is th
 check that its time is after the start of your run. A report that says `ABORTED` or `timed out` also names the JSON
 files that are left from an earlier run.
 
+The report also has a section `time in geometry by stage`, after `time by area`. Each stage has its own time: when
+one stage runs inside another, its time counts only for the inner one. So the stages add up, and `other` is the
+rest of the geometry area (going through the collector, the selection). Under the stages are counts (shapes, solids,
+faces, reused tests, solids that needed triangles), the slowest classes, and the 10 slowest single elements. Those
+are named only by class, so the report can go into a public issue. A capture that hits the time limit prints the
+stages it got through.
+
+### Profiling a capture
+
+`sRvt.Addin.Dev.CaptureProfileCommand` measures where the time goes in a capture of every element, using a sample, in a
+few minutes. It writes no capture. Add it to `commands` in `hotreload.json` as `capture-profile`, in the same shape as
+`serialize`. Close the gate, open the project, and run:
+
+```
+rvtharness reload-run capture-profile --timeout 600
+```
+
+It writes `%LOCALAPPDATA%\sRvt\wide\capture-profile.txt`. The steps:
+
+1. The sample is one element in every N, by ascending id, types included. N is the smallest step that keeps the
+   sample at 1,500 elements or fewer. The `sample` line gives N.
+2. The first pass is the real capture with `ScopeManifest.LoadWide()`. A selection narrows it to the sample, and the
+   rebuild test is on. It reports areas, geometry stages, the slowest 25 classes and the slowest 40 members.
+3. The second pass reads the geometry of the same elements again, with a new reader and
+   `GeometryReadOptions.TestRebuild = false`. Comparing the two passes shows what the rebuild test costs.
+
+How to read it:
+
+- The `ESTIMATE` lines multiply the time of the sampled elements by N. They are not a measurement. One rare,
+  slow element in the sample counts N times, and one missed counts not at all. Work beside the estimate from the
+  slowest classes and elements. `rest of the first pass` is not multiplied: categories, collecting and coverage
+  already go over the whole document.
+- The first pass still enumerates every element to apply the selection, and builds coverage for all of them.
+  Those costs are in `other` and in `stubs, coverage and types`, and they do not shrink with the sample.
+- A stage with a high `x` and low ms costs little per call. A few slow calls show up in the slowest elements.
+- `document` must say `not modified`. Otherwise the result is `FAIL`, as it is when a pass passes its limit of
+  10 minutes (`CaptureProfile.Limit`). The CLI stops waiting before the command ends, as for `wide-capture`: check
+  that the `started` time is yours.
+
 ### Checking Compose
 
 `sRvt.Addin.Dev.ComposeCheckCommand` composes the levels of a capture into new documents, which it

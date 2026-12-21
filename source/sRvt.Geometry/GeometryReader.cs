@@ -88,6 +88,9 @@ public sealed class GeometryReader
     /// </summary>
     internal List<string>? Reused { get; set; }
 
+    /// <summary>Receives where the time goes. Null, the default, measures nothing.</summary>
+    public GeometryStages? Stages { get; set; }
+
     /// <param name="options">Null for the defaults: fine detail, visible objects, tested.</param>
     public GeometryReader(GeometryReadOptions? options = null)
     {
@@ -108,6 +111,8 @@ public sealed class GeometryReader
 
         var result = new ElementGeometry();
         var alive = new List<object>();
+        if (Stages is not null)
+            Stages.ElementsAsked++;
         try
         {
             using var options = new Options
@@ -116,41 +121,65 @@ public sealed class GeometryReader
                 IncludeNonVisibleObjects = _options.IncludeNonVisibleObjects,
                 ComputeReferences = false
             };
-            var root = element.get_Geometry(options);
-            if (root is null)
-                return result;
+            GeometryElement root;
+            Document document;
+            List<(GeometryElement Container, Transform Transform, bool Ours)> parts;
+            using (Stage(GeometryStages.Parts))
+            {
+                root = element.get_Geometry(options);
+                if (root is null)
+                    return result;
 
-            var document = element.Document;
+                document = element.Document;
+                parts = Parts(root, document, result.Problems, alive);
+            }
+
             var shapes = new List<PlacedShape>();
-            foreach (var part in Parts(root, document, result.Problems, alive))
+            foreach (var part in parts)
             {
                 var placement = part.Transform;
                 var container = part.Container;
-                if (ReferenceEquals(container, root))
+                List<GeometryObject> own;
+                using (Stage(GeometryStages.PartObjects))
                 {
-                    var corner = Box(Own(root))?.Min ?? XYZ.Zero;
-                    placement = Transform.CreateTranslation(corner);
-                    container = Moved(root, Transform.CreateTranslation(-corner));
-                    alive.Add(container);
+                    if (ReferenceEquals(container, root))
+                    {
+                        var corner = Box(Own(root))?.Min ?? XYZ.Zero;
+                        placement = Transform.CreateTranslation(corner);
+                        container = Moved(root, Transform.CreateTranslation(-corner));
+                        alive.Add(container);
+                    }
+
+                    own = Own(container);
                 }
 
-                var read = ReadObjects(Own(container), part.Ours ? id => UniqueId(document, id) : LeaveOut, result.Problems);
+                (string Key, GeometryBlob Blob, List<string?>? Materials)? read;
+                using (Stage(GeometryStages.Shape))
+                    read = ReadObjects(own, part.Ours ? id => UniqueId(document, id) : LeaveOut, result.Problems);
                 if (read is null)
                     continue;
 
-                var recorded = ToDef(placement);
-                result.Blobs[read.Value.Key] = read.Value.Blob;
-                shapes.Add(new PlacedShape
+                using (Stage(GeometryStages.Placement))
                 {
-                    Shape = read.Value.Key,
-                    Placement = recorded,
-                    PlacementHash = GeometryHasher.Placement(recorded),
-                    FaceMaterials = read.Value.Materials
-                });
+                    var recorded = ToDef(placement);
+                    result.Blobs[read.Value.Key] = read.Value.Blob;
+                    shapes.Add(new PlacedShape
+                    {
+                        Shape = read.Value.Key,
+                        Placement = recorded,
+                        PlacementHash = GeometryHasher.Placement(recorded),
+                        FaceMaterials = read.Value.Materials
+                    });
+                }
             }
 
             if (shapes.Count > 0)
-                result.Node = new NodeGeometry { Shapes = GeometryHasher.Order(shapes), Box = NodeBox(root) };
+            {
+                using (Stage(GeometryStages.Placement, counted: false))
+                    result.Node = new NodeGeometry { Shapes = GeometryHasher.Order(shapes), Box = NodeBox(root) };
+                if (Stages is not null)
+                    Stages.ElementsWithShapes++;
+            }
         }
         catch (Exception exception)
         {
@@ -306,18 +335,24 @@ public sealed class GeometryReader
                 switch (item)
                 {
                     case Solid solid:
-                        var materials = Boundary.Faces(solid).Select(f => Material(Held.Call(f, x => x.MaterialElementId))).ToList();
+                        List<string?> materials;
+                        using (Stage(GeometryStages.Materials))
+                            materials = Boundary.Faces(solid).Select(f => Material(Held.Call(f, x => x.MaterialElementId))).ToList();
                         blob.Solids.Add(ReadSolid(solid, problems));
                         solids.Add(solid);
                         solidMaterials.Add(materials);
                         break;
                     case Mesh mesh:
-                        var material = Material(mesh.MaterialElementId);
-                        blob.Meshes.Add(ToDef(mesh));
+                        string? material;
+                        using (Stage(GeometryStages.Materials))
+                            material = Material(mesh.MaterialElementId);
+                        using (Stage(GeometryStages.Free))
+                            blob.Meshes.Add(ToDef(mesh));
                         meshMaterials.Add(material);
                         break;
                     default:
-                        blob.Primitives.Add(ReadFree(item, problems));
+                        using (Stage(GeometryStages.Free))
+                            blob.Primitives.Add(ReadFree(item, problems));
                         break;
                 }
             }
@@ -330,27 +365,40 @@ public sealed class GeometryReader
         if (blob.Solids.Count + blob.Meshes.Count + blob.Primitives.Count == 0)
             return null;
 
-        blob.Summary = Summarize(objects, solids);
-        blob = BRepCanonicalizer.Canonicalize(blob, out var order);
-        var all = order.Solids.SelectMany((solid, i) => order.Faces[i].Select(face => solidMaterials[solid][face]))
-            .Concat(order.Meshes.Select(m => meshMaterials[m]))
-            .ToList();
-        var faceMaterials = all.TrueForAll(m => m is null) ? null
-            : all.TrueForAll(m => m == all[0]) ? all.GetRange(0, 1)
-            : all;
+        using (Stage(GeometryStages.Summary))
+            blob.Summary = Summarize(objects, solids);
+        CanonicalOrder order;
+        List<string?>? faceMaterials;
+        using (Stage(GeometryStages.Canonicalize))
+        {
+            blob = BRepCanonicalizer.Canonicalize(blob, out order);
+            var all = order.Solids.SelectMany((solid, i) => order.Faces[i].Select(face => solidMaterials[solid][face]))
+                .Concat(order.Meshes.Select(m => meshMaterials[m]))
+                .ToList();
+            faceMaterials = all.TrueForAll(m => m is null) ? null
+                : all.TrueForAll(m => m == all[0]) ? all.GetRange(0, 1)
+                : all;
+        }
 
         // The key covers all of a record but its triangles, to 1e-9. So an earlier test stands for this
         // shape only where the record alone was shown to give the shape. Otherwise this one is tested
         // itself, and gets its own triangles.
-        var key = GeometryHasher.Shape(blob);
+        string key;
+        using (Stage(GeometryStages.ShapeHash))
+            key = GeometryHasher.Shape(blob);
+        Stages?.ShapeRead(key);
         var text = Reused is null ? null : CanonicalJson.Serialize(blob);
         if (_tested.TryGetValue(key, out var tested) && tested.Blob.Solids.TrueForAll(s => s.Fallback is null) && tested.Tests.TrueForAll(t => t.Unproven is null))
         {
+            if (Stages is not null)
+                Stages.TestsReused++;
             if (text is not null && text != _texts[key])
                 Reused!.Add(ReadDifference.Lines(_texts[key], text));
         }
         else
         {
+            if (Stages is not null)
+                Stages.ShapesTested++;
             if (text is not null)
                 _texts[key] = text;
             var found = new List<string>();
@@ -377,6 +425,7 @@ public sealed class GeometryReader
     /// <param name="problems">Receives a size that differs, and why triangles are used.</param>
     private SolidTest Test(BRepDef recorded, Solid solid, IReadOnlyList<int> faces, List<string> problems)
     {
+        using var stage = Stage(GeometryStages.Test);
         var test = new SolidTest(solid.Volume, solid.SurfaceArea);
         if (recorded.Faces.Exists(f => f.Surface is null))
         {
@@ -393,7 +442,7 @@ public sealed class GeometryReader
         if (own.Where((face, i) => face != i).Any())
             orders.Add(own);
 
-        var choice = RebuildChoice.Make(orders, Rebuild, s => test.Check(s, recorded.Kind, _options.RebuildTolerance), s => SolidDistance.Between(solid, s));
+        var choice = RebuildChoice.Make(orders, Rebuild, Check, Distance);
         recorded.BuildOrder = choice.Order;
         test.SizeDiffers = choice.SizeDiffers;
         if (choice.Problem is not null)
@@ -409,14 +458,31 @@ public sealed class GeometryReader
         (Solid? Built, string? Why) Rebuild(List<int>? order)
         {
             recorded.BuildOrder = order;
-            var result = _tester.Rebuild(recorded);
+            RebuiltShape result;
+            using (Stage(GeometryStages.Rebuild))
+                result = _tester.Rebuild(recorded);
             var built = result.Route == RebuildRoute.Exact && result.Objects.Count == 1 ? result.Objects[0] as Solid : null;
             test.Unproven ??= result.Unproven;
             return (built, built is not null ? null : result.Reason ?? "it rebuilds as something other than one solid.");
         }
 
+        RebuildCheck Check(Solid rebuilt)
+        {
+            using (Stage(GeometryStages.SizeCheck))
+                return test.Check(rebuilt, recorded.Kind, _options.RebuildTolerance);
+        }
+
+        double Distance(Solid rebuilt)
+        {
+            using (Stage(GeometryStages.DistanceCheck))
+                return SolidDistance.Between(solid, rebuilt);
+        }
+
         void AddTriangles()
         {
+            using var timing = Stage(GeometryStages.Triangles);
+            if (Stages is not null)
+                Stages.SolidsWithTriangles++;
             try
             {
                 recorded.Fallback = BRepCanonicalizer.Canonicalize(
@@ -476,17 +542,21 @@ public sealed class GeometryReader
 
     private BRepDef ReadSolid(Solid solid, ICollection<string> problems)
     {
+        using var stage = Stage(GeometryStages.SolidRest);
+        BRepDef brep;
         try
         {
-            var brep = ReadBoundary(solid, problems);
+            brep = ReadBoundary(solid, problems);
             brep.IsVoid = brep.Kind == BRepKinds.Solid && solid.Volume < 0 ? true : null;
-            return brep;
         }
         catch (Exception exception)
         {
             // Without its edges a solid has no exact form, but every face still has its triangles.
             problems.Add("The edges of a solid could not be read, so it is recorded as triangles: " + Describe(exception));
-            return new BRepDef
+            using var triangles = Stage(GeometryStages.Triangles);
+            if (Stages is not null)
+                Stages.SolidsWithTriangles++;
+            brep = new BRepDef
             {
                 Kind = BRepKinds.Solid,
                 IsVoid = solid.Volume < 0 ? true : null,
@@ -495,6 +565,14 @@ public sealed class GeometryReader
                     .ToList()
             };
         }
+
+        if (Stages is not null)
+        {
+            Stages.Solids++;
+            Stages.Faces += brep.Faces.Count;
+        }
+
+        return brep;
     }
 
     private BRepDef ReadBoundary(Solid solid, ICollection<string> problems)
@@ -503,7 +581,10 @@ public sealed class GeometryReader
         var uses = new Dictionary<string, List<EdgeUse>>(StringComparer.Ordinal);
         foreach (var face in Boundary.Faces(solid))
         {
-            var recorded = ReadFace(face, problems);
+            FaceDef recorded;
+            using (Stage(GeometryStages.Surfaces))
+                recorded = ReadFace(face, problems);
+            using var edges = Stage(GeometryStages.Edges);
             foreach (var loop in Held.Items<EdgeArray>(Held.Call(face, f => f.EdgeLoops)))
             {
                 var curves = Held.Items<Edge>(loop).Select(e => (Curve: Held.Call(e, x => x.AsCurve()), Reversed: Held.Call(e, x => x.IsFlippedOnFace(face)))).ToList();
@@ -627,7 +708,8 @@ public sealed class GeometryReader
         }
 
         problems.Add($"The surface of a {face.GetType().Name} could not be read: {problem}");
-        return new FaceDef { OrientationMatchesSurface = true, Mesh = Triangles(face) };
+        using (Stage(GeometryStages.Triangles))
+            return new FaceDef { OrientationMatchesSurface = true, Mesh = Triangles(face) };
     }
 
     // ---------------------------------------------------------------- primitives
@@ -848,4 +930,7 @@ public sealed class GeometryReader
     }
 
     private string Describe(Exception exception) => ExceptionText.Describe(exception, _options.ExceptionMessages);
+
+    /// <summary>A stage of <see cref="Stages"/>; without them, one that does nothing.</summary>
+    private GeometryStage Stage(string stage, bool counted = true) => GeometryStages.Enter(Stages, stage, counted);
 }
