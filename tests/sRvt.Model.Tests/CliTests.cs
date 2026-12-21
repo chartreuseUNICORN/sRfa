@@ -59,6 +59,34 @@ public class CliTests
     }
 
     [Fact]
+    public void A_capture_whose_shapes_were_not_tested_validates_and_says_so()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Scope!.RebuildTested = false;
+
+        var (exit, stdout, _) = RunOnCapture(capture, "validate");
+        exit.Should().Be(0, stdout);
+        stdout.Should().EndWith($": ok{Environment.NewLine}");
+
+        (exit, stdout, _) = RunOnCapture(capture, "show");
+        exit.Should().Be(0);
+        stdout.Should().Contain("  scope           all elements, geometry full (shapes not tested by rebuilding), selected by");
+        Run("show", CaptureFixture).Stdout.Should().NotContain("not tested", "absent, as in older files, means tested");
+    }
+
+    [Fact]
+    public void Validate_fails_a_scope_that_says_the_shapes_were_tested()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Scope!.RebuildTested = true;
+
+        var (exit, stdout, _) = RunOnCapture(capture, "validate");
+
+        exit.Should().Be(1);
+        stdout.Should().Contain("scope.rebuildTested is true");
+    }
+
+    [Fact]
     public void Validate_fails_a_capture_with_a_dangling_ref()
     {
         var capture = SampleCapture.Populated();

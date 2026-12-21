@@ -1469,8 +1469,9 @@ public static class FamilyDocumentReader
     {
         reference.Geometry = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
 
-        // One reader for all of them: it tests each distinct shape once.
-        var reader = new GeometryReader();
+        // One reader for all of them: it tests each distinct shape once. A family capture has no scope to say
+        // that the test did not run, so it always runs.
+        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = true });
         var table = new GeometryTable("element", reference.Geometry, reference.Warnings);
         foreach (ElementSnapshot snapshot in reference.Elements)
         {

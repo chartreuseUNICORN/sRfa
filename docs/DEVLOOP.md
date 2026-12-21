@@ -150,12 +150,21 @@ create in a clock reading. Only `capture-profile` (and `capture-profile-repeats`
 
 In a profile the report also has a section `time in geometry by stage`, after `time by area`. Each stage has its own time: when
 one stage runs inside another, its time counts only for the inner one. So the stages add up, and `other` is the
-rest of the geometry area (going through the collector, the selection). Under the stages are counts (shapes, solids,
+rest of the geometry area. The loop over the collector has a stage of its own, `capture: collector and selection`, and
+each element read has `element (rest)`, so `other` is only what lies outside both. `Solid.Volume (once per solid)` and
+`Solid.SurfaceArea (once per solid)` are Revit computing them: each is asked once per solid of a shape and kept for
+the read, the summary and the rebuild test. The summary is split into `summary: bounding box`,
+`summary: Solid.ComputeCentroid`, `summary: surface type of each face` (only for a solid whose edges could not be read;
+otherwise the read names them) and `summary (rest)`. A shape whose earlier test stands takes that shape's summary
+and computes none. Under the stages are counts (shapes, solids,
 faces, reused tests, solids that needed triangles), the slowest classes, and the 10 slowest single elements. Those
 are named only by class, so the report can go into a public issue. A capture that hits the time limit prints the
 stages it got through.
 
 ### Profiling a capture
+
+`sRvt.Addin.Dev.WideCaptureCommand` (`wide-capture`) captures without the rebuild test, as the button does by default;
+`WideCaptureTestedCommand` is the same with the test on.
 
 `sRvt.Addin.Dev.CaptureProfileCommand` measures where the time goes in a capture of every element, using a sample, in a
 few minutes. It writes no capture. Add it to `commands` in `hotreload.json` as `capture-profile`, in the same shape as
@@ -170,9 +179,11 @@ It writes `%LOCALAPPDATA%\sRvt\wide\capture-profile.txt`. The steps:
 1. The sample is one element in every N, by ascending id, types included. N is the smallest step that keeps the
    sample at 1,500 elements or fewer. The `sample` line gives N.
 2. The first pass is the real capture with `ScopeManifest.LoadWide()`. A selection narrows it to the sample, and the
-   rebuild test is on. It reports areas, geometry stages, the slowest 25 classes and the slowest 40 members.
+   rebuild test is on (`ScopeManifest.TestRebuild`), though a capture by the button has it off. It reports areas, geometry stages, the slowest 25 classes and the slowest 40 members.
 3. The second pass reads the geometry of the same elements again, with a new reader and
-   `GeometryReadOptions.TestRebuild = false`. Comparing the two passes shows what the rebuild test costs.
+   `GeometryReadOptions.TestRebuild = false`, as a capture has by default. Comparing the two passes shows what the
+   rebuild test costs. Its `profile: collector and the sample (not reading)` stage is going through every element
+   of the document to find the sample.
 
 How to read it:
 
@@ -197,7 +208,8 @@ How to read it:
 
 `sRvt.Addin.Dev.CaptureProfileCheckRepeatsCommand` (as `capture-profile-repeats`) adds a fourth pass. It reads the
 geometry of every element with shapes twice, once plainly and once with `GeometryReadOptions.RecogniseRepeats`, with
-no rebuild test, and compares the nodes, shapes and problems as text. `nodes differ` and `shapes differ` must both
+no rebuild test, and compares the nodes, shapes and problems as text. The two reading times are the readers alone;
+`writing both as text to compare them` is the check's own cost, kept out of both. `nodes differ` and `shapes differ` must both
 be 0, or the result is `FAIL`. It reads the whole model, so give it the time of a capture without the rebuild test.
 `RecogniseRepeats` stays off by default until this has passed on real models: see its remarks for why it cannot be
 proven safe.

@@ -213,7 +213,8 @@ public static class ProjectCapture
             using var geometryTime = timings?.Measure(CaptureTimings.GeometryArea);
             try
             {
-                AddGeometry(nodes, shapes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, warnings, timings, cancellation);
+                AddGeometry(nodes, shapes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, manifest.TestRebuild,
+                    warnings, timings, cancellation);
             }
             catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
             {
@@ -591,13 +592,15 @@ public static class ProjectCapture
 
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
     private static void AddGeometry(NodeSpool nodes, Dictionary<string, GeometryBlob> shapes,
-        Dictionary<string, string> areas, CaptureContext context, ElementSelection? selection, bool summary, List<string> warnings,
-        CaptureTimings? timings, CancellationToken cancellation)
+        Dictionary<string, string> areas, CaptureContext context, ElementSelection? selection, bool summary, bool testRebuild,
+        List<string> warnings, CaptureTimings? timings, CancellationToken cancellation)
     {
-        // One reader for all of them: it tests each distinct shape once. A summary has nothing to rebuild.
+        // One reader for all of them: it tests each distinct shape once, if asked to. A summary has nothing to rebuild.
         var stages = timings?.GeometryToTime;
-        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = !summary }) { Stages = stages };
+        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = testRebuild && !summary }) { Stages = stages };
         var geometry = new GeometryNodes(nodes, shapes, warnings);
+        // Around the loop, so that going through the collector and the selection, which every element costs, has a stage.
+        using var loop = GeometryStages.Enter(stages, CollectorStage);
         using var collector = new FilteredElementCollector(context.Document).WhereElementIsNotElementType();
         foreach (var element in collector)
         {
@@ -635,6 +638,9 @@ public static class ProjectCapture
 
     /// <summary>The stage of the geometry that is the capture's own: its table, new nodes and summaries.</summary>
     internal const string TableStage = "capture: table, nodes and summaries";
+
+    /// <summary>The stage of the geometry's loop beside the elements: the collector, the selection, the element's class.</summary>
+    internal const string CollectorStage = "capture: collector and selection";
 
     private static GeometryReading ReadGeometry(GeometryReader reader, Element element, CaptureContext context, bool summary, GeometryStages? stages)
     {

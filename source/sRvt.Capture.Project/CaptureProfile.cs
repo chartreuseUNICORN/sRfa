@@ -17,8 +17,8 @@ namespace sRvt.Capture.Project;
 /// </summary>
 /// <remarks>
 /// The first pass is the real capture, narrowed by <see cref="ScopeManifest.Selection"/> to the sample, so it
-/// measures the same code. The second reads the geometry of the same elements without the rebuild test, by a
-/// reader of its own: the capture always tests a full capture, and this does not change it.
+/// measures the same code, with <see cref="ScopeManifest.TestRebuild"/> on. The second reads the geometry of the
+/// same elements without the rebuild test, by a reader of its own, as a capture does by default.
 /// While the first two run, every first-chance exception of this thread is counted in the stage it was thrown in.
 /// </remarks>
 public static class CaptureProfile
@@ -104,7 +104,9 @@ public static class CaptureProfile
         CaptureProfileReport report, TimeSpan? limit)
     {
         var watch = Stopwatch.StartNew();
+        var tested = manifest.TestRebuild;
         manifest.Selection = new ScopeSelection { UniqueIds = sample };
+        manifest.TestRebuild = true;
         try
         {
             var failures = new List<string>();
@@ -123,6 +125,7 @@ public static class CaptureProfile
         finally
         {
             manifest.Selection = null;
+            manifest.TestRebuild = tested;
         }
     }
 
@@ -134,6 +137,8 @@ public static class CaptureProfile
         var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = false }) { Stages = stages };
         var start = Stopwatch.GetTimestamp();
         var watch = Stopwatch.StartNew();
+        // Around the loop: going through every element of the document to find the sample is this pass's own cost.
+        using var loop = GeometryStages.Enter(stages, SampleStage);
         using var collector = new FilteredElementCollector(document).WhereElementIsNotElementType();
         foreach (var element in collector)
         {
@@ -164,6 +169,9 @@ public static class CaptureProfile
 
         report.SecondPassTicks = Stopwatch.GetTimestamp() - start;
     }
+
+    /// <summary>The stage of the second pass beside the reader: the collector and finding the sample.</summary>
+    internal const string SampleStage = "profile: collector and the sample (not reading)";
 
     /// <summary>Every element of the document by its geometry fingerprint: see <see cref="RepeatCount"/>.</summary>
     private static void ThirdPass(Document document, RepeatCount repeats, TimeSpan? limit)
@@ -233,13 +241,16 @@ public static class CaptureProfile
 
             try
             {
+                // Each reader alone is timed. Writing what they gave as text, to compare it, is the check's own cost.
                 var begun = Stopwatch.GetTimestamp();
-                var expected = Text(plain.Read(element));
+                var first = plain.Read(element);
                 check.PlainTicks += Stopwatch.GetTimestamp() - begun;
                 begun = Stopwatch.GetTimestamp();
-                var actual = Text(recognising.Read(element));
+                var second = recognising.Read(element);
                 check.RecognisingTicks += Stopwatch.GetTimestamp() - begun;
-                check.Add(expected, actual);
+                begun = Stopwatch.GetTimestamp();
+                check.Add(Text(first), Text(second));
+                check.CompareTicks += Stopwatch.GetTimestamp() - begun;
             }
             catch (Exception)
             {

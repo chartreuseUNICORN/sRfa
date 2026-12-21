@@ -52,14 +52,34 @@ public sealed class GeometryStages
     /// <summary>The fingerprint of a part, when <c>GeometryReadOptions.RecogniseRepeats</c> is on.</summary>
     public const string Fingerprint = "fingerprint of a part";
 
-    public const string Summary = "summary";
+    /// <summary>The summary beside the stages below: face and edge counts, adding up.</summary>
+    public const string Summary = "summary (rest)";
+
+    /// <summary>The summary's box: the box of each solid, the vertices of meshes, the points of curves.</summary>
+    public const string SummaryBox = "summary: bounding box";
+
+    /// <summary>The summary's count of surface types, for faces the read did not name (a solid whose edges could not be read).</summary>
+    public const string SummarySurfaces = "summary: surface type of each face";
+
+    /// <summary>The summary's <c>Solid.ComputeCentroid</c> of each solid that encloses a volume.</summary>
+    public const string Centroid = "summary: Solid.ComputeCentroid";
+
+    /// <summary><c>Solid.Volume</c>, once per solid of a shape, for whichever of the read, the summary and the test asks first.</summary>
+    public const string Volume = "Solid.Volume (once per solid)";
+
+    /// <summary><c>Solid.SurfaceArea</c>, once per solid of a shape, for the summary or the test.</summary>
+    public const string Area = "Solid.SurfaceArea (once per solid)";
+
+    /// <summary>What reading one element does beside its stages: the options of <c>get_Geometry</c>, an exception, letting go.</summary>
+    public const string ElementRest = "element (rest)";
+
     public const string Canonicalize = "canonicalize";
     public const string ShapeHash = "shape hash";
 
     /// <summary>What reading one shape does beside its stages: the lookup of earlier tests, for one.</summary>
     public const string Shape = "shape (rest)";
 
-    /// <summary>Testing a solid beside its stages: the original's volume and area, the face orders.</summary>
+    /// <summary>Testing a solid beside its stages: the face orders. Without the test, finding what the read showed incomplete.</summary>
     public const string Test = "rebuild test (rest)";
 
     /// <summary>The rebuild test beside the stage below: the <c>BRepBuilder</c> calls, and the reads of what it gives.</summary>

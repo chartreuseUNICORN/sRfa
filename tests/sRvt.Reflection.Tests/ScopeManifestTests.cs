@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using sRvt.Capture.Project;
+using sRvt.Serialization;
 
 namespace sRvt.Reflection.Tests;
 
@@ -203,9 +204,38 @@ public class ScopeManifestTests
             "Autodesk.Revit.DB.View.GetCategoryOverrides", "Autodesk.Revit.DB.View.GetFilterOverrides",
             "Autodesk.Revit.DB.RoutingPreferenceManager.GetRule", "Autodesk.Revit.DB.ScheduleFilter.GetDoubleValue"]);
 
-        wide.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = true, Geometry = "full" });
-        normal.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = false, Geometry = "full" });
+        wide.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = true, Geometry = "full", RebuildTested = false });
+        normal.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = false, Geometry = "full", RebuildTested = false });
         wide.ComputeHash().Should().NotBe(normal.ComputeHash());
+    }
+
+    [Fact]
+    public void The_scope_says_the_shapes_were_not_tested_only_when_full_shapes_were_not()
+    {
+        var manifest = ScopeManifest.LoadWide();
+        var untested = manifest.ComputeHash();
+        manifest.TestRebuild.Should().BeFalse("the test reads every shape twice, so it is asked for");
+
+        manifest.TestRebuild = true;
+        // Absent, as in every capture before the field, when every shape was tested: the file does not change.
+        manifest.ToScope().RebuildTested.Should().BeNull();
+        CanonicalJson.Serialize(manifest.ToScope()).Should().NotContain("rebuildTested");
+        manifest.ComputeHash().Should().Be(untested, "how the shapes were captured is not what was captured");
+
+        manifest.TestRebuild = false;
+        CanonicalJson.Serialize(manifest.ToScope()).Should().Contain("\"rebuildTested\": false");
+        manifest.Geometry = GeometryLevel.Summary;
+        manifest.ToScope().RebuildTested.Should().BeNull("an outline has no faces to test");
+        manifest.Geometry = GeometryLevel.None;
+        manifest.ToScope().RebuildTested.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_manifest_file_cannot_ask_for_the_rebuild_test()
+    {
+        ScopeManifest.Parse("""{ "roots": [ { "class": "Material" } ] }""").TestRebuild.Should().BeFalse();
+        var act = () => ScopeManifest.Parse("""{ "roots": [ { "class": "Material" } ], "testRebuild": true }""");
+        act.Should().Throw<FormatException>();
     }
 
     [Fact]

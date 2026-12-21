@@ -34,6 +34,12 @@ internal sealed class CaptureChoices
 
     public GeometryLevel Shapes { get; set; } = GeometryLevel.Full;
 
+    /// <summary>
+    /// Rebuild each shape from what is recorded and compare it with Revit's, as <see cref="ScopeManifest.TestRebuild"/>
+    /// does. Off by default: it reads every shape a second time. Only with <see cref="GeometryLevel.Full"/> shapes.
+    /// </summary>
+    public bool TestRebuild { get; set; }
+
     /// <summary>Whether to remove <see cref="Categories"/> before anything is written.</summary>
     public bool Remove { get; set; }
 
@@ -70,6 +76,7 @@ internal sealed class CaptureChoices
     {
         var manifest = EveryElement ? ScopeManifest.LoadWide() : ScopeManifest.LoadDefault();
         manifest.Geometry = Shapes;
+        manifest.TestRebuild = TestRebuild && Shapes == GeometryLevel.Full;
         return manifest;
     }
 
@@ -77,7 +84,7 @@ internal sealed class CaptureChoices
 
     public string ShapesText => Shapes switch
     {
-        GeometryLevel.Full => "full",
+        GeometryLevel.Full => TestRebuild ? "full, each tested by rebuilding it" : "full, not tested by rebuilding",
         GeometryLevel.Summary => "outline only",
         _ => "none"
     };

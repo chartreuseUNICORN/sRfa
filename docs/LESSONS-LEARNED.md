@@ -224,6 +224,29 @@ being true. Leave out anything private.
   floors and ducts.
 - **Do:** record a type name plus the members found by reflection. Put exceptions in a data file.
 
+### Recognising repeated shapes was right and saved nothing
+
+- **Why:** on a whole model, reading every element with shapes plainly and again with
+  `GeometryReadOptions.RecogniseRepeats` gave identical nodes, shapes and problems on all 18,059 elements
+  (0 differences), but saved no time (December 2026).
+- **Do:** leave `RecogniseRepeats` off by default. Measure a shortcut before you turn it on, not only
+  its correctness.
+
+### Revit computes a solid's volume at every call
+
+- **Why:** the summary asked `Solid.Volume` four times per solid, plus `SurfaceArea`, and the read and the
+  rebuild test asked again. A whole-model profile charged 31 ms per shape to the summary, 7.6 ms per solid
+  to the rebuild test when it was off, and 3.4 ms per solid to the rest of reading solids: each about one to
+  four such calls (December 2026; the cause was found in the code, and a profile in Revit has yet to confirm it).
+- **Do:** ask a computed property of a Revit object once and keep it for the shape in hand
+  (`GeometryReader.VolumeOf`). Give each such call its own profile stage, so its cost has a name.
+
+### A timed region that writes text times the writing
+
+- **Why:** the fourth pass of the profile timed `Text(reader.Read(element))`, so serializing each node and
+  its shapes was charged to the reader, most likely the bulk of its `other` line of 77 s (December 2026).
+- **Do:** time only the call being measured; put the check's own work on a line of its own.
+
 ## Working with agents
 
 ### A worker's "done" is a claim

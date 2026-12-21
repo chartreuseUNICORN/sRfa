@@ -24,6 +24,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         [GeometryLevel.Summary] = Radio("&Outline only (the box around each element, and where it is)"),
         [GeometryLevel.None] = Radio("&None")
     };
+    private readonly WinForms.CheckBox _testRebuild = Check("&Test that each shape can be rebuilt (reads every shape twice)");
     private readonly WinForms.CheckBox _remove = Check("&Remove client, people, paths and location");
     private readonly Dictionary<string, WinForms.CheckBox> _categories =
         CaptureChoices.AvailableCategories.ToDictionary(c => c, c => Check(CaptureChoices.Label(c)));
@@ -62,6 +63,8 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         _everyElement.Checked = choices.EveryElement;
         foreach (var shape in _shapes)
             shape.Value.Checked = shape.Key == choices.Shapes;
+        _testRebuild.Checked = choices.TestRebuild;
+        _testRebuild.Margin = new WinForms.Padding(Indent, 1, 3, 1);
         _remove.Checked = choices.Remove;
         foreach (var category in _categories)
         {
@@ -80,7 +83,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         // Controls get their tab order from the order they are added in.
         Controls.Add(Column(
             Group("What to read", settings, _everyElement),
-            Group("Shapes", _shapes.Values.ToArray()),
+            Group("Shapes", _shapes.Values.Take(1).Append<WinForms.Control>(_testRebuild).Concat(_shapes.Values.Skip(1)).ToArray()),
             Group("Remove before saving", new WinForms.Control[] { _remove }
                 .Concat(_categories.Values).Append(Paragraph(CaptureChoices.RemovalLimits)).ToArray()),
             _notice, _problem, buttons));
@@ -89,6 +92,8 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
 
         _everyElement.CheckedChanged += (_, _) => ShowState();
         _remove.CheckedChanged += (_, _) => ShowState();
+        foreach (WinForms.RadioButton shape in _shapes.Values)
+            shape.CheckedChanged += (_, _) => ShowState();
         foreach (WinForms.CheckBox category in _categories.Values)
             category.CheckedChanged += (_, _) => ShowState();
         ShowState();
@@ -105,6 +110,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
                 Elements = _elements,
                 EveryElement = _everyElement.Checked,
                 Shapes = _shapes.Single(s => s.Value.Checked).Key,
+                TestRebuild = _testRebuild.Checked,
                 Remove = _remove.Checked
             };
             choices.Categories.Clear();
@@ -118,6 +124,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         CaptureChoices choices = Choices;
         foreach (WinForms.CheckBox category in _categories.Values)
             category.Enabled = choices.Remove;
+        _testRebuild.Enabled = choices.Shapes == GeometryLevel.Full;
         _notice.Text = choices.Notice;
         _problem.Text = choices.Problem ?? "";
         _problem.Visible = choices.Problem is not null;

@@ -91,7 +91,11 @@ It is not hashed, so two captures of one shape can store different build orders.
   element matters, because instance parameters can give two instances of one type different shapes.
   Equal shapes share a blob.
 - Open shells are read as `OpenShell`.
-- **Every B-rep is test-rebuilt at capture time.** A volume or area that differs by more than 1e-6
+- **A B-rep is test-rebuilt at capture time when the capture asks for it** (`ScopeManifest.TestRebuild`,
+  `GeometryReadOptions.TestRebuild`, the dialog's "Test that each shape can be rebuilt"). It is off by default
+  since December 2026, because it reads every solid twice; `scope.rebuildTested` is then `false`, and only a
+  B-rep that the read itself showed incomplete gets a `Fallback` (see `docs/FORMAT.md`, `scope`). A family
+  capture always tests. When the test runs: a volume or area that differs by more than 1e-6
   relative is always reported, as a warning that names the element and both differences. It does not
   decide which form is used, because Revit's own numbers are approximate for solids with curved edges.
   The distance decides: points inside the faces and along the edges of each solid, measured to the
@@ -99,7 +103,7 @@ It is not hashed, so two captures of one shape can store different build orders.
   has the other sign is never used.
 - A `Fallback` mesh is recorded only where it will be used: the B-rep does not build, or it builds
   with another size and is more than 1e-5 ft (3 micrometres) from its original. So a capture never
-  claims to be rebuildable when it is not.
+  claims to be rebuildable when it is not, unless its `scope.rebuildTested` says that nothing was tested.
 
 ## In the project capture (`sRvt.Capture.Project`)
 

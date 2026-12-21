@@ -119,6 +119,9 @@ public sealed class RepeatCheck
 
     public long RecognisingTicks { get; set; }
 
+    /// <summary>Writing what both readers gave as text and comparing it: not part of reading.</summary>
+    public long CompareTicks { get; set; }
+
     public long Ticks { get; set; }
 
     /// <summary>Count one element.</summary>
@@ -157,6 +160,7 @@ public sealed class RepeatCheck
         yield return Line(BytesDiffer, "elements whose shapes or problems differ with the same node: must be 0");
         yield return string.Format(CultureInfo.InvariantCulture, "  {0,10:0} ms  reading without fingerprints", GeometryStages.Ms(PlainTicks));
         yield return string.Format(CultureInfo.InvariantCulture, "  {0,10:0} ms  reading with fingerprints", GeometryStages.Ms(RecognisingTicks));
+        yield return string.Format(CultureInfo.InvariantCulture, "  {0,10:0} ms  writing both as text to compare them (not reading)", GeometryStages.Ms(CompareTicks));
         yield return string.Format(CultureInfo.InvariantCulture, "  {0,10:0} ms  time of the pass", GeometryStages.Ms(Ticks));
         yield return "  --- reader with fingerprints, by stage ---";
         foreach (var line in Recognising.Lines(RecognisingTicks, classes: 0))

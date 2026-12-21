@@ -16,6 +16,8 @@ public class CaptureChoicesTests
         choices.ToManifest().ComputeHash().Should().Be(ScopeManifest.LoadWide().ComputeHash());
         choices.Shapes.Should().Be(GeometryLevel.Full);
         choices.Remove.Should().BeFalse();
+        choices.TestRebuild.Should().BeFalse();
+        choices.ToManifest().TestRebuild.Should().BeFalse();
         choices.Limit.Should().Be(CaptureLimit.Floor);
         choices.Problem.Should().BeNull();
     }
@@ -35,6 +37,18 @@ public class CaptureChoicesTests
 
         manifest.Geometry.Should().Be(shapes);
         manifest.Roots.Any(r => r.Source == ScopeSources.Elements).Should().Be(everyElement);
+    }
+
+    [Theory]
+    [InlineData(GeometryLevel.Full, true)]
+    [InlineData(GeometryLevel.Summary, false)]
+    [InlineData(GeometryLevel.None, false)]
+    public void The_rebuild_test_is_asked_for_only_with_full_shapes(GeometryLevel shapes, bool asked)
+    {
+        var choices = new CaptureChoices { Shapes = shapes, TestRebuild = true };
+
+        choices.ToManifest().TestRebuild.Should().Be(asked);
+        choices.ToManifest().ComputeHash().Should().Be(new CaptureChoices { Shapes = shapes }.ToManifest().ComputeHash());
     }
 
     [Fact]
