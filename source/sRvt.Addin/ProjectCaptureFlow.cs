@@ -33,16 +33,23 @@ internal sealed class ProjectCaptureFlow
     private readonly Reader _read;
     private readonly Func<string, string?> _askWhereToSave;
     private readonly Action<string, string> _show;
+    private readonly string? _temporaryFolder;
 
-    /// <summary>Reads the document. A non-empty <paramref name="rootFailures"/> means it is incomplete.</summary>
-    public delegate DocumentCapture Reader(ScopeManifest manifest, CancellationToken cancellation, out List<string> rootFailures);
+    /// <summary>
+    /// Reads the document, its nodes into <paramref name="nodes"/>. A non-empty <paramref name="rootFailures"/> means it is
+    /// incomplete.
+    /// </summary>
+    public delegate SpooledCapture Reader(ScopeManifest manifest, NodeSpool nodes, CancellationToken cancellation, out List<string> rootFailures);
 
     /// <param name="choose">Null when the person cancelled.</param>
     /// <param name="read">See <see cref="Reader"/>.</param>
     /// <param name="askWhereToSave">From the suggested name without its extension to a path, or null when the person cancelled.</param>
     /// <param name="show">Shows an instruction and a text.</param>
-    public ProjectCaptureFlow(Func<CaptureChoices?> choose, Reader read, Func<string, string?> askWhereToSave, Action<string, string> show)
+    /// <param name="temporaryFolder">Where the spooled nodes and the checked text go. Null for the user's temporary folder.</param>
+    public ProjectCaptureFlow(Func<CaptureChoices?> choose, Reader read, Func<string, string?> askWhereToSave, Action<string, string> show,
+        string? temporaryFolder = null)
     {
+        _temporaryFolder = temporaryFolder;
         _choose = choose;
         _read = read;
         _askWhereToSave = askWhereToSave;
@@ -80,6 +87,12 @@ internal sealed class ProjectCaptureFlow
             return;
         }
 
+        using (attempt)
+            Finish(attempt, choices);
+    }
+
+    private void Finish(ProjectCaptureAttempt attempt, CaptureChoices choices)
+    {
         if (!attempt.Passed)
         {
             _show("Capture incomplete — nothing was written", Refusal(attempt, choices));
@@ -109,12 +122,17 @@ internal sealed class ProjectCaptureFlow
     }
 
     /// <summary>Null when the limit passed first.</summary>
+    /// <remarks>
+    /// A removal needs the whole graph, and what is to be removed should not reach the disk, so then the nodes are
+    /// kept in memory. Otherwise they go to a file in the temporary folder as they are read (issue 20).
+    /// </remarks>
     private ProjectCaptureAttempt? Read(CaptureChoices choices)
     {
         ScopeManifest manifest = choices.ToManifest();
         List<string> rootFailures = new();
-        DocumentCapture? capture = CaptureLimit.Run(choices.Limit, stop => _read(manifest, stop, out rootFailures));
-        return capture is null ? null : ProjectCaptureAttempt.Create(capture, rootFailures, choices);
+        using NodeSpool nodes = choices.Remove ? NodeSpool.InMemory() : NodeSpool.OnDisk(_temporaryFolder);
+        SpooledCapture? capture = CaptureLimit.Run(choices.Limit, stop => _read(manifest, nodes, stop, out rootFailures));
+        return capture is null ? null : ProjectCaptureAttempt.Create(capture, rootFailures, choices, _temporaryFolder);
     }
 
     private static string Describe(Exception exception, CaptureChoices choices) =>
@@ -152,8 +170,7 @@ internal sealed class ProjectCaptureFlow
 
     private static string Report(ProjectCaptureAttempt attempt, CaptureChoices choices, string path)
     {
-        DocumentCapture capture = attempt.Capture!;
-        int stubs = capture.Nodes.Values.Count(node => node.Stub == true);
+        CaptureSummary capture = attempt.Capture!;
 
         var report = new StringBuilder();
         report.AppendLine(choices.Remove ? "Wrote the file where you chose. This report leaves out its path." : "Wrote " + path);
@@ -162,8 +179,8 @@ internal sealed class ProjectCaptureFlow
         report.Append("  source      ").AppendLine(capture.Source ?? "<none>");
         report.Append("  read        ").AppendLine(choices.ScopeText);
         report.Append("  shapes      ").AppendLine(choices.ShapesText);
-        report.Append("  nodes       ").Append(Count(capture.Nodes.Count))
-              .Append(" (").Append(Count(stubs)).AppendLine(" stubs)");
+        report.Append("  nodes       ").Append(Count(capture.Nodes))
+              .Append(" (").Append(Count(capture.Stubs)).AppendLine(" stubs)");
         report.Append("  bytes       ").AppendLine(new FileInfo(path).Length.ToString(CultureInfo.InvariantCulture));
         report.AppendLine();
 
@@ -185,7 +202,7 @@ internal sealed class ProjectCaptureFlow
         report.AppendLine();
         report.AppendLine("Every root captured and the validator found no problems.");
         report.AppendLine();
-        report.Append(Count(capture.Warnings.Count))
+        report.Append(Count(capture.Warnings))
               .AppendLine(" capture warning(s); they are in the file's warnings list.");
         return report.ToString();
     }

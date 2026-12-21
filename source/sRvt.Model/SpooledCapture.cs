@@ -1,0 +1,109 @@
+// Revit-FREE, like every file in this assembly (see FamilyModel.cs).
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using sRvt.Serialization;
+
+namespace sRvt;
+
+/// <summary>
+/// A capture whose nodes are in a <see cref="NodeSpool"/>: the envelope, the geometry and the rest in memory,
+/// the nodes perhaps on disk. Writes the same bytes as <see cref="CanonicalJson.Write{T}(T, Stream, bool)"/>
+/// of the whole capture.
+/// </summary>
+/// <remarks>
+/// <b>Key order.</b> The properties of the envelope are written in key order, as always, and <c>nodes</c> by
+/// sorting the keys of the spool and reading each node back from it. A node whose geometry came after it was
+/// added gets it at that moment, in its place among the node's properties. Only the keys are sorted in memory.
+/// </remarks>
+public sealed class SpooledCapture : IDisposable
+{
+    /// <param name="envelope">Everything but the nodes. Its <see cref="DocumentCapture.Nodes"/> must be empty; the spool takes over.</param>
+    /// <param name="nodes">The nodes. Disposed with this.</param>
+    public SpooledCapture(DocumentCapture envelope, NodeSpool nodes)
+    {
+        if (envelope is null) throw new ArgumentNullException(nameof(envelope));
+        if (nodes is null) throw new ArgumentNullException(nameof(nodes));
+        if (envelope.Nodes is { Count: > 0 })
+            throw new ArgumentException("The envelope has nodes of its own; they belong in the spool.", nameof(envelope));
+
+        envelope.Nodes ??= new Dictionary<string, Node>(StringComparer.Ordinal);
+        Envelope = envelope;
+        Nodes = nodes;
+    }
+
+    /// <summary>The capture without its nodes.</summary>
+    public DocumentCapture Envelope { get; }
+
+    public NodeSpool Nodes { get; }
+
+    /// <summary>A capture that is already whole, with its nodes put into a spool. <paramref name="capture"/> is not changed.</summary>
+    /// <param name="capture">The capture.</param>
+    /// <param name="nodes">An empty spool for the nodes. Null for a new one in memory.</param>
+    public static SpooledCapture Of(DocumentCapture capture, NodeSpool? nodes = null)
+    {
+        if (capture is null) throw new ArgumentNullException(nameof(capture));
+
+        var spool = nodes ?? NodeSpool.InMemory();
+        if (spool.Count > 0) throw new ArgumentException("The spool must be empty.", nameof(nodes));
+        foreach (var pair in capture.Nodes ?? new Dictionary<string, Node>())
+            spool.Add(pair.Key, pair.Value);
+        return new SpooledCapture(WithNodes(capture, new Dictionary<string, Node>(StringComparer.Ordinal)), spool);
+    }
+
+    /// <summary>
+    /// Write canonical JSON as <see cref="CanonicalJson.Write{T}(T, Stream, bool)"/> would write <see cref="ToCapture"/>.
+    /// The stream is left open.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">As <see cref="DocumentCaptureFile.Write(DocumentCapture, string)"/>.</exception>
+    public void Write(Stream destination, bool indented)
+    {
+        if (destination is null) throw new ArgumentNullException(nameof(destination));
+        DocumentCaptureFile.RequireCurrent(Envelope);
+
+        if (!Nodes.IsOnDisk || Nodes.HasOddKeys)
+        {
+            CanonicalJson.Write(ToCapture(), destination, indented);
+            return;
+        }
+
+        JsonDependencies.Guard(() =>
+        {
+            CanonicalJsonStreamWriter.Write(Envelope, destination, indented,
+                new Dictionary<string, Action<Utf8JsonWriter>>(StringComparer.Ordinal) { ["nodes"] = Nodes.WriteEntries });
+            return true;
+        });
+    }
+
+    /// <summary>As <see cref="DocumentCaptureFile.Save"/>: zipped and without indentation for a path ending in <c>.gz</c>.</summary>
+    public void Save(string path)
+    {
+        DocumentCaptureFile.RequireCurrent(Envelope);
+        CanonicalJson.WriteFile(path, destination => Write(destination, indented: !CanonicalJson.IsGzipPath(path)));
+    }
+
+    /// <summary>
+    /// The whole capture, a new envelope with the nodes. From a spool on disk every node is read back, which
+    /// takes the memory the spool saved.
+    /// </summary>
+    public DocumentCapture ToCapture() => WithNodes(Envelope, Nodes.ToDictionary());
+
+    public void Dispose() => Nodes.Dispose();
+
+    private static DocumentCapture WithNodes(DocumentCapture capture, Dictionary<string, Node> nodes) => new()
+    {
+        Kind = capture.Kind,
+        SchemaVersion = capture.SchemaVersion,
+        Source = capture.Source,
+        RevitVersion = capture.RevitVersion,
+        CapturedUtc = capture.CapturedUtc,
+        ScopeManifestHash = capture.ScopeManifestHash,
+        Nodes = nodes,
+        Geometry = capture.Geometry,
+        Types = capture.Types,
+        Coverage = capture.Coverage,
+        Scope = capture.Scope,
+        Warnings = capture.Warnings
+    };
+}

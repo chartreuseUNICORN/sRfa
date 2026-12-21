@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text.Json;
 using sRvt.Serialization;
 
@@ -141,17 +142,43 @@ public static class DocumentCaptureFile
         CanonicalJson.WriteFile(path, destination => JsonLayout.Write(json, destination, indented: !CanonicalJson.IsGzipPath(path)));
     }
 
+    /// <summary>
+    /// As <see cref="SaveText"/>, for the JSON in the file <paramref name="sourcePath"/>, plain or zipped, which is read
+    /// a part at a time. Only the white space can change.
+    /// </summary>
+    /// <param name="sourcePath">Well-formed JSON, such as a file that <see cref="DocumentCaptureValidator.ValidateFile"/> has read. It is not checked.</param>
+    /// <param name="path">As for <see cref="Save"/>. Not <paramref name="sourcePath"/>.</param>
+    /// <exception cref="IOException">As <see cref="CanonicalJson.ReadText"/>.</exception>
+    public static void SaveFile(string sourcePath, string path)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath))
+            throw new ArgumentException("A source path is required.", nameof(sourcePath));
+
+        CanonicalJson.WriteFile(path, destination =>
+        {
+            using var source = CanonicalJson.OpenRead(sourcePath);
+            // As CanonicalJson.ReadText decodes.
+            using var reader = new StreamReader(source, CanonicalJson.StrictUtf8, detectEncodingFromByteOrderMarks: true, bufferSize: 1 << 16);
+            JsonLayout.Write(reader, destination, indented: !CanonicalJson.IsGzipPath(path));
+        });
+    }
+
     private static void Write(DocumentCapture capture, string path, bool indented)
     {
         if (capture is null) throw new ArgumentNullException(nameof(capture));
 
+        RequireCurrent(capture);
+        CanonicalJson.WriteFile(capture, path, indented);
+    }
+
+    /// <summary>Nothing is written of a capture at another version: the file would claim a version whose data this library has already dropped.</summary>
+    internal static void RequireCurrent(DocumentCapture capture)
+    {
         if (capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent)
         {
             throw new InvalidOperationException(
                 $"This project capture is schema v{DocumentCaptureUpgrader.Text(capture.SchemaVersion)}, and this library "
                 + $"writes only v{DocumentCaptureUpgrader.Text(SchemaVersions.DocumentCaptureCurrent)}.");
         }
-
-        CanonicalJson.WriteFile(capture, path, indented);
     }
 }

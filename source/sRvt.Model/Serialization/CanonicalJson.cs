@@ -323,7 +323,7 @@ public static class CanonicalJson
     /// Throws where <see cref="Encoding.UTF8"/> would put U+FFFD. It has to claim a byte-order mark: StreamReader
     /// skips the mark of the encoding it was given, and for any other it changes to one that does not throw.
     /// </summary>
-    private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+    internal static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
 
     /// <summary>
     /// The bytes <see cref="ReadText"/> decodes, for a caller that cannot hold a whole file. A gzip file is

@@ -48,15 +48,42 @@ public sealed class TypeUses
 
         var uses = new TypeUses();
         foreach (var node in capture.Nodes?.Values ?? Enumerable.Empty<Node>())
-        {
-            if (node is not null) uses.Add(node);
-        }
-        foreach (var primitive in (capture.Geometry?.Values ?? Enumerable.Empty<GeometryBlob>()).SelectMany(Primitives))
-        {
-            uses.AddType(primitive.Type);
-            uses.AddAll(primitive.Members?.Values);
-        }
+            uses.AddNode(node);
+        foreach (var shape in capture.Geometry?.Values ?? Enumerable.Empty<GeometryBlob>())
+            uses.AddShape(shape);
         return uses;
+    }
+
+    /// <summary>
+    /// None yet, for a capture whose nodes and shapes come one at a time. What <see cref="Of"/> gives once
+    /// every one is added, in any order: these are sets.
+    /// </summary>
+    public static TypeUses Empty() => new();
+
+    /// <summary>What a node uses, its geometry included. Adding one twice changes nothing.</summary>
+    public void AddNode(Node? node)
+    {
+        if (node is not null) Add(node);
+    }
+
+    /// <summary>What the geometry of a node uses, for geometry that is set after the node was added.</summary>
+    public void AddGeometry(NodeGeometry? geometry)
+    {
+        foreach (var placed in geometry?.Shapes ?? new List<PlacedShape>())
+        {
+            foreach (var material in placed?.FaceMaterials ?? new List<string?>())
+                AddRef(material);
+        }
+    }
+
+    /// <summary>What a shape uses: the types of its curves and surfaces, and their members.</summary>
+    public void AddShape(GeometryBlob? shape)
+    {
+        foreach (var primitive in Primitives(shape))
+        {
+            AddType(primitive.Type);
+            AddAll(primitive.Members?.Values);
+        }
     }
 
     /// <summary>The part of a type table that these uses need: what is used, and the bases of that.</summary>
@@ -110,11 +137,7 @@ public sealed class TypeUses
             Add(parameter.Value);
         }
 
-        foreach (var placed in node.Geometry?.Shapes ?? new List<PlacedShape>())
-        {
-            foreach (var material in placed?.FaceMaterials ?? new List<string?>())
-                AddRef(material);
-        }
+        AddGeometry(node.Geometry);
     }
 
     private void AddAll(IEnumerable<ValueNode>? values)

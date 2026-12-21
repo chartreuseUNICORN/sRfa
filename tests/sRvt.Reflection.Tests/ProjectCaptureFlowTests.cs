@@ -24,6 +24,9 @@ public sealed class ProjectCaptureFlowTests : IDisposable
     private static readonly string[] Planted = { "Contoso", "Ada", "ada", "Example Street", "Pictures", "logo" };
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "sRvt-flow-" + Guid.NewGuid().ToString("N"));
+
+    /// <summary>The flow's temporary files, apart from every other run's, the other runtime's included.</summary>
+    private readonly string _temporary = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "sRvt-flow-temp-" + Guid.NewGuid().ToString("N"))).FullName;
     private readonly List<string> _shown = new();
     private readonly List<string> _suggested = new();
     private readonly CaptureChoices _choices = new() { Remove = true };
@@ -38,6 +41,7 @@ public sealed class ProjectCaptureFlowTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
+        if (Directory.Exists(_temporary)) Directory.Delete(_temporary, recursive: true);
     }
 
     private static DocumentCapture Project() => new()
@@ -67,18 +71,18 @@ public sealed class ProjectCaptureFlowTests : IDisposable
     private void Run(Func<string, string?>? ask = null, Func<CaptureChoices?>? choose = null) =>
         new ProjectCaptureFlow(
             choose ?? (() => _choices),
-            (ScopeManifest _, CancellationToken _, out List<string> failures) =>
+            (ScopeManifest _, NodeSpool nodes, CancellationToken _, out List<string> failures) =>
             {
                 _reads++;
                 failures = _rootFailures;
-                return _capture();
+                return SpooledCapture.Of(_capture(), nodes);
             },
             name =>
             {
                 _suggested.Add(name);
                 return ask is null ? Target : ask(name);
             },
-            (instruction, content) => _shown.Add(instruction + "\n" + content)).Run();
+            (instruction, content) => _shown.Add(instruction + "\n" + content), _temporary).Run();
 
     private void NothingWritten() => Directory.Exists(_folder).Should().BeFalse();
 
@@ -138,6 +142,51 @@ public sealed class ProjectCaptureFlowTests : IDisposable
         File.ReadAllText(Target).Should().Be(CanonicalJson.Serialize(Project()));
         _suggested.Should().Equal(Model);
         Shown.Should().Contain("Wrote " + Target).And.Contain("Nothing was removed");
+    }
+
+    /// <summary>Issue 20: the spooled nodes and the checked text are temporary files, and gone once the flow ends.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void No_temporary_file_is_left_behind(bool remove, bool refused)
+    {
+        _choices.Remove = remove;
+        if (refused) _capture = () => { var capture = Project(); capture.Nodes["info"].Members["Dangling"] = ValueNode.FromRef("nowhere"); return capture; };
+        Run();
+
+        Shown.Should().Contain(refused ? "nothing was written" : "Captured");
+        Directory.GetFiles(_temporary).Should().BeEmpty();
+    }
+
+    /// <summary>A killed Revit leaves the checked text, which is the whole capture; a later capture deletes it.</summary>
+    [Fact]
+    public void A_capture_deletes_the_checked_text_a_killed_one_left()
+    {
+        var old = Path.Combine(_temporary, ProjectCaptureAttempt.CheckedPrefix + Guid.NewGuid().ToString("N") + ".json");
+        var recent = Path.Combine(_temporary, ProjectCaptureAttempt.CheckedPrefix + Guid.NewGuid().ToString("N") + ".json");
+        var other = Path.Combine(_temporary, "sRvt-other-" + Guid.NewGuid().ToString("N") + ".json");
+        _choices.Remove = false;
+        try
+        {
+            foreach (var path in new[] { old, recent, other })
+            {
+                File.WriteAllText(path, "{}");
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow - TimeSpan.FromDays(2));
+            }
+            File.SetLastWriteTimeUtc(recent, DateTime.UtcNow - TimeSpan.FromHours(1));
+
+            Run();
+
+            Shown.Should().Contain("Captured");
+            File.Exists(old).Should().BeFalse("it is older than a day");
+            File.Exists(recent).Should().BeTrue("another capture may still be using it");
+            File.Exists(other).Should().BeTrue("only checked texts are deleted");
+        }
+        finally
+        {
+            foreach (var path in new[] { old, recent, other }) File.Delete(path);
+        }
     }
 
     [Theory]
@@ -392,12 +441,12 @@ public sealed class ProjectCaptureFlowTests : IDisposable
         _choices.EveryElementLimit = TimeSpan.FromMilliseconds(20);
         var stopped = false;
         new ProjectCaptureFlow(() => _choices,
-            (ScopeManifest _, CancellationToken stop, out List<string> failures) =>
+            (ScopeManifest _, NodeSpool nodes, CancellationToken stop, out List<string> failures) =>
             {
                 failures = new List<string>();
                 stopped = stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
                 stop.ThrowIfCancellationRequested();
-                return Project();
+                return SpooledCapture.Of(Project(), nodes);
             },
             name => { _suggested.Add(name); return Target; },
             (instruction, content) => _shown.Add(instruction + "\n" + content)).Run();

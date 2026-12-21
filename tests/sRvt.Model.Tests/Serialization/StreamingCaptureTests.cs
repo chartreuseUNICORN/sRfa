@@ -1,0 +1,349 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using sRvt.Serialization;
+
+namespace sRvt.Model.Tests.Serialization;
+
+/// <summary>
+/// Issue 20: a capture written from a <see cref="NodeSpool"/> on disk, validated from its file and laid out from a
+/// file must give the same bytes and the same problems as the whole-graph path, which defines them.
+/// </summary>
+public class StreamingCaptureTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "sRvtTests", Guid.NewGuid().ToString("N"));
+
+    public StreamingCaptureTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Best effort, as in CanonicalJsonFileTests.
+        }
+
+        GC.SuppressFinalize(this);
+    }
+
+    private string PathFor(string name) => Path.Combine(_root, name);
+
+    // ---- captures ----
+
+    public static TheoryData<string> Captures()
+    {
+        var data = new TheoryData<string>();
+        foreach (var path in Directory.GetFiles(Path.Combine("TestData", "ProjectCapture"), "*.json", SearchOption.AllDirectories)
+                     .OrderBy(p => p, StringComparer.Ordinal))
+        {
+            data.Add(path);
+        }
+
+        data.Add("sample");
+        foreach (var key in SampleCapture.Mutations.Keys.OrderBy(k => k, StringComparer.Ordinal))
+            data.Add("mutation:" + key);
+        return data;
+    }
+
+    private static DocumentCapture Capture(string name)
+    {
+        if (name == "sample") return SampleCapture.Populated();
+        if (name.StartsWith("mutation:", StringComparison.Ordinal))
+        {
+            var capture = SampleCapture.Populated();
+            SampleCapture.Mutations[name.Substring("mutation:".Length)](capture);
+            return capture;
+        }
+
+        return DocumentCaptureFile.Parse(CanonicalJson.ReadText(name));
+    }
+
+    private static byte[] Whole(DocumentCapture capture, bool indented)
+    {
+        using var stream = new MemoryStream();
+        CanonicalJson.Write(capture, stream, indented);
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    /// The nodes into a spool on disk, every other one with its geometry set after it was added, as the project
+    /// capture does when the geometry pass finds a node's shapes.
+    /// </summary>
+    private SpooledCapture Spool(DocumentCapture capture)
+    {
+        var spool = NodeSpool.OnDisk(_root);
+        var late = new List<KeyValuePair<string, NodeGeometry>>();
+        var i = 0;
+        foreach (var pair in capture.Nodes)
+        {
+            if (pair.Value?.Geometry is { } geometry && i++ % 2 == 0)
+            {
+                pair.Value.Geometry = null;
+                spool.Add(pair.Key, pair.Value);
+                pair.Value.Geometry = geometry;
+                late.Add(new KeyValuePair<string, NodeGeometry>(pair.Key, geometry));
+            }
+            else
+            {
+                spool.Add(pair.Key, pair.Value!);
+            }
+        }
+
+        foreach (var pair in late)
+            spool.TrySetGeometry(pair.Key, pair.Value).Should().BeTrue();
+
+        var envelope = SpooledCapture.Of(capture).Envelope;
+        return new SpooledCapture(envelope, spool);
+    }
+
+    private static void SameBytes(byte[] expected, byte[] actual)
+    {
+        if (!actual.AsSpan().SequenceEqual(expected))
+            Encoding.UTF8.GetString(actual).Should().Be(Encoding.UTF8.GetString(expected));
+    }
+
+    // ---- writing ----
+
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public void A_spool_on_disk_writes_the_bytes_of_the_whole_capture(string name)
+    {
+        var capture = Capture(name);
+        // A spool takes nodes, not nulls, and writes only the current version, as Save does.
+        if (capture.Nodes.Values.Any(n => n is null) || capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent) return;
+
+        using var spooled = Spool(capture);
+        spooled.Nodes.IsOnDisk.Should().BeTrue();
+
+        foreach (var indented in new[] { true, false })
+        {
+            using var stream = new MemoryStream();
+            spooled.Write(stream, indented);
+            SameBytes(Whole(capture, indented), stream.ToArray());
+        }
+
+        SameBytes(Whole(capture, false), Whole(spooled.ToCapture(), false));
+    }
+
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public void A_spool_saves_the_file_that_Save_writes_plain_and_zipped(string name)
+    {
+        var capture = Capture(name);
+        if (capture.Nodes.Values.Any(n => n is null) || capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent) return;
+
+        using var spooled = Spool(capture);
+        foreach (var extension in new[] { ".json", ".json.gz" })
+        {
+            DocumentCaptureFile.Save(capture, PathFor("whole" + extension));
+            spooled.Save(PathFor("spooled" + extension));
+            SameBytes(Bytes(PathFor("whole" + extension)), Bytes(PathFor("spooled" + extension)));
+        }
+    }
+
+    [Fact]
+    public void A_spool_in_memory_holds_the_nodes_themselves()
+    {
+        var capture = SampleCapture.Populated();
+        using var spooled = SpooledCapture.Of(capture);
+
+        spooled.Nodes.IsOnDisk.Should().BeFalse();
+        spooled.ToCapture().Nodes[SampleCapture.WallId].Should().BeSameAs(capture.Nodes[SampleCapture.WallId]);
+        capture.Nodes.Should().NotBeEmpty("Of does not change the capture it is given");
+    }
+
+    [Fact]
+    public void A_node_key_twice_is_refused_on_disk_as_in_memory()
+    {
+        using var disk = NodeSpool.OnDisk(_root);
+        using var memory = NodeSpool.InMemory();
+        disk.Add("a", new Node());
+        memory.Add("a", new Node());
+
+        FluentActions.Invoking(() => disk.Add("a", new Node())).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => memory.Add("a", new Node())).Should().Throw<ArgumentException>();
+        disk.TrySetGeometry("b", new NodeGeometry()).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_spool_leaves_no_file_once_disposed()
+    {
+        var spool = NodeSpool.OnDisk(_root);
+        spool.Add("a", new Node { Class = "Autodesk.Revit.DB.Wall" });
+        Directory.GetFiles(_root).Should().ContainSingle();
+
+        spool.Dispose();
+        Directory.GetFiles(_root).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_spool_at_another_version_is_not_written()
+    {
+        var capture = SampleCapture.Populated();
+        capture.SchemaVersion = 99;
+        using var spooled = Spool(capture);
+
+        FluentActions.Invoking(() => spooled.Write(new MemoryStream(), indented: false)).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void A_key_with_a_lone_surrogate_takes_the_whole_path_and_gives_its_bytes()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Nodes["odd\uD800key"] = new Node { Class = "Autodesk.Revit.DB.Element" };
+        using var spooled = Spool(capture);
+
+        using var stream = new MemoryStream();
+        spooled.Write(stream, indented: true);
+        SameBytes(Whole(capture, true), stream.ToArray());
+    }
+
+    // ---- layout from a file ----
+
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public void Laying_out_from_a_file_gives_what_laying_out_the_text_gives(string name)
+    {
+        var compact = Whole(Capture(name), indented: false);
+        File.WriteAllBytes(PathFor("source.json"), compact);
+        var text = CanonicalJson.ReadText(PathFor("source.json"));
+
+        foreach (var extension in new[] { ".json", ".json.gz" })
+        {
+            DocumentCaptureFile.SaveText(text, PathFor("text" + extension));
+            DocumentCaptureFile.SaveFile(PathFor("source.json"), PathFor("file" + extension));
+            SameBytes(Bytes(PathFor("text" + extension)), Bytes(PathFor("file" + extension)));
+        }
+    }
+
+    // ---- validating a file ----
+
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public void Validating_a_file_finds_what_validating_its_text_finds(string name)
+    {
+        var path = PathFor("capture.json");
+        File.WriteAllBytes(path, Whole(Capture(name), indented: true));
+
+        AssertSameProblems(path);
+    }
+
+    public static TheoryData<string> Broken() => new(BrokenCases.Keys.OrderBy(k => k, StringComparer.Ordinal));
+
+    /// <summary>Text edits of the indented sample, each a kind of problem, or a file the streaming reader must give up on.</summary>
+    private static readonly Dictionary<string, Func<string, string>> BrokenCases = new()
+    {
+        ["dangling ref"] = t => t.Replace($"\"{SampleCapture.LevelId}\": {{", "\"a1b2c3d4-0000-4000-8000-000000000001-99999999\": {"),
+        ["duplicate key in a node"] = t => t.Replace("\"class\": \"Autodesk.Revit.DB.Wall\",", "\"class\": \"Autodesk.Revit.DB.Wall\", \"Class\": \"x\","),
+        ["duplicate key in a shape"] = t => t.Replace("\"solids\": [", "\"Meshes\": [], \"solids\": ["),
+        ["duplicate key in the scope"] = t => t.Replace("\"geometry\": \"full\"", "\"geometry\": \"full\", \"Geometry\": \"full\""),
+        ["keys that differ by case"] = t => t.Replace($"\"{SampleCapture.WallId}\": {{", $"\"{SampleCapture.WallId.ToUpperInvariant()}\": {{\"class\": \"x\"}}, \"{SampleCapture.WallId}\": {{"),
+        ["a missing shape"] = t => t.Replace($"\"{SampleCapture.GeometryHash}\": {{", "\"0000000000000000000000000000000000000000000000000000000000000000\": {"),
+        ["a null node"] = t => t.Replace($"\"{SampleCapture.LevelId}\": {{", "\"zz\": null, \"" + SampleCapture.LevelId + "\": {"),
+        ["a stub with members"] = t => t.Replace("\"class\": \"Autodesk.Revit.DB.Wall\",", "\"class\": \"Autodesk.Revit.DB.Wall\", \"stub\": true,"),
+        ["kind elsewhere"] = t => t.Replace("\"kind\": \"project\"", "\"kind\": \"family\""),
+        ["a local time"] = t => t.Replace("Z\",", "+02:00\","),
+        ["names in another case"] = t => t.Replace("\"nodes\": {", "\"Nodes\": {"),
+        ["a top-level name twice"] = t => t.Replace("\"kind\": \"project\",", "\"kind\": \"project\", \"kind\": \"project\","),
+        ["a node key twice"] = t => t.Replace($"\"{SampleCapture.WallId}\": {{", $"\"{SampleCapture.WallId}\": {{}}, \"{SampleCapture.WallId}\": {{"),
+        ["unknown top-level name"] = t => t.Replace("\"kind\": \"project\",", "\"kind\": \"project\", \"extra\": 1,"),
+        ["nodes null"] = t => t.Replace("\"nodes\": {", "\"nodes\": null, \"x\": {"),
+        ["a byte-order mark"] = t => "\uFEFF" + t,
+    };
+
+    [Theory]
+    [MemberData(nameof(Broken))]
+    public void Validating_a_broken_file_finds_what_validating_its_text_finds(string name)
+    {
+        var capture = SampleCapture.Populated();
+        capture.Scope = new CaptureScope { Geometry = GeometryLevels.Full };
+        var text = Encoding.UTF8.GetString(Whole(capture, indented: true));
+        var broken = BrokenCases[name](text);
+        broken.Should().NotBe(text, "the edit must find what it changes");
+
+        var path = PathFor("broken.json");
+        File.WriteAllText(path, broken, new UTF8Encoding(false));
+        AssertSameProblems(path);
+    }
+
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public void A_file_this_library_writes_is_validated_an_entry_at_a_time(string name)
+    {
+        var capture = Capture(name);
+        if (capture.Kind != DocumentKinds.Project || capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent) return;
+
+        var path = PathFor("capture.json.gz");
+        CanonicalJson.WriteFile(capture, path, indented: false);
+        TryStreaming(path).Should().BeTrue("a file as this library writes it should not need reading whole");
+    }
+
+    [Fact]
+    public void A_dangling_ref_is_found_an_entry_at_a_time()
+    {
+        var path = PathFor("dangling.json");
+        File.WriteAllText(path, BrokenCases["dangling ref"](Encoding.UTF8.GetString(Whole(SampleCapture.Populated(), indented: true))));
+
+        TryStreaming(path).Should().BeTrue();
+        DocumentCaptureValidator.ValidateFile(path).Should().NotBeEmpty();
+    }
+
+    /// <summary>Only a fault of the file goes back to reading the whole text; running out of memory does not.</summary>
+    [Fact]
+    public void Running_out_of_memory_is_not_answered_by_reading_the_whole_text()
+    {
+        FluentActions.Invoking(() => TryStreaming(() => throw new OutOfMemoryException()))
+            .Should().Throw<TargetInvocationException>().WithInnerException<OutOfMemoryException>();
+        TryStreaming(() => throw new IOException()).Should().BeFalse("a file that cannot be read is the fallback's to report");
+        TryStreaming(() => new MemoryStream(Encoding.UTF8.GetBytes("{ not json"))).Should().BeFalse();
+    }
+
+    private static void AssertSameProblems(string path)
+    {
+        List<string>? expected = null;
+        Type? expectedError = null;
+        try
+        {
+            var json = CanonicalJson.ReadText(path);
+            expected = DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(json), json);
+        }
+        catch (Exception ex)
+        {
+            expectedError = ex.GetType();
+        }
+
+        if (expectedError is not null)
+        {
+            FluentActions.Invoking(() => DocumentCaptureValidator.ValidateFile(path)).Should().Throw<Exception>()
+                .Which.GetType().Should().Be(expectedError);
+            return;
+        }
+
+        DocumentCaptureValidator.ValidateFile(path).Should().Equal(expected);
+    }
+
+    private static bool TryStreaming(string path) => TryStreaming(() => CanonicalJson.OpenRead(path));
+
+    private static bool TryStreaming(Func<Stream> open)
+    {
+        var type = typeof(DocumentCaptureValidator).Assembly.GetType("sRvt.CaptureFileValidation", throwOnError: true)!;
+        var method = type.GetMethod("TryValidate", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        return (bool)method.Invoke(null, new object?[] { open, null })!;
+    }
+
+    private static byte[] Bytes(string path)
+    {
+        if (!path.EndsWith(".gz", StringComparison.Ordinal)) return File.ReadAllBytes(path);
+        using var gzip = new GZipStream(File.OpenRead(path), CompressionMode.Decompress);
+        using var bytes = new MemoryStream();
+        gzip.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+}

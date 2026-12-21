@@ -368,7 +368,12 @@ static int ValidateCommand(string[] args)
     if (args.Length != 1) return Fail("validate takes exactly one file.", ExitUsage);
 
     List<string> problems;
-    if (CaptureFile.TryRead(args[0], out var capture, out var json))
+    if (File.Exists(args[0]) && DocumentCaptureValidator.TryValidateFile(args[0], out var streamed))
+    {
+        // A project capture as srvt writes one, an entry at a time (issue 20).
+        problems = streamed;
+    }
+    else if (CaptureFile.TryRead(args[0], out var capture, out var json))
     {
         problems = DocumentCaptureValidator.Validate(capture, json);
     }
@@ -576,6 +581,16 @@ static int ConvertCapture(string[] args)
     if (string.IsNullOrWhiteSpace(output)) return Fail("convert needs -o <out>; it never writes to stdout.", ExitUsage);
     if (OutputProblem("convert", input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
 
+    // A project capture as srvt writes one is checked and copied a part at a time (issue 20). Leaving out
+    // geometry needs the whole text.
+    if (geometry is null && File.Exists(input) && DocumentCaptureValidator.TryValidateFile(input, out var streamed))
+    {
+        if (streamed.Count > 0) return Fail(InvalidText(input, streamed.Count, "converted"), ExitInput);
+        Replace(input, output, path => DocumentCaptureFile.SaveFile(input, path));
+        Console.Error.WriteLine($"wrote {output}");
+        return ExitOk;
+    }
+
     if (!CaptureFile.TryRead(input, out var capture, out var json))
         return Fail("convert works on project captures only; this is not one.", ExitInput);
 
@@ -606,11 +621,12 @@ static string? OutputProblem(string command, string input, string output)
 static string? Invalid(string input, DocumentCapture capture, string json, string done)
 {
     int problems = DocumentCaptureValidator.Validate(capture, json).Count;
-    return problems == 0
-        ? null
-        : $"{input} has {problems.ToString(CultureInfo.InvariantCulture)} validation problem(s), so it was not {done}; "
-          + "srvt validate lists them.";
+    return problems == 0 ? null : InvalidText(input, problems, done);
 }
+
+static string InvalidText(string input, int problems, string done) =>
+    $"{input} has {problems.ToString(CultureInfo.InvariantCulture)} validation problem(s), so it was not {done}; "
+    + "srvt validate lists them.";
 
 // Written beside the output and moved over it, so that an interrupted run cannot leave half a
 // file that looks finished. The name is short, because the output's own may be as long as names

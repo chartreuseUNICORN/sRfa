@@ -14,11 +14,19 @@ internal static class JsonLayout
     /// <param name="indented">Two spaces for each level, or no white space at all.</param>
     public static void Write(string json, Stream destination, bool indented)
     {
+        using var reader = new StringReader(json);
+        Write(reader, destination, indented);
+    }
+
+    /// <summary>As the other overload, reading the JSON a part at a time.</summary>
+    public static void Write(TextReader json, Stream destination, bool indented)
+    {
         using var writer = new StreamWriter(destination, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), 64 * 1024, leaveOpen: true);
         var depth = 0;
-        for (var i = 0; i < json.Length; i++)
+        int read;
+        while ((read = json.Read()) >= 0)
         {
-            var c = json[i];
+            var c = (char)read;
             switch (c)
             {
                 case ' ' or '\t' or '\r' or '\n':
@@ -28,20 +36,18 @@ internal static class JsonLayout
                     writer.Write(c);
                     do
                     {
-                        c = json[++i];
+                        c = Next();
                         writer.Write(c);
-                        if (c == '\\') writer.Write(json[++i]);
+                        if (c == '\\') writer.Write(Next());
                     } while (c != '"');
                     break;
 
                 case '{' or '[':
                     writer.Write(c);
-                    var next = i + 1;
-                    while (json[next] is ' ' or '\t' or '\r' or '\n') next++;
-                    if (json[next] is '}' or ']')
+                    while (json.Peek() is ' ' or '\t' or '\r' or '\n') json.Read();
+                    if (json.Peek() is '}' or ']')
                     {
-                        writer.Write(json[next]);
-                        i = next;
+                        writer.Write(Next());
                         break;
                     }
 
@@ -72,6 +78,8 @@ internal static class JsonLayout
         }
 
         writer.Write('\n');
+
+        char Next() => json.Read() is var next and >= 0 ? (char)next : throw new EndOfStreamException("The JSON ends inside a value.");
 
         void NewLine()
         {
