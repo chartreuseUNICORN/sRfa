@@ -32,6 +32,29 @@ public class CaptureLimitTests
         CaptureLimit.Run(TimeSpan.FromMinutes(5), _ => "made").Should().Be("made");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(28551)]
+    [InlineData(135000)]
+    [InlineData(int.MaxValue)]
+    public void The_limit_enforced_is_the_whole_minutes_that_are_shown(int elements)
+    {
+        var limit = CaptureLimit.ForElements(elements);
+
+        (limit.Ticks % TimeSpan.TicksPerMinute).Should().Be(0, "a whole number of minutes");
+        limit.TotalMinutes.Should().Be(Math.Floor(limit.TotalMinutes));
+        CaptureLimit.Minutes(limit).Should().Be(limit.TotalMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture) + " minutes");
+        limit.Should().BeLessThanOrEqualTo(CaptureLimit.Ceiling).And.BeGreaterThanOrEqualTo(CaptureLimit.Floor);
+    }
+
+    [Fact]
+    public void The_limit_of_28551_elements_is_63_minutes()
+    {
+        CaptureLimit.ForElements(28551).Should().Be(TimeSpan.FromMinutes(63));
+        CaptureLimit.Minutes(CaptureLimit.ForElements(28551)).Should().Be("63 minutes");
+    }
+
     [Fact]
     public void A_cancellation_that_is_not_the_limit_is_an_ordinary_failure()
     {

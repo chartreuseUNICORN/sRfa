@@ -595,7 +595,7 @@ public static class ProjectCapture
         CaptureTimings? timings, CancellationToken cancellation)
     {
         // One reader for all of them: it tests each distinct shape once. A summary has nothing to rebuild.
-        var stages = timings?.Geometry;
+        var stages = timings?.GeometryToTime;
         var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = !summary }) { Stages = stages };
         var geometry = new GeometryNodes(nodes, shapes, warnings);
         using var collector = new FilteredElementCollector(context.Document).WhereElementIsNotElementType();

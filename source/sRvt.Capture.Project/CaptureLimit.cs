@@ -27,7 +27,10 @@ public static class CaptureLimit
     public static TimeSpan ForElements(int elements)
     {
         var limit = Floor + TimeSpan.FromTicks(PerElement.Ticks * Math.Max(0, elements));
-        return limit < Ceiling ? limit : Ceiling;
+        if (limit > Ceiling)
+            limit = Ceiling;
+        // A whole number of minutes, so that the limit enforced is the one that Minutes shows.
+        return TimeSpan.FromTicks((limit.Ticks + TimeSpan.TicksPerMinute - 1) / TimeSpan.TicksPerMinute * TimeSpan.TicksPerMinute);
     }
 
     /// <summary>The rule of <see cref="ForElements"/> in words, for a person.</summary>

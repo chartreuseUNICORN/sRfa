@@ -51,6 +51,20 @@ public class CaptureTimingsTests
     }
 
     [Fact]
+    public void Geometry_stages_are_timed_only_when_asked_for()
+    {
+        var plain = new CaptureTimings();
+        using (sRvt.Geometry.GeometryStages.Enter(plain.GeometryToTime, "shape hash"))
+            plain.GeometryToTime.Should().BeNull();
+        plain.Geometry.IsEmpty.Should().BeTrue();
+
+        var profiled = new CaptureTimings { StageGeometry = true };
+        using (sRvt.Geometry.GeometryStages.Enter(profiled.GeometryToTime, "shape hash"))
+            profiled.GeometryToTime.Should().BeSameAs(profiled.Geometry);
+        profiled.Geometry.IsEmpty.Should().BeFalse();
+    }
+
+    [Fact]
     public void Classes_and_members_can_be_listed_to_different_lengths()
     {
         var ms = Stopwatch.Frequency / 1000;

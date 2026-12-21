@@ -31,9 +31,10 @@ internal static class SolidDistance
         try
         {
             var distance = Furthest(a, b, double.NegativeInfinity);
-            // The second direction starts from the first, which cannot change the larger of the two.
+            // The second direction measures less once it knows the first. Its own furthest is kept apart and the two
+            // are joined by Math.Max, as before: that puts +0.0 above -0.0, which comparing with > would not.
             if (!double.IsPositiveInfinity(distance))
-                distance = Furthest(b, a, distance);
+                distance = Math.Max(distance, Furthest(b, a, distance));
             GC.KeepAlive(a);
             GC.KeepAlive(b);
             return distance;
@@ -47,10 +48,14 @@ internal static class SolidDistance
 
     /// <param name="from">Whose points are measured.</param>
     /// <param name="to">What they are measured to.</param>
-    /// <param name="furthest">The furthest found so far; negative infinity for none.</param>
-    /// <returns>The larger of <paramref name="furthest"/> and the furthest point of <paramref name="from"/>.</returns>
-    private static double Furthest(Solid from, Solid to, double furthest)
+    /// <param name="known">The furthest of the other direction; negative infinity for none.</param>
+    /// <returns>
+    /// The furthest point of <paramref name="from"/>, the first of equal ones as before. Where it is not above
+    /// <paramref name="known"/> it may be another value that is not above it either.
+    /// </returns>
+    private static double Furthest(Solid from, Solid to, double known)
     {
+        var furthest = double.NegativeInfinity;
         var faces = Boundary.Faces(to);
         var curves = Boundary.Edges(to).Select(e => Held.Call(e, x => x.AsCurve())).ToList();
         var targets = faces.Select(f => (Func<XYZ, double?>)(point => ToFace(f, point)))
@@ -61,7 +66,7 @@ internal static class SolidDistance
         foreach (var point in Points(from))
         {
             any = true;
-            var nearest = Nearest(point, targets, furthest, ref hint);
+            var nearest = Nearest(point, targets, Math.Max(known, furthest), ref hint);
             if (nearest > furthest)
                 furthest = nearest;
             // Nothing can lower it again. The points are still all read: one that cannot be read makes it infinite too.

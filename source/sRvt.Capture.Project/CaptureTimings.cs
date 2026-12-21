@@ -23,6 +23,15 @@ public sealed class CaptureTimings
     /// <summary>Where the time of the geometry area goes, stage by stage.</summary>
     public GeometryStages Geometry { get; } = new();
 
+    /// <summary>
+    /// Whether the geometry is timed stage by stage, which wraps every edge and every create in a clock reading.
+    /// Off unless a profile asks for it: the areas and the counts are measured always.
+    /// </summary>
+    public bool StageGeometry { get; set; }
+
+    /// <summary>What the geometry reader is given: <see cref="Geometry"/> when <see cref="StageGeometry"/> is on, else null, which measures nothing.</summary>
+    public GeometryStages? GeometryToTime => StageGeometry ? Geometry : null;
+
     /// <summary>All elements of the document, types included.</summary>
     internal int Elements { get; set; }
 

@@ -190,7 +190,7 @@ public sealed class CaptureProfileReport
     public int Sampled { get; set; }
 
     /// <summary>The first pass: a capture of the sample, members and geometry, with the rebuild test.</summary>
-    public CaptureTimings WithTest { get; } = new();
+    public CaptureTimings WithTest { get; } = new() { StageGeometry = true };
 
     public long FirstPassMs { get; set; }
 

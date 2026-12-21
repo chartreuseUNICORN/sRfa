@@ -131,8 +131,8 @@ with the reason. The report is then `FAIL`, and the results of the other checks 
 read back, no sRvt tool can read it.
 
 Each capture may take `CaptureLimit.ForElements` of the document's element count, types included: 15 minutes plus
-0.1 second for each element, at most 4 hours. A model of 28,551 elements gets about 63 minutes, against an
-estimate of 22. The Capture Document button uses the same rule, says the limit in its notice, in the report and in
+0.1 second for each element, at most 4 hours, rounded up to a whole minute. That whole number is what is enforced
+and what every message says. A model of 28,551 elements gets 63 minutes, against an estimate of 22. The Capture Document button uses the same rule, says the limit in its notice, in the report and in
 the message when it is passed, and shows no progress and offers no cancel while Revit is read. One that takes
 longer is dropped and no other is started. The report is then `FAIL`, with the times so far and the number of elements left. The limit is checked
 between members, so one slow call into Revit can pass it.
@@ -143,7 +143,12 @@ in Revit. Do not retry: wait until `project-capture.txt` is written, which is th
 check that its time is after the start of your run. A report that says `ABORTED` or `timed out` also names the JSON
 files that are left from an earlier run.
 
-The report also has a section `time in geometry by stage`, after `time by area`. Each stage has its own time: when
+Timings by command: `wide-capture` and `project-capture` record the areas (`time by area`), the slowest classes and members
+and the counts of elements read. They do not time the geometry stage by stage, because that wraps every edge and every
+create in a clock reading. Only `capture-profile` (and `capture-profile-repeats`) switch that on, with
+`CaptureTimings.StageGeometry`, and only for the first pass of the sample.
+
+In a profile the report also has a section `time in geometry by stage`, after `time by area`. Each stage has its own time: when
 one stage runs inside another, its time counts only for the inner one. So the stages add up, and `other` is the
 rest of the geometry area (going through the collector, the selection). Under the stages are counts (shapes, solids,
 faces, reused tests, solids that needed triangles), the slowest classes, and the 10 slowest single elements. Those

@@ -84,8 +84,8 @@ public class CaptureChoicesTests
     [Theory]
     [InlineData(0, 15.0)]
     [InlineData(-5, 15.0)]
-    [InlineData(1_000, 15.0 + 100.0 / 60)]
-    [InlineData(28_551, 15.0 + 2855.1 / 60)]
+    [InlineData(1_000, 17.0)]
+    [InlineData(28_551, 63.0)]
     [InlineData(135_000, 240.0)]
     [InlineData(10_000_000, 240.0)]
     public void The_limit_is_a_floor_and_a_tenth_of_a_second_an_element_up_to_a_ceiling(int elements, double minutes)

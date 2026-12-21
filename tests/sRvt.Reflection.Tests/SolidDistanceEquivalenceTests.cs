@@ -17,9 +17,33 @@ public class SolidDistanceEquivalenceTests
     /// <summary>What a face or an edge can measure: near and far, about <see cref="Touching"/>, none, not a number, an exception.</summary>
     private static readonly double?[] Values =
     [
-        0, 0, 0, 5e-10, 1e-9, 1e-9, 2e-9, 1e-7, 1e-6, 3e-6, 1e-3, 0.01, 0.25, 0.5, 3, 40,
+        0, -0.0, 0, -0.0, 0, 5e-10, 1e-9, 1e-9, 2e-9, 1e-7, 1e-6, 3e-6, 1e-3, 0.01, 0.25, 0.5, 0.5, 3, 40,
         null, double.NaN, double.PositiveInfinity, -1 // -1 throws
     ];
+
+    private static Solid OneFace(double? distance)
+    {
+        var solid = new Solid();
+        solid.Faces.Add(new Face { OnProject = _ => distance });
+        return solid;
+    }
+
+    [Fact]
+    public void Signed_zero_and_not_a_number_are_kept_as_before()
+    {
+        double?[] distances = [0.0, -0.0, double.NaN, 1.0, null];
+        foreach (var x in distances)
+        {
+            foreach (var y in distances)
+            {
+                var (a, b) = (OneFace(x), OneFace(y));
+                BitConverter.DoubleToInt64Bits(SolidDistance.Between(a, b))
+                    .Should().Be(BitConverter.DoubleToInt64Bits(Old.Between(a, b)), $"{x} and {y}");
+            }
+        }
+
+        BitConverter.DoubleToInt64Bits(SolidDistance.Between(OneFace(0.0), OneFace(-0.0))).Should().Be(0);
+    }
 
     private const double Touching = 1e-9;
 
