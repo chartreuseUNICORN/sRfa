@@ -15,9 +15,13 @@ public static class TypeTable
     /// <paramref name="resolve"/>. A name that cannot be looked up is left out, and
     /// <paramref name="warnings"/> gets one entry with the number of those.
     /// </summary>
-    public static Dictionary<string, TypeDef> Build(DocumentCapture capture, Func<string, Type?> resolve, ICollection<string> warnings)
+    public static Dictionary<string, TypeDef> Build(DocumentCapture capture, Func<string, Type?> resolve, ICollection<string> warnings) =>
+        Build(TypeUses.Of(capture), resolve, warnings);
+
+    /// <summary>As the other overload, for <paramref name="uses"/> gathered a node at a time.</summary>
+    public static Dictionary<string, TypeDef> Build(TypeUses uses, Func<string, Type?> resolve, ICollection<string> warnings)
     {
-        var uses = TypeUses.Of(capture);
+        if (uses is null) throw new ArgumentNullException(nameof(uses));
         var table = new Dictionary<string, TypeDef>(StringComparer.Ordinal);
         var unknown = 0;
 

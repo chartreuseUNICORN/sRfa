@@ -44,7 +44,10 @@ internal static class CanonicalJsonStreamWriter
     // refused at the same total depth whichever way it is written.
     private static readonly JsonSerializerOptions RootOptions = OptionsAtDepth(0);
     private static readonly JsonSerializerOptions PropertyOptions = OptionsAtDepth(1);
-    private static readonly JsonSerializerOptions EntryOptions = OptionsAtDepth(2);
+    internal static readonly JsonSerializerOptions EntryOptions = OptionsAtDepth(2);
+
+    /// <summary>A property of a map entry, such as the geometry of a node.</summary>
+    internal static readonly JsonSerializerOptions EntryPropertyOptions = OptionsAtDepth(3);
 
     private static JsonSerializerOptions OptionsAtDepth(int depth) => new(CanonicalJson.Options.SerializeOptions)
     {
@@ -54,13 +57,24 @@ internal static class CanonicalJsonStreamWriter
         TypeInfoResolver = new DefaultJsonTypeInfoResolver()
     };
 
-    public static void Write<T>(T value, Stream destination, bool indented)
+    public static void Write<T>(T value, Stream destination, bool indented) => Write(value, destination, indented, null);
+
+    /// <param name="value">The document.</param>
+    /// <param name="destination">Where it goes.</param>
+    /// <param name="indented">Whether with white space.</param>
+    /// <param name="supplied">
+    /// Writers of the values of some properties, by their JSON name, used instead of converting what the
+    /// property holds. That must not be null, or the property would be left out. Null for none.
+    /// </param>
+    internal static void Write<T>(T value, Stream destination, bool indented, IReadOnlyDictionary<string, Action<Utf8JsonWriter>>? supplied)
     {
         var output = new LfStream(destination);
         using (var writer = new Utf8JsonWriter(output, OutputOptions(indented)))
         {
             if (value is not null && SeparableProperties(typeof(T)) is { } properties)
-                WriteProperties(writer, value, properties);
+                WriteProperties(writer, value, properties, supplied);
+            else if (supplied is not null)
+                throw new InvalidOperationException($"{typeof(T).FullName} cannot be written one property at a time.");
             else
                 WriteWhole(writer, value);
         }
@@ -119,7 +133,8 @@ internal static class CanonicalJsonStreamWriter
     private static bool DependsOnRuntimeType(Type declaredType) =>
         declaredType == typeof(object) || RootOptions.GetTypeInfo(declaredType).PolymorphismOptions != null;
 
-    private static void WriteProperties(Utf8JsonWriter writer, object root, List<JsonPropertyInfo> properties)
+    private static void WriteProperties(Utf8JsonWriter writer, object root, List<JsonPropertyInfo> properties,
+        IReadOnlyDictionary<string, Action<Utf8JsonWriter>>? supplied)
     {
         writer.WriteStartObject();
         foreach (var property in properties)
@@ -129,7 +144,9 @@ internal static class CanonicalJsonStreamWriter
                 continue;
 
             writer.WritePropertyName(property.Name);
-            if (SortedEntries(value, property.PropertyType) is { } entries)
+            if (supplied is not null && supplied.TryGetValue(property.Name, out var write))
+                write(writer);
+            else if (SortedEntries(value, property.PropertyType) is { } entries)
                 WriteEntries(writer, entries, property.PropertyType.GetGenericArguments()[1]);
             else
                 WriteValue(writer, value, property.PropertyType, PropertyOptions);
@@ -168,7 +185,7 @@ internal static class CanonicalJsonStreamWriter
         return entries;
     }
 
-    private static bool HasLoneSurrogate(string text)
+    internal static bool HasLoneSurrogate(string text)
     {
         for (var i = 0; i < text.Length; i++)
         {
@@ -201,7 +218,13 @@ internal static class CanonicalJsonStreamWriter
     }
 
     /// <summary>Copy an element, ordering every object's properties as <see cref="CanonicalJson"/> does. Array order is kept.</summary>
-    private static void WriteSorted(Utf8JsonWriter writer, JsonElement element)
+    internal static void WriteSorted(Utf8JsonWriter writer, JsonElement element) => WriteSorted(writer, element, null, default);
+
+    /// <summary>
+    /// As the other overload, with one more property in the outermost object, which must be one: what
+    /// converting the object with that property set would give. Null <paramref name="extraName"/> for none.
+    /// </summary>
+    internal static void WriteSorted(Utf8JsonWriter writer, JsonElement element, string? extraName, JsonElement extraValue)
     {
         switch (element.ValueKind)
         {
@@ -209,6 +232,8 @@ internal static class CanonicalJsonStreamWriter
                 var properties = new List<KeyValuePair<string, JsonElement>>();
                 foreach (var property in element.EnumerateObject())
                     properties.Add(new KeyValuePair<string, JsonElement>(property.Name, property.Value));
+                if (extraName is not null)
+                    properties.Add(new KeyValuePair<string, JsonElement>(extraName, extraValue));
                 properties.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
 
                 writer.WriteStartObject();
@@ -225,7 +250,7 @@ internal static class CanonicalJsonStreamWriter
                 writer.WriteEndObject();
                 break;
 
-            case JsonValueKind.Array:
+            case JsonValueKind.Array when extraName is null:
                 writer.WriteStartArray();
                 foreach (var item in element.EnumerateArray())
                     WriteSorted(writer, item);
@@ -233,6 +258,8 @@ internal static class CanonicalJsonStreamWriter
                 break;
 
             default:
+                if (extraName is not null)
+                    throw new InvalidOperationException("Only an object can be given another property.");
                 element.WriteTo(writer);
                 break;
         }

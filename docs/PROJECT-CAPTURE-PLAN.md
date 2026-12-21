@@ -329,6 +329,39 @@ type that is not a class of element, `INVALID` or an obsolete category.
 
 Known gaps are in [FORMAT.md](FORMAT.md), "Known losses". `notCaptured` in the manifest names them in each file.
 
+### Memory of a large capture (issue 20, step 5, added 2026-12-20)
+
+The add-in no longer holds the capture's nodes, its text or a second copy of it. Without a removal, each node
+is written to a temporary file as it is read (`NodeSpool`), and only its key, class and place in the file stay in
+memory. `SpooledCapture` writes the nodes in key order by sorting those keys and reading each node back; geometry
+found after its node was written is put in its place among the node's properties then. The checked text is a
+compact file in the temporary folder, which `DocumentCaptureValidator.ValidateFile` reads twice, an entry at a time:
+first the keys, then the checks. The file that is saved is that text with its white space changed. Anything a
+file as sRvt writes it would not have, such as a repeated key or a name in another case, sends the validator back
+to reading the whole text, so the problems are the same either way. With a removal the graph is needed whole, so
+the nodes stay in memory; only the text and the second graph are gone.
+
+What still grows: the shapes, which the geometry reader holds anyway to test each distinct one once, and about
+250 bytes for each node (its key and where it is). `srvt validate` and `srvt convert` stream the same way;
+`convert --geometry` and `redact` read the whole capture; the index was already built a node at a time.
+
+Measured outside Revit on the full capture of 10,495 nodes (304 MB indented, 769 shapes), in one process with
+workstation garbage collection. Peak managed memory, with the process's peak working set in brackets:
+
+| Stage | Before, .NET Framework 4.8 | After | Before, .NET 8 | After |
+|---|---|---|---|---|
+| Add-in: graph, check, write `.gz` | 2,076 MB (2,098) | 203 MB (242) | 2,350 MB (2,389) | 297 MB (345) |
+| The same, nodes repeated four times | — | 210 MB (250) | — | 294 MB (338) |
+| Validate a file | 1,801 MB (1,751) | 113 MB | 2,518 MB (2,255) | 193 MB |
+| Convert | about as validate | 106 MB (149) | about as validate | 255 MB (313) |
+| Redact (graph read whole) | 5,396 MB (5,234) | 1,362 MB (1,492) | 6,509 MB (6,293) | 1,475 MB (1,945) |
+
+The add-in rows start from nodes that arrive one at a time, as from Revit, with the shapes held; the before rows
+held the graph from the start. Of the 203 MB after, about 180 MB are the shapes. The four-times capture is the
+same document with each node also written under three new keys. The written files are byte for byte those of the
+earlier writer on both runtimes, plain and zipped. Revit's own memory is not in these numbers; only a run in
+Revit shows what the capture costs there beside the model.
+
 ## Steps
 
 Ordered so the build and tests are green after each, in this repo's existing style.

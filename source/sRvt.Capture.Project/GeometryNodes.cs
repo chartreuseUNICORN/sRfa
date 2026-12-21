@@ -12,11 +12,16 @@ namespace sRvt.Capture.Project;
 /// </summary>
 internal sealed class GeometryNodes
 {
-    private readonly Dictionary<string, Node> _nodes;
+    private readonly NodeSpool _nodes;
     private readonly GeometryTable _table;
     private int _added;
 
     public GeometryNodes(Dictionary<string, Node> nodes, Dictionary<string, GeometryBlob> shapes, List<string> warnings)
+        : this(NodeSpool.InMemory(nodes), shapes, warnings)
+    {
+    }
+
+    public GeometryNodes(NodeSpool nodes, Dictionary<string, GeometryBlob> shapes, List<string> warnings)
     {
         _nodes = nodes;
         _table = new GeometryTable("node", shapes, warnings);
@@ -35,14 +40,16 @@ internal sealed class GeometryNodes
         var before = _added;
         _table.Add(readKey, read, key =>
         {
-            var isNew = !_nodes.TryGetValue(key, out var node);
-            node ??= create();
+            var node = _nodes.Contains(key) ? null : create();
             return geometry =>
             {
-                node.Geometry = geometry;
-                if (!isNew)
+                if (node is null)
+                {
+                    _nodes.TrySetGeometry(key, geometry);
                     return;
+                }
 
+                node.Geometry = geometry;
                 _nodes.Add(key, node);
                 _added++;
             };

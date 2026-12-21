@@ -1,8 +1,11 @@
 // Revit-FREE, like every file in this assembly (see FamilyModel.cs).
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using sRvt.Identity;
 using sRvt.Serialization;
@@ -155,7 +158,7 @@ public static class CaptureRedactor
             }
         }
 
-        var copy = CanonicalJson.Deserialize<DocumentCapture>(CanonicalJson.Serialize(capture));
+        var copy = Copy(capture);
         var pass = new Pass(policy, chosen);
         pass.Run(copy);
         counts = new RedactionCounts(
@@ -188,10 +191,32 @@ public static class CaptureRedactor
     /// <summary>Whether <paramref name="category"/> finds nothing left to do, blank fields that are not marked included.</summary>
     private static bool ChangesNothing(DocumentCapture capture, RedactionPolicy policy, string category)
     {
-        var before = CanonicalJson.Serialize(capture);
-        var copy = CanonicalJson.Deserialize<DocumentCapture>(before);
+        var before = Digest(capture);
+        var copy = Copy(capture);
         new Pass(policy, new HashSet<string>(StringComparer.Ordinal) { category }).Run(copy);
-        return CanonicalJson.Serialize(copy) == before;
+        return Digest(copy).SequenceEqual(before);
+    }
+
+    /// <summary>
+    /// A deep copy, through canonical JSON without indentation: the bytes once, rather than the text and the
+    /// tree that sorts it, which for a large capture is several times the graph (issue 20).
+    /// </summary>
+    private static DocumentCapture Copy(DocumentCapture capture)
+    {
+        using var bytes = new MemoryStream();
+        CanonicalJson.Write(capture, bytes, indented: false);
+        bytes.Position = 0;
+        return JsonDependencies.Guard(() => JsonSerializer.Deserialize<DocumentCapture>(bytes, CanonicalJson.Options.DeserializeOptions))
+               ?? throw new JsonException("Deserialization returned null.");
+    }
+
+    /// <summary>The SHA-256 of the canonical JSON of a capture, which is equal exactly when the text is.</summary>
+    private static byte[] Digest(DocumentCapture capture)
+    {
+        using var sha = SHA256.Create();
+        using (var hashing = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
+            CanonicalJson.Write(capture, hashing, indented: false);
+        return sha.Hash!;
     }
 
     private static bool TryReadMarker(string? warning, out string[] categories)

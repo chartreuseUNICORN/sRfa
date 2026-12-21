@@ -57,7 +57,8 @@ internal sealed class CoverageCount
 
     /// <summary>The coverage of a capture with these <paramref name="nodes"/>, after every element was added.</summary>
     /// <param name="leftOut">The methods the walker left out, which become one more area.</param>
-    public CaptureCoverage Finish(IReadOnlyDictionary<string, Node> nodes, Func<string, bool> isGeometryOnly,
+    /// <param name="nodes">Each node of the capture once. Only their keys, classes and <see cref="Node.Stub"/> are read.</param>
+    public CaptureCoverage Finish(IEnumerable<KeyValuePair<string, Node>> nodes, Func<string, bool> isGeometryOnly,
         IEnumerable<NotCapturedArea> notCaptured, IEnumerable<string> leftOut, ICollection<string> warnings)
     {
         var missed = 0;

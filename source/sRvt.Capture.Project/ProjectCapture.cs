@@ -90,8 +90,44 @@ public static class ProjectCapture
     public static DocumentCapture Capture(Document document, ScopeManifest manifest, DateTime capturedUtc, CaptureTimings? timings,
         out Dictionary<string, string> nodeAreas, out List<string> rootFailures, CancellationToken cancellation = default)
     {
+        using var capture = Capture(document, manifest, capturedUtc, NodeSpool.InMemory(), timings, out nodeAreas, out rootFailures, cancellation);
+        return capture.ToCapture();
+    }
+
+    /// <summary>
+    /// As the overload that returns a <see cref="DocumentCapture"/>, with the nodes put into <paramref name="nodes"/> as
+    /// they are read. With a spool on disk the capture does not hold its nodes, only their keys; the shapes are held.
+    /// </summary>
+    /// <param name="document">The document to read.</param>
+    /// <param name="manifest">What to read.</param>
+    /// <param name="capturedUtc">The time to record.</param>
+    /// <param name="nodes">An empty spool, which the result disposes; and so does a capture that throws.</param>
+    /// <param name="timings">How long each part took. Null measures nothing.</param>
+    /// <param name="nodeAreas">As for the other overload.</param>
+    /// <param name="rootFailures">As for the other overload.</param>
+    /// <param name="cancellation">As for the other overload.</param>
+    /// <exception cref="OperationCanceledException">The capture was stopped, and there is none.</exception>
+    public static SpooledCapture Capture(Document document, ScopeManifest manifest, DateTime capturedUtc, NodeSpool nodes,
+        CaptureTimings? timings, out Dictionary<string, string> nodeAreas, out List<string> rootFailures, CancellationToken cancellation = default)
+    {
+        if (nodes is null) throw new ArgumentNullException(nameof(nodes));
+        try
+        {
+            return CaptureInto(document, manifest, capturedUtc, nodes, timings, out nodeAreas, out rootFailures, cancellation);
+        }
+        catch
+        {
+            nodes.Dispose();
+            throw;
+        }
+    }
+
+    private static SpooledCapture CaptureInto(Document document, ScopeManifest manifest, DateTime capturedUtc, NodeSpool nodes,
+        CaptureTimings? timings, out Dictionary<string, string> nodeAreas, out List<string> rootFailures, CancellationToken cancellation)
+    {
         if (document is null) throw new ArgumentNullException(nameof(document));
         if (manifest is null) throw new ArgumentNullException(nameof(manifest));
+        if (nodes.Count > 0) throw new ArgumentException("The spool must be empty.", nameof(nodes));
 
         var context = new CaptureContext(document);
         var options = BuildOptions(manifest, context);
@@ -105,7 +141,6 @@ public static class ProjectCapture
 
         var walker = new ObjectWalker(options);
         var omitted = new SortedSet<string>(StringComparer.Ordinal);
-        var nodes = new Dictionary<string, Node>(StringComparer.Ordinal);
         var areas = new Dictionary<string, string>(StringComparer.Ordinal);
         var warnings = new List<string>();
         var failures = new List<string>();
@@ -195,7 +230,8 @@ public static class ProjectCapture
         cancellation.ThrowIfCancellationRequested();
         using var restTime = timings?.Measure("stubs, coverage and types");
         AddStubs(nodes, areas, context, warnings);
-        AddPolicyWarnings(manifest, omitted, nodes, context, warnings);
+        var uses = TypeUses.Empty();
+        AddPolicyWarnings(manifest, omitted, nodes, uses, context, warnings);
         var coverage = ReadCoverage(document, manifest, nodes, areas, context, warnings, cancellation);
         if (failures.Count > 0)
             warnings.Add($"root failures: {failures.Count}; the capture is incomplete.");
@@ -208,21 +244,25 @@ public static class ProjectCapture
             RevitVersion = Held.Call(document.Application, a => a.VersionNumber),
             CapturedUtc = DateTime.SpecifyKind(capturedUtc, DateTimeKind.Utc),
             ScopeManifestHash = manifest.ComputeHash(),
-            Nodes = nodes,
+            Nodes = new Dictionary<string, Node>(StringComparer.Ordinal),
             Geometry = shapes,
             Coverage = coverage,
             Scope = manifest.ToScope(),
             Warnings = warnings
         };
-        capture.Types = TypeTable.Build(capture, ResolveType, warnings);
-        return capture;
+
+        // The nodes were added to the uses as the policy warnings read them; the shapes are final only now.
+        foreach (var shape in shapes.Values)
+            uses.AddShape(shape);
+        capture.Types = TypeTable.Build(uses, ResolveType, warnings);
+        return new SpooledCapture(capture, nodes);
     }
 
     /// <summary>
     /// Count every element, types included. Null with a warning when the document cannot be counted:
     /// the rest of the capture is complete without it.
     /// </summary>
-    private static CaptureCoverage? ReadCoverage(Document document, ScopeManifest manifest, Dictionary<string, Node> nodes,
+    private static CaptureCoverage? ReadCoverage(Document document, ScopeManifest manifest, NodeSpool nodes,
         Dictionary<string, string> areas, CaptureContext context, List<string> warnings, CancellationToken cancellation)
     {
         var leftOut = context.MethodsLeftOut;
@@ -237,7 +277,7 @@ public static class ProjectCapture
                 GC.KeepAlive(element);
             }
 
-            return count.Finish(nodes, key => areas.TryGetValue(key, out var area) && area == GeometryArea, notCaptured, leftOut, warnings);
+            return count.Finish(nodes.Outlines(), key => areas.TryGetValue(key, out var area) && area == GeometryArea, notCaptured, leftOut, warnings);
         }
         catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
         {
@@ -277,7 +317,7 @@ public static class ProjectCapture
     /// The elements that no root before this one yielded. One that cannot be read does not stop the rest:
     /// it has no node, and is a failure.
     /// </summary>
-    private static void AddElements(Dictionary<string, Node> nodes, Dictionary<string, string> areas, ObjectWalker walker,
+    private static void AddElements(NodeSpool nodes, Dictionary<string, string> areas, ObjectWalker walker,
         CaptureContext context, ScopeManifest manifest, ElementSelection? selection, string area, ISet<string> omitted,
         List<string> warnings, List<string> failures, CaptureTimings? timings, CancellationToken cancellation)
     {
@@ -288,7 +328,7 @@ public static class ProjectCapture
             cancellation.ThrowIfCancellationRequested();
             try
             {
-                if (nodes.ContainsKey(element.UniqueId) || !IsSelected(selection, element))
+                if (nodes.Contains(element.UniqueId) || !IsSelected(selection, element))
                     continue;
 
                 var className = element.GetType().FullName!;
@@ -496,16 +536,16 @@ public static class ProjectCapture
                CaptureContext.IdValue(Held.Call(parentCategory, c => c.Id)) == Convert.ToInt64(Enum.Parse(typeof(BuiltInCategory), parent), CultureInfo.InvariantCulture);
     }
 
-    private static void AddNode(Dictionary<string, Node> nodes, Dictionary<string, string> areas, string key, string area, Func<Node> build)
+    private static void AddNode(NodeSpool nodes, Dictionary<string, string> areas, string key, string area, Func<Node> build)
     {
-        if (nodes.ContainsKey(key))
+        if (nodes.Contains(key))
             return;
 
-        nodes[key] = build();
+        nodes.Add(key, build());
         areas[key] = area;
     }
 
-    private static void AddCategory(Dictionary<string, Node> nodes, Dictionary<string, string> areas, ObjectWalker walker,
+    private static void AddCategory(NodeSpool nodes, Dictionary<string, string> areas, ObjectWalker walker,
         Category category, string area, ISet<string> omitted, List<string> warnings)
     {
         var key = CaptureContext.CategoryKey(category);
@@ -514,7 +554,7 @@ public static class ProjectCapture
         GC.KeepAlive(category);
     }
 
-    private static void AddElement(Dictionary<string, Node> nodes, Dictionary<string, string> areas, ObjectWalker walker,
+    private static void AddElement(NodeSpool nodes, Dictionary<string, string> areas, ObjectWalker walker,
         CaptureContext context, Element element, string area, ISet<string> omitted, List<string> warnings, CaptureTimings? timings)
     {
         var key = element.UniqueId;
@@ -547,7 +587,7 @@ public static class ProjectCapture
     }
 
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
-    private static void AddGeometry(Dictionary<string, Node> nodes, Dictionary<string, GeometryBlob> shapes,
+    private static void AddGeometry(NodeSpool nodes, Dictionary<string, GeometryBlob> shapes,
         Dictionary<string, string> areas, CaptureContext context, ElementSelection? selection, bool summary, List<string> warnings,
         CaptureTimings? timings, CancellationToken cancellation)
     {
@@ -658,7 +698,7 @@ public static class ProjectCapture
     /// A stub node for every element and category reached by reference but not captured as a root.
     /// Stubs are not walked, so they reach nothing new and the loop is one pass.
     /// </summary>
-    private static void AddStubs(Dictionary<string, Node> nodes, Dictionary<string, string> areas, CaptureContext context,
+    private static void AddStubs(NodeSpool nodes, Dictionary<string, string> areas, CaptureContext context,
         List<string> warnings)
     {
         var elementStubs = 0;
@@ -667,11 +707,11 @@ public static class ProjectCapture
 
         foreach (var pair in context.ReachedElements.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
-            if (nodes.ContainsKey(pair.Key))
+            if (nodes.Contains(pair.Key))
                 continue;
 
             var className = pair.Value.Class!;
-            nodes[pair.Key] = pair.Value;
+            nodes.Add(pair.Key, pair.Value);
             areas[pair.Key] = StubArea;
             byClass[className] = byClass.TryGetValue(className, out var n) ? n + 1 : 1;
             elementStubs++;
@@ -679,17 +719,17 @@ public static class ProjectCapture
 
         foreach (var pair in context.ReachedCategories.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
-            if (nodes.ContainsKey(pair.Key))
+            if (nodes.Contains(pair.Key))
                 continue;
 
             var category = pair.Value;
-            nodes[pair.Key] = new Node
+            nodes.Add(pair.Key, new Node
             {
                 Class = typeof(Category).FullName,
                 Category = CaptureContext.BuiltInCategoryName(category.Id),
                 Name = SafeName(() => category.Name),
                 Stub = true
-            };
+            });
             areas[pair.Key] = StubArea;
             categoryStubs++;
         }
@@ -702,15 +742,17 @@ public static class ProjectCapture
             warnings.Add($"stub nodes of class {pair.Key}: {pair.Value}.");
     }
 
-    private static void AddPolicyWarnings(ScopeManifest manifest, SortedSet<string> omitted, Dictionary<string, Node> nodes,
+    /// <param name="uses">Gets what every node uses, as each is read for the scan. A spool on disk is read once.</param>
+    private static void AddPolicyWarnings(ScopeManifest manifest, SortedSet<string> omitted, NodeSpool nodes, TypeUses uses,
         CaptureContext context, List<string> warnings)
     {
         warnings.Add($"determinism overlay: {manifest.DeterminismDenyList.Count} entries ({string.Join(", ", manifest.DeterminismDenyList)}); matching members are recorded as denied/determinism, except methods without a setter, which are left out.");
         warnings.Add($"determinism overlay, asset properties: {string.Join(", ", AssetPropertiesDescriptor.DeniedPropertyNames)} recorded as denied/determinism (a machine-local temp path of the material preview).");
 
         var scan = new ValueScan();
-        foreach (var pair in nodes.OrderBy(p => p.Key, StringComparer.Ordinal))
+        foreach (var pair in nodes.Read(sorted: true))
         {
+            uses.AddNode(pair.Value);
             foreach (var member in pair.Value.Members.OrderBy(m => m.Key, StringComparer.Ordinal))
                 scan.Visit(member.Value, $"nodes['{pair.Key}'].members['{member.Key}']");
 

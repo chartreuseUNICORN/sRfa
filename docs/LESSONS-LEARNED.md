@@ -134,6 +134,18 @@ being true. Leave out anything private.
   that node, so the name stayed in the category made from the same file.
 - **Do:** test a redaction rule on a capture that holds only the object it protects.
 
+### Memory goes to the checks, not to the capture
+
+- **You see:** a full project capture needs about 2 GB to write a 304 MB file, and a redaction of it over 5 GB.
+- **Why:** measured outside Revit in December 2026 (issue 20). The graph was about 570 MB; the rest was the
+  checks around it: the whole text as a string, a second graph parsed from it, and a `JsonDocument` for duplicate
+  keys. The redaction compared texts made with `CanonicalJson.Serialize`, which builds a sorted `JsonNode` tree
+  of the whole capture, once for each category not chosen.
+- **Do:** measure each stage before streaming any of them. Check a file a node at a time
+  (`DocumentCaptureValidator.ValidateFile`), compare large captures by a hash of `CanonicalJson.Write`, and
+  copy one through bytes, not text. `JsonSerializer.Deserialize(Stream)` hands a dictionary to its `Add` an entry
+  at a time, and holds only that entry, which is how `sRvt.Model` reads a map without `Span`.
+
 ## Reading the API
 
 ### "There is no constructor" does not mean "it cannot be created"
