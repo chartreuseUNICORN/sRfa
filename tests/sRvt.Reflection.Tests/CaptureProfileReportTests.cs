@@ -85,6 +85,24 @@ public class CaptureProfileReportTests
     }
 
     [Fact]
+    public void The_repeat_count_counts_elements_whose_fingerprint_came_before()
+    {
+        var report = new CaptureProfileReport();
+        report.Repeats.Ran = true;
+        foreach (var fingerprint in new[] { "a", null, "b", "a", "a", null, "c", "b" })
+            report.Repeats.Add(fingerprint);
+        report.Repeats.Ticks = 1_234 * Ms;
+
+        report.ToText().Split(new[] { Environment.NewLine }, StringSplitOptions.None).Should().ContainInOrder(
+            "=== third pass: repeated geometry over every element, direct Revit calls only ===",
+            "           8     elements, types not included",
+            "           6     elements with solids",
+            "           3     distinct fingerprints (faces, edges, volume, area, face areas; symbol id of an instance)",
+            "           3     elements with solids whose fingerprint an earlier element had",
+            "        1234 ms  time of the pass");
+    }
+
+    [Fact]
     public void A_profile_that_changed_the_document_or_ran_out_of_time_fails_and_says_so()
     {
         var report = new CaptureProfileReport { ModifiedDocument = true, TimedOut = "the first pass" };

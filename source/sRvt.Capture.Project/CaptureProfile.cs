@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using Autodesk.Revit.DB;
 using sRvt.Geometry;
 using sRvt.Reflection;
@@ -43,7 +45,10 @@ public static class CaptureProfile
         report.Sampled = sample.Count;
 
         if (FirstPass(document, manifest, sample, capturedUtc, report, limit))
+        {
             SecondPass(document, sample, report, limit);
+            ThirdPass(document, report.Repeats, limit);
+        }
 
         report.ModifiedDocument = document.IsModified != modified;
         report.TotalMs = total.ElapsedMilliseconds;
@@ -129,5 +134,109 @@ public static class CaptureProfile
         }
 
         report.SecondPassTicks = Stopwatch.GetTimestamp() - start;
+    }
+
+    /// <summary>Every element of the document by its geometry fingerprint: see <see cref="RepeatCount"/>.</summary>
+    private static void ThirdPass(Document document, RepeatCount repeats, TimeSpan? limit)
+    {
+        repeats.Ran = true;
+        var start = Stopwatch.GetTimestamp();
+        var watch = Stopwatch.StartNew();
+        // As the geometry reader asks for it.
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine, IncludeNonVisibleObjects = false, ComputeReferences = false };
+        using var collector = new FilteredElementCollector(document).WhereElementIsNotElementType();
+        foreach (var element in collector)
+        {
+            if (limit is { } most && watch.Elapsed > most)
+            {
+                repeats.TimedOut = true;
+                break;
+            }
+
+            string? fingerprint = null;
+            var alive = new List<object>();
+            try
+            {
+                if (element.get_Geometry(options) is { } root)
+                {
+                    var text = new StringBuilder();
+                    if (Fingerprint(root, text, alive))
+                        fingerprint = text.ToString();
+                }
+            }
+            catch (Exception)
+            {
+                // An element whose geometry cannot be read counts as one without solids.
+                fingerprint = null;
+            }
+            finally
+            {
+                GC.KeepAlive(alive);
+                GC.KeepAlive(element);
+            }
+
+            repeats.Add(fingerprint);
+        }
+
+        repeats.Ticks = Stopwatch.GetTimestamp() - start;
+    }
+
+    /// <summary>Appends the fingerprint of a container's solids and instances, in Revit's order.</summary>
+    /// <param name="alive">Receives every container and instance, which the caller holds until it is done: see <see cref="Held"/>.</param>
+    /// <returns>Whether it has a solid, here or in an instance.</returns>
+    private static bool Fingerprint(GeometryElement container, StringBuilder text, List<object> alive)
+    {
+        alive.Add(container);
+        var any = false;
+        foreach (var item in container)
+        {
+            alive.Add(item);
+            switch (item)
+            {
+                case Solid solid:
+                    var faces = Held.Call(solid, s => s.Faces);
+                    alive.Add(faces);
+                    if (Held.Call(faces, f => f.Size) == 0)
+                        continue;
+
+                    any = true;
+                    var edges = Held.Call(solid, s => s.Edges);
+                    alive.Add(edges);
+                    text.Append("S ").Append(Held.Call(faces, f => f.Size)).Append(' ').Append(Held.Call(edges, e => e.Size))
+                        .Append(' ').Append(Number(Held.Call(solid, s => s.Volume))).Append(' ').Append(Number(Held.Call(solid, s => s.SurfaceArea)));
+                    foreach (Face face in faces)
+                    {
+                        alive.Add(face);
+                        text.Append(' ').Append(Number(Held.Call(face, f => f.Area)));
+                    }
+
+                    text.Append('\n');
+                    break;
+
+                case GeometryInstance instance:
+                    text.Append("I ").Append(SymbolId(instance)).Append(" {\n");
+                    if (instance.GetSymbolGeometry() is { } symbol)
+                        any |= Fingerprint(symbol, text, alive);
+                    text.Append("}\n");
+                    break;
+            }
+        }
+
+        return any;
+    }
+
+    /// <summary>Nine significant digits: equal geometry in another place can differ in the last bits.</summary>
+    private static string Number(double value) => value.ToString("G9", CultureInfo.InvariantCulture);
+
+    private static long SymbolId(GeometryInstance instance)
+    {
+#if REVIT2023_OR_GREATER
+        return CaptureContext.IdValue(Held.Call(instance.GetSymbolGeometryId(), i => i.SymbolId));
+#else
+        var symbol = instance.Symbol;
+        var id = symbol is null ? -1 : CaptureContext.IdValue(symbol.Id);
+        GC.KeepAlive(symbol);
+        return id;
+#endif
     }
 }

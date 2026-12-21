@@ -30,8 +30,17 @@ public sealed class GeometryStages
     /// <summary>The surface of each face, with its NURBS form where needed.</summary>
     public const string Surfaces = "read surfaces";
 
-    /// <summary>The edge loops of each face: curves, directions and edges.</summary>
-    public const string Edges = "read edges";
+    /// <summary>
+    /// The edge loops of each face beside the two stages below: Revit's calls for loops, curves, their
+    /// directions and the end points that key an edge, and the points of a curve whose record does not suffice.
+    /// </summary>
+    public const string Edges = "read edges: Revit calls (EdgeLoops, AsCurve, end points)";
+
+    /// <summary>Reading a new edge's curve into its record.</summary>
+    public const string EdgeCurve = "read edges: read curve";
+
+    /// <summary>Recreating a new edge's curve from its record, to see whether the record suffices.</summary>
+    public const string EdgeCheck = "read edges: check the record suffices";
 
     /// <summary>The material of each face and mesh, and the stubs of materials in a project capture.</summary>
     public const string Materials = "materials";
@@ -49,7 +58,11 @@ public sealed class GeometryStages
     /// <summary>Testing a solid beside its stages: the original's volume and area, the face orders.</summary>
     public const string Test = "rebuild test (rest)";
 
-    public const string Rebuild = "rebuild with BRepBuilder";
+    /// <summary>The rebuild test beside the stage below: the <c>BRepBuilder</c> calls, and the reads of what it gives.</summary>
+    public const string Rebuild = "rebuild: BRepBuilder calls";
+
+    /// <summary>Recreating every curve and surface of a solid from its record, for the rebuild test.</summary>
+    public const string RebuildCreate = "rebuild: create surfaces and curves from the record";
     public const string SizeCheck = "size check";
     public const string DistanceCheck = "distance check";
     public const string Triangles = "fallback triangles";

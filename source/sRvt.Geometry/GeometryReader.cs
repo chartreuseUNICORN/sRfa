@@ -89,7 +89,13 @@ public sealed class GeometryReader
     internal List<string>? Reused { get; set; }
 
     /// <summary>Receives where the time goes. Null, the default, measures nothing.</summary>
-    public GeometryStages? Stages { get; set; }
+    public GeometryStages? Stages
+    {
+        get => _stages;
+        set => _stages = _tester.Stages = value;
+    }
+
+    private GeometryStages? _stages;
 
     /// <param name="options">Null for the defaults: fine detail, visible objects, tested.</param>
     public GeometryReader(GeometryReadOptions? options = null)
@@ -645,8 +651,13 @@ public sealed class GeometryReader
     /// </summary>
     private PrimitiveDef ReadEdge(Curve curve)
     {
-        var recorded = _codec.Read(curve);
-        if (!Suffices(_codec.Create(recorded)))
+        PrimitiveDef recorded;
+        using (Stage(GeometryStages.EdgeCurve))
+            recorded = _codec.Read(curve);
+        bool suffices;
+        using (Stage(GeometryStages.EdgeCheck))
+            suffices = Suffices(_codec.Create(recorded));
+        if (!suffices)
             AddPoints(recorded, curve);
         return recorded;
     }

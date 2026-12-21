@@ -107,6 +107,21 @@ public sealed class GeometryRebuilder
     /// </summary>
     public IReadOnlyDictionary<string, BindingTally> Bindings => _codec.Tallies;
 
+    /// <summary>Receives the time of recreating curves and surfaces, as <see cref="GeometryStages.RebuildCreate"/>. Null measures nothing.</summary>
+    internal GeometryStages? Stages { get; set; }
+
+    private BindingResult Create(PrimitiveDef primitive, bool converted = false)
+    {
+        using (GeometryStages.Enter(Stages, GeometryStages.RebuildCreate))
+            return _codec.Create(primitive, converted);
+    }
+
+    private BindingResult Create(ValueNode node)
+    {
+        using (GeometryStages.Enter(Stages, GeometryStages.RebuildCreate))
+            return _codec.Create(node);
+    }
+
     /// <summary>Rebuild a blob and put it in place.</summary>
     /// <param name="blob">The recorded geometry.</param>
     /// <param name="placement">Null leaves it in the shape's own coordinates.</param>
@@ -223,7 +238,7 @@ public sealed class GeometryRebuilder
             if (edges.ContainsKey(brep.Edges[i].Id))
                 return Failed($"Edge id {brep.Edges[i].Id} is used twice.");
 
-            var created = _codec.Create(curve, converted);
+            var created = Create(curve, converted);
             if (created.Value is not Curve edge)
                 return Failed($"The curve of edge {i}: {created.Problem ?? "it is not a curve."}");
             if (created.Unproven is not null)
@@ -300,7 +315,7 @@ public sealed class GeometryRebuilder
 
         if (recorded.Members.TryGetValue(GeometryCatalog.NurbsMember, out var nurbs))
         {
-            var created = _codec.Create(nurbs);
+            var created = Create(nurbs);
             problem = created.Problem ?? "its NURBS form is something else.";
             if (created.Value is not NurbsSurfaceData data)
                 return null;
@@ -317,7 +332,7 @@ public sealed class GeometryRebuilder
             return geometry;
         }
 
-        var result = _codec.Create(recorded);
+        var result = Create(recorded);
         problem = result.Problem ?? "it is not a surface.";
         if (result.Value is not Surface surface)
             return null;

@@ -25,6 +25,68 @@ public static class ProfileSample
 }
 
 /// <summary>
+/// How many elements of a document have geometry another element already had, judged by a cheap
+/// fingerprint: per solid, its numbers of faces and edges, volume, area and the area of each face, and
+/// for a geometry instance the id of its symbol. Equal fingerprints do not prove equal shapes; they are
+/// a bound on what reusing the test of an earlier shape could save. Revit-free.
+/// </summary>
+public sealed class RepeatCount
+{
+    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the pass ran.</summary>
+    public bool Ran { get; set; }
+
+    /// <summary>Whether the pass stopped at the time limit, so that the numbers cover part of the document.</summary>
+    public bool TimedOut { get; set; }
+
+    /// <summary>Elements looked at, types not included.</summary>
+    public int Elements { get; private set; }
+
+    /// <summary>Elements with at least one solid.</summary>
+    public int ElementsWithSolids { get; private set; }
+
+    public int DistinctFingerprints => _seen.Count;
+
+    /// <summary>Elements with solids whose fingerprint an earlier element had.</summary>
+    public int Repeated => ElementsWithSolids - DistinctFingerprints;
+
+    /// <summary>The whole pass, in <see cref="Stopwatch"/> ticks.</summary>
+    public long Ticks { get; set; }
+
+    /// <summary>Count one element.</summary>
+    /// <param name="fingerprint">Null for an element without solids.</param>
+    public void Add(string? fingerprint)
+    {
+        Elements++;
+        if (fingerprint is null)
+            return;
+
+        ElementsWithSolids++;
+        _seen.Add(fingerprint);
+    }
+
+    public IEnumerable<string> Lines()
+    {
+        if (!Ran)
+        {
+            yield return "  not run";
+            yield break;
+        }
+
+        if (TimedOut)
+            yield return "  timed out: the numbers cover the elements read until then";
+        yield return Line(Elements, "elements, types not included");
+        yield return Line(ElementsWithSolids, "elements with solids");
+        yield return Line(DistinctFingerprints, "distinct fingerprints (faces, edges, volume, area, face areas; symbol id of an instance)");
+        yield return Line(Repeated, "elements with solids whose fingerprint an earlier element had");
+        yield return string.Format(CultureInfo.InvariantCulture, "  {0,10:0} ms  time of the pass", GeometryStages.Ms(Ticks));
+
+        static string Line(int value, string name) => string.Format(CultureInfo.InvariantCulture, "  {0,10}     {1}", value, name);
+    }
+}
+
+/// <summary>
 /// What a capture profile measured, and its report. Never part of a capture, and names no element: the
 /// report may be pasted into a public issue. Revit-free.
 /// </summary>
@@ -57,6 +119,9 @@ public sealed class CaptureProfileReport
 
     /// <summary>The whole second pass, in <see cref="Stopwatch"/> ticks.</summary>
     public long SecondPassTicks { get; set; }
+
+    /// <summary>The third pass: how often the same geometry comes back, over every element of the document.</summary>
+    public RepeatCount Repeats { get; } = new();
 
     /// <summary>Roots that failed, and other failures the first pass reported.</summary>
     public List<string> Failures { get; set; } = new();
@@ -114,6 +179,11 @@ public sealed class CaptureProfileReport
             foreach (var line in WithoutTest.Lines(SecondPassTicks))
                 text.AppendLine(line);
         }
+
+        text.AppendLine();
+        text.AppendLine("=== third pass: repeated geometry over every element, direct Revit calls only ===");
+        foreach (var line in Repeats.Lines())
+            text.AppendLine(line);
 
         return text.ToString();
     }
