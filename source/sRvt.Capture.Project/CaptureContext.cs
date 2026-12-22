@@ -29,8 +29,11 @@ internal sealed class CaptureContext
     /// </summary>
     public Dictionary<string, Node> ReachedElements { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Categories reached as values, by key.</summary>
-    public Dictionary<string, Category> ReachedCategories { get; } = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The stub of each category reached as a value, by key. The stub and not the category: that came from an
+    /// element or a map that may be released by the next <see cref="ReleasedObjectPurge"/>.
+    /// </summary>
+    public Dictionary<string, Node> ReachedCategories { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Positive ids that resolved to neither an element nor a category.</summary>
     public int UnresolvedIds { get; set; }
@@ -143,7 +146,18 @@ internal sealed class CaptureContext
 
             case Category category:
                 var key = CategoryKey(category);
-                ReachedCategories[key] = category;
+                if (!ReachedCategories.ContainsKey(key))
+                {
+                    ReachedCategories.Add(key, new Node
+                    {
+                        Class = typeof(Category).FullName,
+                        Category = BuiltInCategoryName(category.Id),
+                        Name = ProjectCapture.SafeName(() => category.Name),
+                        Stub = true
+                    });
+                }
+
+                GC.KeepAlive(category);
                 return key;
 
             default:

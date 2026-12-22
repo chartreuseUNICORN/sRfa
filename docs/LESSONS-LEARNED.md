@@ -207,6 +207,18 @@ being true. Leave out anything private.
   same bits; test it against a copy of the old code over random inputs, as `SolidDistanceEquivalenceTests` does.
   A face's bounding box from Revit is in its own parameters (UV), so it cannot rule a face out in model space.
 
+### API objects released during one long command are not freed
+
+- **You see:** a full capture as the first command of a fresh Revit 2024 spends 80 to 95% of its time in garbage
+  collection. The counter `# GC Handles` climbs from 200,000 to over 1.2 million, and reading the geometry takes
+  922 s where a healthy run takes 161 s (December 2026).
+- **Why:** suspected, not yet confirmed in Revit. `RevitAPI.xml` says that Revit does not let the garbage
+  collector's thread finalize API objects. It frees released ones when a command returns to it, and a command that
+  uses many may call `Application.PurgeReleasedAPIObjects` itself.
+- **Do:** in a loop over many elements, purge every so often with `ReleasedObjectPurge`, and only between elements.
+  Keep nothing across the call that came from another API object which may be released, such as a face without its
+  solid or a category without its map: keep what you read from it. The timing report gives the purges and their time.
+
 ## Reading the API
 
 ### "There is no constructor" does not mean "it cannot be created"
