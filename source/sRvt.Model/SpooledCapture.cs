@@ -74,8 +74,10 @@ public sealed class SpooledCapture : IDisposable
 
         JsonDependencies.Guard(() =>
         {
-            CaptureWriter.WriteModel(Envelope,
-                () => Nodes.IsOnDisk ? Nodes.Entries() : CaptureWriter.Sorted(Nodes.Read(sorted: false)), destination, layout);
+            if (Nodes.IsOnDisk)
+                CaptureWriter.WriteModel(Envelope, Nodes.Entries, destination, layout, Nodes.Directory);
+            else
+                CaptureWriter.WriteModel(Envelope, Nodes.Read(sorted: false), destination, layout);
             return true;
         });
     }

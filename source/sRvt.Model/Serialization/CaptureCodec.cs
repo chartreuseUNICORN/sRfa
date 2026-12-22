@@ -18,7 +18,7 @@ internal static class CaptureCodec
 
     private static readonly JsonDocumentOptions ReadOptions = new() { MaxDepth = CanonicalJson.Options.DeserializeOptions.MaxDepth };
 
-    internal static JsonWriterOptions WriterOptions => default(JsonWriterOptions).WithRelaxedEscaping();
+    internal static JsonWriterOptions WriterOptions { get; } = default(JsonWriterOptions).WithRelaxedEscaping();
 
     /// <summary>
     /// Version 2 text of a project capture of version 1 or 2, in <paramref name="layout"/>, ending in one LF.
@@ -275,14 +275,15 @@ internal static class CaptureCodec
 
         var encoder = new DeclaredValueEncoder(builder.Build());
         var properties = new List<KeyValuePair<string, JsonElement>>();
-        List<JsonProperty>? classless = null;
-        SortedDictionary<string, List<JsonProperty>>? tables = null;
+        List<KeyValuePair<string, JsonElement>>? classless = null;
+        SortedDictionary<string, List<KeyValuePair<string, JsonElement>>>? tables = null;
         foreach (var property in root.EnumerateObject())
         {
             if (property.Name == "declarations") continue;
             if (property.Name == "nodes" && property.Value.ValueKind == JsonValueKind.Object)
             {
-                Group(Json.Sorted(property.Value), out classless, out tables);
+                using (var sorted = SortedProperties.Of(property.Value))
+                    Group(sorted, out classless, out tables);
                 properties.Add(new KeyValuePair<string, JsonElement>(TablesName, default));
                 if (classless.Count > 0) properties.Add(new KeyValuePair<string, JsonElement>("nodes", default));
                 continue;
@@ -302,7 +303,7 @@ internal static class CaptureCodec
                     writer.WriteStartObject();
                     foreach (var node in table.Value)
                     {
-                        writer.WritePropertyName(node.Name);
+                        writer.WritePropertyName(node.Key);
                         encoder.Node(writer, node.Value, asRow: true);
                     }
 
@@ -318,7 +319,7 @@ internal static class CaptureCodec
                 writer.WriteStartObject();
                 foreach (var node in classless)
                 {
-                    writer.WritePropertyName(node.Name);
+                    writer.WritePropertyName(node.Key);
                     encoder.Node(writer, node.Value);
                 }
 
@@ -329,9 +330,10 @@ internal static class CaptureCodec
             if (name == "geometry" && value.ValueKind == JsonValueKind.Object)
             {
                 writer.WriteStartObject();
-                foreach (var shape in Json.Sorted(value))
+                using var shapes = SortedProperties.Of(value);
+                foreach (var shape in shapes)
                 {
-                    writer.WritePropertyName(shape.Name);
+                    writer.WritePropertyName(shape.Key);
                     encoder.Shape(writer, shape.Value);
                 }
 
@@ -347,10 +349,10 @@ internal static class CaptureCodec
     /// Nodes in key order, parted into those without a text class, which version 2 writes in <c>nodes</c>, and a table
     /// for each class, in ordinal order of the classes, each in key order.
     /// </summary>
-    private static void Group(List<JsonProperty> sorted, out List<JsonProperty> classless, out SortedDictionary<string, List<JsonProperty>> tables)
+    private static void Group(SortedProperties sorted, out List<KeyValuePair<string, JsonElement>> classless, out SortedDictionary<string, List<KeyValuePair<string, JsonElement>>> tables)
     {
-        classless = new List<JsonProperty>();
-        tables = new SortedDictionary<string, List<JsonProperty>>(StringComparer.Ordinal);
+        classless = new List<KeyValuePair<string, JsonElement>>();
+        tables = new SortedDictionary<string, List<KeyValuePair<string, JsonElement>>>(StringComparer.Ordinal);
         foreach (var node in sorted)
         {
             if (Json.Text(Json.Get(node.Value, "class")) is not { } type)
@@ -359,7 +361,7 @@ internal static class CaptureCodec
                 continue;
             }
 
-            if (!tables.TryGetValue(type, out var rows)) tables[type] = rows = new List<JsonProperty>();
+            if (!tables.TryGetValue(type, out var rows)) tables[type] = rows = new List<KeyValuePair<string, JsonElement>>();
             rows.Add(node);
         }
     }

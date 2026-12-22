@@ -8,9 +8,12 @@ using System.Text.Json;
 namespace sRvt.Serialization;
 
 /// <summary>One node in its expanded form, and the geometry it is given apart from its text, if any.</summary>
-internal readonly struct NodeEntry(string key, JsonDocument node, JsonDocument? geometry) : IDisposable
+internal readonly struct NodeEntry(string key, string? type, JsonDocument node, JsonDocument? geometry) : IDisposable
 {
     public string Key { get; } = key;
+
+    /// <summary>The node's class, when it is non-empty text: then it is a row of that table.</summary>
+    public string? Class { get; } = string.IsNullOrEmpty(type) ? null : type;
 
     public JsonDocument Node { get; } = node;
 
@@ -29,6 +32,11 @@ internal readonly struct NodeEntry(string key, JsonDocument node, JsonDocument? 
 /// pass over the nodes and shapes, which are then encoded one at a time as they are written in a second.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <b>A value is converted to JSON once</b>, in the first pass, and kept in a temporary file for the second: converting
+/// is what costs most, above all inside Revit, where every garbage collection is slow. Nothing but the value being
+/// written is in memory.
+/// </para>
 /// <para>
 /// The bytes are those of <see cref="CaptureCodec.Encode(string, CaptureLayout)"/> of the capture's canonical JSON. A
 /// capture this cannot take apart safely is encoded whole instead, which gives the same bytes and costs more memory:
@@ -50,17 +58,38 @@ internal static class CaptureWriter
             return;
         }
 
-        var nodes = capture.Nodes;
-        WriteModel(capture, () => nodes is null ? Enumerable.Empty<NodeEntry>() : Sorted(nodes), destination, layout);
+        WriteModel(capture, capture.Nodes ?? new Dictionary<string, Node>(), destination, layout);
+    }
+
+    /// <summary>As the other overload, for nodes in memory, in any order.</summary>
+    public static void WriteModel(DocumentCapture envelope, IEnumerable<KeyValuePair<string, Node>> nodes, Stream destination, CaptureLayout layout)
+    {
+        using var spool = new JsonSpool(null);
+        var converted = new ConvertedOnce<Node>(
+            nodes.OrderBy(p => new KeyValuePair<string, string?>(p.Key, p.Value?.Class), TableOrder).ToList(), spool);
+        WriteModel(envelope, () => converted.Read().Select(p => new NodeEntry(p.Key, p.Value?.Class, p.Json, null)), destination, layout, null);
     }
 
     /// <summary>Whether a key cannot be sorted as it is written.</summary>
     public static bool HasOddKeys(IEnumerable<string>? keys) => keys?.Any(CanonicalJsonStreamWriter.HasLoneSurrogate) == true;
 
-    /// <summary>The nodes of a map in <see cref="TableOrder"/>, each converted when it is reached.</summary>
-    public static IEnumerable<NodeEntry> Sorted(IEnumerable<KeyValuePair<string, Node>> nodes) =>
-        nodes.OrderBy(p => new KeyValuePair<string, string?>(p.Key, p.Value?.Class), TableOrder)
-            .Select(p => new NodeEntry(p.Key, ToDocument(p.Value), null));
+    /// <summary>
+    /// Values with their JSON, which is made when a value is first read and is in <paramref name="spool"/> after that.
+    /// </summary>
+    private sealed class ConvertedOnce<T>(IReadOnlyList<KeyValuePair<string, T>> values, JsonSpool spool)
+    {
+        private readonly List<SpoolPlace> _places = new(values.Count);
+
+        /// <summary>Every value in order. The caller disposes each document.</summary>
+        public IEnumerable<(string Key, T Value, JsonDocument Json)> Read()
+        {
+            for (var i = 0; i < values.Count; i++)
+            {
+                if (i == _places.Count) _places.Add(spool.Add(values[i].Value, typeof(T), CanonicalJsonStreamWriter.EntryOptions));
+                yield return (values[i].Key, values[i].Value, spool.Parse(_places[i]));
+            }
+        }
+    }
 
     /// <summary>
     /// The order version 2 writes nodes in, as pairs of key and class: those without a class first, which go in
@@ -74,9 +103,6 @@ internal static class CaptureWriter
         var byClass = string.CompareOrdinal(aClass, bClass);
         return byClass != 0 ? byClass : string.CompareOrdinal(a.Key, b.Key);
     });
-
-    public static JsonDocument ToDocument<T>(T value) =>
-        CaptureLimits.Serializing(() => JsonSerializer.SerializeToDocument(value, CanonicalJsonStreamWriter.EntryOptions));
 
     /// <summary>The whole capture as one text, then encoded.</summary>
     private static void WriteWhole(DocumentCapture capture, Stream destination, CaptureLayout layout)
@@ -92,9 +118,13 @@ internal static class CaptureWriter
     /// <param name="nodes">The nodes in <see cref="TableOrder"/>, which is enumerated twice. Each entry is disposed here.</param>
     /// <param name="destination">Where the text goes.</param>
     /// <param name="layout">Its layout.</param>
-    public static void WriteModel(DocumentCapture envelope, Func<IEnumerable<NodeEntry>> nodes, Stream destination, CaptureLayout layout)
+    /// <param name="directory">Where the temporary file for the shapes goes. Null for the user's temporary folder.</param>
+    public static void WriteModel(DocumentCapture envelope, Func<IEnumerable<NodeEntry>> nodes, Stream destination, CaptureLayout layout, string? directory)
     {
-        var shapes = envelope.Geometry?.OrderBy(p => p.Key, StringComparer.Ordinal).ToList();
+        using var spool = new JsonSpool(directory);
+        var shapes = envelope.Geometry is { } geometry
+            ? new ConvertedOnce<GeometryBlob>(geometry.OrderBy(p => p.Key, StringComparer.Ordinal).ToList(), spool)
+            : null;
         var builder = new DeclarationsBuilder();
         var classless = false;
         foreach (var entry in nodes())
@@ -102,14 +132,16 @@ internal static class CaptureWriter
             using (entry)
             {
                 builder.ObserveNode(entry.Node.RootElement);
-                classless |= ClassOf(entry) is null;
+                classless |= entry.Class is null;
             }
         }
 
-        foreach (var shape in shapes ?? new List<KeyValuePair<string, GeometryBlob>>())
+        if (shapes is not null)
         {
-            using var document = ToDocument(shape.Value);
-            builder.ObserveShape(document.RootElement);
+            foreach (var (_, _, json) in shapes.Read())
+            {
+                using (json) builder.ObserveShape(json.RootElement);
+            }
         }
 
         var encoder = new DeclaredValueEncoder(builder.Build());
@@ -134,7 +166,7 @@ internal static class CaptureWriter
             if (name == CaptureEntryReader.NodesName)
             {
                 writer.WriteStartObject();
-                while (rows.Peek() is { } entry && ClassOf(entry) is null)
+                while (rows.Peek() is { Class: null } entry)
                 {
                     using (rows.Take())
                     {
@@ -157,7 +189,7 @@ internal static class CaptureWriter
                 {
                     using (rows.Take())
                     {
-                        var type = ClassOf(entry) ?? throw new InvalidOperationException("The nodes are not in table order.");
+                        var type = entry.Class ?? throw new InvalidOperationException("The nodes are not in table order.");
                         if (type != table)
                         {
                             if (table is not null) writer.WriteEndObject();
@@ -181,10 +213,10 @@ internal static class CaptureWriter
             if (name == CaptureEntryReader.GeometryName && shapes is not null)
             {
                 writer.WriteStartObject();
-                foreach (var shape in shapes)
+                foreach (var (key, _, json) in shapes.Read())
                 {
-                    using var document = ToDocument(shape.Value);
-                    writer.WritePropertyName(shape.Key);
+                    using var document = json;
+                    writer.WritePropertyName(key);
                     encoder.Shape(writer, document.RootElement);
                     if (writer.BytesPending > FlushThreshold) writer.Flush();
                 }
@@ -196,9 +228,6 @@ internal static class CaptureWriter
             return false;
         });
     }
-
-    /// <summary>The node's class, when it is non-empty text: then it is a row of that table.</summary>
-    private static string? ClassOf(NodeEntry entry) => Json.Text(Json.Get(entry.Node.RootElement, "class"));
 
     private static void WriteNode(Utf8JsonWriter writer, DeclaredValueEncoder encoder, NodeEntry entry, bool asRow)
     {
@@ -490,25 +519,11 @@ internal static class CaptureWriter
     /// </summary>
     private sealed class EncodedNodes : IDisposable
     {
-        private readonly List<(string Key, string? Class, long Offset, int Length)> _entries = new();
-        private readonly MemoryStream _buffer = new();
-        private FileStream? _file;
-        private long _length;
-        private byte[] _read = new byte[1 << 16];
+        private readonly List<(string Key, string? Class, SpoolPlace Place)> _entries = new();
+        private readonly JsonSpool _spool = new(null);
         private bool _sorted;
 
-        public void Add(string key, string? type, Action<Utf8JsonWriter> encode)
-        {
-            _buffer.SetLength(0);
-            using (var writer = new Utf8JsonWriter(_buffer, CaptureCodec.WriterOptions)) encode(writer);
-
-            _file ??= new FileStream(Path.Combine(Path.GetTempPath(), "sRvt-" + Guid.NewGuid().ToString("N") + ".rows"),
-                FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
-            if (_file.Position != _length) _file.Position = _length;
-            _file.Write(_buffer.GetBuffer(), 0, (int)_buffer.Length);
-            _entries.Add((key, type, _length, (int)_buffer.Length));
-            _length += _buffer.Length;
-        }
+        public void Add(string key, string? type, Action<Utf8JsonWriter> encode) => _entries.Add((key, type, _spool.Add(encode)));
 
         public void WriteClassless(Utf8JsonWriter writer)
         {
@@ -517,7 +532,7 @@ internal static class CaptureWriter
             foreach (var entry in _entries)
             {
                 if (entry.Class is not null) break;
-                WriteEntry(writer, entry.Key, entry.Offset, entry.Length);
+                WriteEntry(writer, entry.Key, entry.Place);
             }
 
             writer.WriteEndObject();
@@ -539,28 +554,17 @@ internal static class CaptureWriter
                     table = entry.Class;
                 }
 
-                WriteEntry(writer, entry.Key, entry.Offset, entry.Length);
+                WriteEntry(writer, entry.Key, entry.Place);
             }
 
             if (table is not null) writer.WriteEndObject();
             writer.WriteEndObject();
         }
 
-        private void WriteEntry(Utf8JsonWriter writer, string key, long offset, int length)
+        private void WriteEntry(Utf8JsonWriter writer, string key, SpoolPlace place)
         {
-            if (_read.Length < length) _read = new byte[Math.Max(length, _read.Length * 2)];
-            _file!.Position = offset;
-            var done = 0;
-            while (done < length)
-            {
-                var n = _file.Read(_read, done, length - done);
-                if (n == 0) throw new EndOfStreamException("The spooled nodes are shorter than they should be.");
-                done += n;
-            }
-
             writer.WritePropertyName(key);
-            using (var bytes = new MemoryStream(_read, 0, length, writable: false))
-            using (var document = JsonDocument.Parse(bytes))
+            using (var document = _spool.Parse(place))
                 document.RootElement.WriteTo(writer);
             if (writer.BytesPending > FlushThreshold) writer.Flush();
         }
@@ -572,6 +576,6 @@ internal static class CaptureWriter
             _sorted = true;
         }
 
-        public void Dispose() => _file?.Dispose();
+        public void Dispose() => _spool.Dispose();
     }
 }

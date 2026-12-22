@@ -317,6 +317,10 @@ public static class DocumentCaptureFile
     /// Write version 2 in the line layout (docs/FORMAT.md): UTF-8 without BOM, LF, sorted keys, values declared once
     /// and written bare. Zipped when the path ends in <c>.gz</c>. The same as <see cref="Save(DocumentCapture, string)"/>.
     /// </summary>
+    /// <remarks>
+    /// Like every write of version 2, this needs a writable temporary folder, also when the destination is a stream: the
+    /// converted nodes and shapes are kept there, as plain JSON in a file nobody else can open, and deleted at the end.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// The capture is not at <see cref="SchemaVersions.DocumentCaptureCurrent"/>, as after
     /// <see cref="Parse(string)"/> of a newer file. Nothing is written: the file would claim a

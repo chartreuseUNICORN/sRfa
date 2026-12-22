@@ -284,6 +284,14 @@ being true. Leave out anything private.
   its shapes was charged to the reader, most likely the bulk of its `other` line of 77 s (December 2026).
 - **Do:** time only the call being measured; put the check's own work on a line of its own.
 
+### `JsonProperty.Name` makes a new string at every read
+
+- **Why:** sorting an object's properties by `Name` made two strings for each comparison. With each value converted
+  twice, writing a version 2 file of 219 MB allocated 15 GB, and Revit spent its time in garbage collections
+  (December 2026).
+- **Do:** compare with `NameEquals` and `ValueEquals`, which make none; read names through `PropertyNames` and sort
+  with `SortedProperties`. Measure with `AppDomain.MonitoringTotalAllocatedMemorySize` on .NET Framework.
+
 ## Working with agents
 
 ### A worker's "done" is a claim

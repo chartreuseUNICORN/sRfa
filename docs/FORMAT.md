@@ -94,6 +94,10 @@ With a Release build, for a capture of every element that is 299 MB as version 1
 | `srvt fetch`, version 2 lines, one element with no depth limit (382 nodes) | 3.5 s | 141 MB |
 | `srvt fetch --direction both --depth 1` of a level, without an index, with one, and from version 1 zipped | 4.4 s, 1.4 s, 9.8 s | 84 MB, 80 MB, 104 MB |
 
+Writing version 2 needs a writable temporary folder with room for the capture as version 1 without white space, also
+when the destination is a stream. The nodes and shapes are kept there as plain JSON, in files that nobody else can open
+and that are deleted when the write ends, or by the system if the process ends first.
+
 ## Limits
 
 Captures can come from anyone, so every reader stops at a piece of text larger than any capture holds, before it
