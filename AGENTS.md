@@ -13,6 +13,7 @@ dotnet test tests/sRvt.Compare.Tests/sRvt.Compare.Tests.csproj
 dotnet test tests/sRvt.Reflection.Tests/sRvt.Reflection.Tests.csproj
 dotnet test tests/sRvt.Compose.Tests/sRvt.Compose.Tests.csproj
 dotnet test tests/sRvt.Index.Tests/sRvt.Index.Tests.csproj
+dotnet test tests/sRvt.Explorer.Tests/sRvt.Explorer.Tests.csproj
 dotnet test tests/sRvt.NetFramework.Tests/sRvt.NetFramework.Tests.csproj
 dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24 -p:SkipAddinDeploy=true
 ```
@@ -22,8 +23,8 @@ to replace the add-in in the user's Revit. Someone may be testing in it.
 
 ## Scope
 
-- In: capture, the file format, validation, composing objects, and a browser for captured files.
-- Out: a diff of project captures, viewers and reports. Applications build those on sRvt.
+- In: capture, the file format, validation, composing objects, and a browser for captured files (`sRvt.Explorer`).
+- Out: a diff of project captures, other viewers and reports. Applications build those on sRvt.
 - `sRvt.Compare` handles family files only. Do not extend it to projects.
 
 ## Working rules
@@ -38,6 +39,7 @@ to replace the add-in in the user's Revit. Someone may be testing in it.
   and not in both.
 - **Do not add packages** to `sRvt.Model`, `sRvt.Compare` or `sRvt.Reflection`.
 - **Do not reference `sRvt.Index` from anything that ships in the add-in.** It brings a native SQLite library.
+- **`sRvt.Explorer` is an application of its own.** Nothing references it, and it uses only the public API of the libraries.
 - **Do not decompile Autodesk software.** See [docs/LICENSING.md](docs/LICENSING.md).
 - **Keep private data out of commits, issues and pull requests.** The repository is public, and
   captures hold client names and paths.

@@ -14,7 +14,7 @@ and each build output contains it as `sRvt.LICENSE.txt`.
 | [`sRvt.Reflection`](../source/sRvt.Reflection/THIRD-PARTY.md) | LookupEngine, copied and changed | MIT |
 | [`sRvt.Capture.Project`](../source/sRvt.Capture.Project/THIRD-PARTY.md) | RevitLookup, ideas ported | MIT |
 
-`sRvt.Index`, and so `srvt`, uses these NuGet packages. No code of theirs is in this repository, and none of
+`sRvt.Index`, and so `srvt` and `srvt-explorer`, uses these NuGet packages. No code of theirs is in this repository, and none of
 them is in the add-in. Whoever distributes a build of `srvt` distributes them too, and must keep their notices:
 
 | Package | Licence |
@@ -22,6 +22,9 @@ them is in the add-in. Whoever distributes a build of `srvt` distributes them to
 | `Microsoft.Data.Sqlite` and `Microsoft.Data.Sqlite.Core` | MIT |
 | `SQLitePCLRaw`, which holds the compiled SQLite library | Apache-2.0 |
 | SQLite itself | Public domain |
+
+A single-file build of `srvt-explorer` also contains the .NET and ASP.NET Core runtimes (MIT). Its page uses no
+third-party code.
 
 `Directory.Build.targets` copies every `THIRD-PARTY.md` into the output of its project and of the
 projects that use it, including the add-in.
