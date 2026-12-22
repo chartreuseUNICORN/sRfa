@@ -498,7 +498,11 @@ public static class BRepCanonicalizer
         }
 
         /// <summary>Fixed width, so ordinal order is numeric order.</summary>
-        private static string Pad(int value) => value.ToString("D10", CultureInfo.InvariantCulture);
+        private static string Pad(int value) =>
+            value >= 0 && value < Padded.Length ? Padded[value] : value.ToString("D10", CultureInfo.InvariantCulture);
+
+        /// <summary>The small values <see cref="Pad"/> writes over and over, written once.</summary>
+        private static readonly string[] Padded = Enumerable.Range(0, 4096).Select(i => i.ToString("D10", CultureInfo.InvariantCulture)).ToArray();
     }
 }
 

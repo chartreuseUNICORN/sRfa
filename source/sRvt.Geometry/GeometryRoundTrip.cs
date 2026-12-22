@@ -175,7 +175,7 @@ public static class GeometryRoundTrip
         private Dictionary<string, string> ReadAll(bool record, Dictionary<string, string>? first = null)
         {
             // Its own reader, or the second read would reuse the shapes of the first.
-            var reader = new GeometryReader(new GeometryReadOptions { ExceptionMessages = true }) { Reused = new List<string>() };
+            var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = true, ExceptionMessages = true }) { Reused = new List<string>() };
             // By the blob and not its key, because blobs with one key can differ: in noise the key rounds
             // away, in build order and in triangles.
             var jsons = new Dictionary<GeometryBlob, string>();
@@ -405,7 +405,7 @@ public static class GeometryRoundTrip
                 var solid = GeometryCreationUtilities.CreateLoftGeometry(loops, options);
                 GC.KeepAlive(loops);
                 var problems = new List<string>();
-                var recorded = new GeometryReader(new GeometryReadOptions { ExceptionMessages = true }).Read(solid, problems);
+                var recorded = new GeometryReader(new GeometryReadOptions { TestRebuild = true, ExceptionMessages = true }).Read(solid, problems);
                 var types = string.Join(", ", recorded.Faces.GroupBy(f => f.Surface?.Type ?? "(none)").Select(g => $"{g.Key} x{g.Count()}"));
                 var rebuilt = rebuilder.Rebuild(CanonicalJson.Deserialize<BRepDef>(CanonicalJson.Serialize(recorded)));
                 var distance = rebuilt.Route == RebuildRoute.Exact && rebuilt.Objects[0] is Solid copy && Boundary.Faces(copy).Count == Boundary.Faces(solid).Count

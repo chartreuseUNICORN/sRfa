@@ -19,6 +19,14 @@ public class CaptureScope
     /// <summary>One of <see cref="GeometryLevels"/>.</summary>
     public string? Geometry { get; set; }
 
+    /// <summary>
+    /// False when no shape was rebuilt from its record to test it: a <see cref="BRepDef"/> without
+    /// <see cref="BRepDef.Fallback"/> is then untested, and may not rebuild. Null, absent from the file, when
+    /// every shape was tested, as in every capture made before this field: then a B-rep without triangles did
+    /// rebuild. Never true. Written only with geometry <see cref="GeometryLevels.Full"/>.
+    /// </summary>
+    public bool? RebuildTested { get; set; }
+
     /// <summary>What the elements were narrowed to. Null when they were not.</summary>
     public ScopeSelection? Selection { get; set; }
 

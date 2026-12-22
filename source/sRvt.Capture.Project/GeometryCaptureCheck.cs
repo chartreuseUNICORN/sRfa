@@ -52,6 +52,9 @@ public sealed class GeometryCaptureCheck
     private void Execute(string outputDirectory, string? instance)
     {
         var manifest = ScopeManifest.LoadDefault();
+        // This check exists to show that the shapes are right, so each is rebuilt: the default is off, and an
+        // untested capture would pass without exercising the rebuild.
+        manifest.TestRebuild = true;
         var run = ProjectCaptureRun.Execute(_document, outputDirectory, manifest);
         Expect(run.Identical, "two captures are byte-identical", run.FirstDifference);
         Expect(run.FailedChecks.Count == 0, "every check of the run was made", string.Join("; ", run.FailedChecks));

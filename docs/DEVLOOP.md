@@ -130,8 +130,11 @@ A check that throws, for example because a file is too large or is not valid JSO
 with the reason. The report is then `FAIL`, and the results of the other checks stay. If the first file cannot be
 read back, no sRvt tool can read it.
 
-Each capture may take 15 minutes (`WideCaptureCommand.Limit`). One that takes longer is dropped and no other is
-started. The report is then `FAIL`, with the times so far and the number of elements left. The limit is checked
+Each capture may take `CaptureLimit.ForElements` of the document's element count, types included: 15 minutes plus
+0.1 second for each element, at most 4 hours, rounded up to a whole minute. That whole number is what is enforced
+and what every message says. A model of 28,551 elements gets 63 minutes, against an estimate of 22. The Capture Document button uses the same rule, says the limit in its notice, in the report and in
+the message when it is passed, and shows no progress and offers no cancel while Revit is read. One that takes
+longer is dropped and no other is started. The report is then `FAIL`, with the times so far and the number of elements left. The limit is checked
 between members, so one slow call into Revit can pass it.
 
 **The CLI stops waiting before the command ends.** `reload-run` waits 120 seconds by default and never more than
@@ -139,6 +142,77 @@ between members, so one slow call into Revit can pass it.
 in Revit. Do not retry: wait until `project-capture.txt` is written, which is the last thing the command does, and
 check that its time is after the start of your run. A report that says `ABORTED` or `timed out` also names the JSON
 files that are left from an earlier run.
+
+Timings by command: `wide-capture` and `project-capture` record the areas (`time by area`), the slowest classes and members
+and the counts of elements read. They do not time the geometry stage by stage, because that wraps every edge and every
+create in a clock reading. Only `capture-profile` (and `capture-profile-repeats`) switch that on, with
+`CaptureTimings.StageGeometry`, and only for the first pass of the sample.
+
+In a profile the report also has a section `time in geometry by stage`, after `time by area`. Each stage has its own time: when
+one stage runs inside another, its time counts only for the inner one. So the stages add up, and `other` is the
+rest of the geometry area. The loop over the collector has a stage of its own, `capture: collector and selection`, and
+each element read has `element (rest)`, so `other` is only what lies outside both. `Solid.Volume (once per solid)` and
+`Solid.SurfaceArea (once per solid)` are Revit computing them: each is asked once per solid of a shape and kept for
+the read, the summary and the rebuild test. The summary is split into `summary: bounding box`,
+`summary: Solid.ComputeCentroid`, `summary: surface type of each face` (only for a solid whose edges could not be read;
+otherwise the read names them) and `summary (rest)`. A shape whose earlier test stands takes that shape's summary
+and computes none. Under the stages are counts (shapes, solids,
+faces, reused tests, solids that needed triangles), the slowest classes, and the 10 slowest single elements. Those
+are named only by class, so the report can go into a public issue. A capture that hits the time limit prints the
+stages it got through.
+
+### Profiling a capture
+
+`sRvt.Addin.Dev.WideCaptureCommand` (`wide-capture`) captures without the rebuild test, as the button does by default;
+`WideCaptureTestedCommand` is the same with the test on.
+
+`sRvt.Addin.Dev.CaptureProfileCommand` measures where the time goes in a capture of every element, using a sample, in a
+few minutes. It writes no capture. Add it to `commands` in `hotreload.json` as `capture-profile`, in the same shape as
+`serialize`. Close the gate, open the project, and run:
+
+```
+rvtharness reload-run capture-profile --timeout 600
+```
+
+It writes `%LOCALAPPDATA%\sRvt\wide\capture-profile.txt`. The steps:
+
+1. The sample is one element in every N, by ascending id, types included. N is the smallest step that keeps the
+   sample at 1,500 elements or fewer. The `sample` line gives N.
+2. The first pass is the real capture with `ScopeManifest.LoadWide()`. A selection narrows it to the sample, and the
+   rebuild test is on (`ScopeManifest.TestRebuild`), though a capture by the button has it off. It reports areas, geometry stages, the slowest 25 classes and the slowest 40 members.
+3. The second pass reads the geometry of the same elements again, with a new reader and
+   `GeometryReadOptions.TestRebuild = false`, as a capture has by default. Comparing the two passes shows what the
+   rebuild test costs. Its `profile: collector and the sample (not reading)` stage is going through every element
+   of the document to find the sample.
+
+How to read it:
+
+- The `ESTIMATE` lines multiply the time of the sampled elements by N. They are not a measurement. One rare,
+  slow element in the sample counts N times, and one missed counts not at all. Work beside the estimate from the
+  slowest classes and elements. `rest of the first pass` is not multiplied: categories, collecting and coverage
+  already go over the whole document.
+- The first pass still enumerates every element to apply the selection, and builds coverage for all of them.
+  Those costs are in `other` and in `stubs, coverage and types`, and they do not shrink with the sample.
+- A stage with a high `x` and low ms costs little per call. A few slow calls show up in the slowest elements.
+- Each geometry stage table is followed by two binder blocks, one for `reading: check the record suffices` and one
+  for `rebuild test`: objects asked for and how they ended (proven, unproven, failed), nested objects made along the
+  way, factories called and rejected, read-backs per object, and read-backs left out because a bool property
+  contradicted the record. `rebuild creates served by the object reading made` counts the curves and surfaces the
+  rebuild test took from the reading instead of creating them again.
+- `first-chance exceptions by stage and type` counts every exception thrown on Revit's thread while the first and
+  second passes run, by the innermost geometry stage open and the exception's type name. An exception costs far
+  more inside Revit than outside, so a stage with many is worth a look even when it is caught.
+- `document` must say `not modified`. Otherwise the result is `FAIL`, as it is when a pass passes its limit of
+  10 minutes (`CaptureProfile.Limit`). The CLI stops waiting before the command ends, as for `wide-capture`: check
+  that the `started` time is yours.
+
+`sRvt.Addin.Dev.CaptureProfileCheckRepeatsCommand` (as `capture-profile-repeats`) adds a fourth pass. It reads the
+geometry of every element with shapes twice, once plainly and once with `GeometryReadOptions.RecogniseRepeats`, with
+no rebuild test, and compares the nodes, shapes and problems as text. The two reading times are the readers alone;
+`writing both as text to compare them` is the check's own cost, kept out of both. `nodes differ` and `shapes differ` must both
+be 0, or the result is `FAIL`. It reads the whole model, so give it the time of a capture without the rebuild test.
+`RecogniseRepeats` stays off by default until this has passed on real models: see its remarks for why it cannot be
+proven safe.
 
 ### Checking Compose
 

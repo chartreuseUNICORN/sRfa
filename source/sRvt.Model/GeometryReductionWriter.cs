@@ -77,7 +77,8 @@ internal sealed class GeometryReductionWriter
     private void Root(JsonElement root, GeometryLevel level, Dictionary<string, TypeDef>? types, List<string> warnings)
     {
         Action writeLevel = () => _writer.WriteStringValue(GeometryLevels.Name(level));
-        var scope = new Changes { ["geometry"] = _ => writeLevel() };
+        // rebuildTested is valid only with full geometry: below it the field is dropped.
+        var scope = new Changes { ["geometry"] = _ => writeLevel(), ["rebuildTested"] = level == GeometryLevel.Full ? v => v.WriteTo(_writer) : null };
 
         Action newScope = () =>
         {

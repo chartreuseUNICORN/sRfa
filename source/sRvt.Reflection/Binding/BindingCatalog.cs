@@ -96,6 +96,57 @@ public sealed class BinderOptions
 
     /// <summary>What calculating with doubles may lose, relative. Exceeds the default tolerance above 1e5 only.</summary>
     internal const double RoundOff = 1e-12;
+
+    /// <summary>
+    /// Set only when <see cref="Read"/> gives every public bool property of an object as its getter returns
+    /// it, or leaves it out. A created object whose such property has another value than the record gives it
+    /// cannot match, so when the catalog has an adjustment for its type it is adjusted without being read
+    /// back first. The result and every problem text stay the same; one read-back less, such as of an unbound
+    /// curve, whose ends throw.
+    /// </summary>
+    public bool QuickReject { get; set; }
+}
+
+/// <summary>
+/// What an <see cref="ObjectBinder"/> did to recreate objects, for a profile. Never part of a capture.
+/// Objects nested in others are created along the way and counted in all but the first four.
+/// </summary>
+public sealed class BinderCounts
+{
+    /// <summary>Objects asked for, not nested in others.</summary>
+    public long Creates { get; internal set; }
+
+    /// <summary>Of those: recreated with nothing left unproven.</summary>
+    public long Proven { get; internal set; }
+
+    /// <summary>Recreated with something <see cref="BindingResult.Unproven"/>.</summary>
+    public long Unproven { get; internal set; }
+
+    public long Failed { get; internal set; }
+
+    /// <summary>Objects created to be the argument of a factory: a point of a line, for one.</summary>
+    public long Nested { get; internal set; }
+
+    /// <summary>Factories and constructors called.</summary>
+    public long Tried { get; internal set; }
+
+    /// <summary>Candidates passed over without a call, because the record lacks an argument.</summary>
+    public long NotTried { get; internal set; }
+
+    /// <summary>Calls whose object did not match the record.</summary>
+    public long Rejected { get; internal set; }
+
+    /// <summary>Calls that threw, the factory or the adjustment.</summary>
+    public long Threw { get; internal set; }
+
+    /// <summary>Objects read back to compare them with the record.</summary>
+    public long ReadBacks { get; internal set; }
+
+    /// <summary>Read-backs left out by <see cref="BinderOptions.QuickReject"/>.</summary>
+    public long ReadsSkipped { get; internal set; }
+
+    /// <summary>Objects changed by the catalog's adjustment.</summary>
+    public long Adjusted { get; internal set; }
 }
 
 /// <summary>What <see cref="ObjectBinder"/> made of one recorded object.</summary>

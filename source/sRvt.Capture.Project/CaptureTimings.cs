@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using sRvt.Geometry;
 
 namespace sRvt.Capture.Project;
 
@@ -18,6 +19,18 @@ public sealed class CaptureTimings
 
     private int _read;
     private int _geometryRead;
+
+    /// <summary>Where the time of the geometry area goes, stage by stage.</summary>
+    public GeometryStages Geometry { get; } = new();
+
+    /// <summary>
+    /// Whether the geometry is timed stage by stage, which wraps every edge and every create in a clock reading.
+    /// Off unless a profile asks for it: the areas and the counts are measured always.
+    /// </summary>
+    public bool StageGeometry { get; set; }
+
+    /// <summary>What the geometry reader is given: <see cref="Geometry"/> when <see cref="StageGeometry"/> is on, else null, which measures nothing.</summary>
+    public GeometryStages? GeometryToTime => StageGeometry ? Geometry : null;
 
     /// <summary>All elements of the document, types included.</summary>
     internal int Elements { get; set; }
@@ -51,16 +64,34 @@ public sealed class CaptureTimings
     /// <summary>Time one call. What is read from the value it gives is counted for the members of that value.</summary>
     internal void Member(Type type, string name, long ticks) => Add(_members, (type, name), ticks);
 
-    /// <summary>Lines of text: every area, then the <paramref name="slowest"/> classes and members.</summary>
-    public IEnumerable<string> Lines(int slowest)
+    /// <summary>The time of an area, in <see cref="Stopwatch"/> ticks. Null when it was not measured.</summary>
+    public long? AreaTicks(string name) => _areas.TryGetValue(name, out var entry) ? entry.Ticks : null;
+
+    /// <summary>The time of all elements given to <see cref="Class"/>, in <see cref="Stopwatch"/> ticks.</summary>
+    public long ClassTicks => _classes.Values.Sum(e => e.Ticks);
+
+    /// <summary>Lines of text: every area, the stages of the geometry, then the <paramref name="slowest"/> classes and members.</summary>
+    public IEnumerable<string> Lines(int slowest) => Lines(slowest, slowest);
+
+    /// <summary>As <see cref="Lines(int)"/>, with as many classes and members as given.</summary>
+    public IEnumerable<string> Lines(int classes, int members)
     {
         yield return "--- time by area ---";
         foreach (var line in Lines(_areas, a => a, int.MaxValue)) yield return line;
-        yield return $"--- slowest classes (first {slowest}) ---";
-        foreach (var line in Lines(_classes, c => c, slowest)) yield return line;
-        yield return $"--- slowest members (first {slowest}) ---";
-        foreach (var line in Lines(_members, m => m.Item1.FullName + "." + m.Item2, slowest)) yield return line;
+        if (!Geometry.IsEmpty)
+        {
+            yield return "--- time in geometry by stage (own time; a stage inside another is not in it) ---";
+            foreach (var line in Geometry.Lines(AreaTicks(GeometryArea))) yield return line;
+        }
+
+        yield return $"--- slowest classes (first {classes}) ---";
+        foreach (var line in Lines(_classes, c => c, classes)) yield return line;
+        yield return $"--- slowest members (first {members}) ---";
+        foreach (var line in Lines(_members, m => m.Item1.FullName + "." + m.Item2, members)) yield return line;
     }
+
+    /// <summary>The area <see cref="Geometry"/> is part of. As in <c>ProjectCapture</c>.</summary>
+    internal const string GeometryArea = "geometry";
 
     private static IEnumerable<string> Lines<T>(Dictionary<T, Entry> entries, Func<T, string> name, int count) where T : notnull =>
         entries

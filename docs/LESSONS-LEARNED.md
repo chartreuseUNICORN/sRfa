@@ -183,6 +183,29 @@ being true. Leave out anything private.
   and then parses for a long time. Averaged, it is slower than the checks; in each burst it is faster.
 - **Do:** let the checks bank many chunks while the parser works (32 MiB took `validate` from 21% to 7% over no
   checks on a 123 MB capture), and measure how often the consumer waits before you tune anything else.
+### Inside Revit, every member call costs several times more
+
+- **You see:** a profile in Revit takes 0.45 ms to create a geometry primitive and 0.13 ms to read one. The same
+  code over stub classes outside Revit takes 0.06 and 0.02 ms.
+- **Why:** measured in December 2026 on a 28,551-element model with `capture-profile`. The ratio of create to read
+  is the same inside and outside Revit, so the cost is the number of member calls, each several times dearer in
+  Revit. A create was mostly read-backs: the binder made a `Line` unbound, read it back, found it unbound, bounded
+  it and read it again, and read back both of its points as well.
+- **Do:** count calls before timing them: the binder blocks in the profile give read-backs per object. Leave out a
+  call only where its answer is already known: the binder skips reading back an object whose bool property
+  (`IsBound`) contradicts the record when an adjustment will follow. Reuse an object Revit copies when given it
+  (`BRepBuilderEdgeGeometry.Create`, `BRepBuilderSurfaceGeometry.Create`), rather than create it twice. Count
+  first-chance exceptions in Revit too: the profile lists them by stage.
+
+### A number that reaches the output limits what may be sped up
+
+- **You see:** a shortcut in the rebuild test's distance check that gives a nearer distance "just as good".
+- **Why:** December 2026. The distance is written into a problem's text, so any change to it is a change to the
+  capture. The check stops at the first face within 1e-9 ft, not at the nearest, so even measuring faces in another
+  order can change the number.
+- **Do:** find whether a value reaches the file before you change how it is computed. A shortcut must give the
+  same bits; test it against a copy of the old code over random inputs, as `SolidDistanceEquivalenceTests` does.
+  A face's bounding box from Revit is in its own parameters (UV), so it cannot rule a face out in model space.
 
 ## Reading the API
 
@@ -237,6 +260,29 @@ being true. Leave out anything private.
 - **Why:** an early geometry design had one branch per curve and surface type, and left out walls,
   floors and ducts.
 - **Do:** record a type name plus the members found by reflection. Put exceptions in a data file.
+
+### Recognising repeated shapes was right and saved nothing
+
+- **Why:** on a whole model, reading every element with shapes plainly and again with
+  `GeometryReadOptions.RecogniseRepeats` gave identical nodes, shapes and problems on all 18,059 elements
+  (0 differences), but saved no time (December 2026).
+- **Do:** leave `RecogniseRepeats` off by default. Measure a shortcut before you turn it on, not only
+  its correctness.
+
+### Revit computes a solid's volume at every call
+
+- **Why:** the summary asked `Solid.Volume` four times per solid, plus `SurfaceArea`, and the read and the
+  rebuild test asked again. A whole-model profile charged 31 ms per shape to the summary, 7.6 ms per solid
+  to the rebuild test when it was off, and 3.4 ms per solid to the rest of reading solids: each about one to
+  four such calls (December 2026; the cause was found in the code, and a profile in Revit has yet to confirm it).
+- **Do:** ask a computed property of a Revit object once and keep it for the shape in hand
+  (`GeometryReader.VolumeOf`). Give each such call its own profile stage, so its cost has a name.
+
+### A timed region that writes text times the writing
+
+- **Why:** the fourth pass of the profile timed `Text(reader.Read(element))`, so serializing each node and
+  its shapes was charged to the reader, most likely the bulk of its `other` line of 77 s (December 2026).
+- **Do:** time only the call being measured; put the check's own work on a line of its own.
 
 ## Working with agents
 

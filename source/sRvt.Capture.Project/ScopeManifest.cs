@@ -47,6 +47,19 @@ public sealed class ScopeManifest
     /// </summary>
     public GeometryLevel Geometry { get; set; } = GeometryLevel.Full;
 
+    /// <summary>
+    /// Test that each shape can be rebuilt: build every solid again from its record in Revit and compare it
+    /// with the original, adding triangles where it fails. Off by default, because it reads each solid twice.
+    /// Off, <see cref="CaptureScope.RebuildTested"/> is false in a capture with full geometry.
+    /// </summary>
+    /// <remarks>
+    /// How to capture, not what: so it is not part of the file of a manifest and not in <see cref="ComputeHash"/>.
+    /// A field, because the JSON of a manifest has properties only; a manifest read from JSON has it off, and one
+    /// that names it is rejected. (This assembly does not use the JSON library itself, so it cannot mark a
+    /// property to be left out.)
+    /// </remarks>
+    public bool TestRebuild;
+
     /// <summary>Narrows every root that collects elements, and the geometry. Null selects everything.</summary>
     public ScopeSelection? Selection { get; set; }
 
@@ -86,6 +99,8 @@ public sealed class ScopeManifest
     {
         AllElements = Roots.Any(r => r.Source == ScopeSources.Elements),
         Geometry = GeometryLevels.Name(Geometry),
+        // Absent means tested, as in every capture before the field. A summary has no faces to test.
+        RebuildTested = Geometry == GeometryLevel.Full && !TestRebuild ? false : null,
         Selection = Selection
     };
 

@@ -616,7 +616,7 @@ internal static class ApiSurfaceProbe
             curve.CreateTransformed(placement), polyline.GetTransformed(placement));
 
         // (d) The library itself.
-        var reader = new sRvt.Geometry.GeometryReader(new sRvt.Geometry.GeometryReadOptions { DetailLevel = ViewDetailLevel.Medium, ExceptionMessages = true });
+        var reader = new sRvt.Geometry.GeometryReader(new sRvt.Geometry.GeometryReadOptions { DetailLevel = ViewDetailLevel.Medium, TestRebuild = true, ExceptionMessages = true });
         var problems = new System.Collections.Generic.List<string>();
         GeometryBlob flattened = reader.Read(symbol, problems);
         BRepDef brep = reader.Read(solid, problems);
