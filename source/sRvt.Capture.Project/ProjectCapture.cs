@@ -210,10 +210,11 @@ public static class ProjectCapture
         var shapes = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
         if (manifest.Geometry != GeometryLevel.None)
         {
-            using var geometryTime = timings?.Measure("geometry");
+            using var geometryTime = timings?.Measure(CaptureTimings.GeometryArea);
             try
             {
-                AddGeometry(nodes, shapes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, warnings, timings, cancellation);
+                AddGeometry(nodes, shapes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, manifest.TestRebuild,
+                    warnings, timings, cancellation);
             }
             catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
             {
@@ -292,7 +293,7 @@ public static class ProjectCapture
     /// <param name="document">The document.</param>
     /// <param name="geometry">Whether geometry is read at all.</param>
     /// <param name="withGeometry">The elements that are asked for it.</param>
-    private static int Count(Document document, bool geometry, out int withGeometry)
+    internal static int Count(Document document, bool geometry, out int withGeometry)
     {
         using var notTypes = new FilteredElementCollector(document).WhereElementIsNotElementType();
         using var types = new FilteredElementCollector(document).WhereElementIsElementType();
@@ -301,8 +302,11 @@ public static class ProjectCapture
         return count + types.GetElementCount();
     }
 
+    /// <summary>How many elements the document has, types included: what <see cref="CaptureLimit.ForElements"/> takes.</summary>
+    public static int CountElements(Document document) => Count(document, geometry: false, out _);
+
     /// <summary>Every element of the document, types included, by ascending id.</summary>
-    private static IEnumerable<Element> Everything(Document document)
+    internal static IEnumerable<Element> Everything(Document document)
     {
         // A collector needs a filter. These two together pass everything.
         using var notTypes = new ElementIsElementTypeFilter(true);
@@ -588,12 +592,15 @@ public static class ProjectCapture
 
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
     private static void AddGeometry(NodeSpool nodes, Dictionary<string, GeometryBlob> shapes,
-        Dictionary<string, string> areas, CaptureContext context, ElementSelection? selection, bool summary, List<string> warnings,
-        CaptureTimings? timings, CancellationToken cancellation)
+        Dictionary<string, string> areas, CaptureContext context, ElementSelection? selection, bool summary, bool testRebuild,
+        List<string> warnings, CaptureTimings? timings, CancellationToken cancellation)
     {
-        // One reader for all of them: it tests each distinct shape once. A summary has nothing to rebuild.
-        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = !summary });
+        // One reader for all of them: it tests each distinct shape once, if asked to. A summary has nothing to rebuild.
+        var stages = timings?.GeometryToTime;
+        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = testRebuild && !summary }) { Stages = stages };
         var geometry = new GeometryNodes(nodes, shapes, warnings);
+        // Around the loop, so that going through the collector and the selection, which every element costs, has a stage.
+        using var loop = GeometryStages.Enter(stages, CollectorStage);
         using var collector = new FilteredElementCollector(context.Document).WhereElementIsNotElementType();
         foreach (var element in collector)
         {
@@ -603,8 +610,13 @@ public static class ProjectCapture
                 continue;
 
             string? key = null;
-            if (geometry.Add(() => key = element.UniqueId, () => ReadGeometry(reader, element, context, summary), () => GeometryNode(element, context)))
+            var start = stages is null ? 0 : Stopwatch.GetTimestamp();
+            bool added;
+            using (GeometryStages.Enter(stages, TableStage))
+                added = geometry.Add(() => key = element.UniqueId, () => ReadGeometry(reader, element, context, summary, stages), () => GeometryNode(element, context));
+            if (added)
                 areas[key!] = GeometryArea;
+            stages?.Element(element.GetType().FullName!, Stopwatch.GetTimestamp() - start);
             GC.KeepAlive(element);
         }
 
@@ -624,7 +636,13 @@ public static class ProjectCapture
         }
     }
 
-    private static GeometryReading ReadGeometry(GeometryReader reader, Element element, CaptureContext context, bool summary)
+    /// <summary>The stage of the geometry that is the capture's own: its table, new nodes and summaries.</summary>
+    internal const string TableStage = "capture: table, nodes and summaries";
+
+    /// <summary>The stage of the geometry's loop beside the elements: the collector, the selection, the element's class.</summary>
+    internal const string CollectorStage = "capture: collector and selection";
+
+    private static GeometryReading ReadGeometry(GeometryReader reader, Element element, CaptureContext context, bool summary, GeometryStages? stages)
     {
         var full = reader.Read(element);
         var read = summary
@@ -632,6 +650,7 @@ public static class ProjectCapture
             : new GeometryReading(full.Node, full.Blobs, full.Problems);
 
         // The reader names a material by UniqueId. Reaching it here gives one outside the roots a stub.
+        using var stage = GeometryStages.Enter(stages, GeometryStages.Materials);
         var materials = read.Node?.Shapes.SelectMany(s => s.FaceMaterials ?? new List<string?>()).Distinct() ?? Array.Empty<string?>();
         foreach (var material in materials)
         {

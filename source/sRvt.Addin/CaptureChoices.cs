@@ -34,6 +34,12 @@ internal sealed class CaptureChoices
 
     public GeometryLevel Shapes { get; set; } = GeometryLevel.Full;
 
+    /// <summary>
+    /// Rebuild each shape from what is recorded and compare it with Revit's, as <see cref="ScopeManifest.TestRebuild"/>
+    /// does. Off by default: it reads every shape a second time. Only with <see cref="GeometryLevel.Full"/> shapes.
+    /// </summary>
+    public bool TestRebuild { get; set; }
+
     /// <summary>Whether to remove <see cref="Categories"/> before anything is written.</summary>
     public bool Remove { get; set; }
 
@@ -48,16 +54,29 @@ internal sealed class CaptureChoices
     public string? Problem =>
         Remove && Categories.Count == 0 ? "Tick at least one thing to remove, or untick the removal." : null;
 
-    /// <summary>The limit for <see cref="EveryElement"/>. No dialog offers it; a test makes it short.</summary>
-    public TimeSpan EveryElementLimit { get; set; } = CaptureLimit.EveryElement;
+    /// <summary>How many elements the document has, types included, for the limit. Zero when not known.</summary>
+    public int Elements { get; set; }
+
+    /// <summary>
+    /// The limit for <see cref="EveryElement"/>, instead of <see cref="CaptureLimit.ForElements"/>. No dialog
+    /// offers it; a test makes it short.
+    /// </summary>
+    public TimeSpan? EveryElementLimit { get; set; }
 
     /// <summary>How long Revit may be read. Project settings and types alone have no limit.</summary>
-    public TimeSpan? Limit => EveryElement ? EveryElementLimit : null;
+    public TimeSpan? Limit => EveryElement ? EveryElementLimit ?? CaptureLimit.ForElements(Elements) : null;
+
+    /// <summary>The limit and where it comes from, for a person; null without one.</summary>
+    public string? LimitText => Limit is not { } limit ? null
+        : EveryElementLimit is not null ? CaptureLimit.Minutes(limit)
+        : string.Format(CultureInfo.InvariantCulture, "{0} ({1}; this model has {2:N0} elements)",
+            CaptureLimit.Minutes(limit), CaptureLimit.Rule, Elements);
 
     public ScopeManifest ToManifest()
     {
         var manifest = EveryElement ? ScopeManifest.LoadWide() : ScopeManifest.LoadDefault();
         manifest.Geometry = Shapes;
+        manifest.TestRebuild = TestRebuild && Shapes == GeometryLevel.Full;
         return manifest;
     }
 
@@ -65,16 +84,16 @@ internal sealed class CaptureChoices
 
     public string ShapesText => Shapes switch
     {
-        GeometryLevel.Full => "full",
+        GeometryLevel.Full => TestRebuild ? "full, each tested by rebuilding it" : "full, not tested by rebuilding",
         GeometryLevel.Summary => "outline only",
         _ => "none"
     };
 
     /// <summary>What to expect while Revit is read.</summary>
-    public string Notice => Limit is { } limit
-        ? "Revit does not respond while it reads every element, and a large model can take long. Reading stops after "
-          + $"{limit.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes, or a little later, and then nothing is written. "
-          + "Checking and removing come after that and have no limit."
+    public string Notice => LimitText is { } limit
+        ? "Revit does not respond while it reads every element, and a large model can take long. There is no "
+          + $"progress to see and no way to cancel. Reading stops after {limit}, or a little later, and then nothing "
+          + "is written. Checking and removing come after that and have no limit."
         : "Revit does not respond while it reads the project.";
 
     /// <summary>What the removal does not do. Shown before it and in the report after it.</summary>

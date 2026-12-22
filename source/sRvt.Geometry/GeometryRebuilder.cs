@@ -107,6 +107,46 @@ public sealed class GeometryRebuilder
     /// </summary>
     public IReadOnlyDictionary<string, BindingTally> Bindings => _codec.Tallies;
 
+    /// <summary>Receives the time of recreating curves and surfaces, as <see cref="GeometryStages.RebuildCreate"/>. Null measures nothing.</summary>
+    internal GeometryStages? Stages { get; set; }
+
+    /// <summary>What the binder did, for a profile.</summary>
+    internal BinderCounts Counts
+    {
+        get => _codec.Counts;
+        set => _codec.Counts = value;
+    }
+
+    /// <summary>
+    /// For the rebuild test of <see cref="GeometryReader"/>: the result of creating a record, by the record
+    /// itself (the same <see cref="PrimitiveDef"/> or NURBS <see cref="ValueNode"/>), when the reader already
+    /// created it from that record unchanged; null when it did not. The binder's result depends on the record
+    /// alone, and the builder copies every curve and surface it is given, so the object can serve again.
+    /// </summary>
+    internal Func<object, BindingResult?>? Known { get; set; }
+
+    private BindingResult Create(PrimitiveDef primitive, bool converted = false)
+    {
+        if (!converted && Known?.Invoke(primitive) is { } known)
+            return Reused(known);
+        using (GeometryStages.Enter(Stages, GeometryStages.RebuildCreate))
+            return _codec.Create(primitive, converted);
+    }
+
+    private BindingResult Create(ValueNode node)
+    {
+        if (Known?.Invoke(node) is { } known)
+            return Reused(known);
+        using (GeometryStages.Enter(Stages, GeometryStages.RebuildCreate))
+            return _codec.Create(node);
+    }
+
+    private BindingResult Reused(BindingResult known)
+    {
+        Stages?.CreateReused();
+        return known;
+    }
+
     /// <summary>Rebuild a blob and put it in place.</summary>
     /// <param name="blob">The recorded geometry.</param>
     /// <param name="placement">Null leaves it in the shape's own coordinates.</param>
@@ -223,7 +263,7 @@ public sealed class GeometryRebuilder
             if (edges.ContainsKey(brep.Edges[i].Id))
                 return Failed($"Edge id {brep.Edges[i].Id} is used twice.");
 
-            var created = _codec.Create(curve, converted);
+            var created = Create(curve, converted);
             if (created.Value is not Curve edge)
                 return Failed($"The curve of edge {i}: {created.Problem ?? "it is not a curve."}");
             if (created.Unproven is not null)
@@ -300,7 +340,7 @@ public sealed class GeometryRebuilder
 
         if (recorded.Members.TryGetValue(GeometryCatalog.NurbsMember, out var nurbs))
         {
-            var created = _codec.Create(nurbs);
+            var created = Create(nurbs);
             problem = created.Problem ?? "its NURBS form is something else.";
             if (created.Value is not NurbsSurfaceData data)
                 return null;
@@ -317,7 +357,7 @@ public sealed class GeometryRebuilder
             return geometry;
         }
 
-        var result = _codec.Create(recorded);
+        var result = Create(recorded);
         problem = result.Problem ?? "it is not a surface.";
         if (result.Value is not Surface surface)
             return null;

@@ -110,7 +110,8 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
 
-        return a.AllElements == b.AllElements && Str(a.Geometry, b.Geometry) && SelectionEquals(a.Selection, b.Selection);
+        return a.AllElements == b.AllElements && Str(a.Geometry, b.Geometry) && a.RebuildTested == b.RebuildTested
+               && SelectionEquals(a.Selection, b.Selection);
     }
 
     private static bool SelectionEquals(ScopeSelection? a, ScopeSelection? b)

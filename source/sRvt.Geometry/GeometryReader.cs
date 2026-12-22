@@ -20,10 +20,15 @@ public sealed class GeometryReadOptions
 
     /// <summary>
     /// Rebuild every solid from its record. Another volume or area gives a problem text; triangles are
-    /// added when the solid does not build or is not where the original is. Off, a record may turn
-    /// out not to be rebuildable.
+    /// added when the solid does not build or is not where the original is.
     /// </summary>
-    public bool TestRebuild { get; set; } = true;
+    /// <remarks>
+    /// Off by default: it reads every solid a second time, in <c>BRepBuilder</c>. Off, no solid is rebuilt
+    /// and a record may turn out not to be rebuildable. Triangles are then added only where the read itself
+    /// showed the exact form incomplete: a face without an exact surface, an edge whose record does not
+    /// recreate its curve, or a surface of a type <c>BRepBuilder</c> does not take.
+    /// </remarks>
+    public bool TestRebuild { get; set; }
 
     /// <summary>Largest relative difference in volume or area that is not reported.</summary>
     public double RebuildTolerance { get; set; } = 1e-6;
@@ -39,6 +44,19 @@ public sealed class GeometryReadOptions
     /// read. Off, they give the type alone, so that they can be stored: see <see cref="ExceptionText.Describe"/>.
     /// </summary>
     public bool ExceptionMessages { get; set; }
+
+    /// <summary>
+    /// Before reading a part whose objects are all solids, take a fingerprint of it from Revit's own calls: per
+    /// solid its volume, area, faces and edges; per face its class, area, orientation, parameter box and three
+    /// points of it; per edge its curve class, end parameters and three points. Where an earlier part had the
+    /// same fingerprint and its shape's test stands, that shape is used without reading this part.
+    /// </summary>
+    /// <remarks>
+    /// Off by default: an equal fingerprint does not prove an equal record. What it does not see is the inside
+    /// of a curve or surface between the points it takes, such as a spline's other control points. The dev
+    /// command <c>CaptureProfileCheckRepeatsCommand</c> reads every element both ways and reports any difference.
+    /// </remarks>
+    public bool RecogniseRepeats { get; set; }
 }
 
 /// <summary>What <see cref="GeometryReader.Read(Element)"/> found.</summary>
@@ -83,17 +101,62 @@ public sealed class GeometryReader
     private readonly Dictionary<string, string> _texts = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// What reading the shape in hand created from each record that stayed as it was, by the record itself:
+    /// see <see cref="GeometryRebuilder.Known"/>. Holds the objects until the shape's test is done.
+    /// </summary>
+    private readonly Dictionary<object, BindingResult> _created = new(ReferenceComparer.Instance);
+
+    /// <summary>
+    /// What Revit computed of each solid of the shape in hand, by the solid. Revit computes a volume or an area
+    /// again at every call, and the read, the summary and the rebuild test each need them.
+    /// </summary>
+    private readonly Dictionary<object, double> _volumes = new(ReferenceComparer.Instance);
+
+    private readonly Dictionary<object, double> _areas = new(ReferenceComparer.Instance);
+
+    /// <summary>The name of each face's surface type, by the solid, as the read found it: for the summary.</summary>
+    private readonly Dictionary<object, List<string>> _surfaceTypes = new(ReferenceComparer.Instance);
+
+    /// <summary>Surface records of the shape in hand that suffice but are of a type <c>BRepBuilder</c> does not take.</summary>
+    private readonly HashSet<object> _unbuildable = new(ReferenceComparer.Instance);
+
+    /// <summary>For <see cref="GeometryReadOptions.RecogniseRepeats"/>: what reading a part with this fingerprint gave.</summary>
+    private readonly Dictionary<string, Repeat> _repeats = new(StringComparer.Ordinal);
+
+    /// <param name="Key">The shape's key.</param>
+    /// <param name="Order">Its canonical order, which places the materials of the next one.</param>
+    /// <param name="Problems">What reading each solid reported.</param>
+    private sealed record Repeat(string Key, CanonicalOrder Order, List<List<string>> Problems);
+
+    /// <summary>
     /// For <see cref="GeometryRoundTrip"/>: when set, receives how a shape differs from the equal one
     /// whose record is used for it. That noise is not in the result, so nothing else shows it.
     /// </summary>
     internal List<string>? Reused { get; set; }
 
-    /// <param name="options">Null for the defaults: fine detail, visible objects, tested.</param>
+    /// <summary>Receives where the time goes. Null, the default, measures nothing.</summary>
+    public GeometryStages? Stages
+    {
+        get => _stages;
+        set
+        {
+            _stages = _tester.Stages = value;
+            _codec.Counts = value?.Binder(GeometryStages.ReadBinder) ?? new BinderCounts();
+            _tester.Counts = value?.Binder(GeometryStages.TestBinder) ?? new BinderCounts();
+        }
+    }
+
+    private GeometryStages? _stages;
+
+    /// <param name="options">Null for the defaults: fine detail, visible objects, not tested.</param>
     public GeometryReader(GeometryReadOptions? options = null)
     {
         _options = options ?? new GeometryReadOptions();
         _codec = new PrimitiveCodec(_options.ExceptionMessages);
-        _tester = new GeometryRebuilder(_options.ExceptionMessages);
+        _tester = new GeometryRebuilder(_options.ExceptionMessages)
+        {
+            Known = record => _created.TryGetValue(record, out var known) ? known : null
+        };
     }
 
     // ---------------------------------------------------------------- elements
@@ -106,8 +169,12 @@ public sealed class GeometryReader
     {
         if (element is null) throw new ArgumentNullException(nameof(element));
 
+        // What the stages inside do not cover: the options, an exception, letting go of what was held.
+        using var rest = Stage(GeometryStages.ElementRest);
         var result = new ElementGeometry();
         var alive = new List<object>();
+        if (Stages is not null)
+            Stages.ElementsAsked++;
         try
         {
             using var options = new Options
@@ -116,41 +183,65 @@ public sealed class GeometryReader
                 IncludeNonVisibleObjects = _options.IncludeNonVisibleObjects,
                 ComputeReferences = false
             };
-            var root = element.get_Geometry(options);
-            if (root is null)
-                return result;
+            GeometryElement root;
+            Document document;
+            List<(GeometryElement Container, Transform Transform, bool Ours)> parts;
+            using (Stage(GeometryStages.Parts))
+            {
+                root = element.get_Geometry(options);
+                if (root is null)
+                    return result;
 
-            var document = element.Document;
+                document = element.Document;
+                parts = Parts(root, document, result.Problems, alive);
+            }
+
             var shapes = new List<PlacedShape>();
-            foreach (var part in Parts(root, document, result.Problems, alive))
+            foreach (var part in parts)
             {
                 var placement = part.Transform;
                 var container = part.Container;
-                if (ReferenceEquals(container, root))
+                List<GeometryObject> own;
+                using (Stage(GeometryStages.PartObjects))
                 {
-                    var corner = Box(Own(root))?.Min ?? XYZ.Zero;
-                    placement = Transform.CreateTranslation(corner);
-                    container = Moved(root, Transform.CreateTranslation(-corner));
-                    alive.Add(container);
+                    if (ReferenceEquals(container, root))
+                    {
+                        var corner = Box(Own(root))?.Min ?? XYZ.Zero;
+                        placement = Transform.CreateTranslation(corner);
+                        container = Moved(root, Transform.CreateTranslation(-corner));
+                        alive.Add(container);
+                    }
+
+                    own = Own(container);
                 }
 
-                var read = ReadObjects(Own(container), part.Ours ? id => UniqueId(document, id) : LeaveOut, result.Problems);
+                (string Key, GeometryBlob Blob, List<string?>? Materials)? read;
+                using (Stage(GeometryStages.Shape))
+                    read = ReadObjects(own, part.Ours ? id => UniqueId(document, id) : LeaveOut, result.Problems);
                 if (read is null)
                     continue;
 
-                var recorded = ToDef(placement);
-                result.Blobs[read.Value.Key] = read.Value.Blob;
-                shapes.Add(new PlacedShape
+                using (Stage(GeometryStages.Placement))
                 {
-                    Shape = read.Value.Key,
-                    Placement = recorded,
-                    PlacementHash = GeometryHasher.Placement(recorded),
-                    FaceMaterials = read.Value.Materials
-                });
+                    var recorded = ToDef(placement);
+                    result.Blobs[read.Value.Key] = read.Value.Blob;
+                    shapes.Add(new PlacedShape
+                    {
+                        Shape = read.Value.Key,
+                        Placement = recorded,
+                        PlacementHash = GeometryHasher.Placement(recorded),
+                        FaceMaterials = read.Value.Materials
+                    });
+                }
             }
 
             if (shapes.Count > 0)
-                result.Node = new NodeGeometry { Shapes = GeometryHasher.Order(shapes), Box = NodeBox(root) };
+            {
+                using (Stage(GeometryStages.Placement, counted: false))
+                    result.Node = new NodeGeometry { Shapes = GeometryHasher.Order(shapes), Box = NodeBox(root) };
+                if (Stages is not null)
+                    Stages.ElementsWithShapes++;
+            }
         }
         catch (Exception exception)
         {
@@ -295,10 +386,45 @@ public sealed class GeometryReader
     private (string Key, GeometryBlob Blob, List<string?>? Materials)? ReadObjects(
         List<GeometryObject> objects, Func<ElementId, string?>? materialRef, ICollection<string> problems)
     {
+        ForgetShape();
+        try
+        {
+            return ReadShape(objects, materialRef, problems);
+        }
+        finally
+        {
+            ForgetShape();
+        }
+    }
+
+    /// <summary>Lets go of what was kept for the shape in hand only.</summary>
+    private void ForgetShape()
+    {
+        _created.Clear();
+        _volumes.Clear();
+        _areas.Clear();
+        _surfaceTypes.Clear();
+        _unbuildable.Clear();
+    }
+
+    private (string Key, GeometryBlob Blob, List<string?>? Materials)? ReadShape(
+        List<GeometryObject> objects, Func<ElementId, string?>? materialRef, ICollection<string> problems)
+    {
+        string? fingerprint = null;
+        if (_options.RecogniseRepeats && Reused is null && objects.Count > 0 && objects.TrueForAll(o => o is Solid))
+        {
+            using (Stage(GeometryStages.Fingerprint))
+                fingerprint = Fingerprint(objects);
+            if (fingerprint is not null && _repeats.TryGetValue(fingerprint, out var repeat) && Stands(_tested[repeat.Key]))
+                return Repeated(repeat);
+        }
+
         var blob = new GeometryBlob();
         var solids = new List<Solid>();
         var solidMaterials = new List<List<string?>>();
         var meshMaterials = new List<string?>();
+        var solidProblems = new List<List<string>>();
+        var failed = false;
         foreach (var item in objects)
         {
             try
@@ -306,23 +432,42 @@ public sealed class GeometryReader
                 switch (item)
                 {
                     case Solid solid:
-                        var materials = Boundary.Faces(solid).Select(f => Material(Held.Call(f, x => x.MaterialElementId))).ToList();
-                        blob.Solids.Add(ReadSolid(solid, problems));
+                        List<string?> materials;
+                        using (Stage(GeometryStages.Materials))
+                            materials = Boundary.Faces(solid).Select(f => Material(Held.Call(f, x => x.MaterialElementId))).ToList();
+                        var own = new List<string>();
+                        try
+                        {
+                            blob.Solids.Add(ReadSolid(solid, own));
+                        }
+                        finally
+                        {
+                            // In the order they were found: nothing else adds to them meanwhile.
+                            foreach (var problem in own)
+                                problems.Add(problem);
+                        }
+
                         solids.Add(solid);
                         solidMaterials.Add(materials);
+                        solidProblems.Add(own);
                         break;
                     case Mesh mesh:
-                        var material = Material(mesh.MaterialElementId);
-                        blob.Meshes.Add(ToDef(mesh));
+                        string? material;
+                        using (Stage(GeometryStages.Materials))
+                            material = Material(mesh.MaterialElementId);
+                        using (Stage(GeometryStages.Free))
+                            blob.Meshes.Add(ToDef(mesh));
                         meshMaterials.Add(material);
                         break;
                     default:
-                        blob.Primitives.Add(ReadFree(item, problems));
+                        using (Stage(GeometryStages.Free))
+                            blob.Primitives.Add(ReadFree(item, problems));
                         break;
                 }
             }
             catch (Exception exception)
             {
+                failed = true;
                 problems.Add($"A {item.GetType().Name} {ReadProblems.Missing}: {Describe(exception)}");
             }
         }
@@ -330,27 +475,48 @@ public sealed class GeometryReader
         if (blob.Solids.Count + blob.Meshes.Count + blob.Primitives.Count == 0)
             return null;
 
-        blob.Summary = Summarize(objects, solids);
-        blob = BRepCanonicalizer.Canonicalize(blob, out var order);
-        var all = order.Solids.SelectMany((solid, i) => order.Faces[i].Select(face => solidMaterials[solid][face]))
-            .Concat(order.Meshes.Select(m => meshMaterials[m]))
-            .ToList();
-        var faceMaterials = all.TrueForAll(m => m is null) ? null
-            : all.TrueForAll(m => m == all[0]) ? all.GetRange(0, 1)
-            : all;
+        CanonicalOrder order;
+        List<string?>? faceMaterials;
+        using (Stage(GeometryStages.Canonicalize))
+        {
+            blob = BRepCanonicalizer.Canonicalize(blob, out order);
+            var all = order.Solids.SelectMany((solid, i) => order.Faces[i].Select(face => solidMaterials[solid][face]))
+                .Concat(order.Meshes.Select(m => meshMaterials[m]))
+                .ToList();
+            faceMaterials = all.TrueForAll(m => m is null) ? null
+                : all.TrueForAll(m => m == all[0]) ? all.GetRange(0, 1)
+                : all;
+        }
 
         // The key covers all of a record but its triangles, to 1e-9. So an earlier test stands for this
         // shape only where the record alone was shown to give the shape. Otherwise this one is tested
         // itself, and gets its own triangles.
-        var key = GeometryHasher.Shape(blob);
-        var text = Reused is null ? null : CanonicalJson.Serialize(blob);
-        if (_tested.TryGetValue(key, out var tested) && tested.Blob.Solids.TrueForAll(s => s.Fallback is null) && tested.Tests.TrueForAll(t => t.Unproven is null))
+        string key;
+        using (Stage(GeometryStages.ShapeHash))
+            key = GeometryHasher.Shape(blob);
+        Stages?.ShapeRead(key);
+
+        // A shape whose earlier test stands gets that shape's record, summary included, so it needs none of
+        // its own. The summary is not hashed, so the key does not wait for it.
+        var reuse = _tested.TryGetValue(key, out var tested) && Stands(tested);
+        if (!reuse || Reused is not null)
         {
+            using (Stage(GeometryStages.Summary))
+                blob.Summary = Summarize(objects, solids);
+        }
+
+        var text = Reused is null ? null : CanonicalJson.Serialize(blob);
+        if (reuse)
+        {
+            if (Stages is not null)
+                Stages.TestsReused++;
             if (text is not null && text != _texts[key])
                 Reused!.Add(ReadDifference.Lines(_texts[key], text));
         }
         else
         {
+            if (Stages is not null)
+                Stages.ShapesTested++;
             if (text is not null)
                 _texts[key] = text;
             var found = new List<string>();
@@ -358,12 +524,108 @@ public sealed class GeometryReader
             _tested[key] = tested = (blob, found, tests);
         }
 
+        if (fingerprint is not null && !failed)
+            _repeats[fingerprint] = new Repeat(key, order, solidProblems);
+
         foreach (var problem in tested.Problems)
             problems.Add(problem);
         GC.KeepAlive(objects);
         return (key, tested.Blob, faceMaterials);
 
         string? Material(ElementId id) => id is null || id == ElementId.InvalidElementId ? null : materialRef?.Invoke(id);
+
+        // What the steps above give for a part like an earlier one, in the same order: materials and
+        // problems of each solid, then the tested shape.
+        (string, GeometryBlob, List<string?>?) Repeated(Repeat earlier)
+        {
+            var materials = new List<List<string?>>();
+            for (var i = 0; i < objects.Count; i++)
+            {
+                using (Stage(GeometryStages.Materials))
+                    materials.Add(Boundary.Faces((Solid)objects[i]).Select(f => Material(Held.Call(f, x => x.MaterialElementId))).ToList());
+                foreach (var problem in earlier.Problems[i])
+                    problems.Add(problem);
+            }
+
+            var all = earlier.Order.Solids.SelectMany((solid, i) => earlier.Order.Faces[i].Select(face => materials[solid][face])).ToList();
+            var faceMaterials = all.TrueForAll(m => m is null) ? null
+                : all.TrueForAll(m => m == all[0]) ? all.GetRange(0, 1)
+                : all;
+            Stages?.ShapeRead(earlier.Key);
+            if (Stages is not null)
+            {
+                Stages.TestsReused++;
+                Stages.RepeatsRecognised++;
+            }
+
+            var tested = _tested[earlier.Key];
+            foreach (var problem in tested.Problems)
+                problems.Add(problem);
+            GC.KeepAlive(objects);
+            return (earlier.Key, tested.Blob, faceMaterials);
+        }
+    }
+
+    /// <summary>Whether the test of a shape stands for another with its key: see <see cref="ReadShape"/>.</summary>
+    private static bool Stands((GeometryBlob Blob, List<string> Problems, List<SolidTest> Tests) tested) =>
+        tested.Blob.Solids.TrueForAll(s => s.Fallback is null) && tested.Tests.TrueForAll(t => t.Unproven is null);
+
+    /// <summary>See <see cref="GeometryReadOptions.RecogniseRepeats"/>. Null when a call throws.</summary>
+    private static string? Fingerprint(List<GeometryObject> solids)
+    {
+        var text = new System.Text.StringBuilder();
+        var alive = new List<object>();
+        try
+        {
+            foreach (Solid solid in solids)
+            {
+                var faces = Boundary.Faces(solid);
+                var edges = Boundary.Edges(solid);
+                alive.Add(faces);
+                alive.Add(edges);
+                text.Append("S ").Append(faces.Count).Append(' ').Append(edges.Count).Append(' ')
+                    .Append(Number(solid.Volume)).Append(' ').Append(Number(solid.SurfaceArea)).Append('\n');
+                foreach (var face in faces)
+                {
+                    var box = Held.Call(face, f => f.GetBoundingBox());
+                    var (min, max) = (Held.Call(box, b => b.Min), Held.Call(box, b => b.Max));
+                    alive.Add(box);
+                    text.Append("F ").Append(face.GetType().FullName).Append(' ').Append(Number(Held.Call(face, f => f.Area)))
+                        .Append(Held.Call(face, f => f.OrientationMatchesSurfaceOrientation) ? " + " : " - ")
+                        .Append(Number(min.U)).Append(' ').Append(Number(min.V)).Append(' ').Append(Number(max.U)).Append(' ').Append(Number(max.V));
+                    foreach (var at in new[] { min, max, new UV((min.U + max.U) / 2, (min.V + max.V) / 2) })
+                        Point(Held.Call(face, f => f.Evaluate(at)));
+                    text.Append('\n');
+                }
+
+                foreach (var edge in edges)
+                {
+                    var curve = Held.Call(edge, e => e.AsCurve());
+                    alive.Add(curve);
+                    text.Append("E ").Append(curve.GetType().FullName);
+                    if (curve.IsBound)
+                        text.Append(' ').Append(Number(curve.GetEndParameter(0))).Append(' ').Append(Number(curve.GetEndParameter(1)));
+                    foreach (var at in new[] { 0.0, 0.5, 1.0 })
+                        Point(Held.Call(edge, e => e.Evaluate(at)));
+                    text.Append('\n');
+                }
+            }
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            GC.KeepAlive(alive);
+            GC.KeepAlive(solids);
+        }
+
+        return text.ToString();
+
+        void Point(XYZ p) => text.Append(' ').Append(Number(p.X)).Append(' ').Append(Number(p.Y)).Append(' ').Append(Number(p.Z));
+
+        static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -377,23 +639,33 @@ public sealed class GeometryReader
     /// <param name="problems">Receives a size that differs, and why triangles are used.</param>
     private SolidTest Test(BRepDef recorded, Solid solid, IReadOnlyList<int> faces, List<string> problems)
     {
-        var test = new SolidTest(solid.Volume, solid.SurfaceArea);
+        using var stage = Stage(GeometryStages.Test);
         if (recorded.Faces.Exists(f => f.Surface is null))
         {
             problems.Add("A solid does not rebuild exactly: a face has no exact form.");
             AddTriangles();
-            return test;
+            return Unmeasured();
         }
 
         if (!_options.TestRebuild)
-            return test;
+        {
+            // Untested, the exact form stands unless the read itself showed it incomplete. No BRepBuilder.
+            if (Incomplete(recorded) is { } why)
+            {
+                problems.Add("A solid is recorded as triangles beside its exact form, which is incomplete: " + why);
+                AddTriangles();
+            }
 
+            return Unmeasured();
+        }
+
+        var test = new SolidTest(VolumeOf(solid), AreaOf(solid));
         var orders = new List<List<int>?> { null };
         var own = Enumerable.Range(0, faces.Count).OrderBy(i => faces[i]).ToList();
         if (own.Where((face, i) => face != i).Any())
             orders.Add(own);
 
-        var choice = RebuildChoice.Make(orders, Rebuild, s => test.Check(s, recorded.Kind, _options.RebuildTolerance), s => SolidDistance.Between(solid, s));
+        var choice = RebuildChoice.Make(orders, Rebuild, Check, Distance);
         recorded.BuildOrder = choice.Order;
         test.SizeDiffers = choice.SizeDiffers;
         if (choice.Problem is not null)
@@ -409,14 +681,31 @@ public sealed class GeometryReader
         (Solid? Built, string? Why) Rebuild(List<int>? order)
         {
             recorded.BuildOrder = order;
-            var result = _tester.Rebuild(recorded);
+            RebuiltShape result;
+            using (Stage(GeometryStages.Rebuild))
+                result = _tester.Rebuild(recorded);
             var built = result.Route == RebuildRoute.Exact && result.Objects.Count == 1 ? result.Objects[0] as Solid : null;
             test.Unproven ??= result.Unproven;
             return (built, built is not null ? null : result.Reason ?? "it rebuilds as something other than one solid.");
         }
 
+        RebuildCheck Check(Solid rebuilt)
+        {
+            using (Stage(GeometryStages.SizeCheck))
+                return test.Check(rebuilt, recorded.Kind, _options.RebuildTolerance);
+        }
+
+        double Distance(Solid rebuilt)
+        {
+            using (Stage(GeometryStages.DistanceCheck))
+                return SolidDistance.Between(solid, rebuilt);
+        }
+
         void AddTriangles()
         {
+            using var timing = Stage(GeometryStages.Triangles);
+            if (Stages is not null)
+                Stages.SolidsWithTriangles++;
             try
             {
                 recorded.Fallback = BRepCanonicalizer.Canonicalize(
@@ -427,6 +716,22 @@ public sealed class GeometryReader
                 problems.Add(ReadProblems.NoTriangles + ": " + Describe(exception));
             }
         }
+
+        // Without a rebuild the original's size is not compared, so it is not asked of Revit.
+        static SolidTest Unmeasured() => new(double.NaN, double.NaN);
+    }
+
+    /// <summary>
+    /// Why the read already shows that a record does not give its solid exactly, or null. What it finds,
+    /// the rebuild test would also have to fail on, or rebuild from something the record does not fully hold.
+    /// </summary>
+    private string? Incomplete(BRepDef recorded)
+    {
+        if (recorded.Edges.Exists(e => e.Curve?.Members.ContainsKey(GeometryCatalog.TessellationMember) == true))
+            return "the record of an edge does not recreate its curve.";
+        if (recorded.Faces.Exists(f => f.Surface is not null && _unbuildable.Contains(f.Surface)))
+            return "a face has a surface of a type BRepBuilder does not take.";
+        return null;
     }
 
     /// <summary>What a recorded solid's original measures, which the record does not carry.</summary>
@@ -464,46 +769,74 @@ public sealed class GeometryReader
         if (solid is null) throw new ArgumentNullException(nameof(solid));
         if (problems is null) throw new ArgumentNullException(nameof(problems));
 
-        var blob = BRepCanonicalizer.Canonicalize(new GeometryBlob { Solids = { ReadSolid(solid, problems) } }, out var order);
-        var recorded = blob.Solids[0];
-        var found = new List<string>();
-        Test(recorded, solid, order.Faces[0], found);
-        foreach (var problem in found)
-            problems.Add(problem);
-        GC.KeepAlive(solid);
-        return recorded;
+        ForgetShape();
+        try
+        {
+            var blob = BRepCanonicalizer.Canonicalize(new GeometryBlob { Solids = { ReadSolid(solid, problems) } }, out var order);
+            var recorded = blob.Solids[0];
+            var found = new List<string>();
+            Test(recorded, solid, order.Faces[0], found);
+            foreach (var problem in found)
+                problems.Add(problem);
+            GC.KeepAlive(solid);
+            return recorded;
+        }
+        finally
+        {
+            ForgetShape();
+        }
     }
 
     private BRepDef ReadSolid(Solid solid, ICollection<string> problems)
     {
+        using var stage = Stage(GeometryStages.SolidRest);
+        BRepDef brep;
         try
         {
-            var brep = ReadBoundary(solid, problems);
-            brep.IsVoid = brep.Kind == BRepKinds.Solid && solid.Volume < 0 ? true : null;
-            return brep;
+            var surfaceTypes = new List<string>();
+            brep = ReadBoundary(solid, problems, surfaceTypes);
+            brep.IsVoid = brep.Kind == BRepKinds.Solid && VolumeOf(solid) < 0 ? true : null;
+            _surfaceTypes[solid] = surfaceTypes;
         }
         catch (Exception exception)
         {
             // Without its edges a solid has no exact form, but every face still has its triangles.
             problems.Add("The edges of a solid could not be read, so it is recorded as triangles: " + Describe(exception));
-            return new BRepDef
+            using var triangles = Stage(GeometryStages.Triangles);
+            if (Stages is not null)
+                Stages.SolidsWithTriangles++;
+            brep = new BRepDef
             {
                 Kind = BRepKinds.Solid,
-                IsVoid = solid.Volume < 0 ? true : null,
+                IsVoid = VolumeOf(solid) < 0 ? true : null,
                 Faces = Boundary.Faces(solid)
                     .Select(f => new FaceDef { OrientationMatchesSurface = true, Mesh = Triangles(f) })
                     .ToList()
             };
         }
+
+        if (Stages is not null)
+        {
+            Stages.Solids++;
+            Stages.Faces += brep.Faces.Count;
+        }
+
+        return brep;
     }
 
-    private BRepDef ReadBoundary(Solid solid, ICollection<string> problems)
+    /// <param name="solid">What to read.</param>
+    /// <param name="problems">Receives what could not be read exactly.</param>
+    /// <param name="surfaceTypes">Receives the name of each face's surface type, as the summary gives it.</param>
+    private BRepDef ReadBoundary(Solid solid, ICollection<string> problems, List<string> surfaceTypes)
     {
         var brep = new BRepDef();
         var uses = new Dictionary<string, List<EdgeUse>>(StringComparer.Ordinal);
         foreach (var face in Boundary.Faces(solid))
         {
-            var recorded = ReadFace(face, problems);
+            FaceDef recorded;
+            using (Stage(GeometryStages.Surfaces))
+                recorded = ReadFace(face, problems, surfaceTypes);
+            using var edges = Stage(GeometryStages.Edges);
             foreach (var loop in Held.Items<EdgeArray>(Held.Call(face, f => f.EdgeLoops)))
             {
                 var curves = Held.Items<Edge>(loop).Select(e => (Curve: Held.Call(e, x => x.AsCurve()), Reversed: Held.Call(e, x => x.IsFlippedOnFace(face)))).ToList();
@@ -564,8 +897,15 @@ public sealed class GeometryReader
     /// </summary>
     private PrimitiveDef ReadEdge(Curve curve)
     {
-        var recorded = _codec.Read(curve);
-        if (!Suffices(_codec.Create(recorded)))
+        PrimitiveDef recorded;
+        using (Stage(GeometryStages.EdgeCurve))
+            recorded = _codec.Read(curve);
+        BindingResult created;
+        using (Stage(GeometryStages.EdgeCheck))
+            created = _codec.Create(recorded);
+        if (Suffices(created))
+            _created[recorded] = created;
+        else
             AddPoints(recorded, curve);
         return recorded;
     }
@@ -613,21 +953,30 @@ public sealed class GeometryReader
             .Max(p => End(p.From, reversed[p.From]).DistanceTo(Start(p.To, reversed[p.To])));
     }
 
-    private FaceDef ReadFace(Face face, ICollection<string> problems)
+    private FaceDef ReadFace(Face face, ICollection<string> problems, List<string> surfaceTypes)
     {
         string? problem;
+        string? type = null;
         try
         {
-            if (ReadSurface(face.GetSurface(), out problem) is { } surface)
+            var read = face.GetSurface();
+            type = read?.GetType().Name;
+            if (ReadSurface(read!, out problem) is { } surface)
                 return new FaceDef { Surface = surface, OrientationMatchesSurface = Held.Call(face, f => f.OrientationMatchesSurfaceOrientation) };
         }
         catch (Exception exception)
         {
             problem = Describe(exception);
         }
+        finally
+        {
+            // As the summary names it: the face's own type when it has no surface to name.
+            surfaceTypes.Add(type ?? face.GetType().Name);
+        }
 
         problems.Add($"The surface of a {face.GetType().Name} could not be read: {problem}");
-        return new FaceDef { OrientationMatchesSurface = true, Mesh = Triangles(face) };
+        using (Stage(GeometryStages.Triangles))
+            return new FaceDef { OrientationMatchesSurface = true, Mesh = Triangles(face) };
     }
 
     // ---------------------------------------------------------------- primitives
@@ -642,6 +991,8 @@ public sealed class GeometryReader
         problem = null;
         var recorded = _codec.Read(surface);
         var created = _codec.Create(recorded);
+        // The rebuild test creates the record again unless a NURBS form is added below.
+        _created[recorded] = created;
         var complete = Suffices(created);
         if (complete && Held.Call((Surface)created.Value!, BRepBuilder.IsPermittedSurfaceType))
             return recorded;
@@ -653,6 +1004,8 @@ public sealed class GeometryReader
             var form = _codec.Create(node);
             if (Suffices(form))
             {
+                _created.Remove(recorded);
+                _created[node] = form;
                 recorded.Members[GeometryCatalog.NurbsMember] = node;
                 return recorded;
             }
@@ -664,9 +1017,13 @@ public sealed class GeometryReader
             second = Describe(exception);
         }
 
-        // Revit has no NURBS form of most types. Where the members suffice, the test rebuild reports the solid.
+        // Revit has no NURBS form of most types. Where the members suffice, the test rebuild reports the solid;
+        // without the test, the solid gets triangles: see Incomplete.
         if (complete)
+        {
+            _unbuildable.Add(recorded);
             return recorded;
+        }
         problem = $"{created.Problem ?? created.Unproven} Its NURBS form: {second}";
         return null;
     }
@@ -698,41 +1055,45 @@ public sealed class GeometryReader
 
     private GeometrySummary Summarize(List<GeometryObject> objects, List<Solid> solids)
     {
+        // Volumes and areas as the read and the rebuild test have them: Revit computes each at every call.
         var summary = new GeometrySummary
         {
             SolidCount = solids.Count,
-            Volume = Round(solids.Sum(s => s.Volume)),
-            SurfaceArea = Round(solids.Sum(s => s.SurfaceArea)),
+            Volume = Round(solids.Sum(VolumeOf)),
+            SurfaceArea = Round(solids.Sum(AreaOf)),
             FaceCount = solids.Sum(FaceCount),
             EdgeCount = solids.Sum(s => Held.Call(Held.Call(s, x => x.Edges), e => e.Size))
         };
 
-        if (Box(objects) is { } box)
-            (summary.BoundingBoxMin, summary.BoundingBoxMax) = (Rounded(box.Min), Rounded(box.Max));
-
-        foreach (var face in solids.SelectMany(Boundary.Faces))
+        using (Stage(GeometryStages.SummaryBox))
         {
-            string name;
-            try
-            {
-                name = Held.Call(face, f => f.GetSurface()).GetType().Name;
-            }
-            catch (Exception)
-            {
-                name = face.GetType().Name;
-            }
+            if (Box(objects) is { } box)
+                (summary.BoundingBoxMin, summary.BoundingBoxMax) = (Rounded(box.Min), Rounded(box.Max));
+        }
 
-            summary.FaceSurfaceTypes.TryGetValue(name, out var count);
-            summary.FaceSurfaceTypes[name] = count + 1;
+        using (Stage(GeometryStages.SummarySurfaces))
+        {
+            foreach (var solid in solids)
+            {
+                // The read named them, unless it could not read the edges.
+                var names = _surfaceTypes.TryGetValue(solid, out var read) ? read : Boundary.Faces(solid).Select(SurfaceType).ToList();
+                foreach (var name in names)
+                {
+                    summary.FaceSurfaceTypes.TryGetValue(name, out var count);
+                    summary.FaceSurfaceTypes[name] = count + 1;
+                }
+            }
         }
 
         try
         {
-            var enclosing = solids.Where(s => s.Volume > 0).ToList();
+            var enclosing = solids.Where(s => VolumeOf(s) > 0).ToList();
             if (enclosing.Count > 0)
             {
-                var moment = enclosing.Aggregate(XYZ.Zero, (sum, s) => sum + s.ComputeCentroid() * s.Volume);
-                summary.Centroid = Rounded(moment / enclosing.Sum(s => s.Volume));
+                XYZ moment;
+                using (Stage(GeometryStages.Centroid))
+                    moment = enclosing.Aggregate(XYZ.Zero, (sum, s) => sum + s.ComputeCentroid() * VolumeOf(s));
+                summary.Centroid = Rounded(moment / enclosing.Sum(VolumeOf));
             }
         }
         catch (Exception)
@@ -743,6 +1104,36 @@ public sealed class GeometryReader
         GC.KeepAlive(solids);
         GC.KeepAlive(objects);
         return summary;
+    }
+
+    /// <summary>The name of a face's surface type; the face's own type when it has none to name.</summary>
+    private static string SurfaceType(Face face)
+    {
+        try
+        {
+            return Held.Call(face, f => f.GetSurface()).GetType().Name;
+        }
+        catch (Exception)
+        {
+            return face.GetType().Name;
+        }
+    }
+
+    /// <summary><c>Solid.Volume</c>, asked of Revit once per solid of the shape in hand.</summary>
+    private double VolumeOf(Solid solid) => Measure(_volumes, solid, GeometryStages.Volume, s => s.Volume);
+
+    /// <summary><c>Solid.SurfaceArea</c>, asked of Revit once per solid of the shape in hand.</summary>
+    private double AreaOf(Solid solid) => Measure(_areas, solid, GeometryStages.Area, s => s.SurfaceArea);
+
+    /// <summary>A value that is kept only once Revit has given it, so that one that throws throws again where it did.</summary>
+    private double Measure(Dictionary<object, double> known, Solid solid, string stage, Func<Solid, double> compute)
+    {
+        if (known.TryGetValue(solid, out var value))
+            return value;
+        using (Stage(stage))
+            value = compute(solid);
+        known[solid] = value;
+        return value;
     }
 
     private BoxDef? NodeBox(GeometryElement root) =>
@@ -848,4 +1239,16 @@ public sealed class GeometryReader
     }
 
     private string Describe(Exception exception) => ExceptionText.Describe(exception, _options.ExceptionMessages);
+
+    /// <summary>A stage of <see cref="Stages"/>; without them, one that does nothing.</summary>
+    private GeometryStage Stage(string stage, bool counted = true) => GeometryStages.Enter(Stages, stage, counted);
+
+    private sealed class ReferenceComparer : IEqualityComparer<object>
+    {
+        public static readonly ReferenceComparer Instance = new();
+
+        public new bool Equals(object? x, object? y) => ReferenceEquals(x, y);
+
+        public int GetHashCode(object obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+    }
 }

@@ -38,6 +38,12 @@ internal static class TypesAndCoverageCheck
         else if (scope.Geometry == GeometryLevels.Full && summaries > 0)
             problems.Add($"scope.geometry is 'full', but {summaries} geometry entries are only a summary.");
 
+        // Absent says that every shape was tested, so true would be a second way of saying it.
+        if (scope.RebuildTested == true)
+            problems.Add("scope.rebuildTested is true; it is false or absent.");
+        else if (scope.RebuildTested == false && scope.Geometry != GeometryLevels.Full)
+            problems.Add($"scope.rebuildTested is false, but scope.geometry is '{scope.Geometry}'; it is only with 'full'.");
+
         foreach (var problem in scope.Selection?.Problems() ?? Enumerable.Empty<string>())
             problems.Add("scope." + problem);
     }

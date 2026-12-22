@@ -35,12 +35,21 @@ internal sealed class PrimitiveCodec
         _binder = new ObjectBinder(new BinderOptions(ReadNode, ResolveType)
         {
             Catalog = GeometryCatalog.Create(),
-            ExceptionMessages = exceptionMessages
+            ExceptionMessages = exceptionMessages,
+            // The walker above reads a bool property as it is: no converter or descriptor gives one.
+            QuickReject = true
         });
     }
 
     /// <summary>What became of every primitive recreated so far, by recorded type name.</summary>
     public IReadOnlyDictionary<string, BindingTally> Tallies => _binder.Tallies;
+
+    /// <summary>What the binder did, for a profile.</summary>
+    public BinderCounts Counts
+    {
+        get => _binder.Counts;
+        set => _binder.Counts = value;
+    }
 
     /// <summary>The object's type and every member policy allows and that did not throw.</summary>
     public PrimitiveDef Read(object value)
@@ -93,11 +102,17 @@ internal sealed class PrimitiveCodec
     }
 
     /// <summary>A recorded name may come from a file, so nothing but Revit's own value types is created from one.</summary>
-    private static Type? ResolveType(string name)
+    /// <remarks>Asked about ten times for each curve the binder makes; the answer depends on the name alone.</remarks>
+    private Type? ResolveType(string name)
     {
+        if (_types.TryGetValue(name, out var known))
+            return known;
+
         var type = typeof(XYZ).Assembly.GetType(name);
-        return type is null || type.Namespace != typeof(XYZ).Namespace || typeof(Element).IsAssignableFrom(type) ? null : type;
+        return _types[name] = type is null || type.Namespace != typeof(XYZ).Namespace || typeof(Element).IsAssignableFrom(type) ? null : type;
     }
+
+    private readonly Dictionary<string, Type?> _types = new(StringComparer.Ordinal);
 
     /// <summary>The two members of a curve that take an index, for every curve type.</summary>
     private sealed class CurveEnds : Descriptor, IDescriptorConfigurator
@@ -115,15 +130,18 @@ internal sealed class PrimitiveCodec
             configuration.Member(nameof(Curve.GetEndParameter)).Resolve(() => Both(i => _curve.GetEndParameter(i)));
         }
 
-        private static IVariant Both(Func<int, object> read)
+        private IVariant Both(Func<int, object> read)
         {
+            // Both throw for an unbound curve, and every curve the binder makes through
+            // Line.CreateUnbound is read once unbound. An error is pruned, so its text never reaches a record.
+            var bound = _curve.IsBound;
             var ends = Variants.Values<object>(2);
             for (var i = 0; i < 2; i++)
             {
                 object value;
                 try
                 {
-                    value = read(i);
+                    value = bound ? read(i) : ValueNode.Error(typeof(InvalidOperationException).FullName!);
                 }
                 catch (Exception exception)
                 {

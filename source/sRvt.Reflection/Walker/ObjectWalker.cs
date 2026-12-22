@@ -396,49 +396,54 @@ public sealed class ObjectWalker
 
         private ValueNode EncodeObject(object value, Type runtimeType, int depth)
         {
-            var typeName = TypeNames.Format(runtimeType);
+            var hierarchy = Hierarchy.Of(runtimeType);
+            var typeName = hierarchy.TypeName;
             var members = new Dictionary<string, ValueNode>(StringComparer.Ordinal);
 
             // Every member of an enumerator is a cursor move or a cursor read.
-            if (typeof(IEnumerator).IsAssignableFrom(runtimeType))
+            if (hierarchy.IsEnumerator)
                 return ValueNode.FromObject(typeName, members);
 
             // All levels first: policy for a member consults every level that declares its name.
-            var levels = new List<Level>();
-            for (var type = runtimeType; type is not null && !IsUnwalkedBase(type); type = type.BaseType)
+            var levels = new Level[hierarchy.Levels.Length];
+            for (var i = 0; i < levels.Length; i++)
             {
-                var registrations = new Registrations();
-                if (options.TypeResolver?.Invoke(value, type) is IDescriptorConfigurator configurator &&
+                var shape = hierarchy.Levels[i];
+                var registrations = Registrations.None;
+                if (options.TypeResolver?.Invoke(value, shape.Type) is IDescriptorConfigurator configurator &&
                     DeclaresOwnConfigure(configurator))
                 {
+                    registrations = new Registrations();
                     configurator.Configure(registrations);
                 }
 
-                levels.Add(new Level(TypeShape.Of(type), registrations));
+                levels[i] = new Level(shape, registrations);
             }
 
             // Left out at one level, so that a base level that declares the name too does not read it.
             var leftOut = new HashSet<string>(StringComparer.Ordinal);
-            for (var i = 0; i < levels.Count; i++)
+            for (var i = 0; i < levels.Length; i++)
             {
                 var level = levels[i];
 
-                foreach (var property in level.Shape.Properties)
+                var properties = level.Shape.Properties;
+                for (var m = 0; m < properties.Length; m++)
                 {
+                    var property = properties[m];
                     if (members.ContainsKey(property.Name) || leftOut.Contains(property.Name))
                         continue;
 
-                    ReadMember(levels, i, property.Name, property.Parameters, property.Type, isMethod: false,
-                        () => property.Info.GetValue(value), members, leftOut, depth);
+                    ReadMember(levels, i, property, hierarchy.PropertyChains[i][m], hasSetter: false, value, members, leftOut, depth);
                 }
 
-                foreach (var method in level.Shape.Methods)
+                var methods = level.Shape.Methods;
+                for (var m = 0; m < methods.Length; m++)
                 {
+                    var method = methods[m];
                     if (members.ContainsKey(method.Name) || leftOut.Contains(method.Name))
                         continue;
 
-                    ReadMember(levels, i, method.Name, method.Parameters, method.Type, isMethod: true,
-                        () => method.Info.Invoke(value, null), members, leftOut, depth);
+                    ReadMember(levels, i, method, hierarchy.MethodChains[i][m], hierarchy.MethodHasSetter[i][m], value, members, leftOut, depth);
                 }
 
                 foreach (var extension in level.Registrations.Extensions)
@@ -457,7 +462,7 @@ public sealed class ObjectWalker
                         MemberEvaluationPolicy.Disabled or MemberEvaluationPolicy.Unsupported => ValueNode.Denied(ValueReasons.Disabled),
                         MemberEvaluationPolicy.Deferred => ValueNode.Denied(ValueReasons.Deferred),
                         _ when IsDeterminismDenied(level.Shape, extension.Name) => ValueNode.Denied(ValueReasons.Determinism),
-                        _ => Evaluate(extension.Handler!, level.Type, extension.Name, depth)
+                        _ => Evaluate(extension.Handler!, null, null, level.Type, extension.Name, depth)
                     };
                 }
             }
@@ -465,16 +470,23 @@ public sealed class ObjectWalker
             return ValueNode.FromObject(typeName, members);
         }
 
-        private void ReadMember(List<Level> levels, int index, string name, ParameterInfo[] parameters, Type returnType,
-            bool isMethod, Func<object?> reflect, Dictionary<string, ValueNode> members, ISet<string> leftOut, int depth)
+        /// <param name="levels">The object's hierarchy, most derived first.</param>
+        /// <param name="index">The level that declares the member.</param>
+        /// <param name="member">What reflection says about it.</param>
+        /// <param name="chainIndices">The declaration chain: this level and every base level declaring the same name.</param>
+        /// <param name="hasSetter">Whether the object has a public <c>SetX</c> for a method <c>GetX</c>, at any level.</param>
+        /// <param name="value">The object it is read from.</param>
+        private void ReadMember(Level[] levels, int index, MemberShape member, int[] chainIndices, bool hasSetter, object value,
+            Dictionary<string, ValueNode> members, ISet<string> leftOut, int depth)
         {
             options.Cancellation.ThrowIfCancellationRequested();
+            var name = member.Name;
+            var parameters = member.Parameters;
             var levelType = levels[index].Type;
-            var isDerived = isMethod && options.KeptMethods is not null && !HasSetter(levels, name);
+            var isDerived = member.IsMethod && options.KeptMethods is not null && !hasSetter;
 
             // Layer 1: global denies. Omitted, never invoked, and no descriptor can lift them.
-            if (returnType == typeof(void) || returnType.IsByRef || returnType.IsPointer || HasDeniedPrefix(name) ||
-                Array.Exists(parameters, p => IsTransaction(p.ParameterType)))
+            if (member.GloballyDenied)
             {
                 Omit(levelType, name);
                 return;
@@ -482,19 +494,12 @@ public sealed class ObjectWalker
 
             try
             {
-                // The declaration chain: this level and every base level declaring the same name.
-                var chain = new List<Level>();
-                for (var i = index; i < levels.Count; i++)
-                {
-                    if (i == index || levels[i].Shape.QualifiedNames.ContainsKey(name))
-                        chain.Add(levels[i]);
-                }
-
                 // Before layer 2: never invoked, and no marker.
                 if (options.DeniedMembers is { Count: > 0 } denied)
                 {
-                    foreach (var level in chain)
+                    foreach (var i in chainIndices)
                     {
+                        var level = levels[i];
                         if (ListedAs(denied, level.Shape, name) is not { } entry)
                             continue;
 
@@ -506,9 +511,9 @@ public sealed class ObjectWalker
 
                 // Layer 2: a deny anywhere in the chain wins.
                 Registration? decision = null;
-                foreach (var level in chain)
+                foreach (var i in chainIndices)
                 {
-                    if (!level.Registrations.TryLookup(name, parameters, out var registration))
+                    if (!levels[i].Registrations.TryLookup(name, parameters, out var registration))
                         continue;
 
                     if (registration.Policy == MemberEvaluationPolicy.Disabled)
@@ -520,8 +525,11 @@ public sealed class ObjectWalker
                     decision ??= registration;
                 }
 
-                if (chain.Exists(level => IsDeterminismDenied(level.Shape, name)))
+                foreach (var i in chainIndices)
                 {
+                    if (!IsDeterminismDenied(levels[i].Shape, name))
+                        continue;
+
                     Deny(ValueReasons.Determinism);
                     return;
                 }
@@ -538,12 +546,13 @@ public sealed class ObjectWalker
                     if (chosen.Handler is null && parameters.Length > 0)
                         return;
 
-                    members[name] = Evaluate(chosen.Handler ?? reflect, levelType, name, depth);
+                    members[name] = chosen.Handler is { } handler
+                        ? Evaluate(handler, null, null, levelType, name, depth)
+                        : Evaluate(null, member, value, levelType, name, depth);
                     return;
                 }
 
-                if (isDerived && parameters.Length == 0 && HasReadPrefix(name) &&
-                    !chain.Exists(level => IsListed(options.KeptMethods!, level.Shape, name)))
+                if (isDerived && parameters.Length == 0 && member.HasReadPrefix && !IsKept())
                 {
                     LeaveOut();
                     return;
@@ -560,14 +569,25 @@ public sealed class ObjectWalker
             if (parameters.Length > 0)
                 return;
 
-            if (isMethod && !HasReadPrefix(name))
+            if (member.IsMethod && !member.HasReadPrefix)
             {
                 Omit(levelType, name);
                 return;
             }
 
-            members[name] = Evaluate(reflect, levelType, name, depth);
+            members[name] = Evaluate(null, member, value, levelType, name, depth);
             return;
+
+            bool IsKept()
+            {
+                foreach (var i in chainIndices)
+                {
+                    if (IsListed(options.KeptMethods!, levels[i].Shape, name))
+                        return true;
+                }
+
+                return false;
+            }
 
             void Deny(string reason)
             {
@@ -582,14 +602,13 @@ public sealed class ObjectWalker
             }
         }
 
-        /// <summary>Whether the object has a public <c>SetX</c> for a method <c>GetX</c>, at any level.</summary>
-        private static bool HasSetter(List<Level> levels, string name) =>
-            name.StartsWith("Get", StringComparison.Ordinal) && name.Length > 3 &&
-            levels.Exists(level => level.Shape.QualifiedNames.ContainsKey("Set" + name.Substring(3)));
-
         private void Omit(Type level, string name) => omitted?.Add(TypeNames.Format(level) + "." + name);
 
-        private ValueNode Evaluate(Func<object?> evaluate, Type level, string memberName, int depth)
+        /// <summary>
+        /// Reads a member through <paramref name="handler"/> when it is given, and otherwise reads
+        /// <paramref name="member"/> of <paramref name="target"/> by reflection.
+        /// </summary>
+        private ValueNode Evaluate(Func<object?>? handler, MemberShape? member, object? target, Type level, string memberName, int depth)
         {
             var outer = _member;
             _member = (level, memberName);
@@ -601,7 +620,7 @@ public sealed class ObjectWalker
                     var start = Stopwatch.GetTimestamp();
                     try
                     {
-                        result = evaluate();
+                        result = handler is not null ? handler() : member!.Read(target!);
                     }
                     finally
                     {
@@ -610,7 +629,7 @@ public sealed class ObjectWalker
                 }
                 else
                 {
-                    result = evaluate();
+                    result = handler is not null ? handler() : member!.Read(target!);
                 }
 
                 if (result is IVariantsCollection and IEnumerable variants)
@@ -671,7 +690,50 @@ public sealed class ObjectWalker
         public Type Type => Shape.Type;
     }
 
-    private readonly record struct Member<T>(string Name, T Info, ParameterInfo[] Parameters, Type Type);
+    /// <summary>
+    /// One property or method, and what about it does not depend on the options: whether layer 1
+    /// denies it and whether its name has a read prefix.
+    /// </summary>
+    private sealed class MemberShape
+    {
+        private readonly PropertyInfo? _property;
+        private readonly MethodInfo? _method;
+
+        public MemberShape(PropertyInfo property)
+            : this(property.Name, property.GetIndexParameters(), property.PropertyType, isMethod: false)
+        {
+            _property = property;
+        }
+
+        public MemberShape(MethodInfo method)
+            : this(method.Name, method.GetParameters(), method.ReturnType, isMethod: true)
+        {
+            _method = method;
+        }
+
+        private MemberShape(string name, ParameterInfo[] parameters, Type type, bool isMethod)
+        {
+            Name = name;
+            Parameters = parameters;
+            IsMethod = isMethod;
+            GloballyDenied = type == typeof(void) || type.IsByRef || type.IsPointer || HasDeniedPrefix(name) ||
+                Array.Exists(parameters, p => IsTransaction(p.ParameterType));
+            HasReadPrefix = ObjectWalker.HasReadPrefix(name);
+        }
+
+        public string Name { get; }
+
+        public ParameterInfo[] Parameters { get; }
+
+        public bool IsMethod { get; }
+
+        public bool GloballyDenied { get; }
+
+        public bool HasReadPrefix { get; }
+
+        /// <summary>The value of a parameterless member, through reflection as before: exceptions arrive wrapped.</summary>
+        public object? Read(object target) => _property is not null ? _property.GetValue(target) : _method!.Invoke(target, null);
+    }
 
     /// <summary>
     /// What one type declares, in the order the walker reads it. Reflection metadata only: no
@@ -687,12 +749,12 @@ public sealed class ObjectWalker
             Properties = type.GetProperties(MemberFlags)
                 .Where(p => p.GetGetMethod(nonPublic: false) is not null)
                 .OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => Signature(p.GetIndexParameters()), StringComparer.Ordinal)
-                .Select(p => new Member<PropertyInfo>(p.Name, p, p.GetIndexParameters(), p.PropertyType))
+                .Select(p => new MemberShape(p))
                 .ToArray();
             Methods = type.GetMethods(MemberFlags)
                 .Where(m => !m.IsSpecialName && !m.ContainsGenericParameters)
                 .OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => Signature(m.GetParameters()), StringComparer.Ordinal)
-                .Select(m => new Member<MethodInfo>(m.Name, m, m.GetParameters(), m.ReturnType))
+                .Select(m => new MemberShape(m))
                 .ToArray();
             foreach (var member in type.GetMembers(MemberFlags))
                 QualifiedNames[member.Name] = Qualify(type, member.Name);
@@ -701,17 +763,82 @@ public sealed class ObjectWalker
         public Type Type { get; }
 
         /// <summary>Those with a public getter.</summary>
-        public Member<PropertyInfo>[] Properties { get; }
+        public MemberShape[] Properties { get; }
 
-        public Member<MethodInfo>[] Methods { get; }
+        public MemberShape[] Methods { get; }
 
         /// <summary>Every public instance member the type declares, with the names a deny list may use for it.</summary>
         public Dictionary<string, (string Short, string? Full)> QualifiedNames { get; } = new(StringComparer.Ordinal);
 
         public static TypeShape Of(Type type) => Known.GetOrAdd(type, static t => new TypeShape(t));
 
+
         public static (string Short, string? Full) Qualify(Type type, string name) =>
             (type.Name + "." + name, type.FullName is { } fullName ? fullName + "." + name : null);
+    }
+
+    /// <summary>
+    /// The levels of one runtime type and what follows from them alone, so that an object of the
+    /// type does not work it out again: its formatted name, each member's declaration chain, and
+    /// whether a method <c>GetX</c> has a <c>SetX</c> at any level.
+    /// </summary>
+    private sealed class Hierarchy
+    {
+        private static readonly ConcurrentDictionary<Type, Hierarchy> Known = new();
+
+        private Hierarchy(Type runtimeType)
+        {
+            TypeName = TypeNames.Format(runtimeType);
+            IsEnumerator = typeof(IEnumerator).IsAssignableFrom(runtimeType);
+
+            var levels = new List<TypeShape>();
+            for (var type = runtimeType; type is not null && !IsUnwalkedBase(type); type = type.BaseType)
+                levels.Add(TypeShape.Of(type));
+            Levels = levels.ToArray();
+
+            PropertyChains = new int[Levels.Length][][];
+            MethodChains = new int[Levels.Length][][];
+            MethodHasSetter = new bool[Levels.Length][];
+            for (var i = 0; i < Levels.Length; i++)
+            {
+                PropertyChains[i] = Levels[i].Properties.Select(p => Chain(i, p.Name)).ToArray();
+                MethodChains[i] = Levels[i].Methods.Select(m => Chain(i, m.Name)).ToArray();
+                MethodHasSetter[i] = Levels[i].Methods.Select(m => HasSetter(m.Name)).ToArray();
+            }
+        }
+
+        public string TypeName { get; }
+
+        public bool IsEnumerator { get; }
+
+        /// <summary>Most derived first; <c>object</c>, <c>ValueType</c> and <c>Enum</c> left out.</summary>
+        public TypeShape[] Levels { get; }
+
+        /// <summary>Per level and property: the indices of the level and of every base level declaring the same name.</summary>
+        public int[][][] PropertyChains { get; }
+
+        /// <summary>Per level and method: as <see cref="PropertyChains"/>.</summary>
+        public int[][][] MethodChains { get; }
+
+        public bool[][] MethodHasSetter { get; }
+
+        public static Hierarchy Of(Type type) => Known.GetOrAdd(type, static t => new Hierarchy(t));
+
+        private int[] Chain(int index, string name)
+        {
+            var chain = new List<int>();
+            for (var i = index; i < Levels.Length; i++)
+            {
+                if (i == index || Levels[i].QualifiedNames.ContainsKey(name))
+                    chain.Add(i);
+            }
+
+            return chain.ToArray();
+        }
+
+        private bool HasSetter(string name) =>
+            name.StartsWith("Get", StringComparison.Ordinal) && name.Length > 3 &&
+            Array.Exists(Levels, level => level.QualifiedNames.ContainsKey("Set" + name.Substring(3)));
     }
 
     private readonly record struct MapEntry(string Key, string KeyType, ValueNode Value);
@@ -861,6 +988,9 @@ public sealed class ObjectWalker
     /// </summary>
     private sealed class Registrations : IMemberConfigurator
     {
+        /// <summary>A level without a descriptor of its own. Never configured.</summary>
+        public static readonly Registrations None = new();
+
         private readonly Dictionary<string, List<Registration>> _members = new(StringComparer.Ordinal);
 
         public List<Extension> Extensions { get; } = [];

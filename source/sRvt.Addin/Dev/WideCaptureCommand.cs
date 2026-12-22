@@ -29,6 +29,9 @@ public class WideCaptureCommand : ExternalCommand
 
     public static string ReportPath => Path.Combine(OutputDirectory, "project-capture.txt");
 
+    /// <summary>Whether to test that each shape can be rebuilt: see <see cref="ScopeManifest.TestRebuild"/>. Off, as in a capture by the button.</summary>
+    protected virtual bool TestRebuild => false;
+
     public override void Execute()
     {
         Document? doc = Application.ActiveUIDocument?.Document;
@@ -47,7 +50,10 @@ public class WideCaptureCommand : ExternalCommand
             if (!doc.IsModifiable && !doc.IsReadOnly)
                 throw new InvalidOperationException("No transaction is open that would be rolled back. Run this with the harness's gate closed.");
 
-            ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, OutputDirectory, ScopeManifest.LoadWide(), PartSize, CaptureLimit.EveryElement);
+            ScopeManifest manifest = ScopeManifest.LoadWide();
+            manifest.TestRebuild = TestRebuild;
+            ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, OutputDirectory, manifest, PartSize,
+                CaptureLimit.ForElements(ProjectCapture.CountElements(doc)));
             report = run.ToReport();
             ErrorMessage = (run.TimedOut is { } stopped ? $"timed out: {stopped}; " : "") + $"nodes {run.NodeCount}; {run.FirstBytes} bytes; byte-identical {(run.Identical ? "yes" : "no")}; " +
                            $"validator problems {run.Problems.Count}; failed checks {run.FailedChecks.Count}; root failures {run.RootFailures.Count}; " +
@@ -65,4 +71,15 @@ public class WideCaptureCommand : ExternalCommand
         Directory.CreateDirectory(OutputDirectory);
         File.WriteAllText(ReportPath, report);
     }
+}
+
+/// <summary>
+/// <see cref="WideCaptureCommand"/> with <see cref="ScopeManifest.TestRebuild"/> on: each shape is rebuilt from its
+/// record and compared with Revit's. Writes to the same place. Development-only.
+/// </summary>
+[RvtDevHarness.HarnessQuery]
+[Transaction(TransactionMode.ReadOnly)]
+public class WideCaptureTestedCommand : WideCaptureCommand
+{
+    protected override bool TestRebuild => true;
 }

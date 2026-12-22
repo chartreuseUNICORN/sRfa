@@ -252,6 +252,11 @@ that it denies, because reading them is unsafe or does not repeat, or because th
 not the model (`IsReadOnly`, `IsModifiable`); that entry's `members` names those the
 capture met, and no object in the file has them.
 
+A capture of every element excludes print settings (`PrintSetting`, the area "print settings"): reading one asks
+the printer and takes seconds, and it is how one office prints, not design data. They have no node, and are
+counted in `present` and not in `captured`. An element that refers to one gets a `stub` node for it, as for any
+element outside the scope, and its `ref` resolves.
+
 The entry "objects that are not of the model" names the members that gave an object whose type is not in the
 `Autodesk` namespace, itself or in a collection. Such an object is `denied` with the reason `unsupported`, and the
 rest of the collection is recorded. It can be an object that describes code, a bitmap or a stream, but also a
@@ -298,6 +303,7 @@ Optional. `scopeManifestHash` identifies the scope, and this section says what i
 |---|---|
 | `allElements` | whether every element was to be read in full, or only the areas of the manifest |
 | `geometry` | `none`, `summary` or `full` |
+| `rebuildTested` | `false`: no shape was rebuilt to test it. Absent: every shape was tested. Never `true`; only with geometry `full` |
 | `selection` | which elements were read. Absent: the capture was not narrowed |
 
 `selection` has up to four lists: `classes` (derived classes included), `categories`, `views` (what each
@@ -306,6 +312,23 @@ that is there. Categories, units and whatever a selected element refers to are i
 last as stubs. So a missing element may only mean that it was not selected, and two captures of one model
 with different selections differ without a change to the model. The numbers in `coverage` still count the
 whole document.
+
+**`rebuildTested`.** The test of each shape (rebuild every solid from its record in Revit, compare it with the
+original, and add triangles where it fails) is a capture option, off by default since December 2026, because
+it reads every solid a second time. A brep's `fallback` holds its triangles; there is no other per-shape result.
+
+- **Absent: tested.** Every brep was rebuilt from its record. One without `fallback` rebuilt to the original;
+  one with `fallback` did not, so use the triangles. All captures made before the field are like this,
+  including those whose `scope` is absent.
+- **`false`: not tested.** No brep was rebuilt. **The exact record of a brep without `fallback` is untested and
+  may not rebuild.** `fallback` is there only where the read itself showed the exact record incomplete: a face
+  with no exact form, an edge whose record does not recreate its curve (it carries its points), or a face whose
+  surface is of a type Revit's `BRepBuilder` does not take. A reader that needs a solid must be ready for the
+  rebuild of the faces to fail, and has no triangles to fall back on for such a brep.
+
+The field is additive (see the rules above): a reader of version 1 that does not know it reads the file
+as before. *Tests:* `A_capture_whose_shapes_were_not_tested_validates_and_says_so`,
+`The_scope_says_the_shapes_were_not_tested_only_when_full_shapes_were_not`.
 
 **A file without `scope` does not record it.** It may have been narrowed or not. All captures made before
 the section was added read the areas of their manifest, not narrowed, with geometry `full` or `none`.

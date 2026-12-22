@@ -59,6 +59,75 @@ public class CliTests
     }
 
     [Fact]
+    public void A_capture_whose_shapes_were_not_tested_validates_and_says_so()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Scope!.RebuildTested = false;
+
+        var (exit, stdout, _) = RunOnCapture(capture, "validate");
+        exit.Should().Be(0, stdout);
+        stdout.Should().EndWith($": ok{Environment.NewLine}");
+
+        (exit, stdout, _) = RunOnCapture(capture, "show");
+        exit.Should().Be(0);
+        stdout.Should().Contain("  scope           all elements, geometry full (shapes not tested by rebuilding), selected by");
+        Run("show", CaptureFixture).Stdout.Should().NotContain("not tested", "absent, as in older files, means tested");
+    }
+
+    [Fact]
+    public void Validate_fails_a_scope_that_says_the_shapes_were_tested()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Scope!.RebuildTested = true;
+
+        var (exit, stdout, _) = RunOnCapture(capture, "validate");
+
+        exit.Should().Be(1);
+        stdout.Should().Contain("scope.rebuildTested is true");
+    }
+
+    [Theory]
+    [InlineData("summary")]
+    [InlineData("none")]
+    public void Convert_below_full_geometry_drops_the_rebuild_note(string level)
+    {
+        var capture = SampleCapture.Populated();
+        capture.Scope!.RebuildTested = false;
+        var source = TempFile(CanonicalJson.Serialize(capture));
+        var reduced = Path.Combine(Path.GetTempPath(), "srvt-cli-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var (exit, _, stderr) = Run("convert", source, "--geometry", level, "-o", reduced);
+            exit.Should().Be(0, stderr);
+            File.ReadAllText(reduced).Should().NotContain("rebuildTested");
+
+            (exit, var stdout, _) = Run("validate", reduced);
+            exit.Should().Be(0, stdout);
+            Run("show", reduced).Stdout.Should().NotContain("not tested");
+        }
+        finally
+        {
+            File.Delete(source);
+            File.Delete(reduced);
+        }
+    }
+
+    [Fact]
+    public void Validate_fails_untested_shapes_with_geometry_below_full_and_show_says_nothing()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Scope!.RebuildTested = false;
+        capture.Scope.Geometry = GeometryLevels.None;
+        capture.Geometry.Clear();
+        foreach (var node in capture.Nodes.Values) node.Geometry = null;
+
+        var (exit, stdout, _) = RunOnCapture(capture, "validate");
+        exit.Should().Be(1);
+        stdout.Should().Contain("scope.rebuildTested is false, but scope.geometry is 'none'");
+        RunOnCapture(capture, "show").Stdout.Should().NotContain("not tested");
+    }
+
+    [Fact]
     public void Validate_fails_a_capture_with_a_dangling_ref()
     {
         var capture = SampleCapture.Populated();

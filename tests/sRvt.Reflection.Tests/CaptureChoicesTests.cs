@@ -16,7 +16,9 @@ public class CaptureChoicesTests
         choices.ToManifest().ComputeHash().Should().Be(ScopeManifest.LoadWide().ComputeHash());
         choices.Shapes.Should().Be(GeometryLevel.Full);
         choices.Remove.Should().BeFalse();
-        choices.Limit.Should().Be(CaptureLimit.EveryElement);
+        choices.TestRebuild.Should().BeFalse();
+        choices.ToManifest().TestRebuild.Should().BeFalse();
+        choices.Limit.Should().Be(CaptureLimit.Floor);
         choices.Problem.Should().BeNull();
     }
 
@@ -35,6 +37,18 @@ public class CaptureChoicesTests
 
         manifest.Geometry.Should().Be(shapes);
         manifest.Roots.Any(r => r.Source == ScopeSources.Elements).Should().Be(everyElement);
+    }
+
+    [Theory]
+    [InlineData(GeometryLevel.Full, true)]
+    [InlineData(GeometryLevel.Summary, false)]
+    [InlineData(GeometryLevel.None, false)]
+    public void The_rebuild_test_is_asked_for_only_with_full_shapes(GeometryLevel shapes, bool asked)
+    {
+        var choices = new CaptureChoices { Shapes = shapes, TestRebuild = true };
+
+        choices.ToManifest().TestRebuild.Should().Be(asked);
+        choices.ToManifest().ComputeHash().Should().Be(new CaptureChoices { Shapes = shapes }.ToManifest().ComputeHash());
     }
 
     [Fact]
@@ -59,14 +73,44 @@ public class CaptureChoicesTests
     }
 
     [Fact]
-    public void Reading_every_element_has_the_shared_limit_and_the_notice_says_which()
+    public void Reading_every_element_has_the_limit_of_its_size_and_the_notice_says_which()
     {
-        var choices = new CaptureChoices();
+        var choices = new CaptureChoices { Elements = 28_551 };
 
-        choices.Limit.Should().Be(CaptureLimit.EveryElement);
-        choices.Notice.Should().Contain(CaptureLimit.EveryElement.TotalMinutes + " minutes").And.Contain("does not respond");
+        choices.Limit.Should().Be(CaptureLimit.ForElements(28_551));
+        choices.Notice.Should().Contain("63 minutes (15 minutes and 0.1 seconds for each element, at most 4 hours; this model has 28,551 elements)")
+            .And.Contain("does not respond").And.Contain("no way to cancel");
         choices.EveryElement = false;
         choices.Limit.Should().BeNull();
+        choices.LimitText.Should().BeNull();
         choices.Notice.Should().Contain("does not respond").And.NotContain("minutes");
+    }
+
+    [Fact]
+    public void A_limit_set_instead_of_the_rule_is_said_without_it()
+    {
+        var choices = new CaptureChoices { Elements = 28_551, EveryElementLimit = TimeSpan.FromMinutes(2) };
+
+        choices.Limit.Should().Be(TimeSpan.FromMinutes(2));
+        choices.LimitText.Should().Be("2 minutes");
+    }
+
+    [Theory]
+    [InlineData(0, 15.0)]
+    [InlineData(-5, 15.0)]
+    [InlineData(1_000, 17.0)]
+    [InlineData(28_551, 63.0)]
+    [InlineData(135_000, 240.0)]
+    [InlineData(10_000_000, 240.0)]
+    public void The_limit_is_a_floor_and_a_tenth_of_a_second_an_element_up_to_a_ceiling(int elements, double minutes)
+    {
+        CaptureLimit.ForElements(elements).TotalMinutes.Should().BeApproximately(minutes, 1e-9);
+    }
+
+    /// <summary>The model the rule was set by: 28,551 elements estimated at 22 minutes in December 2026.</summary>
+    [Fact]
+    public void The_model_that_set_the_rule_has_more_than_twice_its_estimate()
+    {
+        CaptureLimit.ForElements(28_551).Should().BeGreaterThan(TimeSpan.FromMinutes(2 * 22));
     }
 }

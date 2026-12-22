@@ -78,6 +78,56 @@ public class GeometryHasherTests
         static ValueNode Corner(BRepDef brep) => At(brep.Faces[4].Surface!, "NurbsData", "GetControlPoints", "3", "Z");
     }
 
+    /// <summary>
+    /// Numbers take a 64-bit way below about 8.6e9 and <see cref="System.Numerics.BigInteger"/> above it.
+    /// Both must give what the plain formula gives, most of all around the edge and at halves of a unit.
+    /// </summary>
+    [Fact]
+    public void Every_number_reads_as_the_exact_formula_gives_it()
+    {
+        var number = (Func<double, string>)Delegate.CreateDelegate(typeof(Func<double, string>),
+            typeof(GeometryHasher).Assembly.GetType("sRvt.GeometryText")!.GetMethod("Number",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!);
+        var random = new Random(20261221);
+        var values = new List<double> { 0, -0.0, double.Epsilon, -double.Epsilon, double.MaxValue, double.MinValue, 5e-10, -5e-10, 4.9999999999e-10 };
+        for (var exponent = 0; exponent < 2047; exponent++)
+        {
+            foreach (var mantissa in new[] { 0L, 1L, 0xFFFFFFFFFFFFFL, 0x8000000000000L })
+            {
+                var bits = ((long)exponent << 52) | mantissa;
+                values.Add(BitConverter.Int64BitsToDouble(bits));
+                values.Add(-BitConverter.Int64BitsToDouble(bits));
+            }
+        }
+
+        for (var i = 0; i < 200_000; i++)
+        {
+            var bits = ((long)random.Next(900, 1110) << 52) | ((long)random.Next() << 21 ^ random.Next()) & 0xFFFFFFFFFFFFFL;
+            values.Add(random.Next(2) == 0 ? BitConverter.Int64BitsToDouble(bits) : -BitConverter.Int64BitsToDouble(bits));
+        }
+
+        // Exact halves of a unit, which round away from zero.
+        for (var units = 0L; units < 2000; units++)
+            values.Add((units + 0.5) / 1024 / 1_000_000_000 * 1024);
+
+        foreach (var value in values)
+            number(value).Should().Be(Formula(value), "for the bits {0:X16}", BitConverter.DoubleToInt64Bits(value));
+
+        static string Formula(double value)
+        {
+            var bits = BitConverter.DoubleToInt64Bits(value);
+            var exponent = (int)((bits >> 52) & 0x7FF);
+            var mantissa = bits & 0xFFFFFFFFFFFFFL;
+            if (exponent == 2047) return mantissa != 0 ? "NaN" : bits < 0 ? "-Infinity" : "Infinity";
+            if (exponent == 0) exponent = 1;
+            else mantissa |= 1L << 52;
+            var shift = exponent - 1075;
+            var units = mantissa * new System.Numerics.BigInteger(1_000_000_000);
+            units = shift >= 0 ? units << shift : (units + (System.Numerics.BigInteger.One << (-shift - 1))) >> -shift;
+            return (bits < 0 ? -units : units).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
     [Fact]
     public void Negative_zero_is_zero()
     {

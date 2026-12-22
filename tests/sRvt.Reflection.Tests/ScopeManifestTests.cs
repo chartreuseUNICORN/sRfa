@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using sRvt.Capture.Project;
+using sRvt.Serialization;
 
 namespace sRvt.Reflection.Tests;
 
@@ -165,7 +166,7 @@ public class ScopeManifestTests
     public void The_hash_of_a_manifest_without_the_new_parts_is_what_it_was()
     {
         ScopeManifest.LoadDefault().ComputeHash().Should().Be("95bfcddc282128ed3c22ca597298536b578d06ea6a7897ca95f04a8fb3236dc3");
-        ScopeManifest.LoadWide().ComputeHash().Should().Be("b8dd1475957beae497562c432b49fc0853d46f864ff68ea558eb5e6adfa36eec");
+        ScopeManifest.LoadWide().ComputeHash().Should().Be("6cbbae96dfa236b7d63db4760de0661890f64b32d0fb8c05102c3ff253fa774c");
     }
 
     [Fact]
@@ -203,9 +204,38 @@ public class ScopeManifestTests
             "Autodesk.Revit.DB.View.GetCategoryOverrides", "Autodesk.Revit.DB.View.GetFilterOverrides",
             "Autodesk.Revit.DB.RoutingPreferenceManager.GetRule", "Autodesk.Revit.DB.ScheduleFilter.GetDoubleValue"]);
 
-        wide.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = true, Geometry = "full" });
-        normal.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = false, Geometry = "full" });
+        wide.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = true, Geometry = "full", RebuildTested = false });
+        normal.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = false, Geometry = "full", RebuildTested = false });
         wide.ComputeHash().Should().NotBe(normal.ComputeHash());
+    }
+
+    [Fact]
+    public void The_scope_says_the_shapes_were_not_tested_only_when_full_shapes_were_not()
+    {
+        var manifest = ScopeManifest.LoadWide();
+        var untested = manifest.ComputeHash();
+        manifest.TestRebuild.Should().BeFalse("the test reads every shape twice, so it is asked for");
+
+        manifest.TestRebuild = true;
+        // Absent, as in every capture before the field, when every shape was tested: the file does not change.
+        manifest.ToScope().RebuildTested.Should().BeNull();
+        CanonicalJson.Serialize(manifest.ToScope()).Should().NotContain("rebuildTested");
+        manifest.ComputeHash().Should().Be(untested, "how the shapes were captured is not what was captured");
+
+        manifest.TestRebuild = false;
+        CanonicalJson.Serialize(manifest.ToScope()).Should().Contain("\"rebuildTested\": false");
+        manifest.Geometry = GeometryLevel.Summary;
+        manifest.ToScope().RebuildTested.Should().BeNull("an outline has no faces to test");
+        manifest.Geometry = GeometryLevel.None;
+        manifest.ToScope().RebuildTested.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_manifest_file_cannot_ask_for_the_rebuild_test()
+    {
+        ScopeManifest.Parse("""{ "roots": [ { "class": "Material" } ] }""").TestRebuild.Should().BeFalse();
+        var act = () => ScopeManifest.Parse("""{ "roots": [ { "class": "Material" } ], "testRebuild": true }""");
+        act.Should().Throw<FormatException>();
     }
 
     [Fact]
