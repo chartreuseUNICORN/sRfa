@@ -63,11 +63,18 @@ public class DocumentCaptureRegressionTests
     }
 
     [Fact]
-    public void A_kind_repeated_under_case_folding_is_rejected_by_detection()
+    public void A_kind_repeated_under_case_folding_is_refused_in_the_words_of_the_rule_of_top_level_names()
     {
-        var act = () => DocumentCaptureFile.DetectKind("{\"Kind\":\"family\",\"kind\":\"project\"}");
+        // Beside kind written as it is, a project capture's readers refuse it and its validators report it.
+        const string Project = "{\"Kind\":\"family\",\"kind\":\"project\",\"schemaVersion\":1}";
+        DocumentCaptureFile.DetectKind(Project).Should().Be("project");
+        FluentActions.Invoking(() => DocumentCaptureFile.Parse(Project)).Should().Throw<JsonException>()
+            .WithMessage("The top-level name 'Kind' is 'kind' in another case*");
+        DocumentCaptureValidator.ValidateText(Project, out _).Should().Contain(p => p.StartsWith("The top-level name 'Kind' is 'kind' in another case"));
 
-        act.Should().Throw<JsonException>().WithMessage("*kind*more than once*");
+        // Any other document is refused by detection, in the same words.
+        var act = () => DocumentCaptureFile.DetectKind("{\"Kind\":\"project\",\"kind\":\"family\"}");
+        act.Should().Throw<JsonException>().WithMessage("The top-level name 'Kind' is 'kind' in another case*");
     }
 
     // ---- N1: built-in member must be an identifier ----

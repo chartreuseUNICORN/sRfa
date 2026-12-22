@@ -57,6 +57,10 @@ internal static class TypesAndCoverageCheck
                 problems.Add($"scope.fetched.limit is {fetched.Limit}; it is 1 or more.");
             if (fetched.CutAtDepth < 1)
                 problems.Add($"scope.fetched.cutAtDepth is {fetched.CutAtDepth}; it is 1 or more.");
+            if (fetched.SourceSha256 is { } sha && !FetchRecord.IsSha256(sha))
+                problems.Add("scope.fetched.sourceSha256 is not 64 lowercase hexadecimal digits; it is the SHA-256 of the file fetched from.");
+            if (fetched.FromSlice == false)
+                problems.Add("scope.fetched.fromSlice is false; it is true or absent.");
             if (scope.Selection?.UniqueIds is null)
                 problems.Add("scope.fetched is there, but scope.selection.uniqueIds is not; a slice lists its full nodes there.");
         }

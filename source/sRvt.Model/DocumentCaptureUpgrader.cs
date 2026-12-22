@@ -93,7 +93,7 @@ public sealed class DocumentCaptureUpgrader
     /// </exception>
     /// <exception cref="NotSupportedException">The version is too large for an <c>int</c>, so it is newer than any library's.</exception>
     public static int ReadDeclaredVersion(string json) =>
-        JsonDependencies.Guard(() => DeclaredVersion(CanonicalJson.Deserialize<Header>(json)));
+        JsonDependencies.Guard(() => DeclaredVersion(CanonicalJson.Deserialize<Header>(json), json, exactCopy: false));
 
     /// <summary>
     /// False when the text declares a <c>kind</c> other than <see cref="DocumentKinds.Project"/>:
@@ -110,18 +110,41 @@ public sealed class DocumentCaptureUpgrader
             return false;
         }
 
-        declared = DeclaredVersion(header);
+        declared = DeclaredVersion(header, json, exactCopy: true);
         return true;
     }
 
-    private static int DeclaredVersion(Header header)
+    /// <param name="header">The fields as the deserializer binds them.</param>
+    /// <param name="json">The text they are from.</param>
+    /// <param name="exactCopy">
+    /// Whether a <c>schemaVersion</c> beside one in another case is read rather than refused: for a validator, which
+    /// reports the other name as a problem in the words of <see cref="DocumentCaptureFile.TopLevelNameProblem"/>.
+    /// </param>
+    private static int DeclaredVersion(Header header, string json, bool exactCopy)
     {
-        // Which copy the deserializer would bind, and which one an upgrade would restamp, are not
-        // something to guess at.
+        // The checks refuse a name given twice, so copies differ in case; which one the deserializer would bind, and
+        // which one an upgrade would restamp, are not something to guess at. The refusal is in the words of every reader.
         if (header.SchemaVersionCount > 1)
         {
-            throw new JsonException(
-                "This project capture's schemaVersion appears more than once (property names match regardless of case).");
+            JsonElement? exact = null;
+            string? other = null;
+            using (var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = CanonicalJson.Options.DeserializeOptions.MaxDepth }))
+            {
+                foreach (var member in document.RootElement.EnumerateObject())
+                {
+                    if (member.Name == "schemaVersion") exact = member.Value.Clone();
+                    else if (other is null && string.Equals(member.Name, "schemaVersion", StringComparison.OrdinalIgnoreCase)) other = member.Name;
+                }
+            }
+
+            if (!exactCopy || exact is null)
+            {
+                throw new JsonException(other is not null && DocumentCaptureFile.TopLevelNameProblem(other) is { } problem
+                    ? problem
+                    : "This project capture's schemaVersion appears more than once (property names match regardless of case).");
+            }
+
+            header = new Header { SchemaVersion = exact };
         }
 
         if (header.SchemaVersion is not { } version)

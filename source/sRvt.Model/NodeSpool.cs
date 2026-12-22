@@ -271,7 +271,7 @@ public sealed class NodeSpool : IDisposable
     }
 
     private static byte[] Convert(object value, Type type, JsonSerializerOptions options) =>
-        JsonDependencies.Guard(() => JsonSerializer.SerializeToUtf8Bytes(value, type, options));
+        JsonDependencies.Guard(() => CaptureLimits.Serializing(() => JsonSerializer.SerializeToUtf8Bytes(value, type, options)));
 
     private (long Offset, int Length) Append(byte[] bytes)
     {

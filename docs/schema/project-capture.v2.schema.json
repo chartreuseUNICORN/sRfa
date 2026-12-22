@@ -821,7 +821,7 @@
           }
         },
         "fallback": {
-          "description": "The shape as triangles. Use them in place of the faces: at capture the faces did not rebuild to the original. Absent: the faces are good.",
+          "description": "The shape as triangles. Use them in place of the faces: at capture the faces did not rebuild to the original, or, when `scope.rebuildTested` is false, the read showed them incomplete. Absent: the faces are good, or untested when `scope.rebuildTested` is false.",
           "$ref": "#/$defs/mesh"
         }
       },
@@ -1080,6 +1080,10 @@
             "summary",
             "full"
           ]
+        },
+        "rebuildTested": {
+          "description": "False: no shape was rebuilt from its record to test it, so a brep without `fallback` is untested and may not rebuild; `fallback` is there only where the read itself showed the faces incomplete. Absent: every brep was tested, as in every capture made before this field. Never true. Only with geometry full.",
+          "const": false
         },
         "selection": {
           "description": "Which elements were read. Absent: the capture was not narrowed.",

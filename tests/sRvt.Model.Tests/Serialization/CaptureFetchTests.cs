@@ -185,15 +185,16 @@ public class CaptureFetchTests : IDisposable
     [Fact]
     public void The_result_says_that_it_is_a_slice_and_keeps_only_the_types_it_uses()
     {
-        var options = new FetchOptions { Depth = 1, SourceSha256 = "abc" };
+        var sha = new string('a', 63) + "c";
+        var options = new FetchOptions { Depth = 1, SourceSha256 = sha };
         var result = Fetched(["w1", "w1"], options);
 
-        result.Warnings.Should().Equal("a source warning", "fetched: w1; direction uses; depth 1; limit none; from a capture of sha256 abc.");
+        result.Warnings.Should().Equal("a source warning", $"fetched: w1; direction uses; depth 1; limit none; from a capture of sha256 {sha}.");
         result.Scope.Should().BeEquivalentTo(new CaptureScope
         {
             AllElements = true, Geometry = GeometryLevels.Full, Selection = new ScopeSelection { UniqueIds = result.Scope!.Selection!.UniqueIds },
             // What makes it a slice is in its structure, not only in a warning a hand can delete.
-            Fetched = new FetchRecord { Direction = "uses", Depth = 1, SourceSha256 = "abc" }
+            Fetched = new FetchRecord { Direction = "uses", Depth = 1, SourceSha256 = sha }
         });
         CaptureFetch.IsFetchedSlice(result).Should().BeTrue();
         result.Types!.Keys.Should().BeEquivalentTo("Autodesk.Revit.DB.Wall", "Autodesk.Revit.DB.Element");

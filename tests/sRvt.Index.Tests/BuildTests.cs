@@ -73,6 +73,22 @@ public sealed class BuildTests : Files
         index.Envelope.Coverage!.Classes["Autodesk.Revit.DB.Wall"].OutOfScope().Should().Be(5);
     }
 
+    [Fact]
+    public void The_envelope_keeps_shapes_not_tested_by_rebuilding()
+    {
+        var capture = Small();
+        capture.Scope!.Geometry.Should().Be(GeometryLevels.Full);
+        capture.Scope.RebuildTested = false;
+        var path = Write(capture);
+        File.ReadAllText(path).Should().Contain("\"rebuildTested\":false");
+
+        using var index = Indexed(path);
+        index.Envelope.Scope!.RebuildTested.Should().BeFalse();
+
+        using var tested = Indexed(Write(Small(), "tested.json"));
+        tested.Envelope.Scope!.RebuildTested.Should().BeNull();
+    }
+
     /// <summary>Tokens, nodes and skipped shapes then begin and end anywhere in the buffer, or do not fit in it.</summary>
     [Fact]
     public void A_capture_much_larger_than_the_buffer_is_read_whole()

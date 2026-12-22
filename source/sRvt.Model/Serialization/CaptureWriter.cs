@@ -75,7 +75,8 @@ internal static class CaptureWriter
         return byClass != 0 ? byClass : string.CompareOrdinal(a.Key, b.Key);
     });
 
-    public static JsonDocument ToDocument<T>(T value) => JsonSerializer.SerializeToDocument(value, CanonicalJsonStreamWriter.EntryOptions);
+    public static JsonDocument ToDocument<T>(T value) =>
+        CaptureLimits.Serializing(() => JsonSerializer.SerializeToDocument(value, CanonicalJsonStreamWriter.EntryOptions));
 
     /// <summary>The whole capture as one text, then encoded.</summary>
     private static void WriteWhole(DocumentCapture capture, Stream destination, CaptureLayout layout)

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 using sRvt.Serialization;
 
 namespace sRvt.Model.Tests.Serialization;
@@ -556,7 +557,198 @@ public sealed class CaptureBoundsTests : IDisposable
             .And.Contain(p => p.Contains("scope.fetched.cutAtDepth")).And.Contain(p => p.Contains("scope.selection.uniqueIds is not"));
     }
 
+    [Theory]
+    [InlineData("\"sourceSha256\":\"abc\"", "scope.fetched.sourceSha256 is not 64 lowercase hexadecimal digits; it is the SHA-256 of the file fetched from.")]
+    [InlineData("\"sourceSha256\":\"ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789\"", "scope.fetched.sourceSha256 is not 64 lowercase hexadecimal digits; it is the SHA-256 of the file fetched from.")]
+    [InlineData("\"fromSlice\":false", "scope.fetched.fromSlice is false; it is true or absent.")]
+    public void A_record_of_a_fetch_with_a_sha256_or_a_fromSlice_the_schema_forbids_is_a_problem_to_both_validators(string member, string problem)
+    {
+        // As the schema says (docs/schema/project-capture.v2.schema.json, FetchRecord): both validators took them.
+        var path = Write("fetched.json", Edit(V2, "\"scopeManifestHash\":\"c0ffee\",",
+            $"\"scope\":{{\"fetched\":{{\"direction\":\"uses\",{member}}},\"geometry\":\"summary\",\"selection\":{{\"uniqueIds\":[\"{Wall}\"]}}}},\n\"scopeManifestHash\":\"c0ffee\","));
+
+        DocumentCaptureValidator.ValidateFile(path).Should().Contain(problem);
+        DocumentCaptureValidator.TryValidateFile(path, out var streamed).Should().BeTrue();
+        streamed.Should().Contain(problem);
+
+        // As fetch writes it, it is no problem; and fetch is not given one it would write wrong.
+        var good = Write("good.json", Edit(V2, "\"scopeManifestHash\":\"c0ffee\",",
+            $"\"scope\":{{\"fetched\":{{\"direction\":\"uses\",\"fromSlice\":true,\"sourceSha256\":\"{new string('a', 64)}\"}},\"geometry\":\"summary\",\"selection\":{{\"uniqueIds\":[\"{Wall}\"]}}}},\n\"scopeManifestHash\":\"c0ffee\","));
+        DocumentCaptureValidator.ValidateFile(good).Should().BeEmpty();
+        var options = new FetchOptions { SourceSha256 = new string('A', 64) };
+        FluentActions.Invoking(() => CaptureFetch.Fetch(CaptureSources.Of(SampleCapture.Populated()), [SampleCapture.WallId], options))
+            .Should().Throw<ArgumentException>().WithMessage("The sha256 of the source is 64 lowercase hexadecimal digits.*");
+    }
+
+    // ---- 10. nesting: an entry of nodes one level less, as version 2 writes it one level deeper ----
+
+    /// <summary>
+    /// The member <c>Location</c> of the wall of the version 1 sample as lists in lists around its value, nested
+    /// <paramref name="depth"/> levels from the document: the member is at level 5, and each list takes two.
+    /// </summary>
+    private static string V1NestedTo(int depth)
+    {
+        var lists = (depth - 5) / 2;
+        var value = (depth - 5) % 2 == 0 ? "{\"kind\":\"denied\",\"reason\":\"disabled\"}" : "{\"kind\":\"list\",\"items\":[]}";
+        for (var i = 0; i < lists; i++) value = "{\"kind\":\"list\",\"items\":[" + value + "]}";
+        return Edit(V1, "\"Location\": {\n          \"kind\": \"denied\",\n          \"reason\": \"disabled\"\n        }", "\"Location\": " + value);
+    }
+
+    [Fact]
+    public void A_version_1_node_nested_63_deep_validates_upgrades_and_converts_and_one_level_more_is_refused_by_every_reader()
+    {
+        var path = Write("deep63.json", V1NestedTo(CaptureLimits.MaxDepth - 1));
+        DocumentCaptureValidator.ValidateFile(path).Should().BeEmpty();
+        DocumentCaptureFile.SaveFile(path, PathFor("deep63.v2.json"));
+        DocumentCaptureFile.SaveFile(path, PathFor("deep63.indented.json"), CaptureLayout.Indented);
+        // Version 2 has the same node one level deeper, as a row of a table: at the limit, and read back.
+        var written = File.ReadAllText(PathFor("deep63.v2.json"));
+        DocumentCaptureValidator.ValidateFile(PathFor("deep63.v2.json")).Should().BeEmpty();
+        FluentActions.Invoking(() => JsonDocument.Parse(written, new JsonDocumentOptions { MaxDepth = CaptureLimits.MaxDepth - 1 }).Dispose())
+            .Should().Throw<JsonException>("the row is one level deeper than the node was");
+        DocumentCaptureFile.Read(PathFor("deep63.indented.json")).Nodes.Should().HaveCount(2);
+
+        // Validation took it before, and upgrade and convert then refused it as text no reader would take back, at byte 0.
+        var tooDeep = Write("deep64.json", V1NestedTo(CaptureLimits.MaxDepth));
+        EveryReaderRefuses(tooDeep, $"The document nests objects and arrays deeper than {CaptureLimits.MaxDepth - 1} levels in an entry of nodes at byte *, the most a reader takes there, because version 2 writes a node one level deeper, in a table (docs/FORMAT.md, \"Limits\").");
+        FluentActions.Invoking(() => DocumentCaptureFile.Read(tooDeep)).Should().Throw<JsonException>().Which.Message.Should().NotContain("at byte 0,");
+    }
+
+    [Fact]
+    public void The_one_level_less_is_for_entries_of_nodes_only()
+    {
+        // A top-level member and a shape keep the whole limit, as a row of a table does.
+        var array = new string('[', CaptureLimits.MaxDepth - 1) + new string(']', CaptureLimits.MaxDepth - 1);
+        Drain(CaptureLimits.Checked(new MemoryStream(Encoding.UTF8.GetBytes("{\"warnings\":" + array + "}"))));
+        Drain(CaptureLimits.Checked(new MemoryStream(Encoding.UTF8.GetBytes("{\"geometry\":{\"a\":" + new string('[', CaptureLimits.MaxDepth - 2) + new string(']', CaptureLimits.MaxDepth - 2) + "}}"))));
+        var node = () => Drain(CaptureLimits.Checked(new MemoryStream(Encoding.UTF8.GetBytes("{\"nodes\":{\"a\":" + new string('[', CaptureLimits.MaxDepth - 2) + new string(']', CaptureLimits.MaxDepth - 2) + "}}"))));
+        node.Should().Throw<JsonException>().WithMessage("* in an entry of nodes at byte *");
+        // The limit is the whole one again after the entry.
+        Drain(CaptureLimits.Checked(new MemoryStream(Encoding.UTF8.GetBytes("{\"nodes\":{\"a\":1},\"warnings\":" + array + "}"))));
+    }
+
+    /// <summary>The member <c>Width</c> of the sample wall as lists in lists, <paramref name="lists"/> of them.</summary>
+    private static DocumentCapture ModelNestedIn(int lists)
+    {
+        var capture = SampleCapture.Populated();
+        var value = new ValueNode { Kind = ValueKinds.List, Items = [] };
+        for (var i = 1; i < lists; i++) value = new ValueNode { Kind = ValueKinds.List, Items = [value] };
+        capture.Nodes[SampleCapture.WallId].Members["Width"] = value;
+        return capture;
+    }
+
+    [Fact]
+    public void A_model_nested_too_deep_is_not_written_and_is_refused_in_sRvt_words()
+    {
+        // About 70 levels: System.Text.Json refused it as "a possible object cycle", in its own words and limit.
+        var capture = ModelNestedIn(35);
+        var path = PathFor("deep.project.json");
+        const string Words = "The capture is not written, because no reader would take the text back: a value in it nests objects and arrays deeper than 64 levels, the most a reader takes, or holds itself (docs/FORMAT.md, \"Limits\").";
+
+        FluentActions.Invoking(() => DocumentCaptureFile.Save(capture, path)).Should().Throw<JsonException>().WithMessage(Words);
+        FluentActions.Invoking(() =>
+        {
+            using var spooled = SpooledCapture.Of(capture, NodeSpool.OnDisk(_root));
+            spooled.Save(path);
+        }).Should().Throw<JsonException>().WithMessage(Words);
+        File.Exists(path).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_model_one_level_too_deep_is_refused_at_its_byte_and_not_at_byte_0()
+    {
+        // The refusal of the text written: the writer, disposed after it, flushed what it held into the refused check.
+        var capture = ModelNestedIn(30);
+        var path = PathFor("deep.project.json");
+
+        var save = () => DocumentCaptureFile.Save(capture, path);
+        save.Should().Throw<JsonException>()
+            .WithMessage($"The capture is not written, because no reader would take the text back: The document nests objects and arrays deeper than {CaptureLimits.MaxDepth} levels at byte *")
+            .Which.Message.Should().NotContain("at byte 0,");
+        File.Exists(path).Should().BeFalse();
+
+        // A level less is written and read back.
+        DocumentCaptureFile.Save(ModelNestedIn(29), path);
+        DocumentCaptureFile.Read(path).Nodes[SampleCapture.WallId].Members["Width"].Items.Should().ContainSingle();
+    }
+
+    // ---- 11. the read ahead tells the reader of every failure ----
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public async Task A_stream_that_fails_reaches_the_reader_as_its_failure_and_never_as_a_wait(int failingRead)
+    {
+        var stream = new Failing(new Generated("{\"a\":\"", (byte)'x', 1 << 20, "\"}"), failingRead);
+        var read = Task.Run(() => Drain(CaptureLimits.Checked(stream)));
+
+        (await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(30)))).Should().BeSameAs(read, "a failure ends the read");
+        read.Exception!.InnerException.Should().BeOfType<IOException>().Which.Message.Should().Be("The disk is gone.");
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1 << 17)]
+    public async Task A_stream_that_gives_an_impossible_count_is_refused_and_never_waited_for(int count)
+    {
+        var read = Task.Run(() => Drain(CaptureLimits.Checked(new Lying(count))));
+
+        (await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(30)))).Should().BeSameAs(read, "a failure ends the read");
+        read.Exception!.InnerException.Should().BeOfType<IOException>()
+            .Which.Message.Should().Be($"The stream gave {count} bytes for a read of 65536, which no stream may.");
+    }
+
+    [Fact]
+    public void A_node_refused_by_its_check_leaves_the_next_node_read_as_it_is()
+    {
+        // The check of a node's text is kept for the next: a refusal half way through must not carry over.
+        var declarations = CaptureDeclarations.Parse("{}");
+        var refused = () => declarations.ReadNode("a", "{\"name\":\"x\",\"name\":\"y\"}");
+        refused.Should().Throw<JsonException>().WithMessage("The document gives the name 'name' twice in one object*");
+        FluentActions.Invoking(() => declarations.ReadNode("a", new string('[', 40))).Should().Throw<JsonException>();
+        declarations.ReadNode("b", "{\"name\":\"y\",\"members\":{}}").Name.Should().Be("y");
+    }
+
     // ---- helpers ----
+
+    /// <summary>The bytes of another stream, until the read numbered <paramref name="failingRead"/>, which throws.</summary>
+    private sealed class Failing(Stream inner, int failingRead) : Stream
+    {
+        private int _reads;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (++_reads == failingRead) throw new IOException("The disk is gone.");
+            return inner.Read(buffer, offset, count);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>A stream that says it read <paramref name="count"/> bytes, which no stream may.</summary>
+    private sealed class Lying(int count) : Stream
+    {
+        public override int Read(byte[] buffer, int offset, int length) => count;
+
+        public override void Write(byte[] buffer, int offset, int length) => throw new NotSupportedException();
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
 
     private static void Drain(Stream stream)
     {

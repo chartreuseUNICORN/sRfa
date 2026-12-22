@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using sRvt.Serialization;
 
 namespace sRvt.Model.Tests;
@@ -120,5 +122,134 @@ public class CaptureScopeTests
         new GeometryBlob { Summary = new GeometrySummary() }.IsSummaryOnly().Should().BeTrue();
         new GeometryBlob().IsSummaryOnly().Should().BeFalse();
         SampleCapture.Populated().Geometry.Values.Should().OnlyContain(b => !b.IsSummaryOnly());
+    }
+
+    // ---- scope.rebuildTested in version 2 ----
+
+    /// <summary>The sample, its shapes not tested by rebuilding.</summary>
+    private static DocumentCapture Untested()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Scope!.RebuildTested = false;
+        return capture;
+    }
+
+    [Fact]
+    public void Version_2_writes_untested_shapes_in_scope_and_every_reader_reads_them()
+    {
+        using var folder = new Folder();
+        var path = folder.In("untested.project.json");
+        DocumentCaptureFile.Save(Untested(), path);
+        var text = File.ReadAllText(path);
+
+        text.Should().Contain("\"schemaVersion\":2").And.Contain("\"rebuildTested\":false");
+        DocumentCaptureFile.Read(path).Scope!.RebuildTested.Should().BeFalse();
+        DocumentCaptureFile.Parse(text).Scope!.RebuildTested.Should().BeFalse();
+        using (var source = CaptureFileSource.Open(path, folder.Path))
+            source.Envelope.Scope!.RebuildTested.Should().BeFalse();
+        DocumentCaptureValidator.ValidateFile(path).Should().BeEmpty();
+        DocumentCaptureValidator.TryValidateFile(path, out var streamed).Should().BeTrue();
+        streamed.Should().BeEmpty();
+
+        // Absent says tested, as in every capture before the field.
+        DocumentCaptureFile.Save(SampleCapture.Populated(), folder.In("tested.project.json"));
+        File.ReadAllText(folder.In("tested.project.json")).Should().NotContain("rebuildTested");
+        DocumentCaptureFile.Read(folder.In("tested.project.json")).Scope!.RebuildTested.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("\"rebuildTested\":true", "\"full\"", "scope.rebuildTested is true; it is false or absent.")]
+    [InlineData("\"rebuildTested\":false", "\"summary\"", "scope.rebuildTested is false, but scope.geometry is 'summary'; it is only with 'full'.")]
+    public void Both_validators_check_untested_shapes_in_version_2_as_in_version_1(string field, string level, string problem)
+    {
+        using var folder = new Folder();
+        var path = folder.In("untested.project.json");
+        DocumentCaptureFile.Save(Untested(), path);
+        var text = File.ReadAllText(path);
+        text = text.Replace("\"rebuildTested\":false", field).Replace("\"geometry\":\"full\"", "\"geometry\":" + level);
+        File.WriteAllText(path, text);
+
+        DocumentCaptureValidator.ValidateFile(path).Should().Contain(problem);
+        DocumentCaptureValidator.TryValidateFile(path, out var streamed).Should().BeTrue();
+        streamed.Should().Contain(problem);
+
+        // And in version 1, in the same words.
+        var v1 = Untested();
+        v1.Scope!.RebuildTested = field.EndsWith("true", StringComparison.Ordinal);
+        if (level == "\"summary\"") v1.Scope.Geometry = GeometryLevels.Summary;
+        DocumentCaptureValidator.Validate(v1).Should().Contain(problem);
+    }
+
+    [Fact]
+    public void Upgrade_keeps_untested_shapes_and_a_reduction_below_full_drops_them_in_version_2()
+    {
+        using var folder = new Folder();
+        var v1 = Untested();
+        v1.SchemaVersion = 1;
+        var source = folder.In("v1.project.json");
+        File.WriteAllText(source, CanonicalJson.Serialize(v1));
+        File.ReadAllText(source).Should().Contain("\"schemaVersion\": 1").And.Contain("\"rebuildTested\": false");
+
+        // Upgrade, a part at a time and whole.
+        DocumentCaptureFile.SaveFile(source, folder.In("streamed.project.json"));
+        DocumentCaptureFile.SaveText(File.ReadAllText(source), folder.In("whole.project.json"));
+        foreach (var upgraded in new[] { folder.In("streamed.project.json"), folder.In("whole.project.json") })
+        {
+            File.ReadAllText(upgraded).Should().Contain("\"schemaVersion\":2").And.Contain("\"rebuildTested\":false");
+            DocumentCaptureFile.Read(upgraded).Scope!.RebuildTested.Should().BeFalse();
+        }
+
+        // Below full it goes, from version 1 and from version 2, and the copy validates.
+        foreach (var input in new[] { source, folder.In("streamed.project.json") })
+        {
+            var capture = DocumentCaptureFile.Read(input);
+            var reduced = GeometryReduction.Reduce(File.ReadAllText(input), capture, GeometryLevel.Summary, out _);
+            reduced.Should().NotContain("rebuildTested");
+            DocumentCaptureFile.SaveText(reduced, folder.In("reduced.project.json"));
+            File.ReadAllText(folder.In("reduced.project.json")).Should().NotContain("rebuildTested");
+            DocumentCaptureValidator.ValidateFile(folder.In("reduced.project.json")).Should().BeEmpty();
+
+            // At full it stays.
+            GeometryReduction.Reduce(File.ReadAllText(input), capture, GeometryLevel.Full, out _).Should().Contain("rebuildTested");
+        }
+    }
+
+    [Fact]
+    public void A_slice_of_a_capture_with_untested_shapes_says_so()
+    {
+        using var folder = new Folder();
+        var path = folder.In("untested.project.json");
+        DocumentCaptureFile.Save(Untested(), path);
+
+        using var source = CaptureFileSource.Open(path, folder.Path);
+        using var slice = CaptureFetch.Fetch(source, [SampleCapture.WallId], new FetchOptions { Depth = 0 });
+        slice.Envelope.Scope!.RebuildTested.Should().BeFalse("its shapes are the source's, untested");
+        slice.Save(folder.In("slice.project.json"));
+        File.ReadAllText(folder.In("slice.project.json")).Should().Contain("\"rebuildTested\":false");
+        DocumentCaptureValidator.ValidateFile(folder.In("slice.project.json")).Should().BeEmpty();
+
+        // A slice of a tested capture says nothing, as its source.
+        using var tested = CaptureFetch.Fetch(CaptureSources.Of(SampleCapture.Populated()), [SampleCapture.WallId], new FetchOptions { Depth = 0 });
+        tested.Envelope.Scope!.RebuildTested.Should().BeNull();
+    }
+
+    /// <summary>A folder of its own, deleted after the test.</summary>
+    private sealed class Folder : IDisposable
+    {
+        public string Path { get; } = Directory.CreateDirectory(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sRvtTests", Guid.NewGuid().ToString("N"))).FullName;
+
+        public string In(string name) => System.IO.Path.Combine(Path, name);
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+            catch (IOException)
+            {
+                // Best effort, as in StreamingCaptureTests.
+            }
+        }
     }
 }

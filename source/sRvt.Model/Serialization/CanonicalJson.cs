@@ -80,7 +80,8 @@ public static class CanonicalJson
 
     private static string SerializeCore<T>(T value)
     {
-        var json = JsonSerializer.SerializeToNode(value, Options.SerializeOptions);
+        // Refused in the words of the stream writers, which refuse the same values (docs/FORMAT.md, "Limits").
+        var json = CaptureLimits.Serializing(() => JsonSerializer.SerializeToNode(value, Options.SerializeOptions));
         if (json is null)
             throw new JsonException("Serialization produced no JSON node.");
 

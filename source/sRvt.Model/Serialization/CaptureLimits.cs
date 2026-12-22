@@ -123,14 +123,27 @@ public static class CaptureLimits
 
     private static readonly object Mark = new();
 
+    /// <summary>
+    /// The shortest text that <see cref="Check"/> remembers once it passes: 1 MiB, a whole document or a large piece of
+    /// one. A shorter text is checked again if it is handed on, which costs less than remembering it: each text
+    /// remembered holds a handle that every collection of the garbage collector visits, even the smallest, so a reader
+    /// that checks a million nodes and remembered each would pay for a million handles at every collection.
+    /// </summary>
+    private const int RememberedLength = 1 << 20;
+
+    /// <summary>One check for each thread, reset for each text, so that checking a small text allocates nothing.</summary>
+    [ThreadStatic] private static JsonTextCheck? _reused;
+
     /// <summary>The same checks over text already in memory; throws as <see cref="Checked"/> does.</summary>
     internal static void Check(string json)
     {
         if (IsChecked(json)) return;
-        var check = new JsonTextCheck();
+        var check = _reused ??= new JsonTextCheck();
+        // A refusal leaves it part way through a text; the reset is what makes it whole again.
+        check.Reset();
         check.Feed(json);
         check.End();
-        MarkChecked(json);
+        if (json.Length >= RememberedLength) MarkChecked(json);
     }
 
     /// <summary>Whether <paramref name="json"/> is a text <see cref="MarkChecked"/> was told of.</summary>
@@ -141,6 +154,31 @@ public static class CaptureLimits
     {
         if (json.Length > 0 && !IsChecked(json)) CheckedTexts.Add(json, Mark);
         return json;
+    }
+
+    /// <summary>
+    /// What <paramref name="serialize"/> returns, with the refusal by System.Text.Json of a value nested too deep given in
+    /// the words of the other refusals of this library. It names that a possible cycle, with its own limit for the part
+    /// at hand rather than the document's; its text is kept as the inner exception.
+    /// </summary>
+    /// <remarks>
+    /// Only an exception System.Text.Json throws itself is taken for that; one a converter throws goes up as it is. The
+    /// serializer throws no other <see cref="JsonException"/> in writing the types of this library; given another type
+    /// (<see cref="CanonicalJson.Serialize{T}"/> takes any), one it throws for that type is in these words too, its own
+    /// text kept as the inner exception.
+    /// </remarks>
+    internal static T Serializing<T>(Func<T> serialize)
+    {
+        try
+        {
+            return serialize();
+        }
+        catch (JsonException exception) when (exception is not JsonTextRefusedException && exception.Source == "System.Text.Json")
+        {
+            throw new JsonTextRefusedException(
+                $"The capture is not written, because no reader would take the text back: a value in it nests objects and arrays deeper than {MaxDepth} levels, the most a reader takes, or holds itself (docs/FORMAT.md, \"Limits\").",
+                exception);
+        }
     }
 
     /// <summary>
@@ -156,15 +194,23 @@ public static class CaptureLimits
     {
         private readonly JsonTextCheck _check = new();
 
+        /// <summary>
+        /// The first refusal, given again for every later write: a writer disposed after one flushes what it holds once
+        /// more, and the check, left part way through the text, would refuse that in words about the wrong byte.
+        /// </summary>
+        private JsonTextRefusedException? _refused;
+
         public override void Write(byte[] buffer, int offset, int count)
         {
+            if (_refused is not null) throw new JsonTextRefusedException(_refused.Message);
             try
             {
                 _check.Feed(buffer, offset, count);
             }
             catch (JsonTextRefusedException refused)
             {
-                throw new JsonTextRefusedException("The capture is not written, because no reader would take the text back: " + refused.Message);
+                _refused = new JsonTextRefusedException("The capture is not written, because no reader would take the text back: " + refused.Message);
+                throw _refused;
             }
 
             inner.Write(buffer, offset, count);
@@ -192,8 +238,13 @@ public static class CaptureLimits
     {
         private const int Chunk = 1 << 16;
 
-        /// <summary>The most chunks read and checked and not yet handed out, 32 MiB: the memory the check may run ahead by.</summary>
-        private const int Ahead = 512;
+        /// <summary>
+        /// The most chunks read and checked and not yet handed out, 4 MiB: the memory the check may run ahead by. More
+        /// is slower for a reader that is slower than the check, as an index is: chunks checked long before they are
+        /// read have left the processor's cache by then (measured on a capture of a million rows: 32 MiB took half a
+        /// second longer than 4 MiB).
+        /// </summary>
+        private const int Ahead = 64;
 
         private readonly object _gate = new();
         private readonly Queue<(byte[] Bytes, int Length)> _checked = new();
@@ -262,11 +313,43 @@ public static class CaptureLimits
         {
             if (_pumping || _done || _stopped || (_free.Count == 0 && _made >= Ahead)) return;
             _pumping = true;
-            Task.Run(Pump);
+            try
+            {
+                Task.Run(Pump);
+            }
+            catch
+            {
+                // No task, so nothing will clear the mark; the caller gets the failure instead of a wait.
+                _pumping = false;
+                throw;
+            }
         }
 
-        /// <summary>Reads and checks chunks until there is no room for another, the text ends, a check fails or the stream is disposed.</summary>
+        /// <summary>
+        /// Reads and checks chunks until there is no room for another, the text ends, a check fails or the stream is
+        /// disposed. Every way out of it tells a waiting reader: a failure outside the read and the check, such as no
+        /// memory for a chunk, ends the text as a refusal does, rather than leaving the reader to wait for a chunk that
+        /// never comes.
+        /// </summary>
         private void Pump()
+        {
+            try
+            {
+                PumpChunks();
+            }
+            catch (Exception exception)
+            {
+                lock (_gate)
+                {
+                    _failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
+                    _done = true;
+                    _pumping = false;
+                    Monitor.PulseAll(_gate);
+                }
+            }
+        }
+
+        private void PumpChunks()
         {
             while (true)
             {
@@ -296,6 +379,8 @@ public static class CaptureLimits
                 try
                 {
                     read = inner.Read(chunk, 0, chunk.Length);
+                    if (read < 0 || read > chunk.Length)
+                        throw new IOException($"The stream gave {read} bytes for a read of {chunk.Length}, which no stream may.");
                     check.Feed(inner, chunk, 0, read);
                     if (read == 0) check.End();
                 }
@@ -322,11 +407,16 @@ public static class CaptureLimits
             }
         }
 
+        /// <remarks>
+        /// The task in flight may be in a read of <c>inner</c>, so this waits for that read to end before it disposes
+        /// <c>inner</c>: a read that never ends, as from a network stream whose other end has gone quiet, keeps this
+        /// waiting too. It does not give up after a time, because the task would go on touching a stream that its
+        /// owner then thinks free; a caller that needs a bound puts it on <c>inner</c>, as a read timeout.
+        /// </remarks>
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
-                // The task in flight reads inner: it ends before inner does.
                 lock (_gate)
                 {
                     _stopped = true;
@@ -352,7 +442,7 @@ public static class CaptureLimits
 }
 
 /// <summary>A refusal of the text before it is parsed; the same for every reader, so none goes on to another way of reading.</summary>
-internal sealed class JsonTextRefusedException(string message) : JsonException(message);
+internal sealed class JsonTextRefusedException(string message, Exception? inner = null) : JsonException(message, inner);
 
 /// <summary>
 /// Checks JSON text as it arrives, a byte at a time, against the grammar of JSON (RFC 8259), UTF-8, and
@@ -377,8 +467,9 @@ internal sealed class JsonTextRefusedException(string message) : JsonException(m
 /// only, and the keys of <c>geometry</c> another; both are kept to the end of the document. What is kept is 20 bytes
 /// and at most four slots of 4 bytes for each name: of the objects open at once (the top-level object, which has at
 /// most <see cref="CaptureLimits.MaxTopLevelMembers"/>, and the objects inside one unit, whose names are fewer than a
-/// fifth of its bytes), and of every key of the maps of entries, about 40 bytes for each node of a file whose nodes
-/// take a few hundred bytes each. Every reader holds each key anyway, in more memory than that. Two different names
+/// fifth of its bytes), and of every key of the maps of entries: measured on a million keys, 29 to 39 bytes held for
+/// each, as the arrays have grown by doubling, and up to about 80 for a moment while they double. Every reader holds
+/// each key anyway, in more memory than that. Two different names
 /// with the same fingerprint would be taken for one: by chance, never in practice; by design, only in a file made to
 /// be refused. The fingerprint starts from a random value for each process, so a file cannot aim its names at one
 /// slot; it is not a keyed cryptographic hash.
@@ -428,6 +519,46 @@ internal sealed class JsonTextCheck
     /// <summary>A check of a whole document.</summary>
     public JsonTextCheck()
     {
+    }
+
+    /// <summary>
+    /// Makes this a new check of a whole document, as the constructor does, keeping only what it allocated, which
+    /// holds nothing of the text before: the names of each object are cleared when the object opens.
+    /// </summary>
+    public void Reset()
+    {
+        _first = 0;
+        _position = 0;
+        _state = ExpectValue;
+        _token = NoToken;
+        _whitespace = 0;
+        _depth = 0;
+        _role = RoleRoot;
+        _nodeKeys?.Clear();
+        _shapeKeys?.Clear();
+        _tables = 0;
+        _tableLength = 0;
+        _entriesAreNodes = false;
+        _tokenStart = 0;
+        _decoded = 0;
+        _isName = false;
+        _escape = false;
+        _hexLeft = 0;
+        _code = 0;
+        _high = -1;
+        _utfLeft = 0;
+        _utfLow = _utfHigh = 0;
+        _hash1 = _hash2 = 0;
+        _keyLength = 0;
+        _number = 0;
+        _literal = string.Empty;
+        _literalAt = 0;
+        _unitStart = -1;
+        _unitEnd = long.MaxValue;
+        _unitDepth = 0;
+        _unitLimit = 0;
+        _unitName = string.Empty;
+        _depthLimit = CaptureLimits.MaxDepth;
     }
 
     /// <summary>
@@ -499,6 +630,13 @@ internal sealed class JsonTextCheck
     private int _unitDepth;
     private long _unitLimit;
     private string _unitName = string.Empty;
+
+    /// <summary>
+    /// The deepest nesting the unit at hand may reach, counted from the document: <see cref="CaptureLimits.MaxDepth"/>,
+    /// and one less in an entry of <c>nodes</c>, which version 2 writes one level deeper, as a row of a table. Otherwise a
+    /// file of version 1 that every reader takes could not be written as version 2 (docs/FORMAT.md, "Limits").
+    /// </summary>
+    private int _depthLimit = CaptureLimits.MaxDepth;
 
     /// <summary>What a byte is outside a string: 1 white space, 2 a digit, 0 anything else.</summary>
     private static readonly byte[] Outside = MakeOutside();
@@ -592,10 +730,18 @@ internal sealed class JsonTextCheck
     /// <summary>The same checks over text in memory, as the UTF-8 bytes it stands for.</summary>
     public void Feed(string text)
     {
-        var encoder = StrictUtf8.GetEncoder();
-        // No bigger than the text: a node or a shape is checked on its own, and most are short.
-        var chars = new char[Math.Max(1, Math.Min(8192, text.Length))];
-        var bytes = new byte[3 * chars.Length + 4];
+        // Kept for the next text: a node or a shape is checked on its own, and most are short.
+        var encoder = _encoder ??= StrictUtf8.GetEncoder();
+        encoder.Reset();
+        var size = Math.Max(1, Math.Min(8192, text.Length));
+        if (_chars is null || _chars.Length < size)
+        {
+            _chars = new char[size];
+            _bytes = new byte[3 * size + 4];
+        }
+
+        var chars = _chars;
+        var bytes = _bytes!;
         for (var next = 0; next < text.Length;)
         {
             var take = Math.Min(chars.Length, text.Length - next);
@@ -621,6 +767,10 @@ internal sealed class JsonTextCheck
     }
 
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    private Encoder? _encoder;
+    private char[]? _chars;
+    private byte[]? _bytes;
 
     /// <summary>The UTF-8 bytes of <paramref name="text"/> from <paramref name="from"/> to its first half of a pair.</summary>
     private static long BytesBefore(string text, int from)
@@ -782,8 +932,10 @@ internal sealed class JsonTextCheck
         var kind = array ? ArrayContainer : PlainObject;
         if (_unitStart < 0) kind = StartUnitFor(at, isObject: !array) ?? kind;
 
-        if (++_depth > CaptureLimits.MaxDepth)
-            Refuse($"The document nests objects and arrays deeper than {CaptureLimits.MaxDepth} levels at byte {at}, the most a reader takes (docs/FORMAT.md, \"Limits\").");
+        if (++_depth > _depthLimit)
+            Refuse(_depthLimit == CaptureLimits.MaxDepth
+                ? $"The document nests objects and arrays deeper than {CaptureLimits.MaxDepth} levels at byte {at}, the most a reader takes (docs/FORMAT.md, \"Limits\")."
+                : $"The document nests objects and arrays deeper than {_depthLimit} levels in an entry of nodes at byte {at}, the most a reader takes there, because version 2 writes a node one level deeper, in a table (docs/FORMAT.md, \"Limits\").");
 
         _kinds[_depth] = kind;
         if (kind is PlainObject or RootObject or TableMap) (_names[_depth] ??= new NameSet()).Clear();
@@ -807,6 +959,7 @@ internal sealed class JsonTextCheck
         {
             _unitStart = -1;
             _unitEnd = long.MaxValue;
+            _depthLimit = CaptureLimits.MaxDepth;
         }
 
         _state = _depth == 0 ? ExpectNothing : ExpectCommaOrClose;
@@ -839,6 +992,7 @@ internal sealed class JsonTextCheck
                 return null;
             case RoleEntry:
                 StartUnit(at, CaptureLimits.MaxEntryBytes, "An entry of nodes or geometry");
+                if (_depth > 0 && _kinds[_depth] == EntryMap) _depthLimit = CaptureLimits.MaxDepth - 1;
                 return null;
             case RoleRow:
                 StartUnit(at, CaptureLimits.MaxEntryBytes, "A row of tables");

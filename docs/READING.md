@@ -312,6 +312,12 @@ A node's `geometry` has a `box` in model coordinates and a list of `shapes`. Eac
 `geometry` and has the `placement` that puts it in the model. The entry has a `summary` (volume, area, counts)
 and the exact solids. `scope.geometry` says how much is there: `none`, `summary` or `full`.
 
+With `full`, `scope.rebuildTested` says whether the exact solids were tested, in both versions. Absent, as in
+every file made before it: each brep was rebuilt from its record at capture, and one that did not rebuild to the
+original has triangles in `fallback`, to use in place of its faces. `false`: none was rebuilt, so a brep without
+`fallback` is untested and may not rebuild; be ready for that, as there are no triangles to fall back on
+(FORMAT.md, "`scope`").
+
 An entry of `geometry` holds:
 
 | Property | What is in it |

@@ -80,15 +80,19 @@ internal static class CaptureCodec
     /// </summary>
     internal static int RequireProject(JsonElement root)
     {
+        // First, so that a capture whose only kind is in another case is refused for that, as by every other reader.
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var member in root.EnumerateObject())
+            {
+                if (DocumentCaptureFile.TopLevelNameProblem(member.Name) is { } problem) throw new JsonException(problem);
+            }
+        }
+
         if (root.ValueKind != JsonValueKind.Object
             || Json.Get(root, "kind") is not { ValueKind: JsonValueKind.String } kind || kind.GetString() != DocumentKinds.Project)
         {
             throw new JsonException("This is not a project capture.");
-        }
-
-        foreach (var member in root.EnumerateObject())
-        {
-            if (DocumentCaptureFile.TopLevelNameProblem(member.Name) is { } problem) throw new JsonException(problem);
         }
 
         if (Json.Get(root, "schemaVersion") is not { ValueKind: JsonValueKind.Number } version

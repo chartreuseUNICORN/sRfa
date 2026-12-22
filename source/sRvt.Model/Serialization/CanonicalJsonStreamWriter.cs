@@ -85,7 +85,7 @@ internal static class CanonicalJsonStreamWriter
 
     private static void WriteWhole<T>(Utf8JsonWriter writer, T value)
     {
-        using var document = JsonSerializer.SerializeToDocument(value, RootOptions);
+        using var document = CaptureLimits.Serializing(() => JsonSerializer.SerializeToDocument(value, RootOptions));
         if (document.RootElement.ValueKind == JsonValueKind.Null)
             throw new JsonException("Serialization produced no JSON node.");
 
@@ -213,7 +213,7 @@ internal static class CanonicalJsonStreamWriter
 
     private static void WriteValue(Utf8JsonWriter writer, object? value, Type declaredType, JsonSerializerOptions options)
     {
-        using var document = JsonSerializer.SerializeToDocument(value, declaredType, options);
+        using var document = CaptureLimits.Serializing(() => JsonSerializer.SerializeToDocument(value, declaredType, options));
         WriteSorted(writer, document.RootElement);
     }
 

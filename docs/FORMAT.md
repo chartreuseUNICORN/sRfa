@@ -111,7 +111,7 @@ all of them refuse, in the same words. The constants are in `CaptureLimits` (sRv
 | `declarations` | 16 MiB (`MaxDeclarationsBytes`) | 384 KB indented, 279 KB in lines |
 | one shape in `declarations`, in characters | 4,096 (`MaxShapeLength`) | 85 |
 | shapes in `declarations`, member shapes and parameters together | 262,144 (`MaxDeclaredShapes`) | 4,660 |
-| nesting of objects and arrays | 64 (`MaxDepth`, the default of System.Text.Json) | under 20 |
+| nesting of objects and arrays | 64 (`MaxDepth`, the default of System.Text.Json); 63 in an entry of `nodes`, in both versions, because version 2 writes such a node one level deeper, in a table, and an upgrade must not make a file that no reader takes | under 20 |
 | members of the top-level object | 4,096 (`MaxTopLevelMembers`) | about a dozen |
 
 Each is 20 or more times the largest seen. So every byte of a file belongs to a piece with a limit: a string, a
@@ -126,23 +126,36 @@ every reader refuses, in the same words and at the byte where it is:
 - a name given twice in one object, at any level, and a key given in two places of the maps of entries (`nodes` and
   every table of `tables` are one set of keys, `geometry` another), so that no reader takes one of the two and
   another the other. To see a name twice, a reader keeps a 128-bit fingerprint of each name of each open object and of
-  each key of the maps, about 40 bytes for each node: memory in proportion to the number of keys, which every
-  reader of the whole capture holds anyway. The fingerprints are seeded at random for each read, so a file cannot
-  be made to collide them on purpose; a collision would refuse a valid file, never take a bad one;
+  each key of the maps: 20 bytes for each key, in arrays that grow by doubling, and a table of 4 to 16 bytes for each.
+  Measured on a million keys held, 29 to 39 bytes for each, and for a moment up to about 80 as the arrays double:
+  memory in proportion to the number of keys, which every reader of the whole capture holds anyway, in more memory
+  than that. The fingerprints start from a random value for each process, so a file cannot be made to collide them
+  on purpose; a collision would refuse a valid file, never take a bad one;
 - a top-level name that is a known one in another case (`Tables`, `NODES`). Names are read as they are written, but
   a reader that matches names without regard to case would take it for the known member; the validators report it
   as a problem, and every other reader refuses the file;
 - text that ends before its value does, or goes on after it.
 
 Writers check their own output with the same checks as they write it, so this library never writes a text that it
-would refuse to read: a string over the limit, an entry over the limit or a double that is not finite stops the
-write with a `JsonException` that says why, and the file is not replaced.
+would refuse to read: a string over the limit, an entry over the limit, a value nested too deep, a model that holds
+itself or a double that is not finite stops the write with a `JsonException` that says why, at the byte where it is
+when there is one, and the file is not replaced.
+
+**Which fault is reported.** A file can have more than one fault; the reader reports one, exits 3, and writes
+nothing. A fault of the text, any of those above, wins over a fault in what the text says, such as a number where an
+object belongs, even when the second comes first in the file, as far as the reader has checked: the text is checked
+before it is parsed, so that no parser sees a byte the checks have not taken. A reader that holds the whole text checks
+all of it first; the readers that go an entry at a time check up to 4 MiB ahead of the parser, so a fault of what the
+text says that is further ahead of a fault of the text than that is reported in its place. Between two faults of the
+text the first in the file wins, since the checks go through it in order. Reporting the first fault of any kind
+would mean parsing text that is not checked, or holding the refusal back until each reader's parser comes to it, which
+differs from reader to reader. *Test:* `A_fault_of_the_text_wins_over_an_earlier_fault_of_what_it_says_in_every_reader`.
 
 What the limits do not bound is the whole file. A reader that holds the whole text (`DocumentCaptureFile.Read` and
 `Parse`, `srvt show` and `coverage`, `convert --geometry`) needs memory in proportion to the file; the readers that
 go an entry at a time hold one entry, at most `MaxEntryBytes` of text, and a line reader's buffer grows by doubling
 to at most that. The parser itself (System.Text.Json) cannot bound one token before it buffers it, which is why the
-bytes are counted before they reach it. The checks run on another thread up to 32 MiB ahead of the parser, which
+bytes are counted before they reach it. The checks run on another thread up to 4 MiB ahead of the parser, which
 never sees a byte they have not taken; that is the memory they add. A gzip file is checked as it is decompressed, so a small file that
 decompresses to a huge one costs time, not memory, and one of several gzip members joined together is refused.
 *Tests:* `tests/sRvt.Model.Tests/Serialization/HostileCaptureTests.cs`, `CaptureBoundsTests.cs` (each limit and
@@ -474,8 +487,13 @@ it reads every solid a second time. A brep's `fallback` holds its triangles; the
   rebuild of the faces to fail, and has no triangles to fall back on for such a brep.
 
 The field is additive (see the rules above): a reader of version 1 that does not know it reads the file
-as before. *Tests:* `A_capture_whose_shapes_were_not_tested_validates_and_says_so`,
-`The_scope_says_the_shapes_were_not_tested_only_when_full_shapes_were_not`.
+as before. Version 2 has it in the same place, `scope` being written as in version 1, and the same rules: every
+reader reads it, both validators check it, `srvt upgrade` keeps it, `srvt fetch` copies it into the slice, whose
+shapes are the source's, and a reduction below `full` drops it (see "Geometry left out after the capture").
+*Tests:* `A_capture_whose_shapes_were_not_tested_validates_and_says_so`,
+`The_scope_says_the_shapes_were_not_tested_only_when_full_shapes_were_not`, and for version 2
+`Version_2_writes_untested_shapes_in_scope_and_every_reader_reads_them` and the tests beside it in
+`tests/sRvt.Model.Tests/CaptureScopeTests.cs`.
 
 **A file without `scope` does not record it.** It may have been narrowed or not. All captures made before
 the section was added read the areas of their manifest, not narrowed, with geometry `full` or `none`.
@@ -500,6 +518,7 @@ everything. *Test:* `Everything_counts_as_content_but_the_display_and_what_was_a
 The copy says so, so that nobody takes "left out" for "none":
 
 - `scope.geometry` has the new level, and the first entry of `warnings` gives the old and the new one.
+  `scope.rebuildTested` goes, since it is only with `full`.
 - With `summary`, the file holds what is described above for that level, and may have more stubs: a material that only
   the list of a shape's faces named keeps its stub, though nothing refers to it any more. A summary that Revit
   made does not have those.
@@ -538,13 +557,17 @@ order, until `--limit` full nodes (default 1,000 on the command line, none in th
   A dependent that the limit cut in `usedby` is left out, since nothing in the slice refers to it.
 - `scope.fetched` records the fetch: `direction`, `depth` and `limit` when there was one, `cutAtDepth` when the limit
   cut the walk, `sourceSha256`, and `fromSlice: true` when the input was itself a slice. `direction` is required;
-  `validate` reports a record whose values do not fit, and one without `scope.selection.uniqueIds`.
+  `validate` reports a `direction` other than `uses`, `usedby` or `both`, a `depth` below 0, a `limit` or
+  `cutAtDepth` below 1, a `sourceSha256` that is not 64 lowercase hexadecimal digits, `fromSlice` that is not true,
+  and a record without `scope.selection.uniqueIds`.
 - The last entry of `warnings` begins `fetched:` and names the starts, the direction, the depth, the limit, the
   classes stopped at and the SHA-256 of the input file, and ends `from a fetched slice of sha256 ...` when the input
   was a slice. When the limit cut the walk, one more begins `fetch:` and says at which depth and how many were left.
 - A slice of a slice states its own fetch only: the `fetched:` and `fetch:` warnings of its input are not copied,
   and `srvt fetch` prints only its own cut.
-- `geometry` holds the shapes the full nodes use, and `types` the names the slice uses.
+- `geometry` holds the shapes the full nodes use, and `types` the names the slice uses. `scope.geometry` is copied
+  (without a `scope` in the source, it is `summary` when a shape is only a summary, else `full`), and so is
+  `scope.rebuildTested`, since the shapes are the source's, tested or not as it says.
 - `coverage`, `scopeManifestHash`, `source` and the time are those of the whole capture, so `coverage` counts the
   document, not the slice.
 - A node that is already a stub in the source stays one: it is never in `scope.selection.uniqueIds`, and `srvt fetch`

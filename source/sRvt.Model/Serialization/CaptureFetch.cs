@@ -33,7 +33,7 @@ public sealed class FetchOptions
     /// <summary>Classes whose nodes are taken as stubs and never expanded. A start is taken whatever its class.</summary>
     public ISet<string> StopAt { get; } = new HashSet<string>(StringComparer.Ordinal);
 
-    /// <summary>The sha256 of the source file, named in the result's warning. Null: not named.</summary>
+    /// <summary>The sha256 of the source file, 64 lowercase hexadecimal digits, named in the result's warning and its record. Null: not named.</summary>
     public string? SourceSha256 { get; set; }
 }
 
@@ -102,7 +102,9 @@ public static class CaptureFetch
     /// <param name="starts">Node keys; each must be a node of the source.</param>
     /// <param name="options">Depth, direction, limit and classes to stop at.</param>
     /// <param name="refsTo">Reverse references, for UsedBy and Both. Null: one pass over Keys() builds them.</param>
-    /// <exception cref="ArgumentException">No start, or a start that is not a node of the source.</exception>
+    /// <exception cref="ArgumentException">
+    /// No start, a start that is not a node of the source, or a sha256 that is not 64 lowercase hexadecimal digits.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">A negative depth or a limit below 1.</exception>
     public static SpooledCapture Fetch(ICaptureSource source, IReadOnlyCollection<string> starts, FetchOptions options,
         Func<string, IEnumerable<string>>? refsTo = null)
@@ -112,6 +114,9 @@ public static class CaptureFetch
         if (options is null) throw new ArgumentNullException(nameof(options));
         if (options.Depth < 0) throw new ArgumentOutOfRangeException(nameof(options), "The depth is 0 or more.");
         if (options.Limit < 1) throw new ArgumentOutOfRangeException(nameof(options), "The limit is 1 or more.");
+        // What validation takes back: the record of a fetch is checked as any other part of a capture.
+        if (options.SourceSha256 is { } sha && !FetchRecord.IsSha256(sha))
+            throw new ArgumentException("The sha256 of the source is 64 lowercase hexadecimal digits.", nameof(options));
 
         var first = new SortedSet<string>(starts, StringComparer.Ordinal);
         if (first.Count == 0) throw new ArgumentException("There is no node to fetch.", nameof(starts));
@@ -209,6 +214,9 @@ public static class CaptureFetch
             {
                 AllElements = envelope.Scope?.AllElements ?? false,
                 Geometry = envelope.Scope?.Geometry ?? (shapes.Values.Any(s => s.IsSummaryOnly()) ? GeometryLevels.Summary : GeometryLevels.Full),
+                // The shapes are those of the source, tested or not as it says; without this a slice of an untested
+                // capture would claim its shapes were tested (docs/FORMAT.md, "rebuildTested").
+                RebuildTested = envelope.Scope?.RebuildTested,
                 // The full nodes, and only those: a node that is a stub in the source stays one, and is no more
                 // selected here than any other stub.
                 Selection = new ScopeSelection

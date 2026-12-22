@@ -60,6 +60,18 @@ public class FetchRecord
 
     /// <summary>True when what was fetched from was itself a fetched slice. Null otherwise.</summary>
     public bool? FromSlice { get; set; }
+
+    /// <summary>Whether <paramref name="text"/> is a SHA-256 as <see cref="SourceSha256"/> holds one: 64 lowercase hexadecimal digits.</summary>
+    internal static bool IsSha256(string text)
+    {
+        if (text.Length != 64) return false;
+        foreach (var c in text)
+        {
+            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f'))) return false;
+        }
+
+        return true;
+    }
 }
 
 /// <summary>

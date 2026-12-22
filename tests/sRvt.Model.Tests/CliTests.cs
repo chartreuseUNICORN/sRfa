@@ -228,6 +228,109 @@ public class CliTests
         }
     }
 
+    /// <summary>A sample of <paramref name="version"/>, with <paramref name="from"/> made <paramref name="to"/>.</summary>
+    private static string Variant(int version, string from, string to)
+    {
+        var text = File.ReadAllText(Path.Combine(TestData, "ProjectCapture", "Versions", $"v{version}.capture.json"));
+        text.Should().Contain(from);
+        return text.Replace(from, to);
+    }
+
+    public static TheoryData<string, string> CasedNames() => new()
+    {
+        { "Kind beside kind, v1", "kind" },
+        { "Kind beside kind, v2", "kind" },
+        { "only Kind, v2", "kind" },
+        { "SchemaVersion beside schemaVersion, v2", "schemaVersion" },
+    };
+
+    private static string CasedFile(string name) => name switch
+    {
+        "Kind beside kind, v1" => Variant(1, "  \"kind\": \"project\",", "  \"Kind\": \"project\",\n  \"kind\": \"project\","),
+        "Kind beside kind, v2" => Variant(2, "\"kind\":\"project\",", "\"Kind\":\"project\",\n\"kind\":\"project\","),
+        "only Kind, v2" => Variant(2, "\"kind\":\"project\",", "\"Kind\":\"project\","),
+        _ => Variant(2, "\"schemaVersion\":2,", "\"SchemaVersion\":2,\n\"schemaVersion\":2,"),
+    };
+
+    /// <summary>
+    /// A known top-level name in another case is said in the same words by every command: show, coverage and upgrade
+    /// said "kind appears more than once", and fetch "This is not a project capture." Validate lists it as a problem.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CasedNames))]
+    public void A_top_level_name_in_another_case_is_said_in_the_same_words_by_every_command(string file, string known)
+    {
+        var path = TempFile(CasedFile(file));
+        var output = path + ".out.json";
+        var words = $"The top-level name '{char.ToUpperInvariant(known[0]) + known.Substring(1)}' is '{known}' in another case; a name is read as it is written (docs/FORMAT.md, \"Limits\").";
+        try
+        {
+            var (validateExit, validateOut, validateErr) = Run("validate", path);
+            validateExit.Should().Be(1, validateErr);
+            validateOut.Should().Contain("1 problem(s)").And.Contain("  - " + words);
+
+            foreach (var command in new[]
+                     {
+                         new[] { "show", path }, new[] { "coverage", path }, new[] { "upgrade", path, "-o", output },
+                         new[] { "convert", path, "-o", output }, new[] { "convert", path, "--geometry", "none", "-o", output },
+                         new[] { "fetch", path, "11111111-2222-4333-8444-555555555555-00000001", "-o", output },
+                         new[] { "index", path, "-o", output },
+                     })
+            {
+                var (exit, _, stderr) = Run(command);
+                exit.Should().Be(3, string.Join(" ", command));
+                stderr.Should().Be($"error: {words}{Environment.NewLine}", string.Join(" ", command));
+                File.Exists(output).Should().BeFalse(string.Join(" ", command));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// A row whose members are a number, and after it a byte that is not UTF-8: the fault of the text is reported by
+    /// every command, though the other comes first in the file (docs/FORMAT.md, "Which fault is reported").
+    /// </summary>
+    [Fact]
+    public void A_fault_of_the_text_wins_over_an_earlier_fault_of_what_it_says_in_every_reader()
+    {
+        var text = Variant(2, "\"members\":{},\"name\":\"Level 1\"", "\"members\":7,\"name\":\"Level 1\"");
+        var bytes = System.Text.Encoding.UTF8.GetBytes(text.Replace("\"Frozen schema v1 sample.\"", "\"Frozen ~ sample.\""));
+        var bad = Array.IndexOf(bytes, (byte)'~');
+        bad.Should().BeGreaterThan(text.IndexOf("\"members\":7", StringComparison.Ordinal), "the fault of the text comes second");
+        bytes[bad] = 0xFF;
+        var path = TempFile("");
+        File.WriteAllBytes(path, bytes);
+        var output = path + ".out.json";
+        try
+        {
+            foreach (var command in new[]
+                     {
+                         new[] { "validate", path }, new[] { "show", path }, new[] { "coverage", path },
+                         new[] { "upgrade", path, "-o", output }, new[] { "convert", path, "-o", output },
+                         new[] { "convert", path, "--geometry", "none", "-o", output },
+                         new[] { "fetch", path, "11111111-2222-4333-8444-555555555555-00000001", "-o", output },
+                         new[] { "index", path, "-o", output },
+                     })
+            {
+                var (exit, _, stderr) = Run(command);
+                exit.Should().Be(3, string.Join(" ", command));
+                stderr.Should().Be($"error: The document is not valid UTF-8 at byte {bad}.{Environment.NewLine}", string.Join(" ", command));
+                File.Exists(output).Should().BeFalse(string.Join(" ", command));
+            }
+
+            // Without the second fault the first is reported.
+            File.WriteAllText(path, text);
+            Run("validate", path).Stderr.Should().Contain("could not be converted");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     /// <summary>
     /// Verifier N2: as at 346ed48, the first file's error is reported before the second file is
     /// looked at.

@@ -43,25 +43,28 @@ public static class DocumentCaptureFile
     private static string? DetectKindCore(string json)
     {
         CaptureLimits.Check(json);
-        string? kind = null;
-        var found = false;
+        string? exact = null, other = null, otherName = null;
+        var count = 0;
         ForEachRootMember(json, (open, close, value, end) =>
         {
             if (!IsName(json, open, close, "kind")) return;
 
-            // The deserializer would bind one of them and drop the rest; which one is not
-            // something detection should guess at.
-            if (found)
-                throw new JsonException("kind appears more than once (property names match regardless of case).");
-
             if (json[value] != '"')
                 throw new JsonException($"kind is {KindOf(json[value])}; a document's kind must be a string.");
 
-            kind = StringText(json, value, end - 1);
-            found = true;
+            var name = StringText(json, open, close);
+            if (name == "kind") exact = StringText(json, value, end - 1);
+            else if (otherName is null) (otherName, other) = (name, StringText(json, value, end - 1));
+            count++;
         });
 
-        return kind;
+        // The check refuses a name given twice, so two of them differ in case, and a deserializer that matches names
+        // without regard to case would bind one and drop the other. A project capture's readers refuse the file and
+        // its validators report it, in the words below; for any other document, detection refuses it in those words.
+        if (count > 1 && exact != DocumentKinds.Project)
+            throw new JsonException(TopLevelNameProblem(otherName!) ?? $"The top-level name '{otherName}' is 'kind' in another case.");
+
+        return exact ?? other;
     }
 
     /// <summary>
