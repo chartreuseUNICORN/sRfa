@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using sRvt.Serialization;
 
@@ -33,34 +35,195 @@ public static class DocumentCaptureFile
         return JsonDependencies.Guard(() => DetectKindCore(json));
     }
 
+    /// <remarks>
+    /// A scan of the top-level members that steps over their values, not a parse of the whole text: after
+    /// <see cref="CaptureLimits.Check"/> the text is known to be one JSON value with valid strings, so counting brackets
+    /// outside strings finds where each value ends. Only a name or a value that holds an escape is decoded, and only it.
+    /// </remarks>
     private static string? DetectKindCore(string json)
     {
         CaptureLimits.Check(json);
-        using var document = JsonDocument.Parse(json);
-        if (document.RootElement.ValueKind != JsonValueKind.Object)
-            return null;
-
         string? kind = null;
         var found = false;
-        foreach (var property in document.RootElement.EnumerateObject())
+        ForEachRootMember(json, (open, close, value, end) =>
         {
-            if (!string.Equals(property.Name, "kind", StringComparison.OrdinalIgnoreCase))
-                continue;
+            if (!IsName(json, open, close, "kind")) return;
 
             // The deserializer would bind one of them and drop the rest; which one is not
             // something detection should guess at.
             if (found)
                 throw new JsonException("kind appears more than once (property names match regardless of case).");
 
-            if (property.Value.ValueKind != JsonValueKind.String)
-                throw new JsonException($"kind is {property.Value.ValueKind}; a document's kind must be a string.");
+            if (json[value] != '"')
+                throw new JsonException($"kind is {KindOf(json[value])}; a document's kind must be a string.");
 
-            kind = property.Value.GetString();
+            kind = StringText(json, value, end - 1);
             found = true;
-        }
+        });
 
         return kind;
     }
+
+    /// <summary>
+    /// Calls <paramref name="member"/> for each member of the top-level object of checked text, with the places of the
+    /// quotes around its name and of the first character of its value and the one after it. Nothing for another root.
+    /// </summary>
+    private static void ForEachRootMember(string json, Action<int, int, int, int> member)
+    {
+        var i = SkipSpace(json, 0);
+        if (i >= json.Length || json[i] != '{')
+            return;
+
+        i = SkipSpace(json, i + 1);
+        while (i < json.Length && json[i] == '"')
+        {
+            var nameEnd = StringEnd(json, i);
+            var value = SkipSpace(json, SkipSpace(json, nameEnd + 1) + 1); // past the colon
+            var valueEnd = ValueEnd(json, value);
+            member(i, nameEnd, value, valueEnd);
+            i = SkipSpace(json, valueEnd);
+            if (i < json.Length && json[i] == ',') i = SkipSpace(json, i + 1);
+        }
+    }
+
+    /// <summary>The names of the top-level members of a project capture (<see cref="CaptureEntryReader.CaptureEnvelope"/>).</summary>
+    private static readonly string[] TopLevelNames = typeof(CaptureEntryReader.CaptureEnvelope).GetProperties()
+        .Select(p => p.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute), false)
+            .OfType<System.Text.Json.Serialization.JsonPropertyNameAttribute>().FirstOrDefault()?.Name)
+        .Where(name => name is not null)
+        .Select(name => name!)
+        .ToArray();
+
+    /// <summary>
+    /// What is wrong with <paramref name="name"/> as a top-level name of a project capture: null, or, when it is one of
+    /// the names a capture has in another case (<c>Nodes</c>, <c>TABLES</c>), that it is. Some readers would take it for
+    /// that member and others would not, so every reader of this library refuses it and the validators report it.
+    /// </summary>
+    public static string? TopLevelNameProblem(string name)
+    {
+        if (name is null) throw new ArgumentNullException(nameof(name));
+
+        foreach (var known in TopLevelNames)
+        {
+            if (name != known && string.Equals(name, known, StringComparison.OrdinalIgnoreCase))
+                return $"The top-level name '{name}' is '{known}' in another case; a name is read as it is written (docs/FORMAT.md, \"Limits\").";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// For each top-level name of checked <paramref name="json"/> that <see cref="TopLevelNameProblem"/> refuses, its
+    /// problem, also when the name it varies is there too.
+    /// </summary>
+    internal static List<string> TopLevelNameProblems(string json)
+    {
+        var names = new List<string>();
+        ForEachRootMember(json, (open, close, _, _) =>
+        {
+            // Only a name as long as a known one can be one in another case: the rest are not decoded.
+            if (close - open - 1 <= 64 || json.IndexOf('\\', open + 1, close - open - 1) >= 0)
+                names.Add(StringText(json, open, close));
+        });
+
+        var problems = new List<string>();
+        foreach (var name in names)
+        {
+            if (TopLevelNameProblem(name) is { } problem) problems.Add(problem);
+        }
+
+        return problems;
+    }
+
+    /// <summary>Refuses a project capture with a top-level name that <see cref="TopLevelNameProblem"/> refuses.</summary>
+    internal static void RequireTopLevelNames(string json)
+    {
+        if (TopLevelNameProblems(json) is { Count: > 0 } problems)
+            throw new JsonException(problems[0]);
+    }
+
+    private static readonly char[] Brackets = { '"', '{', '[', '}', ']' };
+
+    private static int SkipSpace(string json, int i)
+    {
+        while (i < json.Length && json[i] is ' ' or '\t' or '\n' or '\r') i++;
+        return i;
+    }
+
+    /// <returns>The index of the quote that closes the string whose opening quote is at <paramref name="start"/>.</returns>
+    private static int StringEnd(string json, int start)
+    {
+        var i = start + 1;
+        while (true)
+        {
+            i = json.IndexOfAny(QuoteOrEscape, i);
+            if (json[i] == '"') return i;
+            i += 2; // an escape and the character it escapes; a \u escape's hex digits are plain characters
+        }
+    }
+
+    private static readonly char[] QuoteOrEscape = { '"', '\\' };
+
+    /// <returns>The index just past the value that starts at <paramref name="start"/>.</returns>
+    private static int ValueEnd(string json, int start)
+    {
+        var c = json[start];
+        if (c == '"') return StringEnd(json, start) + 1;
+        if (c is not ('{' or '['))
+        {
+            // A number or a literal: it ends at the first character that is not part of one.
+            var i = start + 1;
+            while (i < json.Length && json[i] is not (',' or '}' or ']' or ' ' or '\t' or '\n' or '\r')) i++;
+            return i;
+        }
+
+        var depth = 0;
+        var at = start;
+        while (true)
+        {
+            at = json.IndexOfAny(Brackets, at);
+            switch (json[at])
+            {
+                case '"':
+                    at = StringEnd(json, at) + 1;
+                    continue;
+                case '{' or '[':
+                    depth++;
+                    break;
+                default:
+                    if (--depth == 0) return at + 1;
+                    break;
+            }
+
+            at++;
+        }
+    }
+
+    /// <summary>Whether the JSON string between <paramref name="open"/> and <paramref name="close"/> is <paramref name="name"/>, ignoring case.</summary>
+    private static bool IsName(string json, int open, int close, string name)
+    {
+        if (json.IndexOf('\\', open + 1, close - open - 1) < 0)
+            return close - open - 1 == name.Length && string.Compare(json, open + 1, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) == 0;
+
+        return string.Equals(StringText(json, open, close), name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The text of the JSON string between the quotes at <paramref name="open"/> and <paramref name="close"/>.</summary>
+    private static string StringText(string json, int open, int close)
+    {
+        var raw = json.Substring(open + 1, close - open - 1);
+        return raw.IndexOf('\\') < 0 ? raw : CanonicalJson.Deserialize<string>(json.Substring(open, close - open + 1));
+    }
+
+    private static string KindOf(char first) => first switch
+    {
+        '{' => nameof(JsonValueKind.Object),
+        '[' => nameof(JsonValueKind.Array),
+        't' => nameof(JsonValueKind.True),
+        'f' => nameof(JsonValueKind.False),
+        'n' => nameof(JsonValueKind.Null),
+        _ => nameof(JsonValueKind.Number)
+    };
 
     /// <summary>
     /// Deserialize capture JSON, upgrading an older schema first. Does not validate; see
@@ -108,6 +271,8 @@ public static class DocumentCaptureFile
 
         // Half of a surrogate pair, and a piece larger than a reader takes, are refused in the same words on every path.
         CaptureLimits.Check(json);
+        // A name in another case is a problem the validator reports; every other reader refuses it, whatever binds it.
+        if (!lenient) RequireTopLevelNames(json);
         if (!DocumentCaptureUpgrader.TryReadProjectVersion(json, out var declared))
             return CanonicalJson.Deserialize<DocumentCapture>(json);
 
@@ -187,7 +352,7 @@ public static class DocumentCaptureFile
         RequireCurrent(capture);
         JsonDependencies.Guard(() =>
         {
-            CaptureWriter.Write(capture, destination, layout);
+            CaptureWriter.Write(capture, CaptureLimits.CheckedForWriting(destination), layout);
             return true;
         });
     }

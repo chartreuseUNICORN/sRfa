@@ -124,6 +124,47 @@ public static class DocumentCaptureValidator
         return CaptureFileValidation.TryValidateWithEnvelope(() => CanonicalJson.OpenRead(path), out problems, out envelope);
     }
 
+    /// <summary>
+    /// <see cref="TryValidateFile(string, out List{string}, out DocumentCapture)"/>, and what
+    /// <see cref="Warnings(DocumentCapture)"/> gives for the file.
+    /// </summary>
+    public static bool TryValidateFile(string path, out List<string> problems, out DocumentCapture? envelope, out List<string> warnings)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("A source path is required.", nameof(path));
+
+        return CaptureFileValidation.TryValidateWithEnvelope(() => CanonicalJson.OpenRead(path), out problems, out envelope, out warnings);
+    }
+
+    /// <summary>
+    /// What is not wrong in a capture but may mislead its reader, one sentence each: a file whose nodes are mostly stubs
+    /// outside its selection, as in a fetched slice, that does not say it is one (docs/FORMAT.md, "A fetched slice").
+    /// </summary>
+    public static List<string> Warnings(DocumentCapture capture)
+    {
+        if (capture is null) throw new ArgumentNullException(nameof(capture));
+
+        var selected = new HashSet<string>(capture.Scope?.Selection?.UniqueIds ?? new List<string>(), StringComparer.Ordinal);
+        var nodes = capture.Nodes ?? new Dictionary<string, Node>();
+        var stubs = nodes.Count(p => p.Value?.Stub == true && !selected.Contains(p.Key));
+        return Warnings(capture, nodes.Count, stubs);
+    }
+
+    /// <param name="capture">The envelope.</param>
+    /// <param name="nodes">How many nodes the file holds.</param>
+    /// <param name="stubsOutside">How many of them are stubs not in <c>scope.selection.uniqueIds</c>.</param>
+    internal static List<string> Warnings(DocumentCapture capture, int nodes, int stubsOutside)
+    {
+        var warnings = new List<string>();
+        if (!CaptureFetch.IsFetchedSlice(capture) && stubsOutside > 0 && 2L * stubsOutside > nodes)
+        {
+            warnings.Add($"{stubsOutside.ToString(System.Globalization.CultureInfo.InvariantCulture)} of the {nodes.ToString(System.Globalization.CultureInfo.InvariantCulture)} nodes are stubs outside scope.selection, "
+                         + "as in a fetched slice, and scope.fetched is not there: if this file is a slice, what it counts is the slice, not the model (docs/FORMAT.md, \"A fetched slice\").");
+        }
+
+        return warnings;
+    }
+
     /// <summary>Kind, version and time: the checks of the envelope alone.</summary>
     internal static void CheckEnvelope(DocumentCapture capture, List<string> problems)
     {
@@ -232,7 +273,11 @@ public static class DocumentCaptureValidator
     /// </summary>
     private static List<string> SourceProblems(string json)
     {
-        var problems = new List<string>();
+        // The text a caller hands over is checked as every reader checks it (docs/FORMAT.md, "Limits").
+        CaptureLimits.Check(json);
+        // A known name in another case is reported in the words of the readers that refuse it, also beside the name it
+        // varies; the walk for duplicate keys passes over it.
+        var problems = DocumentCaptureFile.TopLevelNameProblems(json);
         using var document = JsonDocument.Parse(json);
         if (HasDeclaredValues(json))
         {
@@ -304,6 +349,8 @@ public static class DocumentCaptureValidator
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var property in element.EnumerateObject())
         {
+            // Reported as such by SourceProblems, and read by no reader.
+            if (path == "$" && DocumentCaptureFile.TopLevelNameProblem(property.Name) is not null) continue;
             if (!names.Add(property.Name))
                 problems.Add($"duplicate key '{property.Name}' in {path}.");
 
@@ -505,6 +552,32 @@ public static class DocumentCaptureValidator
                 context.Problems.Add($"{where}.summary.faceSurfaceTypes has a count below zero.");
             else if (types.Values.Sum(count => (long)count) != summary.FaceCount)
                 context.Problems.Add($"{where}.summary.faceSurfaceTypes adds up to {Text(types.Values.Sum(count => (long)count))}, not to its faceCount of {Text(summary.FaceCount)}.");
+            else if (summary.FaceCount == faces)
+                CheckSurfaceTypes(blob, types, where, context);
+        }
+    }
+
+    /// <summary>
+    /// The faces by surface type against the surfaces the faces record. Revit names a type by its short name, and the
+    /// record by its full one. A face whose surface could not be read records none, and may be of any type, so a type
+    /// is a problem only where the faces record more surfaces of it than the summary counts.
+    /// </summary>
+    private static void CheckSurfaceTypes(GeometryBlob blob, Dictionary<string, int> types, string where, Context context)
+    {
+        var recorded = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var face in blob.Solids.SelectMany(s => s?.Faces ?? Enumerable.Empty<FaceDef>()))
+        {
+            if (face?.Surface?.Type is not { } type) continue;
+            var name = type.Substring(type.LastIndexOfAny(['.', '+']) + 1);
+            recorded.TryGetValue(name, out var count);
+            recorded[name] = count + 1;
+        }
+
+        foreach (var pair in recorded.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            var counted = types.TryGetValue(pair.Key, out var n) ? n : 0;
+            if (pair.Value > counted)
+                context.Problems.Add($"{where}.summary.faceSurfaceTypes counts {Text(counted)} face(s) of type '{pair.Key}', but its solids hold {Text(pair.Value)} face(s) whose surface is one.");
         }
     }
 

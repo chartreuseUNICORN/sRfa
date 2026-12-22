@@ -130,6 +130,7 @@ public static class CaptureFetch
         var taken = new Dictionary<string, Node>(StringComparer.Ordinal);
         var seen = new HashSet<string>(first, StringComparer.Ordinal);
         string? cut = null;
+        int? cutAt = null;
         var level = first.ToList();
         for (var depth = 0; level.Count > 0; depth++)
         {
@@ -161,7 +162,8 @@ public static class CaptureFetch
             {
                 if (options.Limit is { } limit && seen.Count >= limit)
                 {
-                    cut ??= $"fetch: the limit of {Text(limit)} full nodes cut the result at depth {Text(depth + 1)}, "
+                    cutAt ??= depth + 1;
+                    cut ??= $"{CutPrefix} the limit of {Text(limit)} full nodes cut the result at depth {Text(depth + 1)}, "
                             + $"where {Text(next.Count - level.Count)} more were to be taken; those that a full node refers to are stubs, and the rest are left out.";
                     break;
                 }
@@ -192,6 +194,7 @@ public static class CaptureFetch
         }
 
         var envelope = source.Envelope;
+        var fromSlice = IsFetchedSlice(envelope);
         var result = new DocumentCapture
         {
             Kind = envelope.Kind,
@@ -211,9 +214,23 @@ public static class CaptureFetch
                 Selection = new ScopeSelection
                 {
                     UniqueIds = taken.Where(p => p.Value.Stub != true).Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal).ToList()
+                },
+                Fetched = new FetchRecord
+                {
+                    Direction = Name(options.Direction),
+                    Depth = options.Depth,
+                    Limit = options.Limit,
+                    CutAtDepth = cutAt,
+                    SourceSha256 = options.SourceSha256,
+                    FromSlice = fromSlice ? true : null
                 }
             },
-            Warnings = new List<string>(envelope.Warnings ?? new List<string>()) { Note(first, options) }
+            // A slice of a slice says how it was fetched, and only that: what the source said of its own fetch would
+            // read as said of this one.
+            Warnings = new List<string>((envelope.Warnings ?? new List<string>()).Where(w => !fromSlice || !IsFetchWarning(w)))
+            {
+                Note(first, options, fromSlice)
+            }
         };
         if (cut is not null) result.Warnings.Add(cut);
         if (envelope.Types is not null)
@@ -240,26 +257,40 @@ public static class CaptureFetch
         return target => reverse.TryGetValue(target, out var from) ? from : Enumerable.Empty<string>();
     }
 
-    private static string Note(IEnumerable<string> starts, FetchOptions options)
+    /// <summary>The start of the warning that says the limit cut the walk.</summary>
+    public const string CutPrefix = "fetch:";
+
+    private static bool IsFetchWarning(string? warning) =>
+        warning is not null && (warning.StartsWith(WarningPrefix, StringComparison.Ordinal) || warning.StartsWith(CutPrefix + " ", StringComparison.Ordinal));
+
+    private static string Note(IEnumerable<string> starts, FetchOptions options, bool fromSlice)
     {
         var note = $"{WarningPrefix} {string.Join(", ", starts)}; direction {Name(options.Direction)}; "
                    + $"depth {(options.Depth is { } depth ? Text(depth) : "unlimited")}; "
                    + $"limit {(options.Limit is { } limit ? Text(limit) : "none")}";
         if (options.StopAt.Count > 0) note += $"; stop at {string.Join(", ", options.StopAt.OrderBy(c => c, StringComparer.Ordinal))}";
-        if (options.SourceSha256 is { } sha) note += $"; from a capture of sha256 {sha}";
+        if (options.SourceSha256 is { } sha) note += $"; from a {(fromSlice ? "fetched slice" : "capture")} of sha256 {sha}";
+        else if (fromSlice) note += "; from a fetched slice";
         return note + ".";
     }
 
     /// <summary>
     /// Whether <paramref name="capture"/> is a fetched slice rather than a whole capture, as the capture states it:
-    /// <see cref="Fetch"/> adds a warning that starts with <see cref="WarningPrefix"/>, and a capture of a model has
-    /// none. Its <c>scope.selection.uniqueIds</c> are then the full nodes; every other node is a stub, and counts of
-    /// it are counts of the slice, not of the model.
+    /// <see cref="Fetch"/> writes <c>scope.fetched</c>, and a capture of a model has none. A slice written before that
+    /// field says so only in a warning that starts with <see cref="WarningPrefix"/>, which is read too. Its
+    /// <c>scope.selection.uniqueIds</c> are then the full nodes; every other node is a stub, and counts of it are
+    /// counts of the slice, not of the model.
     /// </summary>
+    /// <remarks>
+    /// A file says what it is, and a hand-edited one can say anything: this is not a check of where a file came from.
+    /// A file without the field whose nodes are mostly stubs gets a warning from the validator
+    /// (<see cref="DocumentCaptureValidator.Warnings(DocumentCapture)"/>).
+    /// </remarks>
     public static bool IsFetchedSlice(DocumentCapture capture)
     {
         if (capture is null) throw new ArgumentNullException(nameof(capture));
-        return capture.Warnings?.Any(w => w is not null && w.StartsWith(WarningPrefix, StringComparison.Ordinal)) == true;
+        return capture.Scope?.Fetched is not null
+               || capture.Warnings?.Any(w => w is not null && w.StartsWith(WarningPrefix, StringComparison.Ordinal)) == true;
     }
 
     /// <summary>The name of a direction as the CLI takes it.</summary>

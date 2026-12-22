@@ -367,7 +367,9 @@ public class StreamingCaptureTests : IDisposable
         FluentActions.Invoking(() => TryStreaming(() => throw new OutOfMemoryException()))
             .Should().Throw<TargetInvocationException>().WithInnerException<OutOfMemoryException>();
         TryStreaming(() => throw new IOException()).Should().BeFalse("a file that cannot be read is the fallback's to report");
-        TryStreaming(() => new MemoryStream(Encoding.UTF8.GetBytes("{ not json"))).Should().BeFalse();
+        // Text that is not JSON is refused by the checks of the text, which the whole text meets in the same words.
+        FluentActions.Invoking(() => TryStreaming(() => new MemoryStream(Encoding.UTF8.GetBytes("{ not json"))))
+            .Should().Throw<TargetInvocationException>().WithInnerException<System.Text.Json.JsonException>().WithMessage("The document is not JSON*");
     }
 
     private static void AssertSameProblems(string path)
@@ -376,8 +378,7 @@ public class StreamingCaptureTests : IDisposable
         Type? expectedError = null;
         try
         {
-            var json = CanonicalJson.ReadText(path);
-            expected = DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(json), json);
+            expected = DocumentCaptureValidator.ValidateText(CanonicalJson.ReadText(path));
         }
         catch (Exception ex)
         {

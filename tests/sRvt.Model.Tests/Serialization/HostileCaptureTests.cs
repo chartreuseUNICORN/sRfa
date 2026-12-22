@@ -545,6 +545,25 @@ public sealed class HostileCaptureTests : IDisposable
         streamed.Should().ContainSingle().Which.Should().Contain($".summary.{field}");
     }
 
+    /// <summary>Faces moved from one surface type to another leave the total as it was; the faces themselves tell.</summary>
+    [Fact]
+    public void Faces_counted_under_the_wrong_surface_type_are_a_problem()
+    {
+        var capture = WithCountedSummary();
+        var types = capture.Geometry.Values.Single().Summary!.FaceSurfaceTypes;
+        var other = types.Keys.First(k => k != "Plane");
+        types[other]--;
+        types["Plane"]++;
+
+        DocumentCaptureValidator.Validate(capture).Should().ContainSingle()
+            .Which.Should().Contain($".summary.faceSurfaceTypes counts {types[other]} face(s) of type '{other}'");
+
+        var path = PathFor("swapped.json");
+        DocumentCaptureFile.Save(capture, path);
+        DocumentCaptureValidator.TryValidateFile(path, out var streamed).Should().BeTrue();
+        streamed.Should().Equal(DocumentCaptureValidator.Validate(capture));
+    }
+
     [Fact]
     public void What_only_Revit_can_measure_is_not_checked()
     {
@@ -571,6 +590,18 @@ public sealed class HostileCaptureTests : IDisposable
             Retarget(node.Members, key, hash);
         foreach (var shape in capture.Nodes.Values.SelectMany(n => n.Geometry?.Shapes ?? []).Where(s => s.Shape == key))
             shape.Shape = hash;
+
+        // The faces by type as Revit counts them: by the short name of each surface. A face whose surface could not
+        // be read is counted as a plane, which it may be.
+        var types = blob.Summary!.FaceSurfaceTypes;
+        types.Clear();
+        foreach (var face in blob.Solids.SelectMany(s => s.Faces))
+        {
+            var type = face.Surface?.Type is { } full ? full.Substring(full.LastIndexOfAny(['.', '+']) + 1) : "Plane";
+            types[type] = types.TryGetValue(type, out var count) ? count + 1 : 1;
+        }
+
+        types.Should().ContainKey("Plane");
         DocumentCaptureValidator.Validate(capture).Should().BeEmpty("the sample is valid without its SAT");
         return capture;
     }

@@ -40,6 +40,20 @@ internal static class TypesAndCoverageCheck
 
         foreach (var problem in scope.Selection?.Problems() ?? Enumerable.Empty<string>())
             problems.Add("scope." + problem);
+
+        if (scope.Fetched is { } fetched)
+        {
+            if (fetched.Direction is not ("uses" or "usedby" or "both"))
+                problems.Add($"scope.fetched.direction is '{fetched.Direction}'; it is 'uses', 'usedby' or 'both'.");
+            if (fetched.Depth < 0)
+                problems.Add($"scope.fetched.depth is {fetched.Depth}; it is 0 or more.");
+            if (fetched.Limit < 1)
+                problems.Add($"scope.fetched.limit is {fetched.Limit}; it is 1 or more.");
+            if (fetched.CutAtDepth < 1)
+                problems.Add($"scope.fetched.cutAtDepth is {fetched.CutAtDepth}; it is 1 or more.");
+            if (scope.Selection?.UniqueIds is null)
+                problems.Add("scope.fetched is there, but scope.selection.uniqueIds is not; a slice lists its full nodes there.");
+        }
     }
 
     /// <summary>

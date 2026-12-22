@@ -31,7 +31,23 @@ internal sealed class InvariantDoubleConverter : JsonConverter<double?>
             return;
         }
 
-        writer.WriteRawValue(Text(value.Value));
+        writer.WriteRawValue(Number(value.Value));
+    }
+
+    /// <summary>
+    /// <see cref="Text"/> of a finite value; a value that is not finite is refused in words, because JSON has no number
+    /// for it, where <c>WriteRawValue</c> would throw a parser's message about text the caller never wrote.
+    /// </summary>
+    /// <exception cref="JsonException">The value is NaN or an infinity.</exception>
+    internal static string Number(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+        {
+            throw new JsonException(
+                $"A double that is not finite ({Text(value)}) has no JSON number, so it is not written. A capture holds one as the string \"NaN\", \"Infinity\" or \"-Infinity\": in a value, as ValueNode.FromDouble makes it (kind double, asString); in geometry, in its own field (docs/FORMAT.md, \"Numbers that are not finite\").");
+        }
+
+        return Text(value);
     }
 
     private static readonly BigInteger[] PowersOfTen = MakePowersOfTen();
@@ -51,7 +67,8 @@ internal sealed class InvariantDoubleConverter : JsonConverter<double?>
     internal static string Text(double value)
     {
         if (value == 0) return "0";
-        if (double.IsNaN(value) || double.IsInfinity(value)) return value.ToString(CultureInfo.InvariantCulture);
+        if (double.IsNaN(value)) return "NaN";
+        if (double.IsInfinity(value)) return value > 0 ? "Infinity" : "-Infinity";
 
         var bits = BitConverter.DoubleToInt64Bits(value);
         var binary = (int)((bits >> 52) & 0x7FF);
@@ -151,7 +168,7 @@ internal sealed class InvariantNonNullableDoubleConverter : JsonConverter<double
 
     public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
     {
-        writer.WriteRawValue(InvariantDoubleConverter.Text(value));
+        writer.WriteRawValue(InvariantDoubleConverter.Number(value));
     }
 }
 

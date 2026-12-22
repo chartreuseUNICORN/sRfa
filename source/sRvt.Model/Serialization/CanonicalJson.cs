@@ -234,14 +234,15 @@ public static class CanonicalJson
 
     private static void WriteContent(Stream destination, bool compress, Action<Stream> write)
     {
+        // Every text written is checked as every reader checks it, so none is written that a reader refuses.
         if (!compress)
         {
-            write(destination);
+            write(CaptureLimits.CheckedForWriting(destination));
             return;
         }
 
         using var gzip = new GZipStream(destination, CompressionLevel.Optimal, leaveOpen: true);
-        write(gzip);
+        write(CaptureLimits.CheckedForWriting(gzip));
     }
 
     private static FileStream OpenInPlace(string path) => new(path, FileMode.Create, FileAccess.Write, FileShare.Read);
@@ -309,9 +310,11 @@ public static class CanonicalJson
     {
         try
         {
+            // The checks refuse a UTF-16 or UTF-32 mark before the reader would take it, and every byte is checked
+            // before it is decoded, so the text is marked as checked for the readers it is handed to.
             using var content = CaptureLimits.Checked(OpenRead(path));
             using var reader = new StreamReader(content, StrictUtf8, detectEncodingFromByteOrderMarks: true);
-            return reader.ReadToEnd();
+            return CaptureLimits.MarkChecked(reader.ReadToEnd());
         }
         catch (InvalidDataException ex)
         {

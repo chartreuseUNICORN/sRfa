@@ -1084,10 +1084,55 @@
         "selection": {
           "description": "Which elements were read. Absent: the capture was not narrowed.",
           "$ref": "#/$defs/selection"
+        },
+        "fetched": {
+          "description": "How the file was fetched from another capture by srvt fetch, which makes it a slice: selection.uniqueIds lists its full nodes, every other node is a stub, and what it counts is the slice, not the model. Absent: a capture of a model. A file says what it is; a hand-edited one can say anything.",
+          "$ref": "#/$defs/fetched"
         }
       },
       "required": [
         "geometry"
+      ]
+    },
+    "fetched": {
+      "description": "What srvt fetch took. The starts and the classes stopped at are in the slice's `fetched:` warning.",
+      "type": "object",
+      "properties": {
+        "direction": {
+          "description": "Which references were followed: uses (what a node refers to), usedby (what refers to it) or both.",
+          "enum": [
+            "uses",
+            "usedby",
+            "both"
+          ]
+        },
+        "depth": {
+          "description": "The most steps from a start. Absent: no limit.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "description": "The most full nodes. Absent: no limit.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "cutAtDepth": {
+          "description": "The step at which the limit cut the walk. Absent: it did not.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "sourceSha256": {
+          "description": "The SHA-256 of the file fetched from, lowercase hex. Absent: not recorded.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "fromSlice": {
+          "description": "True when what was fetched from was itself a fetched slice. Absent otherwise.",
+          "const": true
+        }
+      },
+      "required": [
+        "direction"
       ]
     },
     "selection": {

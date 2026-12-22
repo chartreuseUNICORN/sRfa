@@ -33,7 +33,7 @@ public class CaptureSchemaTests
         ["BRepDef"] = "brep", ["EdgeDef"] = "edge", ["FaceDef"] = "face", ["LoopDef"] = "loop", ["CoEdgeDef"] = "coEdge",
         ["MeshDef"] = "mesh", ["PrimitiveDef"] = "primitive", ["TypeDef"] = "type", ["CaptureCoverage"] = "coverage",
         ["ClassCoverage"] = "classCoverage", ["NotCapturedArea"] = "notCapturedArea", ["CaptureScope"] = "scope",
-        ["ScopeSelection"] = "selection"
+        ["ScopeSelection"] = "selection", ["FetchRecord"] = "fetched"
     };
 
     public static TheoryData<string> Fixtures() =>

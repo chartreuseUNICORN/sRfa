@@ -427,8 +427,13 @@ public class DocumentCaptureVersioningTests
         var parse = () => DocumentCaptureFile.Parse(json);
         var read = () => ReadText(json);
 
-        parse.Should().Throw<JsonException>().WithMessage("*schemaVersion appears more than once*");
-        read.Should().Throw<JsonException>().WithMessage("*schemaVersion appears more than once*");
+        // A name given twice as it is, the checks of the text refuse first (docs/FORMAT.md, "Limits"); in another case,
+        // the rule of top-level names.
+        var message = versions.Contains("SchemaVersion")
+            ? "The top-level name 'SchemaVersion' is 'schemaVersion' in another case*"
+            : "*gives the name 'schemaVersion' twice*";
+        parse.Should().Throw<JsonException>().WithMessage(message);
+        read.Should().Throw<JsonException>().WithMessage(message);
     }
 
     [Theory]

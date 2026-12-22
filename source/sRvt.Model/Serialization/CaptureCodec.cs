@@ -86,11 +86,17 @@ internal static class CaptureCodec
             throw new JsonException("This is not a project capture.");
         }
 
+        foreach (var member in root.EnumerateObject())
+        {
+            if (DocumentCaptureFile.TopLevelNameProblem(member.Name) is { } problem) throw new JsonException(problem);
+        }
+
         if (Json.Get(root, "schemaVersion") is not { ValueKind: JsonValueKind.Number } version
             || !version.TryGetInt32(out var number) || number is < 1 or > Version)
         {
-            throw new JsonException($"This project capture is schema {Json.Get(root, "schemaVersion").GetRawText()}; "
-                                    + $"only v1 and v{Version} can be written as v{Version}.");
+            // A missing schemaVersion is a default element, which has no text.
+            var stated = Json.Get(root, "schemaVersion") is { ValueKind: not JsonValueKind.Undefined } given ? given.GetRawText() : "not stated";
+            throw new JsonException($"This project capture is schema {stated}; only v1 and v{Version} can be written as v{Version}.");
         }
 
         if (number == 1 && Json.Has(root, "declarations"))
@@ -415,7 +421,7 @@ internal static class CaptureCodec
         {
             if (ReadModelByEntries(() => new StringUtf8Stream(json), lenient) is { } capture) return capture;
         }
-        catch (Exception exception) when (exception is not RefusedTextException
+        catch (Exception exception) when (exception is not JsonTextRefusedException
                                           and (JsonException or NotSupportedException or InvalidOperationException
                                               or ArgumentException or FormatException or InvalidDataException))
         {

@@ -156,6 +156,34 @@ being true. Leave out anything private.
   `"nodes"`) in the readers, the validator and the index reader, and add a test that a file with the new form
   alone reads to the same node count.
 
+### A limit on some pieces of the text is a limit on none
+
+- **You see:** a 200 MB number, or 200 MB of white space, where a capture has a node, crashes every command, though
+  strings and entries had limits (December 2026, second review of schema version 2).
+- **Why:** the checks counted only the pieces someone had thought of. The parser buffers any token whole before it
+  can refuse it, and the scans of "checked" text assumed a whole JSON value, which a file cut short is not.
+- **Do:** make every byte belong to a piece with a limit (string, number, literal, run of white space) inside a unit
+  with a limit, and refuse a cut text in the same check. Test each rule in every place and with every reader, and
+  keep the fuzz test (`CaptureFuzzTests`) green: it found the cut-text crash and a crash on a missing
+  `schemaVersion` that the hand-written cases did not.
+
+### A name in another case is a second reader's member
+
+- **You see:** `Tables` beside `tables` validates, `show` counts 0 nodes, and `index` refuses the file.
+- **Why:** one reader matches names case-insensitively and another does not, so each takes a different member.
+- **Do:** read names as written, and refuse a known name in another case in every reader, reported by both
+  validators in the same words.
+
+### A parser reads in bursts, so one chunk of read-ahead hides nothing
+
+- **You see:** the checks of the text run on another thread one 64 KiB chunk ahead of the parser, and `validate`
+  is no faster than with the checks on the same thread (December 2026). Timed, the parser found the next chunk
+  ready 69 times in 3770.
+- **Why:** System.Text.Json reads a whole value before it looks at any of it, so it takes many chunks back to back
+  and then parses for a long time. Averaged, it is slower than the checks; in each burst it is faster.
+- **Do:** let the checks bank many chunks while the parser works (32 MiB took `validate` from 21% to 7% over no
+  checks on a 123 MB capture), and measure how often the consumer waits before you tune anything else.
+
 ## Reading the API
 
 ### "There is no constructor" does not mean "it cannot be created"

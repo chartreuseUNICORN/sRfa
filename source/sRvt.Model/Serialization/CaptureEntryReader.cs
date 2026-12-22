@@ -150,7 +150,8 @@ internal static class CaptureEntryReader
         try
         {
             using var source = open();
-            using var checkedSource = new Utf8CheckingStream(source);
+            // A string's stream is of text checked whole already, so it is not checked again.
+            using var checkedSource = source is StringUtf8Stream ? source : CaptureLimits.Checked(source);
             var envelope = JsonSerializer.Deserialize<CaptureEnvelope>(checkedSource, Options);
             if (envelope is null || envelope.GaveUp || pass.GaveUp) return null;
 
@@ -430,50 +431,14 @@ internal static class CaptureEntryReader
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    /// <summary>
-    /// Passes bytes through, refusing what <see cref="CanonicalJson.ReadText"/> refuses: bytes that are not UTF-8, and
-    /// text that breaks <see cref="CaptureLimits"/>. A byte-order mark passes, and the serializer skips it, as
-    /// <see cref="CanonicalJson.ReadText"/> drops it.
-    /// </summary>
-    private sealed class Utf8CheckingStream : Stream
-    {
-        private readonly Stream _inner;
-        private readonly Decoder _decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetDecoder();
-        private readonly JsonTextCheck _check = new();
-        private char[] _chars = new char[4096];
-        private long _position;
-
-        public Utf8CheckingStream(Stream inner) => _inner = inner;
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            var read = _inner.Read(buffer, offset, count);
-            if (read == 0)
-            {
-                _decoder.Convert(Array.Empty<byte>(), 0, 0, _chars, 0, _chars.Length, flush: true, out _, out _, out _);
-                return 0;
-            }
-
-            if (_chars.Length < read) _chars = new char[read];
-            _decoder.Convert(buffer, offset, read, _chars, 0, _chars.Length, flush: false, out _, out _, out _);
-            _check.Feed(_inner, buffer, offset, read);
-            _position += read;
-            return read;
-        }
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => _position; set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    }
 }
 
 /// <summary>A string read as UTF-8 a part at a time, without a copy of the whole of it.</summary>
+/// <remarks>
+/// The string is checked whole (<see cref="CaptureLimits"/>) when it is not already, as the text in memory: its UTF-8
+/// would hold U+FFFD for half of a surrogate pair held as it is, which the checks of bytes cannot tell from text. So
+/// what this stream gives has passed the checks, and its readers need not check it again.
+/// </remarks>
 internal sealed class StringUtf8Stream : Stream
 {
     private readonly string _text;
@@ -484,7 +449,12 @@ internal sealed class StringUtf8Stream : Stream
     private int _start;
     private int _end;
 
-    public StringUtf8Stream(string text) => _text = text;
+    /// <exception cref="JsonException">The text breaks a check of <see cref="CaptureLimits"/>.</exception>
+    public StringUtf8Stream(string text)
+    {
+        CaptureLimits.Check(text);
+        _text = text;
+    }
 
     public override int Read(byte[] buffer, int offset, int count)
     {

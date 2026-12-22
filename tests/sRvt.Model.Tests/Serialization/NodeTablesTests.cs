@@ -175,11 +175,28 @@ public class NodeTablesTests : IDisposable
 
     public static TheoryData<string, string> Faults() => new()
     {
-        { "two tables", $"has the key of tables['Autodesk.Revit.DB.Wall']['{SampleCapture.WallId}']; a key is in one place only." },
-        { "table and nodes", $"has the key of " },
         { "row with class", $"has a member 'class'; a row's class is the name of its table." },
         { "table not object", "tables['Autodesk.Revit.DB.Wall'] is " }
     };
+
+    /// <summary>A key in two places is refused by the checks of the text, so every reader and both validators refuse it, naming where it is.</summary>
+    [Theory]
+    [InlineData("two tables", "in $['tables']['Autodesk.Revit.DB.WallType'] at byte *, and in another table of $['tables'] before it; a key is in one place only*")]
+    [InlineData("table and nodes", "in $['tables']['Autodesk.Revit.DB.Wall'] at byte *, and in $['nodes'] before it; a key is in one place only*")]
+    public void A_key_in_two_places_is_refused_by_every_reader(string fault, string message)
+    {
+        var text = FaultText(fault);
+        var path = FileOf(text);
+        var expected = $"The document gives the key '{SampleCapture.WallId}' {message}";
+
+        FluentActions.Invoking(() => DocumentCaptureValidator.ValidateText(text)).Should().Throw<JsonException>().WithMessage(expected);
+        FluentActions.Invoking(() => DocumentCaptureValidator.ValidateFile(path)).Should().Throw<JsonException>().WithMessage(expected);
+        FluentActions.Invoking(() => DocumentCaptureFile.Parse(text)).Should().Throw<JsonException>().WithMessage(expected);
+        FluentActions.Invoking(() => DocumentCaptureFile.Read(path)).Should().Throw<JsonException>().WithMessage(expected);
+        FluentActions.Invoking(() => DocumentCaptureFile.SaveFile(path, Path.Combine(_root, "out.project.json")))
+            .Should().Throw<JsonException>().WithMessage(expected);
+        FluentActions.Invoking(() => CaptureFileSource.Open(path, _root).Dispose()).Should().Throw<JsonException>().WithMessage(expected);
+    }
 
     private static string FaultText(string fault) => fault switch
     {

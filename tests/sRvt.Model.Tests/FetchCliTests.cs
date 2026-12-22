@@ -76,6 +76,51 @@ public sealed class FetchCliTests : IDisposable
     }
 
     [Fact]
+    public void A_slice_of_a_cut_slice_states_only_its_own_cut_and_that_its_source_was_a_slice()
+    {
+        var (exit, _, stderr) = CliTests.Run("fetch", _input, SampleCapture.WallId, "-o", In("cut.project.json"), "--limit", "1");
+        exit.Should().Be(0, stderr);
+        stderr.Should().Contain("fetch: the limit of 1 full nodes cut the result");
+
+        (exit, _, stderr) = CliTests.Run("fetch", In("cut.project.json"), SampleCapture.WallId, "-o", In("again.project.json"), "--depth", "0");
+
+        exit.Should().Be(0, stderr);
+        stderr.Should().NotContain("fetch: the limit", "the new slice was not cut, and says only what it did");
+        var again = DocumentCaptureFile.Read(In("again.project.json"));
+        again.Warnings.Should().NotContain(w => w.StartsWith("fetch", StringComparison.Ordinal) && !w.Contains("from a fetched slice"));
+        again.Warnings.Should().ContainSingle(w => w.StartsWith("fetched:", StringComparison.Ordinal))
+            .Which.Should().EndWith("; from a fetched slice of sha256 " + Sha256(In("cut.project.json")) + ".");
+        again.Scope!.Fetched.Should().BeEquivalentTo(new FetchRecord { Direction = "uses", Depth = 0, Limit = 1000, SourceSha256 = Sha256(In("cut.project.json")), FromSlice = true });
+    }
+
+    [Fact]
+    public void Validate_warns_of_a_file_that_looks_like_a_slice_and_does_not_say_so()
+    {
+        CliTests.Run("fetch", _input, SampleCapture.WallId, "-o", In("wall.project.json"), "--depth", "0").Exit.Should().Be(0);
+        var slice = DocumentCaptureFile.Read(In("wall.project.json"));
+        slice.Scope!.Fetched.Should().NotBeNull();
+
+        // A hand deletes both what the fetch wrote: the record and the warning.
+        slice.Scope.Fetched = null;
+        slice.Warnings.RemoveAll(w => w.StartsWith("fetched:", StringComparison.Ordinal));
+        DocumentCaptureFile.Save(slice, In("edited.project.json"));
+
+        var (exit, stdout, stderr) = CliTests.Run("validate", In("edited.project.json"));
+        exit.Should().Be(0, "a warning is no problem");
+        stdout.Should().Be($"{In("edited.project.json")}: ok" + Environment.NewLine);
+        stderr.Should().Contain("warning: 2 of the 3 nodes are stubs outside scope.selection, as in a fetched slice, and scope.fetched is not there");
+
+        CliTests.Run("validate", In("wall.project.json")).Stderr.Should().NotContain("warning:");
+    }
+
+    private static string Sha256(string path)
+    {
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        using var file = CanonicalJson.OpenRead(path);
+        return string.Concat(sha.ComputeHash(file).Select(b => b.ToString("x2")));
+    }
+
+    [Fact]
     public void A_key_that_is_not_a_node_is_an_input_error_and_nothing_is_written()
     {
         var (exit, _, stderr) = CliTests.Run("fetch", _input, "nope", "-o", In("out.project.json"));

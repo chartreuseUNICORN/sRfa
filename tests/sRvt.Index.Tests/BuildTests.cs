@@ -321,18 +321,19 @@ public sealed class BuildTests : Files
 
     /// <summary>Also in a section that is passed over, and in the last bytes of a buffer.</summary>
     [Theory]
-    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"name\":\"?\"}}}")]
-    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{},\"geometry\":{\"a\":{\"b\":\"?\"}}}")]
-    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{},\"other\":\"?\"}")]
-    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{}}?")]
-    public void Text_that_is_not_utf8_is_refused(string json)
+    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{\"a\":{\"name\":\"?\"}}}", "*not valid UTF-8 at byte*")]
+    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{},\"geometry\":{\"a\":{\"b\":\"?\"}}}", "*not valid UTF-8*")]
+    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{},\"other\":\"?\"}", "*not valid UTF-8*")]
+    // After the end, a byte that is no white space is refused for that before its encoding is looked at.
+    [InlineData("{\"kind\":\"project\",\"schemaVersion\":1,\"nodes\":{}}?", "*goes on after its end at byte 47*")]
+    public void Text_that_is_not_utf8_is_refused(string json, string message)
     {
         var bytes = System.Text.Encoding.ASCII.GetBytes(json);
         bytes[Array.IndexOf(bytes, (byte)'?')] = 0xE9;
         File.WriteAllBytes(In("a.json"), bytes);
 
         var build = () => CaptureIndex.Build(In("a.json"));
-        build.Should().Throw<JsonException>().WithMessage("*not valid UTF-8*");
+        build.Should().Throw<JsonException>().WithMessage(message);
         Names().Should().Equal("a.json");
     }
 
@@ -483,6 +484,133 @@ public sealed class BuildTests : Files
         var build = () => CaptureIndex.Build(path);
         build.Should().Throw<JsonException>().WithMessage("*longer than 16 MiB*docs/FORMAT.md*");
         Names().Should().Equal("a.json");
+    }
+
+    /// <summary>
+    /// A shape no reader takes: an index holds no geometry, but refuses the file as show does, so that it is not the
+    /// index of a capture that is not one.
+    /// </summary>
+    [Theory]
+    [InlineData("\"Knots\":[0,0,0,1,1,1]", "\"Knots\":[0,\"a\",0,1,1,1]")]
+    [InlineData("\"Center\":{\"X\":1,", "\"Center\":{\"X\":\"one\",")]
+    [InlineData("\"GetEndParameter\":{\"0\":0.25,\"1\":1.5}", "\"GetEndParameter\":[0.25,1.5]")]
+    [InlineData("\"isRational\":true", "\"isRational\":1")]
+    [InlineData("\"Degree\":2,", "\"Degree\":2.0,")]
+    [InlineData("\"faceCount\":6", "\"faceCount\":\"six\"")]
+    [InlineData("\"geometry\":{", "\"geometry\":[],\"x\":{")]
+    public void A_shape_that_show_refuses_is_refused_by_the_index_too(string from, string to)
+    {
+        DocumentCaptureFile.SaveText(FixtureText(), In("v2.json"));
+        var text = File.ReadAllText(In("v2.json"));
+        text.Should().Contain(from);
+        var at = text.IndexOf(from, StringComparison.Ordinal);
+        var path = Write(text[..at] + to + text[(at + from.Length)..]);
+
+        FluentActions.Invoking(() => DocumentCaptureFile.Read(path)).Should().Throw<JsonException>();
+        var build = () => CaptureIndex.Build(path);
+        build.Should().Throw<JsonException>().WithMessage("geometry*");
+        Names().Should().Equal("a.json", "v2.json");
+    }
+
+    /// <summary>Shapes are read beside the nodes, and still the first fault in the file is the one reported.</summary>
+    [Fact]
+    public void A_shape_that_fails_is_reported_before_a_fault_after_it()
+    {
+        DocumentCaptureFile.SaveText(FixtureText(), In("v2.json"));
+        var text = File.ReadAllText(In("v2.json")).Replace("\"Knots\":[0,0,0,1,1,1]", "\"Knots\":[0,\"a\",0,1,1,1]");
+        text.Should().Contain("\"a\"");
+
+        var after = text.Replace("\"tables\":{", "\"tables\":[],\"x\":{");
+        for (var run = 0; run < 20; run++)
+        {
+            var build = () => CaptureIndex.Build(Write(after));
+            build.Should().Throw<JsonException>().WithMessage("geometry['*");
+        }
+
+        // The checks of the text take the bytes before they are read, so what they refuse is refused first, as by show.
+        var build2 = () => CaptureIndex.Build(Write(text.TrimEnd('\n') + "}"));
+        build2.Should().Throw<JsonException>().WithMessage("The document goes on after its end at byte *");
+    }
+
+    /// <summary>Several shapes are read at once, and of two that fail the first in the file is the one reported.</summary>
+    [Fact]
+    public void Of_two_shapes_that_fail_the_first_in_the_file_is_reported()
+    {
+        DocumentCaptureFile.SaveText(FixtureText(), In("v2.json"));
+        var lines = File.ReadAllLines(In("v2.json")).ToList();
+        var at = lines.FindIndex(l => l.Contains("\"Knots\":[0,0,0,1,1,1]", StringComparison.Ordinal));
+        at.Should().BeGreaterThan(0);
+        var shape = lines[at];
+        var value = shape[(shape.IndexOf("\":", StringComparison.Ordinal) + 2)..].TrimEnd(',');
+
+        // The first fails late, as it is long; the last fails at once.
+        var first = value.Replace("\"Knots\":[0,0,0,1,1,1]", "\"Knots\":[0,0,0,1,1,1," + string.Join(",", Enumerable.Repeat("0", 200_000)) + ",\"a\"]");
+        var last = value.Replace("\"Knots\":[0,0,0,1,1,1]", "\"Knots\":\"b\"");
+        var copies = new List<string> { $"\"s0000\":{first}" };
+        copies.AddRange(Enumerable.Range(1, 300).Select(i => $"\"s{i:D4}\":{value}"));
+        copies.Add($"\"s9999\":{last}");
+        lines.RemoveAt(at);
+        lines.InsertRange(at, copies.Select(c => c + ","));
+        // The line after the last shape closes the map, so the last of these has no comma.
+        lines[at + copies.Count - 1] = lines[at + copies.Count - 1].TrimEnd(',');
+        if (!lines[at + copies.Count].TrimStart().StartsWith('}')) lines[at + copies.Count - 1] += ",";
+        var path = Write(string.Join("\n", lines) + "\n");
+
+        for (var run = 0; run < 20; run++)
+        {
+            var build = () => CaptureIndex.Build(path);
+            build.Should().Throw<JsonException>().WithMessage("geometry['s0000']*");
+        }
+    }
+
+    /// <summary>
+    /// The fixtures cut at every byte and edited by a fixed sequence: the index is built or refused with an exception it
+    /// documents, and no index is left of a file it refuses.
+    /// </summary>
+    [Fact]
+    public void Damaged_captures_are_indexed_or_refused_as_documented()
+    {
+        var failures = new List<string>();
+        void Try(string what, byte[] bytes)
+        {
+            var path = In("fuzz.json");
+            File.WriteAllBytes(path, bytes);
+            try
+            {
+                CaptureIndex.Build(path);
+                CaptureIndex.Delete(path);
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException)
+            {
+                if (Names().Any(n => n != "fuzz.json")) failures.Add($"{what}: left {string.Join(", ", Names())}");
+            }
+            catch (Exception exception)
+            {
+                failures.Add($"{what}: {exception}");
+            }
+        }
+
+        var v2 = Encoding.UTF8.GetBytes(FixtureText(Path.Combine("Versions", "v2.capture.json")));
+        for (var length = 0; length < v2.Length; length++) Try($"cut at {length}", v2.Take(length).ToArray());
+
+        var random = new Random(20261221);
+        var sources = new[] { v2, Encoding.UTF8.GetBytes(FixtureText()) };
+        string[] tokens = ["\"", "\\", "{", "}", "[", "]", ",", ":", "NaN", new string('9', 70), "\\ud800", "\"geometry\":[],", "\"Tables\":{},", "\"nodes\":{},", "true", "null", "0.5", "\u00e9"];
+        for (var i = 0; i < 400; i++)
+        {
+            var bytes = new List<byte>(sources[i % 2]);
+            var at = random.Next(bytes.Count);
+            switch (random.Next(3))
+            {
+                case 0: bytes[at] = (byte)random.Next(256); break;
+                case 1: bytes.InsertRange(at, Encoding.UTF8.GetBytes(tokens[random.Next(tokens.Length)])); break;
+                default: bytes.RemoveRange(at, Math.Min(bytes.Count - at, random.Next(1, 32))); break;
+            }
+
+            Try($"#{i}", bytes.ToArray());
+        }
+
+        failures.Should().BeEmpty();
     }
 
     [Fact]

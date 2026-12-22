@@ -53,10 +53,11 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
             {
                 if (source.Scan()) return source;
             }
-            catch (JsonException exception) when (exception is not RefusedTextException)
+            catch (Exception exception) when (exception is NotLinesException || (exception is JsonException and not JsonTextRefusedException))
             {
                 // Not the line layout as sRvt writes it, though it starts like it: written again below, which reads
-                // any capture as the other readers do and refuses a broken one in their words.
+                // any capture as the other readers do and refuses a broken one in their words. A refusal of the text,
+                // which every reader makes in the same words, and a fault of the file are not this, and go up.
             }
             catch
             {
@@ -128,6 +129,10 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
         return read == 3 && head[0] == (byte)'{' && head[1] == (byte)'\n' && head[2] == (byte)'"';
     }
 
+    /// <summary>
+    /// The text of an entry, checked again as one value (<see cref="CaptureLimits"/>): its bytes were checked by the scan,
+    /// but they are read again from the file, which may have changed since.
+    /// </summary>
     private string Read(Place place)
     {
         if (_buffer.Length < place.Length) _buffer = new byte[Math.Max(place.Length, _buffer.Length * 2)];
@@ -140,8 +145,14 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
             done += n;
         }
 
+        var check = JsonTextCheck.Value();
+        check.Feed(_buffer, 0, place.Length);
+        check.End();
         return Utf8.GetString(_buffer, 0, place.Length);
     }
+
+    /// <summary>The file is not the line layout as this library writes it, though it starts like it; it is written again first.</summary>
+    private sealed class NotLinesException : Exception;
 
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
@@ -159,7 +170,9 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
         var depth = 0;
         long offset = 0;
         var tables = new HashSet<string>(StringComparer.Ordinal);
-        var lines = new LineReader(CaptureLimits.Checked(_file));
+        // Disposed on every way out, so no read ahead in the file is left running when the file is read again or closed.
+        using var checkedFile = CaptureLimits.Checked(_file, leaveOpen: true);
+        var lines = new LineReader(checkedFile);
         while (lines.Next(out var line, out var length))
         {
             var start = offset;
@@ -198,7 +211,7 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
                     if (length == 0 || line[length - 1] != (byte)'{')
                         throw new JsonException($"A line of tables at byte {start} is not the start of a table.");
                     table = Key(line, length, out _);
-                    if (!tables.Add(table)) throw new JsonException($"The table '{table}' is named twice.");
+                    if (!tables.Add(table)) throw new JsonTextRefusedException($"The table '{table}' is named twice.");
                     section = Section.Table;
                     break;
             }
@@ -232,8 +245,9 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
         var end = length;
         if (end > 0 && line[end - 1] == (byte)',') end--;
         var place = new Place { Offset = start + colon + 1, Length = end - colon - 1 };
-        if (places.ContainsKey(key) || (places == _nodes && _nodes.ContainsKey(key)))
-            throw new JsonException($"The key '{key}' is in two places; a key is in one place only.");
+        // The checks of the text refuse a key given twice before its line comes here; this is their backstop.
+        if (places.ContainsKey(key))
+            throw new JsonTextRefusedException($"The key '{key}' is in two places; a key is in one place only.");
         places.Add(key, place);
         if (places == _nodes && table is not null) _classes.Add(key, table);
     }
@@ -279,20 +293,29 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
     }
 
     /// <summary>
-    /// The lines of a stream, without their LF, in a buffer that is reused. A line longer than
-    /// <see cref="CaptureLimits.MaxEntryBytes"/> is refused before it is held.
+    /// The lines of a stream, without their LF, in a buffer that is reused. A line of the line layout is a key, a colon,
+    /// a value of at most <see cref="CaptureLimits.MaxEntryBytes"/> (the limit of an entry, which counts its value) and
+    /// a comma; a longer line is not of the line layout, and the file is written again instead (<see cref="NotLinesException"/>).
     /// </summary>
+    /// <remarks>
+    /// The stream is checked (<see cref="CaptureLimits.Checked"/>), which refuses a key longer than
+    /// <see cref="CaptureLimits.MaxStringBytes"/>, at most six times that as written, so a line held here is at most
+    /// <see cref="LongestLine"/>.
+    /// </remarks>
     private sealed class LineReader(Stream stream)
     {
+        /// <summary>A key at its longest as written, its quotes, the colon, a value at its longest and the comma.</summary>
+        internal const long LongestLine = 6L * CaptureLimits.MaxStringBytes + 2 + 1 + CaptureLimits.MaxEntryBytes + 1;
+
         private readonly byte[] _read = new byte[1 << 20];
         private byte[] _line = new byte[1 << 16];
         private int _at;
         private int _end;
-        private long _lineStart;
 
         public bool Next(out byte[] line, out int length)
         {
             length = 0;
+            var valueStart = -1;
             var any = false;
             while (true)
             {
@@ -310,24 +333,36 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
                 any = true;
                 var stop = Array.IndexOf(_read, (byte)'\n', _at, _end - _at);
                 var take = (stop < 0 ? _end : stop) - _at;
-                if ((long)length + take > CaptureLimits.MaxEntryBytes)
-                {
-                    throw new RefusedTextException(
-                        $"A line of the capture is longer than {CaptureLimits.MaxEntryBytes >> 20} MiB at byte {_lineStart}, the most a reader takes (docs/FORMAT.md, \"Limits\").");
-                }
+                if ((long)length + take > LongestLine) throw new NotLinesException();
 
-                if (_line.Length < length + take) Array.Resize(ref _line, (int)Math.Min(Math.Max(length + take, (long)_line.Length * 2), CaptureLimits.MaxEntryBytes));
+                if (_line.Length < length + take) Array.Resize(ref _line, (int)Math.Min(Math.Max(length + take, (long)_line.Length * 2), LongestLine));
                 Buffer.BlockCopy(_read, _at, _line, length, take);
                 length += take;
                 _at += take;
+                if (length > CaptureLimits.MaxEntryBytes)
+                {
+                    if (valueStart < 0) valueStart = ValueStart(_line, length);
+                    if (valueStart >= 0 && length - valueStart > CaptureLimits.MaxEntryBytes + 1) throw new NotLinesException();
+                }
+
                 if (stop >= 0)
                 {
                     _at++;
-                    _lineStart += length + 1;
                     line = _line;
                     return true;
                 }
             }
+        }
+
+        /// <summary>Where the value of a line that starts with a key starts; -1 while the key goes on past what is held.</summary>
+        private static int ValueStart(byte[] line, int length)
+        {
+            if (line[0] != (byte)'"') throw new NotLinesException();
+            var i = 1;
+            while (i < length && line[i] != (byte)'"') i += line[i] == (byte)'\\' ? 2 : 1;
+            if (i + 1 >= length) return -1;
+            if (line[i + 1] != (byte)':') throw new NotLinesException();
+            return i + 2;
         }
     }
 }

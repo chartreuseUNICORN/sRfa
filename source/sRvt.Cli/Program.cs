@@ -408,17 +408,20 @@ static int ValidateCommand(string[] args)
     if (args.Length != 1) return Fail("validate takes exactly one file.", ExitUsage);
 
     List<string> problems;
+    List<string> warnings = [];
     string slice = "";
-    if (File.Exists(args[0]) && DocumentCaptureValidator.TryValidateFile(args[0], out var streamed, out var envelope))
+    if (File.Exists(args[0]) && DocumentCaptureValidator.TryValidateFile(args[0], out var streamed, out var envelope, out var streamedWarnings))
     {
         // A project capture as srvt writes one, an entry at a time (issue 20).
         problems = streamed;
+        warnings = streamedWarnings;
         slice = SliceNote(envelope!);
     }
     else if (CaptureFile.TryReadText(args[0], out var json))
     {
         // What the library's file validation gives, so that the command and the library agree on every file.
         problems = DocumentCaptureValidator.ValidateText(json, out var capture);
+        warnings = DocumentCaptureValidator.Warnings(capture);
         slice = SliceNote(capture);
     }
     else
@@ -426,6 +429,10 @@ static int ValidateCommand(string[] args)
         var (family, _) = FamilyFile.Read(args[0]);
         problems = Validator.Validate(family);
     }
+
+    // A warning is not a problem: it goes to stderr, and the exit is as the problems make it.
+    foreach (string warning in warnings)
+        Console.Error.WriteLine("warning: " + warning);
 
     if (problems.Count == 0)
     {
@@ -787,7 +794,8 @@ static int FetchCommand(string[] args)
     Console.Error.WriteLine($"wrote {output}: {full.ToString(CultureInfo.InvariantCulture)} full node(s), "
                             + $"{(result.Nodes.Count - full).ToString(CultureInfo.InvariantCulture)} stub(s), "
                             + $"{result.Envelope.Geometry.Count.ToString(CultureInfo.InvariantCulture)} shape(s)");
-    foreach (string warning in result.Envelope.Warnings.Where(w => w.StartsWith("fetch: ", StringComparison.Ordinal)))
+    // The slice's own cut only: a slice of a slice leaves out what its source said of its own fetch.
+    foreach (string warning in result.Envelope.Warnings.Where(w => w.StartsWith(CaptureFetch.CutPrefix + " ", StringComparison.Ordinal)))
         Console.Error.WriteLine(warning);
     return ExitOk;
 }

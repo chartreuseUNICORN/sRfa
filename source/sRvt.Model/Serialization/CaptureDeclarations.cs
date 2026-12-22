@@ -27,7 +27,7 @@ public sealed class CaptureDeclarations
         if (json is null) throw new ArgumentNullException(nameof(json));
 
         if (System.Text.Encoding.UTF8.GetByteCount(json) > CaptureLimits.MaxDeclarationsBytes)
-            throw new RefusedTextException($"declarations is longer than {CaptureLimits.MaxDeclarationsBytes >> 20} MiB, the most a reader takes (docs/FORMAT.md, \"Limits\").");
+            throw new JsonTextRefusedException($"declarations is longer than {CaptureLimits.MaxDeclarationsBytes >> 20} MiB, the most a reader takes (docs/FORMAT.md, \"Limits\").");
         CaptureLimits.Check(json);
         using var document = JsonDocument.Parse(json, ReadOptions);
         return new CaptureDeclarations(Declarations.Read(document.RootElement, null));

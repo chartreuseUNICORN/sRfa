@@ -385,7 +385,7 @@ public class DocumentCaptureValidatorTests
 
     /// <summary>
     /// A repeated JSON key never reaches the model — one value silently wins — so it can only be
-    /// caught in the source text.
+    /// caught in the source text, where the checks of the text refuse it for every reader.
     /// </summary>
     [Fact]
     public void A_duplicate_node_key_in_the_source_json_fails()
@@ -396,13 +396,11 @@ public class DocumentCaptureValidatorTests
         var duplicated = json.Replace(levelEntry,
             $"\"{SampleCapture.LevelId}\": {{ \"name\": \"twin\" }},\n    {levelEntry}");
 
-        var capture = DocumentCaptureFile.Parse(duplicated);
-        var problems = DocumentCaptureValidator.Validate(capture, duplicated);
-
-        problems.Should().ContainSingle().Which.Should().Be(
-            $"duplicate key '{SampleCapture.LevelId}' in $['nodes'].");
-        DocumentCaptureValidator.Validate(capture).Should().BeEmpty(
-            "the model alone cannot see the duplicate, which is why the source text is checked");
+        var message = $"*gives the key '{SampleCapture.LevelId}' twice in $['nodes']*";
+        FluentActions.Invoking(() => DocumentCaptureFile.Parse(duplicated)).Should().Throw<System.Text.Json.JsonException>().WithMessage(message);
+        FluentActions.Invoking(() => DocumentCaptureValidator.ValidateText(duplicated)).Should().Throw<System.Text.Json.JsonException>().WithMessage(message);
+        FluentActions.Invoking(() => DocumentCaptureValidator.Validate(SampleCapture.Populated(), duplicated))
+            .Should().Throw<System.Text.Json.JsonException>().WithMessage(message);
     }
 
     // ---- stubs ----

@@ -17,7 +17,7 @@ public class DocumentCaptureRegressionTests
 
     /// <summary>
     /// "nodes" and "Nodes" both bind to <see cref="DocumentCapture.Nodes"/>; one copy is silently
-    /// dropped, and with it the dangling ref it carried.
+    /// dropped, and with it the dangling ref it carried. The validator reports it, and a reader refuses it.
     /// </summary>
     [Fact]
     public void Envelope_properties_differing_only_by_case_are_duplicates()
@@ -27,9 +27,12 @@ public class DocumentCaptureRegressionTests
             "\"nodes\":{\"a\":{\"members\":{\"m\":{\"kind\":\"ref\",\"ref\":\"zzz\"}}}}," +
             "\"Nodes\":{\"b\":{}}}";
 
-        var problems = DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(json), json);
+        var problems = DocumentCaptureValidator.ValidateText(json);
 
-        problems.Should().ContainSingle().Which.Should().Be("duplicate key 'Nodes' in $.");
+        // In the words of the readers that refuse it.
+        problems.Should().ContainSingle().Which.Should().StartWith("The top-level name 'Nodes' is 'nodes' in another case");
+        FluentActions.Invoking(() => DocumentCaptureFile.Parse(json)).Should().Throw<JsonException>()
+            .WithMessage("The top-level name 'Nodes' is 'nodes' in another case*");
     }
 
     [Fact]
@@ -158,7 +161,7 @@ public class DocumentCaptureRegressionTests
             typeof(NodeGeometry), typeof(TransformDef), typeof(BoxDef), typeof(BRepDef), typeof(EdgeDef), typeof(FaceDef),
             typeof(LoopDef), typeof(CoEdgeDef), typeof(MeshDef), typeof(PrimitiveDef), typeof(PlacedShape),
             typeof(TypeDef), typeof(CaptureCoverage), typeof(ClassCoverage), typeof(NotCapturedArea),
-            typeof(CaptureScope), typeof(ScopeSelection)
+            typeof(CaptureScope), typeof(ScopeSelection), typeof(FetchRecord)
         });
     }
 }

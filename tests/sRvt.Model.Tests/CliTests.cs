@@ -80,10 +80,11 @@ public class CliTests
         var path = TempFile(json.Replace(entry, $"\"{SampleCapture.LevelId}\": {{}},\n    {entry}"));
         try
         {
-            var (exit, stdout, _) = Run("validate", path);
+            // A key given twice is refused by the checks of the text, as every reader refuses it (docs/FORMAT.md, "Limits").
+            var (exit, _, stderr) = Run("validate", path);
 
-            exit.Should().Be(1);
-            stdout.Should().Contain($"duplicate key '{SampleCapture.LevelId}' in $['nodes'].");
+            exit.Should().Be(3);
+            stderr.Should().Contain($"gives the key '{SampleCapture.LevelId}' twice in $['nodes']");
         }
         finally
         {
@@ -150,7 +151,7 @@ public class CliTests
             var (exit, stdout, _) = Run("validate", path);
 
             exit.Should().Be(1);
-            stdout.Should().Contain("duplicate key 'Nodes' in $.");
+            stdout.Should().Contain("The top-level name 'Nodes' is 'nodes' in another case");
         }
         finally
         {

@@ -64,6 +64,7 @@ public sealed class SpooledCapture : IDisposable
     {
         if (destination is null) throw new ArgumentNullException(nameof(destination));
         DocumentCaptureFile.RequireCurrent(Envelope);
+        destination = CaptureLimits.CheckedForWriting(destination);
 
         if (Nodes.HasOddKeys || CaptureWriter.HasOddKeys(Envelope.Geometry?.Keys))
         {

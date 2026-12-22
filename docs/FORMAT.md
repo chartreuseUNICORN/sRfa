@@ -104,23 +104,62 @@ all of them refuse, in the same words. The constants are in `CaptureLimits` (sRv
 
 | Limit | Value | Largest in a real capture of every element (299 MB as version 1 indented) |
 |---|---|---|
-| a JSON string, in bytes as written | 16 MiB (`MaxStringBytes`) | 5.3 KB |
-| an entry of `nodes` or `geometry`, a row of a table, any other top-level member, and a line of the lines layout | 128 MiB (`MaxEntryBytes`) | 6.2 MB indented, 1.9 MB compact |
+| a JSON string, in bytes of its UTF-8 text once its escapes are read (as written, at most six times that) | 16 MiB (`MaxStringBytes`) | 5.3 KB |
+| a number, in bytes as written | 64 (`MaxNumberBytes`) | 24, the longest double this library writes (`-2.2250738585072014E-308`) |
+| a run of white space between two tokens | 4,096 bytes (`MaxWhitespaceBytes`) | 129 in the indented layout at the deepest nesting |
+| the value of an entry of `nodes` or `geometry`, of a row of a table, of any other top-level member, and a map of entries that is not an object; in the lines layout the line is the key and this value | 128 MiB (`MaxEntryBytes`); exactly that is read | 6.2 MB indented, 1.9 MB compact |
 | `declarations` | 16 MiB (`MaxDeclarationsBytes`) | 384 KB indented, 279 KB in lines |
 | one shape in `declarations`, in characters | 4,096 (`MaxShapeLength`) | 85 |
 | shapes in `declarations`, member shapes and parameters together | 262,144 (`MaxDeclaredShapes`) | 4,660 |
 | nesting of objects and arrays | 64 (`MaxDepth`, the default of System.Text.Json) | under 20 |
+| members of the top-level object | 4,096 (`MaxTopLevelMembers`) | about a dozen |
 
-Each is 20 or more times the largest seen. The text must also be valid Unicode: half of a surrogate pair written as
-an escape (`"\ud800"`), which is valid JSON, is refused by every reader in the same words. Writers never write one:
-they write U+FFFD in its place.
+Each is 20 or more times the largest seen. So every byte of a file belongs to a piece with a limit: a string, a
+number, a literal (`true`, `false`, `null`) or a run of white space, inside a unit with a limit. Beside the limits,
+every reader refuses, in the same words and at the byte where it is:
+
+- text that is not valid UTF-8, and a file in UTF-16 or UTF-32, with a mark or without one (a zero byte in the first
+  four), as text that is not a capture: a capture is UTF-8;
+- half of a surrogate pair written as an escape (`"\ud800"`), which is valid JSON and not valid Unicode. Writers never
+  write one: they write U+FFFD in its place;
+- `NaN`, `Infinity` and `-Infinity` as bare words, which are not JSON (see "Numbers that are not finite");
+- a name given twice in one object, at any level, and a key given in two places of the maps of entries (`nodes` and
+  every table of `tables` are one set of keys, `geometry` another), so that no reader takes one of the two and
+  another the other. To see a name twice, a reader keeps a 128-bit fingerprint of each name of each open object and of
+  each key of the maps, about 40 bytes for each node: memory in proportion to the number of keys, which every
+  reader of the whole capture holds anyway. The fingerprints are seeded at random for each read, so a file cannot
+  be made to collide them on purpose; a collision would refuse a valid file, never take a bad one;
+- a top-level name that is a known one in another case (`Tables`, `NODES`). Names are read as they are written, but
+  a reader that matches names without regard to case would take it for the known member; the validators report it
+  as a problem, and every other reader refuses the file;
+- text that ends before its value does, or goes on after it.
+
+Writers check their own output with the same checks as they write it, so this library never writes a text that it
+would refuse to read: a string over the limit, an entry over the limit or a double that is not finite stops the
+write with a `JsonException` that says why, and the file is not replaced.
 
 What the limits do not bound is the whole file. A reader that holds the whole text (`DocumentCaptureFile.Read` and
 `Parse`, `srvt show` and `coverage`, `convert --geometry`) needs memory in proportion to the file; the readers that
 go an entry at a time hold one entry, at most `MaxEntryBytes` of text, and a line reader's buffer grows by doubling
 to at most that. The parser itself (System.Text.Json) cannot bound one token before it buffers it, which is why the
-bytes are counted before they reach it. *Tests:* `tests/sRvt.Model.Tests/Serialization/HostileCaptureTests.cs`,
-`An_entry_too_large_for_memory_is_refused_before_it_is_held` in sRvt.Index.Tests.
+bytes are counted before they reach it. The checks run on another thread up to 32 MiB ahead of the parser, which
+never sees a byte they have not taken; that is the memory they add. A gzip file is checked as it is decompressed, so a small file that
+decompresses to a huge one costs time, not memory, and one of several gzip members joined together is refused.
+*Tests:* `tests/sRvt.Model.Tests/Serialization/HostileCaptureTests.cs`, `CaptureBoundsTests.cs` (each limit and
+rule, at every place, by every reader), `CaptureFuzzTests.cs` (the fixtures cut at every byte and edited by a fixed
+sequence: every reader reads the file or refuses it with an exception it documents), and in sRvt.Index.Tests
+`An_entry_too_large_for_memory_is_refused_before_it_is_held`, `Every_command_refuses_a_hostile_capture_cleanly_and_writes_nothing`
+and `Damaged_captures_are_indexed_or_refused_as_documented`.
+
+## Numbers that are not finite
+
+JSON has no number for NaN or an infinity. A capture writes one as a string: `"NaN"`, `"Infinity"` or `"-Infinity"`.
+In geometry (points, transforms, summaries) the string stands where the number would. In a value of `members` or a
+parameter, it is a value of kind `double` whose `asString` is that string and which has no `asDouble`, as
+`ValueNode.FromDouble` makes it. A `ValueNode` whose `AsDouble` was set to NaN or an infinity by hand is not written:
+the writer stops with a `JsonException` that names this section, since no number can stand for it. A bare `NaN` in a
+file is refused by every reader at its place. *Tests:* `A_number_that_is_not_finite_is_written_in_its_documented_form_or_not_at_all`,
+`Every_double_of_the_model_has_a_place_in_the_test_of_numbers_that_are_not_finite`.
 
 ## What validate checks
 
@@ -128,13 +167,19 @@ bytes are counted before they reach it. *Tests:* `tests/sRvt.Model.Tests/Seriali
 every ref and shape hash resolves, that each shape hashes to its key, that a value fits its declared shape (a bare
 `2.5` or `2.0` where `int` is declared, `1e400` where `double` is, a fraction for an enum, an array for an object, are
 problems at their place), duplicate keys, and of a shape's `summary` what its B-rep decides: `solidCount` is the
-number of solids, `faceCount` the number of their faces, and `faceSurfaceTypes` adds up to `faceCount`. The rest of a
+number of solids, `faceCount` the number of their faces, and `faceSurfaceTypes` adds up to `faceCount` and gives, for
+each type of surface, no more faces than the solids have of that type (a summary that swaps two types with the same
+total is a problem). The rest of a
 summary is Revit's: `edgeCount` counts edges otherwise than a solid's edge list does, and `volume`, `surfaceArea`,
 the box and the centroid are Revit's measures, so none of them is checked. Nor are the counts of a shape that holds
 SAT, whose solids may be in it. The validator that goes an entry at a time and the one that reads the whole text give
 the same problems for every file, or refuse it in the same words. *Tests:* `Both_validators_and_the_readers_agree_on_a_structural_fault`,
 `A_summary_count_that_does_not_fit_the_recorded_solids_is_a_problem`, `What_only_Revit_can_measure_is_not_checked`,
-`A_bare_value_that_does_not_fit_is_a_problem_at_its_place`.
+`A_bare_value_that_does_not_fit_is_a_problem_at_its_place`, `Faces_counted_under_the_wrong_surface_type_are_a_problem`.
+
+Beside problems, `validate` gives warnings, which do not fail it (`srvt validate` prints them to stderr as
+`warning: ...` and still exits 0): today one, for a file of which more than half the nodes are stubs outside
+`scope.selection` and that has no `scope.fetched`, as a slice whose record was deleted would be.
 
 ## When the number changes
 
@@ -468,18 +513,31 @@ order, until `--limit` full nodes (default 1,000 on the command line, none in th
 - `scope.selection.uniqueIds` lists the full nodes and nothing else; `scope.allElements` is false or copied. Every
   other node is a stub: `class`, `category`, `name` and `stub: true`, for each ref of a full node that was not taken.
   A dependent that the limit cut in `usedby` is left out, since nothing in the slice refers to it.
+- `scope.fetched` records the fetch: `direction`, `depth` and `limit` when there was one, `cutAtDepth` when the limit
+  cut the walk, `sourceSha256`, and `fromSlice: true` when the input was itself a slice. `direction` is required;
+  `validate` reports a record whose values do not fit, and one without `scope.selection.uniqueIds`.
 - The last entry of `warnings` begins `fetched:` and names the starts, the direction, the depth, the limit, the
-  classes stopped at and the SHA-256 of the input file. When the limit cut the walk, one more begins `fetch:` and
-  says at which depth and how many were left.
+  classes stopped at and the SHA-256 of the input file, and ends `from a fetched slice of sha256 ...` when the input
+  was a slice. When the limit cut the walk, one more begins `fetch:` and says at which depth and how many were left.
+- A slice of a slice states its own fetch only: the `fetched:` and `fetch:` warnings of its input are not copied,
+  and `srvt fetch` prints only its own cut.
 - `geometry` holds the shapes the full nodes use, and `types` the names the slice uses.
 - `coverage`, `scopeManifestHash`, `source` and the time are those of the whole capture, so `coverage` counts the
   document, not the slice.
 - A node that is already a stub in the source stays one: it is never in `scope.selection.uniqueIds`, and `srvt fetch`
   counts it among the stubs.
 
-`CaptureFetch.IsFetchedSlice(capture)` says whether a capture is a slice, from the `fetched:` warning the file holds.
-`srvt show`, `coverage`, `validate`, `index` and `query` say so when it is one: the counts they show are of the slice,
-or for `coverage` of the capture it came from. *Test:* `tests/sRvt.Model.Tests/SliceCliTests.cs`.
+`CaptureFetch.IsFetchedSlice(capture)` says whether a capture is a slice, from `scope.fetched` or, in a file written
+before it, the `fetched:` warning. Deleting the warning leaves the slice a slice. `srvt show`, `coverage`, `validate`,
+`index` and `query` say so when it is one: the counts they show are of the slice, or for `coverage` of the capture it
+came from. A file of which more than half the nodes are stubs outside its selection and that has no `scope.fetched`
+gets a `validate` warning. *Tests:* `tests/sRvt.Model.Tests/SliceCliTests.cs`,
+`A_slice_whose_warning_is_deleted_is_still_a_slice_and_one_without_its_record_is_warned_of`,
+`A_slice_of_a_cut_slice_states_only_its_own_cut_and_that_its_source_was_a_slice`.
+
+**This is not a security boundary.** A file edited by hand can always lie: it can delete `scope.fetched` and add
+full nodes, or claim to be a slice that is not. The record and the warning keep an honest slice from being taken for
+a whole capture; nothing in a file proves where it came from.
 
 An unknown key fails with exit 3 and writes nothing. *Tests:* `tests/sRvt.Model.Tests/Serialization/CaptureFetchTests.cs`,
 `tests/sRvt.Model.Tests/FetchCliTests.cs`.

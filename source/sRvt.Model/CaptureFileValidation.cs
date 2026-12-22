@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -44,10 +45,18 @@ internal static class CaptureFileValidation
     /// <param name="open">Opens the file, once for each pass.</param>
     /// <param name="problems">What is wrong; null when this returns false.</param>
     /// <param name="envelope">The capture without its nodes and shapes, as the file states it; null when this returns false.</param>
-    public static bool TryValidateWithEnvelope(Func<Stream> open, out List<string> problems, out DocumentCapture? envelope)
+    public static bool TryValidateWithEnvelope(Func<Stream> open, out List<string> problems, out DocumentCapture? envelope) =>
+        TryValidateWithEnvelope(open, out problems, out envelope, out _);
+
+    /// <param name="open">Opens the file, once for each pass.</param>
+    /// <param name="problems">What is wrong; null when this returns false.</param>
+    /// <param name="envelope">The capture without its nodes and shapes, as the file states it; null when this returns false.</param>
+    /// <param name="warnings">As <see cref="DocumentCaptureValidator.Warnings(DocumentCapture)"/>; null when this returns false.</param>
+    public static bool TryValidateWithEnvelope(Func<Stream> open, out List<string> problems, out DocumentCapture? envelope, out List<string> warnings)
     {
         problems = null!;
         envelope = null;
+        warnings = null!;
         try
         {
             var keys = new KeysPass();
@@ -58,11 +67,12 @@ internal static class CaptureFileValidation
             if (head is null) return false;
             if (version == 1 && keys.HasDeclarations) return false;
 
-            var checks = new ChecksPass(keys, decode: version >= CaptureCodec.Version);
+            var checks = new ChecksPass(keys, decode: version >= CaptureCodec.Version, head.Scope?.Selection?.UniqueIds);
             if (Read(open, checks) is null) return false;
 
             problems = Assemble(head, read, keys, checks);
             envelope = head;
+            warnings = DocumentCaptureValidator.Warnings(head, keys.NodeKeys.Count, checks.StubsOutside);
             return true;
         }
         catch (Exception exception) when (IsFallback(exception))
@@ -78,7 +88,7 @@ internal static class CaptureFileValidation
     /// worse.
     /// </summary>
     /// <remarks>Text refused before it is parsed is refused by the whole text in the same words, so it goes to the caller.</remarks>
-    private static bool IsFallback(Exception exception) => exception is not RefusedTextException and (JsonException
+    private static bool IsFallback(Exception exception) => exception is not JsonTextRefusedException and (JsonException
         or IOException
         or InvalidDataException // a broken .gz
         or DecoderFallbackException
@@ -142,6 +152,13 @@ internal static class CaptureFileValidation
     {
         var problems = new List<string>();
         DocumentCaptureValidator.CheckEnvelope(head, problems);
+
+        // A known name in another case, in the words of the readers that refuse it, as the whole text reports it.
+        foreach (var name in envelope.Seen)
+        {
+            if (DocumentCaptureFile.TopLevelNameProblem(name) is { } problem) problems.Add(problem);
+        }
+
         if (keys.DeclarationProblems is { } declarationProblems) problems.AddRange(declarationProblems);
         problems.AddRange(keys.DecodeProblems);
 
@@ -150,6 +167,7 @@ internal static class CaptureFileValidation
         var nodesDone = false;
         foreach (var name in envelope.Seen)
         {
+            if (DocumentCaptureFile.TopLevelNameProblem(name) is not null) continue;
             if (name is NodesName or CaptureCodec.TablesName)
             {
                 if (!nodesDone) problems.AddRange(keys.NodeDuplicates);
@@ -234,14 +252,16 @@ internal static class CaptureFileValidation
     private sealed class ChecksPass : CaptureEntryPass
     {
         private readonly bool _decode;
+        private readonly HashSet<string> _selected;
         private readonly DocumentCaptureValidator.Context _nodeContext;
         private readonly DocumentCaptureValidator.Context _shapeContext;
 
         /// <param name="keys">The first pass.</param>
         /// <param name="decode">Whether the file is of a version with declared values; the first pass has reported what does not decode.</param>
-        public ChecksPass(KeysPass keys, bool decode)
+        public ChecksPass(KeysPass keys, bool decode, IEnumerable<string>? selected)
         {
             _decode = decode;
+            _selected = new HashSet<string>(selected ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
             _nodeContext = new DocumentCaptureValidator.Context(keys.HasNode, keys.FaceCounts.ContainsKey, Faces, NodeProblems);
             _shapeContext = new DocumentCaptureValidator.Context(keys.HasNode, keys.FaceCounts.ContainsKey, Faces, ShapeProblems);
 
@@ -253,10 +273,15 @@ internal static class CaptureFileValidation
         public List<string> NodeProblems { get; } = new();
         public List<string> ShapeProblems { get; } = new();
 
+        /// <summary>The nodes that are stubs and not selected.</summary>
+        public int StubsOutside { get; private set; }
+
         protected override void Node(string key, JsonElement element)
         {
             using var expanded = _decode ? Expand(node: true, key, element, new List<string>()) : null;
-            DocumentCaptureValidator.CheckNode(key, (expanded?.RootElement ?? element).Deserialize<Node>(CanonicalJson.Options.DeserializeOptions), _nodeContext);
+            var node = (expanded?.RootElement ?? element).Deserialize<Node>(CanonicalJson.Options.DeserializeOptions);
+            if (node?.Stub == true && !_selected.Contains(key)) StubsOutside++;
+            DocumentCaptureValidator.CheckNode(key, node, _nodeContext);
         }
 
         protected override void Shape(string key, JsonElement element)

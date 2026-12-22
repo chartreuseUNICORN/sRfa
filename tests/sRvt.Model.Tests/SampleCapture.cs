@@ -274,6 +274,15 @@ internal static class SampleCapture
             ["CaptureScope.AllElements"] = c => c.Scope!.AllElements = false,
             ["CaptureScope.Geometry"] = c => c.Scope!.Geometry = GeometryLevels.Summary,
             ["CaptureScope.Selection"] = c => c.Scope!.Selection = null,
+            ["CaptureScope.Fetched"] = c => c.Scope!.Fetched = new FetchRecord { Direction = "uses" },
+
+            // FetchRecord: a capture of a model has none, so each case gives one with the named member set.
+            ["FetchRecord.Direction"] = c => c.Scope!.Fetched = new FetchRecord { Direction = "both" },
+            ["FetchRecord.Depth"] = c => c.Scope!.Fetched = new FetchRecord { Depth = 1 },
+            ["FetchRecord.Limit"] = c => c.Scope!.Fetched = new FetchRecord { Limit = 10 },
+            ["FetchRecord.CutAtDepth"] = c => c.Scope!.Fetched = new FetchRecord { CutAtDepth = 2 },
+            ["FetchRecord.SourceSha256"] = c => c.Scope!.Fetched = new FetchRecord { SourceSha256 = new string('a', 64) },
+            ["FetchRecord.FromSlice"] = c => c.Scope!.Fetched = new FetchRecord { FromSlice = true },
 
             // ScopeSelection
             ["ScopeSelection.Classes"] = c => c.Scope!.Selection!.Classes = null,
