@@ -1,4 +1,3 @@
-using System.Text.Json;
 using sRvt.Explorer.Shapes;
 using sRvt.Serialization;
 using static sRvt.Model.Tests.GeometrySamples;

@@ -62,6 +62,7 @@ internal sealed class ExplorerApi(Workspace workspace, Assembly pages)
             "/api/search" => Send(workspace.With(capture => Search(capture, query))),
             "/api/object" => Send(workspace.With(capture => Object(capture, query["key"] ?? ""))),
             "/api/usedby" => Send(workspace.With(capture => UsedBy(capture, query["key"] ?? "", Number(query, "limit", 100, 1, 100_000)))),
+            "/api/preview" => Send(workspace.With(capture => query["hash"] is { } hash ? capture.ShapePreview(hash) : capture.ObjectPreview(query["key"] ?? ""))),
             // As canonical JSON writes them, so that what is copied or saved here is what any other sRvt tool gives.
             "/api/json/object" => SendText(workspace.With(capture => capture.ObjectJson(query["key"] ?? ""))),
             "/api/json/shape" => SendText(workspace.With(capture => capture.ShapeJson(query["hash"] ?? ""))),
@@ -126,7 +127,7 @@ internal sealed class ExplorerApi(Workspace workspace, Assembly pages)
         var typeParameters = type is null ? [] : capture.Node(type.Key)?.Parameters ?? [];
         return new
         {
-            row, node = Canonical(node), uses = capture.Uses(key), declared = capture.Declared(node),
+            row, node = Canonical(node), uses = capture.Uses(key), declared = capture.Declared(node), preview = capture.HasPreview(node),
             parameterNames = capture.SharedNames((node.Parameters ?? []).Concat(typeParameters)),
             type = type is null ? null : new { row = type, parameters = Canonical(typeParameters) }
         };

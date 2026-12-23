@@ -1,0 +1,129 @@
+// Draws triangles and lines on a canvas with WebGL. Shape only: one color, lit from the eye, with its edges.
+
+const VERTEX = `#version 300 es
+uniform mat4 view;
+in vec3 point;
+in vec3 normal;
+out vec3 side;
+void main() { side = normal; gl_Position = view * vec4(point, 1.0); }`;
+
+// Both sides of a face are lit, as an open shell can be seen from inside.
+const FACE = `#version 300 es
+precision highp float;
+uniform vec3 color, toEye, toLight;
+in vec3 side;
+out vec4 shade;
+void main() {
+  float size = length(side);
+  vec3 n = size > 0.0 ? side / size : toEye;
+  if (dot(n, toEye) < 0.0) n = -n;
+  shade = vec4(color * (0.42 + 0.33 * max(dot(n, toEye), 0.0) + 0.25 * max(dot(n, toLight), 0.0)), 1.0);
+}`;
+
+const LINE = `#version 300 es
+precision highp float;
+uniform vec3 color;
+in vec3 side;
+out vec4 shade;
+void main() { shade = vec4(color, 1.0); }`;
+
+export class Scene {
+  /** Throws when the browser cannot draw in 3D. */
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.shape = null;
+    this.gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
+    if (!this.gl) throw new Error('This window cannot draw in 3D: WebGL 2 is not available.');
+    this.#prepare();
+    canvas.addEventListener('webglcontextlost', event => event.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => { this.#prepare(); this.show(this.shape); this.onRestored?.(); });
+  }
+
+  #prepare() {
+    this.programs = { face: this.#program(FACE), line: this.#program(LINE) };
+    this.parts = [];
+  }
+
+  #program(fragment) {
+    const { gl } = this;
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    // The same places in both programs, so that either can draw any part.
+    gl.bindAttribLocation(program, 0, 'point');
+    gl.bindAttribLocation(program, 1, 'normal');
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`The 3D view could not start: ${gl.getProgramInfoLog(program)}`);
+    return program;
+  }
+
+  /** Take what /api/preview gives, or null for nothing. */
+  show(shape) {
+    const { gl } = this;
+    for (const part of this.parts) {
+      gl.deleteVertexArray(part.array);
+      part.buffers.forEach(buffer => gl.deleteBuffer(buffer));
+    }
+    this.shape = shape;
+    this.parts = shape ? [
+      this.#part('face', gl.TRIANGLES, shape.points, shape.normals, shape.triangles),
+      this.#part('line', gl.LINES, shape.lines)
+    ].filter(part => part.count) : [];
+  }
+
+  #part(kind, mode, points, normals, indices) {
+    const { gl } = this;
+    const array = gl.createVertexArray();
+    const buffers = [];
+    const fill = (target, data) => {
+      const buffer = gl.createBuffer();
+      buffers.push(buffer);
+      gl.bindBuffer(target, buffer);
+      gl.bufferData(target, data, gl.STATIC_DRAW);
+    };
+    gl.bindVertexArray(array);
+    [points, normals].forEach((numbers, i) => {
+      if (!numbers) return;
+      fill(gl.ARRAY_BUFFER, new Float32Array(numbers));
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0);
+    });
+    if (indices) fill(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices));
+    gl.bindVertexArray(null);
+    return { kind, mode, array, buffers, indexed: !!indices, count: indices ? indices.length : points.length / 3 };
+  }
+
+  /** colors: { face, line }, each three numbers from 0 to 1. The ground is that of the canvas. */
+  draw(camera, colors) {
+    const { gl, canvas } = this;
+    const [width, height] = [canvas.clientWidth, canvas.clientHeight].map(n => Math.max(1, Math.round(n * devicePixelRatio)));
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    // Faces go back a little, so that their edges are not half hidden in them.
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1, 1);
+    const { right, up, back } = camera.axes;
+    const light = back.map((b, i) => 0.6 * b + 0.7 * up[i] - 0.4 * right[i]);
+    for (const part of this.parts) {
+      const program = this.programs[part.kind];
+      const at = name => gl.getUniformLocation(program, name);
+      gl.useProgram(program);
+      gl.uniformMatrix4fv(at('view'), false, camera.matrix(width / height));
+      gl.uniform3fv(at('color'), colors[part.kind]);
+      gl.uniform3fv(at('toEye'), back);
+      gl.uniform3fv(at('toLight'), light);
+      gl.bindVertexArray(part.array);
+      if (part.indexed) gl.drawElements(part.mode, part.count, gl.UNSIGNED_INT, 0);
+      else gl.drawArrays(part.mode, 0, part.count);
+    }
+    gl.bindVertexArray(null);
+  }
+}

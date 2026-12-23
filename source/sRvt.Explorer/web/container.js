@@ -13,10 +13,11 @@ export class Container {
   /**
    * onChange(kind): 'push' for a new place, 'replace' for a change within it, 'view' for a change of what is shown.
    * onMessage(text): something short to tell the user. onBeside(state): show this in another container.
+   * onPreview({ key or hash, title }): draw this in 3D.
    * isActive(): whether the keys go to this one; only then does it take the focus by itself.
    */
-  constructor(id, { onChange = () => { }, onMessage = () => { }, onBeside = () => { }, isActive = () => true } = {}) {
-    Object.assign(this, { id, onChange, onMessage, onBeside, isActive, path: [HOME], mode: MODES[0].id });
+  constructor(id, { onChange = () => { }, onMessage = () => { }, onBeside = () => { }, onPreview = () => { }, isActive = () => true } = {}) {
+    Object.assign(this, { id, onChange, onMessage, onBeside, onPreview, isActive, path: [HOME], mode: MODES[0].id });
     this.view = null; // null while it is read
     this.rows = []; // indexes in view.rows of what the filter leaves
     this.cursor = 0; // in rows
@@ -170,7 +171,7 @@ export class Container {
       this.#drawCrumbs();
       this.onChange('replace');
     }
-    this.head.replaceChildren(el('h1', {}, view.title), view.subtitle ? el('p', {}, view.subtitle) : '', view.note ? el('p', { class: 'note' }, view.note) : '');
+    this.head.replaceChildren(view.preview ? el('button', { type: 'button', class: 'badge', title: 'Preview the geometry (v)', onclick: () => this.preview() }, '3D') : '', el('h1', {}, view.title), view.subtitle ? el('p', {}, view.subtitle) : '', view.note ? el('p', { class: 'note' }, view.note) : '');
     this.place.replaceChildren(...(view.element ? [view.element] : []));
     this.place.hidden = !view.element;
     this.element.classList.toggle('with-element', !!view.element);
@@ -477,6 +478,11 @@ export class Container {
     else this.onMessage('No object here.');
   }
 
+  preview() {
+    if (this.view?.preview) this.onPreview(this.view.preview);
+    else this.onMessage('The capture has no geometry to draw here.');
+  }
+
   async #copy() {
     if (!this.view?.json) return this.onMessage('Nothing here to copy as JSON.');
     try {
@@ -546,6 +552,7 @@ export class Container {
       case 's': this.#same(); return true;
       case 'u': this.#usedBy(); return true;
       case 'y': this.#copy(); return true;
+      case 'v': this.preview(); return true;
       case 'r': this.reload(); return true;
       case 'Escape':
         if (this.filterLine.hidden) return false;

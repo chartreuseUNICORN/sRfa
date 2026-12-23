@@ -3,6 +3,7 @@
 import { el, get, shortClass } from './dom.js';
 import { createNavigator } from './navigator.js';
 import { Panels } from './panels.js';
+import { createViewer } from './viewer.js';
 import { MODES, fileName, isFocus, objectLabel, setCapture } from './views.js';
 
 const main = document.getElementById('main');
@@ -31,12 +32,17 @@ function togglePanel(query = '') {
   else say('Open a capture first.');
 }
 
+// ---- the 3D popup ----
+
+const viewer = createViewer({ onClose: () => panels?.active.focus() });
+document.body.append(viewer.element);
+
 // ---- help ----
 
 const KEYS = [
   ['j k, arrows', 'move'], ['l, Enter, click', 'open what is bold'], ['h, Backspace', 'one step back'], ['gg G', 'first, last row'], ['Ctrl+d Ctrl+u', 'half a page down, up'],
   ['/', 'narrow the rows; Enter keeps it, Esc clears it'], ['m', `next mode: ${MODES.map(m => `${m.id} ${m.name.toLowerCase()}`).join(', ')}`], ['gh', 'home, with everything cleared'],
-  ['s', 'find objects with the same value'], ['u', 'what refers to this object'], ['y', 'copy as JSON'], ['r', 'read again'], ['Esc', 'close or cancel'],
+  ['s', 'find objects with the same value'], ['u', 'what refers to this object'], ['y', 'copy as JSON'], ['v', 'preview the geometry in 3D; there, arrows orbit, Shift+arrows pan, + - zoom, f shows all'], ['r', 'read again'], ['Esc', 'close or cancel'],
   ['Ctrl+Enter, Ctrl+click', 'open in a new panel'], ['Ctrl+h j k l, Ctrl+arrows', 'go to the panel on that side'], ['Ctrl+1 … 9', 'go to a panel by its number'],
   ['Ctrl+Shift+h j k l', 'move the panel to that side'], ['Ctrl+. Ctrl+,', 'make the panel larger, smaller; or drag the line between two'], ['Ctrl+Shift+Enter', 'show only this panel, and all again'],
   ['Ctrl+w, :q', 'close the panel; a browser keeps Ctrl+w for its tab'], [':vs :sp :only', 'split side by side, split one above the other, close the others'],
@@ -141,6 +147,7 @@ function run(text) {
   if (Object.hasOwn(PANEL_COMMANDS, name)) return PANEL_COMMANDS[name]();
   if (name !== 'home' && !chosen) return togglePanel(text);
   navigator.close();
+  viewer.close();
   if (chosen) active.setMode(chosen.id);
   else active.home();
 }
@@ -154,6 +161,7 @@ addEventListener('keydown', event => {
     if (help.open && event.key === '?') { event.preventDefault(); help.close(); }
     return;
   }
+  if (viewer.isOpen() && viewer.handleKey(event)) return;
   if (navigator.isOpen() && navigator.handleKey(event)) return;
   if (panels?.handleKey(event, isTyping(event.target))) return event.preventDefault();
   const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
@@ -222,6 +230,7 @@ addEventListener('popstate', () => {
   if (!panels) return;
   if (help.open) help.close();
   navigator.close();
+  viewer.close();
   restore();
 });
 addEventListener('pagehide', save);
@@ -287,6 +296,7 @@ async function open(chosen) {
 function close() {
   save();
   navigator.close();
+  viewer.close();
   navigator.setCapture(null);
   setCapture(null);
   capture = null;
@@ -315,7 +325,7 @@ async function wait() {
   setCapture(capture);
   navigator.setCapture(capture);
   document.title = `${fileName(capture.path)} – sRvt explorer`;
-  panels = new Panels({ onChange: changed, onMessage: say });
+  panels = new Panels({ onChange: changed, onMessage: say, onPreview: viewer.open });
   main.replaceChildren(panels.element);
   restore();
 }

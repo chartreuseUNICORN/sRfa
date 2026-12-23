@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using sRvt.Explorer.Shapes;
 using sRvt.Index;
 using sRvt.Serialization;
 
@@ -257,14 +258,29 @@ internal sealed class OpenCapture : IDisposable
         return types;
     }
 
-    /// <summary>A shape as canonical JSON. Null when the capture has none with this hash.</summary>
-    public string? ShapeJson(string hash)
+    /// <summary>A shape. Null when the capture has none with this hash.</summary>
+    public GeometryBlob? Shape(string hash)
     {
-        GeometryBlob? shape;
         lock (_gate)
-            shape = _source.Shape(hash);
-        return shape is null ? null : CanonicalJson.Serialize(shape);
+            return _source.Shape(hash);
     }
+
+    /// <summary>The hashes of all shapes that objects have, once each. Reads every object that has one.</summary>
+    public IReadOnlyList<string> ShapeKeys() =>
+        _rows.Where(r => r.Geometry).SelectMany(r => Node(r.Key)?.Geometry?.Shapes ?? []).Select(s => s.Shape).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>A shape as canonical JSON. Null when the capture has none with this hash.</summary>
+    public string? ShapeJson(string hash) => Shape(hash) is { } shape ? CanonicalJson.Serialize(shape) : null;
+
+    /// <summary>Whether the capture has something to draw of an object. With sizes and positions only, it has not.</summary>
+    public bool HasPreview(Node node) =>
+        node.Geometry?.Shapes.Any(s => s.Shape is { } hash && Shape(hash) is { } shape && ShapeMesher.CanDraw(shape)) == true;
+
+    /// <summary>What to draw of an object. Null when there is none, or nothing to draw.</summary>
+    public Preview? ObjectPreview(string key) => Node(key)?.Geometry is { } geometry ? Preview.Of(geometry, Shape) : null;
+
+    /// <summary>What to draw of a shape. Null when there is none, or nothing to draw.</summary>
+    public Preview? ShapePreview(string hash) => Shape(hash) is { } shape ? Preview.Of(shape) : null;
 
     /// <summary>The objects of the capture that an object refers to, once each.</summary>
     public IReadOnlyList<ObjectRow> Uses(string key)

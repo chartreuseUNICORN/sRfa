@@ -43,6 +43,7 @@ copies the whole object.
 | `s` | List every object with the value of this row |
 | `u` | What refers to this object |
 | `y` | Copy the object or shape as JSON |
+| `v` | Preview the geometry in 3D, where the `3D` badge is shown |
 | `r` | Read again, also after a failure |
 | `Esc` | Close or cancel |
 | `:?` | Show or hide the panel |
@@ -91,12 +92,15 @@ the mode of the active one, which has a coloured frame and path.
 - **P, parameters:** the parameters of the object and then those of its type, as Revit showed them, with the stored
   number beside. Built-in names are made readable, and the row under the cursor shows the recorded one. A shared parameter has its
   name when the capture holds its definition, or else its GUID. Views that are not of an object are the same in both modes.
-- **Shapes in their serialized form,** as rows and as JSON to copy. Nothing is drawn. The rows leave out the kind of
+- **Shapes in their serialized form,** as rows and as JSON to copy. The rows leave out the kind of
   each value; the JSON is what `CanonicalJson` writes.
 - **Coverage and warnings:** what the capture was asked to read, how much of each class it has, what it can never hold,
   and its warnings.
 - **Stubs,** objects that are only named because another refers to them, are left out of the map. A list of a class
   counts them in a row that shows them.
+
+- **Geometry in 3D:** a `3D` badge beside the title of an object or shape says that the capture has something to draw.
+  It opens a popup with the shape alone: no materials, colors or neighbours. See below.
 
 It does not compare captures, change them, or open family captures.
 
@@ -105,6 +109,27 @@ member. The explorer puts a member at the highest base below which every class i
 names, such as `MEPCurve or Duct`, means that no other class in the capture tells them apart. A member that a class
 declares again over its base, such as `Location` of a family instance, is shown at the base. There are no bars where the
 capture does not record the bases.
+
+## The 3D popup
+
+| Pointer or key | What it does |
+| --- | --- |
+| Drag, arrows, `h` `j` `k` `l` | Orbit. Z stays up |
+| `Shift` with those, or drag with another button | Pan |
+| Wheel, `+` `-` | Zoom |
+| `f` | See all of it |
+| `Esc`, `v` | Close |
+
+`Shift` and a drag with the wheel button orbits, as in Revit.
+
+A capture has the exact faces of a solid and seldom its triangles, so the explorer makes them (`ShapeMesher`), without
+Revit. It draws planes, cylinders, cones, revolved, ruled and NURBS surfaces. It uses the capture's own triangles where
+those are all that Revit has, or where the capture says that the exact form does not rebuild. A face that it cannot draw
+exactly is drawn flat across its edges, and a line under the picture says how many parts are missing or not exact.
+There is no badge where the capture has only sizes and positions.
+
+`dotnet run --project source/sRvt.Explorer -c Release -- <capture> --check-shapes` draws every shape and compares the
+volume and area with Revit's. Its report holds counts and names of Revit's types, and nothing else of the capture.
 
 ## Files and privacy
 

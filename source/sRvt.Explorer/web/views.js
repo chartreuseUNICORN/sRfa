@@ -58,7 +58,8 @@ export function isFocus(focus) {
 }
 
 /**
- * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, onKey?, target? }.
+ * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, onKey?, target?, preview? }.
+ * preview: what the 3D popup can show of it, { key, title } of an object or { hash, title } of a shape.
  * all: also what is hidden behind a count row. onOpen(focus, label, beside): for an element of the view that opens something itself; beside: in another panel.
  */
 export function load(focus, mode, { all = false, onOpen = () => { } } = {}) {
@@ -265,6 +266,7 @@ async function object({ key }, { mode }) {
   return {
     title: objectLabel(row), label: objectLabel(row), objectKey: key, json: objectJson(key),
     subtitle: [row.class || 'No class', row.category, key, mode.id === 'P' ? null : plural(count, 'parameter')].filter(Boolean).join(' · '),
+    preview: answer.preview ? { key, title: objectLabel(row) } : null,
     note: row.stub ? 'A stub: the capture did not read this object. It is here because another one refers to it.' : null,
     ...mode.object({ ...answer, key, usedBy, names: new Map((answer.uses || []).map(o => [o.key, o])) })
   };
@@ -347,7 +349,7 @@ async function shapes(focus) {
   return {
     title: `${objectLabel(answer.row)}: ${top ? 'Shapes' : pathText(focus.path)}`,
     subtitle: top ? 'As the capture stores them. Lengths are in feet and angles in radians.' : describe(found.item),
-    objectKey: focus.key, json: objectJson(focus.key),
+    objectKey: focus.key, json: objectJson(focus.key), preview: answer.preview ? { key: focus.key, title: objectLabel(answer.row) } : null,
     rows: !top ? inside(found.item, focus, null, names) : [
       ...(found.item.box ? [jsonRow('box', found.item.box, { ...focus, path: ['box'] })] : []),
       ...placed.map((one, i) => ({ ...jsonRow(`shapes[${i}]`, one, { ...focus, path: ['shapes', i] }, names) }))]
@@ -364,6 +366,7 @@ async function shape(focus) {
   return {
     title: `Shape ${focus.hash.slice(0, 12)}…${focus.path.length ? ': ' + pathText(focus.path) : ''}`, rows,
     subtitle: focus.path.length ? describe(found.item) : `${focus.hash} · lengths in feet, angles in radians`,
+    preview: blob.solids?.length || blob.meshes?.length || blob.primitives?.length ? { hash: focus.hash, title: `Shape ${focus.hash.slice(0, 12)}…` } : null,
     json: () => getText('/api/json/shape', { hash: focus.hash })
   };
 }
