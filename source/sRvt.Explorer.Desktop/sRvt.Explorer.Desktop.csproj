@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The explorer as people install it: a window around the page of sRvt.Explorer, drawn by the WebView2 that Windows
+         has. It answers the page itself, so there is no server and no port. -->
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net8.0-windows</TargetFramework>
+        <UseWindowsForms>true</UseWindowsForms>
+        <!-- So that a computer without Windows can still build it. -->
+        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+        <RootNamespace>sRvt.Explorer</RootNamespace>
+        <AssemblyName>srvt-explorer</AssemblyName>
+        <ApplicationIcon>explorer.ico</ApplicationIcon>
+        <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+        <IsPackable>false</IsPackable>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <!-- dotnet publish source/sRvt.Explorer.Desktop -c Release -r win-x64 gives one file that needs no .NET installed. -->
+    <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+        <SelfContained>true</SelfContained>
+        <PublishSingleFile>true</PublishSingleFile>
+        <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+        <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+        <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+        <DebugType>embedded</DebugType>
+        <!-- Leaves the symbols and documentation of the libraries out of the folder. -->
+        <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+        <ProjectReference Include="..\sRvt.Explorer.Core\sRvt.Explorer.Core.csproj" />
+        <EmbeddedResource Include="..\sRvt.Explorer\web\*" LogicalName="web/%(Filename)%(Extension)" />
+        <EmbeddedResource Include="explorer.ico" LogicalName="explorer.ico" />
+    </ItemGroup>
+
+    <!-- The package adds its WPF control too, which wants another WindowsBase than Windows Forms has. -->
+    <Target Name="WithoutWpf" BeforeTargets="ResolveAssemblyReferences">
+        <ItemGroup>
+            <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+        </ItemGroup>
+    </Target>
+
+</Project>

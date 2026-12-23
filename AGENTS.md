@@ -23,7 +23,7 @@ to replace the add-in in the user's Revit. Someone may be testing in it.
 
 ## Scope
 
-- In: capture, the file format, validation, composing objects, and a browser for captured files (`sRvt.Explorer`).
+- In: capture, the file format, validation, composing objects, and an application to browse captured files (`sRvt.Explorer.*`).
 - Out: a diff of project captures, other viewers and reports. Applications build those on sRvt.
 - `sRvt.Compare` handles family files only. Do not extend it to projects.
 
@@ -39,7 +39,10 @@ to replace the add-in in the user's Revit. Someone may be testing in it.
   and not in both.
 - **Do not add packages** to `sRvt.Model`, `sRvt.Compare` or `sRvt.Reflection`.
 - **Do not reference `sRvt.Index` from anything that ships in the add-in.** It brings a native SQLite library.
-- **`sRvt.Explorer` is an application of its own.** Nothing references it, and it uses only the public API of the libraries.
+- **The explorer is an application of its own,** in `sRvt.Explorer.*`. Nothing else references those projects, and they use only the
+  public API of the libraries. What the desktop and terminal share goes into `sRvt.Explorer.Core`, without an interface.
+- **A key, command, setting or color of an explorer** goes into `source/sRvt.Explorer.Core/contributions`, never into the
+  code. See [docs/EXPLORER.md](docs/EXPLORER.md#adding-to-them).
 - **Do not decompile Autodesk software.** See [docs/LICENSING.md](docs/LICENSING.md).
 - **Keep private data out of commits, issues and pull requests.** The repository is public, and
   captures hold client names and paths.
