@@ -178,6 +178,14 @@ the writer stops with a `JsonException` that names this section, since no number
 file is refused by every reader at its place. *Tests:* `A_number_that_is_not_finite_is_written_in_its_documented_form_or_not_at_all`,
 `Every_double_of_the_model_has_a_place_in_the_test_of_numbers_that_are_not_finite`.
 
+## A number too small to be one
+
+A capture records a double that is not 0 and smaller in magnitude than `2.2250738585072014E-308` (a subnormal) as `0`,
+and says nothing about it in the file. Revit returns such numbers for some values it never set, another one at each
+read, so a `0` can also mean "not set". This applies where a value is read from Revit. A file that holds a subnormal is
+read, written and compared as it is. *Tests:* `UnsetDoubleTests.cs`,
+`A_subnormal_number_in_a_file_keeps_its_bits_when_read_and_written`.
+
 ## What validate checks
 
 `srvt validate` and `DocumentCaptureValidator` check what can be checked from the file alone: the envelope, that

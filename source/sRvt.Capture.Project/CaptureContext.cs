@@ -67,6 +67,9 @@ internal sealed class CaptureContext
         types.Add(type);
     }
 
+    /// <summary>Receives the member or parameter of each number recorded as 0 by <see cref="UnsetDouble"/>. Never for the capture itself.</summary>
+    public Action<string>? DoubleZeroed { get; set; }
+
     public static long IdValue(ElementId id)
     {
 #if REVIT2024_OR_GREATER

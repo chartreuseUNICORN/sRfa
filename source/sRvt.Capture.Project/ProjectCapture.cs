@@ -133,7 +133,7 @@ public static class ProjectCapture
         if (manifest is null) throw new ArgumentNullException(nameof(manifest));
         if (nodes.Count > 0) throw new ArgumentException("The spool must be empty.", nameof(nodes));
 
-        var context = new CaptureContext(document);
+        var context = new CaptureContext(document) { DoubleZeroed = timings is null ? null : timings.DoubleZeroed };
         var options = BuildOptions(manifest, context);
         options.Cancellation = cancellation;
         if (timings is not null)
@@ -503,6 +503,7 @@ public static class ProjectCapture
             MemberDenied = context.Denied,
             ModelNamespace = "Autodesk",
             NotOpened = context.Closed,
+            DoubleZeroed = context.DoubleZeroed,
             IsUnorderedMember = (type, member) => unorderedMembers.Contains(type.Name + "." + member),
             IsUnorderedCollection = type => unorderedTypes.Contains(type.Name),
             NodeKey = context.NodeKey
@@ -609,7 +610,7 @@ public static class ProjectCapture
     {
         // One reader for all of them: it tests each distinct shape once, if asked to. A summary has nothing to rebuild.
         var stages = timings?.GeometryToTime;
-        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = testRebuild && !summary }) { Stages = stages };
+        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = testRebuild && !summary, DoubleZeroed = context.DoubleZeroed }) { Stages = stages };
         var geometry = new GeometryNodes(nodes, shapes, warnings);
         // Around the loop, so that going through the collector and the selection, which every element costs, has a stage.
         using var loop = GeometryStages.Enter(stages, CollectorStage);

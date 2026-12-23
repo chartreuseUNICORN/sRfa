@@ -8,14 +8,15 @@ using sRvt.Geometry;
 namespace sRvt.Capture.Project;
 
 /// <summary>
-/// Where the time of a capture goes, for the report of a run. Never part of a capture: two captures of one
-/// document are the same bytes. Revit-free.
+/// Where the time of a capture goes, and which numbers it recorded as 0, for the report of a run. Never part of
+/// a capture: two captures of one document are the same bytes. Revit-free.
 /// </summary>
 public sealed class CaptureTimings
 {
     private readonly Dictionary<string, Entry> _areas = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Entry> _classes = new(StringComparer.Ordinal);
     private readonly Dictionary<(Type, string), Entry> _members = new();
+    private readonly Dictionary<string, int> _zeroed = new(StringComparer.Ordinal);
 
     private int _read;
     private int _geometryRead;
@@ -67,13 +68,22 @@ public sealed class CaptureTimings
     /// <summary>Time one call. What is read from the value it gives is counted for the members of that value.</summary>
     internal void Member(Type type, string name, long ticks) => Add(_members, (type, name), ticks);
 
+    /// <summary>
+    /// Count a number that Revit had not set and that was recorded as 0, by its member or parameter. Here and not in
+    /// the capture: another capture of the same document can find a real 0 there.
+    /// </summary>
+    internal void DoubleZeroed(string member) => _zeroed[member] = _zeroed.TryGetValue(member, out var count) ? count + 1 : 1;
+
     /// <summary>The time of an area, in <see cref="Stopwatch"/> ticks. Null when it was not measured.</summary>
     public long? AreaTicks(string name) => _areas.TryGetValue(name, out var entry) ? entry.Ticks : null;
 
     /// <summary>The time of all elements given to <see cref="Class"/>, in <see cref="Stopwatch"/> ticks.</summary>
     public long ClassTicks => _classes.Values.Sum(e => e.Ticks);
 
-    /// <summary>Lines of text: every area, the waits for finalizers, the stages of the geometry, then the <paramref name="slowest"/> classes and members.</summary>
+    /// <summary>
+    /// Lines of text: every area, the waits for finalizers, the stages of the geometry, then the <paramref name="slowest"/>
+    /// classes and members, and as many of the members with a number recorded as 0, if there are any.
+    /// </summary>
     public IEnumerable<string> Lines(int slowest) => Lines(slowest, slowest);
 
     /// <summary>As <see cref="Lines(int)"/>, with as many classes and members as given.</summary>
@@ -92,6 +102,11 @@ public sealed class CaptureTimings
         foreach (var line in Lines(_classes, c => c, classes)) yield return line;
         yield return $"--- slowest members (first {members}) ---";
         foreach (var line in Lines(_members, m => m.Item1.FullName + "." + m.Item2, members)) yield return line;
+        if (_zeroed.Count == 0) yield break;
+
+        yield return $"--- numbers Revit had not set, recorded as 0 (first {members} of {_zeroed.Count} members) ---";
+        foreach (var pair in _zeroed.OrderByDescending(z => z.Value).ThenBy(z => z.Key, StringComparer.Ordinal).Take(members))
+            yield return string.Format(CultureInfo.InvariantCulture, "  {0,8} x  {1}", pair.Value, pair.Key);
     }
 
     /// <summary>The area <see cref="Geometry"/> is part of. As in <c>ProjectCapture</c>.</summary>

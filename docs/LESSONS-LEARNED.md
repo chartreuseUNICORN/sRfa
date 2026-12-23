@@ -110,6 +110,16 @@ being true. Leave out anything private.
 - **Why:** an ordering bug stayed hidden within one Revit session and appeared only across sessions.
 - **Do:** capture twice in one session, then again after a restart, and compare the bytes.
 
+### Revit returns numbers it never set
+
+- **You see:** two captures of an unchanged model differ in a double such as `1.58E-322`, then `1.14E-311`, and
+  sometimes `0`. Seen for the parameter `SPOT_ELEV_SINGLE_OR_UPPER_VALUE`, with the display text `0` (Revit 2024,
+  December 2026, issue 47: 2 of 40,573,286 lines).
+- **Why:** it looks like memory that Revit did not initialize. That is a conclusion from the values, not confirmed.
+- **Do:** pass every double read from Revit through `UnsetDouble`, which makes a subnormal 0; the walker does it for
+  members. Do not write a warning into the capture: Revit sometimes returns a real 0 for the same value, so the
+  warning would differ between two captures. The report of a dev run counts the replaced numbers by name.
+
 ### Names and display text depend on the language
 
 - **Why:** category names, built-in pattern names and `display` strings come from the user interface.
