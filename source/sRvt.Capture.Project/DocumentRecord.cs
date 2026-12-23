@@ -5,6 +5,7 @@ using System.Linq;
 using Autodesk.Revit.DB;
 using sRvt.Reflection;
 using sRvt.Reflection.Walker;
+using static sRvt.Capture.Project.ReadyMade;
 
 namespace sRvt.Capture.Project;
 
@@ -108,20 +109,4 @@ internal static class DocumentRecord
 
     private static ValueNode Ids(CaptureContext context, IEnumerable<ElementId> ids) =>
         ObjectWalker.UnorderedListOf(ids.Select(context.EncodeId));
-
-    private static Dictionary<string, ValueNode> Members(params (string Name, ValueNode Value)[] members) =>
-        members.ToDictionary(m => m.Name, m => m.Value, StringComparer.Ordinal);
-
-    /// <summary>One that cannot be read is an error in its place, and the rest is still read.</summary>
-    private static ValueNode Guarded(Func<ValueNode> read)
-    {
-        try
-        {
-            return read();
-        }
-        catch (Exception exception)
-        {
-            return ValueNode.Error(exception.GetType().FullName ?? exception.GetType().Name);
-        }
-    }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autodesk.Revit.DB;
 using sRvt.Reflection;
 
@@ -28,6 +29,28 @@ internal sealed class CaptureContext
 
     /// <summary>The full name of the class of the element being read: <see cref="LinkReference.Enters"/> depends on it.</summary>
     public string? Source { get; set; }
+
+    /// <summary>
+    /// Records a value as the walker of the capture does, for a reader that puts it into a ready-made value. Not an
+    /// element or a category, which it would walk: <see cref="EncodeId"/> writes the reference.
+    /// </summary>
+    public Func<object?, ValueNode> Encode { get; set; } = _ => throw new InvalidOperationException("The capture has no walker yet.");
+
+    private ViewArguments? _views;
+
+    /// <summary>What the views are asked about, which is the same for all views of the document.</summary>
+    public ViewArguments Views => _views ??= new ViewArguments(this);
+
+    /// <summary>
+    /// The key of a map entry that belongs to an element or a category: what a reference to it is written as. For a
+    /// link its UniqueId, although a reference to it is a text: a key says which one it is, and leads nowhere.
+    /// </summary>
+    public string KeyOf(ElementId id)
+    {
+        if (Document.GetElement(id) is { } element && LinkReference.IsLink(element.GetType().FullName))
+            return NodeKey(element)!;
+        return EncodeId(id).Ref ?? "Id:" + IdValue(id).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     /// <summary>
     /// The stub of each element reached as a value, by UniqueId. The stub and not the element: a capture
@@ -193,7 +216,7 @@ internal sealed class CaptureContext
     }
 
     /// <summary>An id of a linked document, as the text for the element it names there.</summary>
-    /// <param name="link">The link instance, in this document.</param>
+    /// <param name="link">The link instance, in this document, or its type.</param>
     /// <param name="linked">The id in the linked one. Invalid when the reference does not lead into a link.</param>
     public ValueNode EncodeLinkedId(ElementId link, ElementId linked)
     {
@@ -201,10 +224,21 @@ internal sealed class CaptureContext
             return ValueNode.Null();
 
         // Null when the link is not loaded.
-        var target = Document.GetElement(link) is RevitLinkInstance instance
+        var target = LinkInstance(link) is { } instance
             ? Held.Call(instance, i => i.GetLinkDocument())?.GetElement(linked)
             : null;
         return target is null ? ValueNode.FromString(LinkReference.NotLoaded(IdValue(linked))) : TextOf(target);
+    }
+
+    /// <summary>The instance itself, or one of a type: they all show the same document.</summary>
+    private RevitLinkInstance? LinkInstance(ElementId link)
+    {
+        if (Document.GetElement(link) is RevitLinkInstance instance)
+            return instance;
+
+        using var collector = new FilteredElementCollector(Document);
+        return Held.Items<RevitLinkInstance>(collector.OfClass(typeof(RevitLinkInstance)))
+            .FirstOrDefault(i => Held.Call(i, x => x.GetTypeId()) == link);
     }
 
     private static ValueNode TextOf(Element element)

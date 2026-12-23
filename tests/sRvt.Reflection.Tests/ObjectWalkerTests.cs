@@ -554,7 +554,7 @@ public class ObjectWalkerTests
         ValueNode Read(bool? shaped, string check = "IsShaped") => Walk(new Bar(shaped), new WalkerOptions
         {
             KeptMethods = new HashSet<string>(StringComparer.Ordinal) { "Bar.GetShape", "Bar.GetFree" },
-            KeptWhen = new Dictionary<string, string> { ["Bar.GetShape"] = check, ["Bar.GetFree"] = "IsFree" },
+            AppliesWhen = new Dictionary<string, string> { ["Bar.GetShape"] = check, ["Bar.GetFree"] = "IsFree" },
             MethodLeftOut = leftOut.Add
         });
 
@@ -565,6 +565,52 @@ public class ObjectWalkerTests
         Read(null).Members!["GetShape"].Kind.Should().Be(ValueKinds.Error, "nobody knows whether it applies");
         leftOut.Should().NotContain(m => m.EndsWith("GetShape") || m.EndsWith("GetFree"), "the capture reads them");
         Read(true, "IsMisspelled").Members!["GetShape"].Kind.Should().Be(ValueKinds.Error, "a check that is not there must show");
+    }
+
+    private class Track(bool bound, bool closed)
+    {
+        public bool IsBound => bound;
+        public bool IsClosed() => closed;
+        public double Period => closed ? 6 : throw new InvalidOperationException();
+        public double Length => bound || closed ? 3 : throw new InvalidOperationException();
+        public double Gap => closed ? throw new InvalidOperationException() : 1;
+        public double GetWidth() => closed ? 2 : throw new InvalidOperationException();
+        public void SetWidth(double width) => _ = width;
+    }
+
+    private sealed class Loop(bool bound, bool closed) : Track(bound, closed);
+
+    [Theory]
+    [InlineData(false, false, "Gap")]
+    [InlineData(true, false, "Gap", "Length")]
+    [InlineData(false, true, "GetWidth", "Length", "Period")]
+    public void A_property_or_a_stored_method_is_absent_where_its_check_says_that_it_does_not_apply(bool bound, bool closed, params string[] read)
+    {
+        var leftOut = new List<string>();
+        var node = Walk(new Loop(bound, closed), new WalkerOptions
+        {
+            KeptMethods = new HashSet<string>(StringComparer.Ordinal),
+            AppliesWhen = new Dictionary<string, string>
+            {
+                ["Track.Period"] = "IsClosed",
+                ["Track.Length"] = "IsBound | IsClosed",
+                ["Track.Gap"] = "!IsClosed",
+                ["Track.GetWidth"] = "IsClosed"
+            },
+            MethodLeftOut = leftOut.Add
+        });
+
+        node.Members!.Keys.Should().BeEquivalentTo(read.Append("IsBound"));
+        node.Members.Values.Should().NotContain(v => v.Kind == ValueKinds.Error);
+        leftOut.Should().OnlyContain(m => m.EndsWith("IsClosed"), "a member that does not apply is not missing");
+    }
+
+    [Fact]
+    public void A_property_whose_check_cannot_be_read_is_an_error_in_its_place()
+    {
+        var node = Walk(new Loop(true, true), new WalkerOptions { AppliesWhen = new Dictionary<string, string> { ["Track.Period"] = "!IsMisspelled" } });
+        node.Members!["Period"].Kind.Should().Be(ValueKinds.Error);
+        node.Members["Length"].AsDouble.Should().Be(3);
     }
 
     /// <summary>For a descriptor that reads a collection which must not be cut.</summary>

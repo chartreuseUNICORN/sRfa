@@ -280,6 +280,25 @@ being true. Leave out anything private.
 - **Do:** when you add a class, read that list of a capture that has one. Give what matters a descriptor. Put it in
   `capturedElsewhere` of `ScopeManifest.json` only if the file has the same data in another form.
 
+### A room's boundary names an element of another model
+
+- **You see:** an id that finds nothing, or a wrong element, for a wall in a link.
+- **Why:** `BoundarySegment.LinkElementId` and the ids in `RevitLinkGraphicsSettings` belong to the linked document. The same number
+  can be another element of the host (from the documentation, December 2026).
+- **Do:** never look one up in the host. Write it with `CaptureContext.EncodeLinkedId`.
+
+### A schedule can say that its cells are out of date
+
+- **Why:** the documentation of `TableSectionData.IsDataOutOfDate` says that the body is not updated while the schedule is closed.
+  `RefreshData` would fill it, and a capture does not do that.
+- **Do:** ask first, and record that the section is out of date. Empty cells would look like an empty schedule.
+
+### Most errors say only that a member does not apply
+
+- **You see:** thousands of `error` values, such as `Curve.Period` of a line. The few that are real losses disappear among them.
+- **Why:** Revit throws where a property has no meaning, and often has a check beside it (`IsCyclic`).
+- **Do:** count the errors of a capture by member. If the API has a check, add it to `appliesWhen`. If it has none, leave the error.
+
 ### An element can be a collection too
 
 - **You see:** a node without members, and the warning "the root walk produced 'list', not an object".

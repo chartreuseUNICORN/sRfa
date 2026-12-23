@@ -61,11 +61,15 @@ public sealed class WalkerOptions
     public ISet<string>? KeptMethods { get; set; }
 
     /// <summary>
-    /// For an entry of <see cref="KeptMethods"/> that throws for some objects, the check that the API offers: the name of a
-    /// property or a parameterless method of the same object that is true when the method applies. Where it is
-    /// false the member is absent, and is not reported as left out, because the object has nothing to give.
+    /// For a member that throws for some objects, the check that the API offers: the name of a property or a
+    /// parameterless method of the same object that is true when the member applies. A <c>!</c> before the name
+    /// turns it round, and <c>|</c> between names means that one of them is enough: <c>IsBound|IsCyclic</c>,
+    /// <c>!UseDefault</c>. Where the check says no, the member is absent and is not reported, because the object has
+    /// nothing to give. One that throws, or that the object does not have, is an <c>error</c> in the place of the member.
+    /// The keys are in the form of <see cref="DeterminismDenyList"/>, for a property, a method or what a descriptor
+    /// resolves. Read once, by the constructor of <see cref="ObjectWalker"/>.
     /// </summary>
-    public IReadOnlyDictionary<string, string>? KeptWhen { get; set; }
+    public IReadOnlyDictionary<string, string>? AppliesWhen { get; set; }
 
     /// <summary>
     /// Receives each method that <see cref="KeptMethods"/> leaves out, as <c>Namespace.Type.Member</c>,

@@ -34,13 +34,13 @@ public class CaptureScope
     /// </summary>
     public bool? RevitWarnings { get; set; }
 
-    /// <summary>True when the elements that each view shows were asked for. No capture holds them yet, and one that was asked says so in its warnings.</summary>
+    /// <summary>True when the elements that each view shows were asked for: <c>#elementsInView</c> of a view.</summary>
     public bool? ViewElements { get; set; }
 
-    /// <summary>True when the overrides of single elements in views were asked for. No capture holds them yet, and one that was asked says so in its warnings.</summary>
+    /// <summary>True when the overrides of single elements in views were asked for: <c>GetElementOverrides</c> and <c>#hiddenElements</c> of a view.</summary>
     public bool? ElementOverrides { get; set; }
 
-    /// <summary>True when the cells of schedules were asked for. No capture holds them yet, and one that was asked says so in its warnings.</summary>
+    /// <summary>True when the cells of schedules were asked for: <c>GetCellText</c> of a schedule.</summary>
     public bool? ScheduleCells { get; set; }
 
     /// <summary>What the elements were narrowed to. Null when they were not.</summary>

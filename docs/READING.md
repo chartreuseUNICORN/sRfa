@@ -337,6 +337,22 @@ These nodes are not elements ([FORMAT.md](FORMAT.md#the-document-and-its-workset
 
 An object that also lists things, such as a `FluidType` with its temperatures, has them in the member `#items`.
 
+## Views, levels and rooms
+
+Settings that Revit gives for one category or one view at a time are maps
+([FORMAT.md](FORMAT.md#settings-that-revit-gives-for-one-thing-at-a-time)). **What is not in a map has the default.** A member that
+is absent was not recorded or does not apply.
+
+- **Is a category hidden in a view:** look for its key in `GetCategoryHidden` of the view.
+- **How a filter changes a view:** `GetOrderedFilters` gives the order. Then look for each in `GetFilterOverrides`,
+  `GetFilterVisibility` and `GetIsFilterEnabled`.
+- **How a grid is drawn in a view:** look for the view in the maps of the grid, not of the view.
+- **What bounds a room:** `GetBoundarySegments` of the room. `LinkElementId` is a text for an element of the linked model, which is not in this file.
+- **What an add-in stored:** `GetEntity` of the element.
+- **What a view shows, and the cells of a schedule:** `#elementsInView` and `GetCellText`, only if `scope` says that they were asked for.
+
+If a view has a template, the template decides about some of its settings. Look at `ViewTemplateId` and at the node it names.
+
 ## Shapes
 
 The quickest answer to "where is it" is the member `BoundingBox` of an element: `Min` and `Max` in feet along the axes of
@@ -409,7 +425,7 @@ new.project.json` writes it as version 2; nothing in it changes but the way it i
 
 - **Draw or measure exact shapes without a geometry kernel.** Solids are surfaces and trimmed edges, not triangles.
   Boxes, volumes and areas are in the file as numbers. Only a few shapes have triangles.
-- **Get what the capture did not record.** `coverage.notCaptured` lists known losses, such as the overrides of a view,
+- **Get what the capture did not record.** `coverage.notCaptured` lists known losses, such as the elements that are hidden in a view,
   and names the members that were skipped because they need an argument.
 - **Calculate what Revit calculates,** such as joins, schedules as Revit prints them or the flow in a system.
 - **Turn it back into a Revit model.** That needs Revit.

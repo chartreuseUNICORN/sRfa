@@ -48,10 +48,13 @@
         <Compile Include="..\..\source\sRvt.Capture.Project\ParameterSpec.cs" Link="Linked\ParameterSpec.cs" />
     </ItemGroup>
 
-    <!-- SpecKeysTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests, CoverageCountTests, CaptureProfileReportTests: the Revit-free part of the project
+    <!-- SpecKeysTests, ReadyMadeTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests, CoverageCountTests, CaptureProfileReportTests: the Revit-free part of the project
          capture, linked for the same reason as the manifest below. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Capture.Project\SpecKeys.cs" Link="Linked\SpecKeys.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ReadyMade.cs" Link="Linked\ReadyMade.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\Differences.cs" Link="Linked\Differences.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\TableCells.cs" Link="Linked\TableCells.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryNodes.cs" Link="Linked\GeometryNodes.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryTally.cs" Link="Linked\GeometryTally.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureDifference.cs" Link="Linked\CaptureDifference.cs" />

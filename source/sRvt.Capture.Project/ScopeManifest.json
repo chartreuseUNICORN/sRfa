@@ -27,7 +27,6 @@
   "determinismDenyList": [
     "GetHashCode",
     "ToString",
-    "Element.VersionGuid",
     "Element.IsModifiable"
   ],
   "unorderedMembers": [
@@ -68,14 +67,58 @@
     { "member": "ExternalFileReference.GetLinkedFileStatus", "reason": "It says whether the linked file is loaded." },
     { "member": "Level.FindAssociatedPlanViewId", "reason": "It is the only link between a level and its plan view until views are captured." }
   ],
+  "appliesWhen": [
+    { "members": ["Curve.Period"], "when": "IsCyclic", "reason": "Only a curve that closes on itself has one." },
+    { "members": ["Curve.ApproximateLength", "Curve.Length"], "when": "IsBound|IsCyclic", "reason": "An endless line has none." },
+    {
+      "members": [
+        "FormatOptions.Accuracy",
+        "FormatOptions.GetSymbolTypeId",
+        "FormatOptions.GetUnitTypeId",
+        "FormatOptions.RoundingMethod",
+        "FormatOptions.SuppressLeadingZeros",
+        "FormatOptions.SuppressSpaces",
+        "FormatOptions.SuppressTrailingZeros",
+        "FormatOptions.UseDigitGrouping",
+        "FormatOptions.UsePlusPrefix"
+      ],
+      "when": "!UseDefault",
+      "reason": "Where UseDefault is true, the format is that of the document's units."
+    }
+  ],
   "capturedElsewhere": [
     { "member": "Element.Parameter", "reason": "Every parameter of the element is in the node's parameters." },
     { "member": "Element.GetParameter", "reason": "Every parameter of the element is in the node's parameters." },
     { "member": "Element.GetParameters", "reason": "Every parameter of the element is in the node's parameters." },
     { "member": "Element.LookupParameter", "reason": "Every parameter of the element is in the node's parameters." },
+    { "member": "Element.GetEntity", "reason": "An element whose GetEntitySchemaGuids is not empty has it; the others hold no entity." },
+    { "member": "ProjectLocation.GetProjectPosition", "reason": "GetTransform of the location gives the position of every point." },
     { "member": "Element.Geometry", "reason": "It is the node's geometry.", "onlyWithGeometry": true }
   ],
   "deniedMembers": [
+    {
+      "area": "the document of each element",
+      "reason": "It is the document of the capture, which is the node Document.",
+      "members": [
+        "Element.Document"
+      ]
+    },
+    {
+      "area": "other lists of an element's parameters",
+      "reason": "Every parameter of the element is in the node's parameters, and these would repeat them.",
+      "members": [
+        "Element.GetOrderedParameters",
+        "Element.Parameters",
+        "Element.ParametersMap"
+      ]
+    },
+    {
+      "area": "versions of elements",
+      "reason": "It says that an element was saved with a change, and nothing of what changed.",
+      "members": [
+        "Element.VersionGuid"
+      ]
+    },
     {
       "area": "state of the open document",
       "reason": "It is what one session does with the document at the moment, or what a program may do with it, and is not design data.",
@@ -171,6 +214,28 @@
       ]
     },
     {
+      "area": "elements in views",
+      "reason": "The scope manifest did not ask for them (viewElements).",
+      "members": [
+        "View.#elementsInView"
+      ]
+    },
+    {
+      "area": "overrides of single elements in views",
+      "reason": "The scope manifest did not ask for them (elementOverrides), so the capture does not say whether there are any.",
+      "members": [
+        "View.GetElementOverrides",
+        "View.#hiddenElements"
+      ]
+    },
+    {
+      "area": "cells of schedules",
+      "reason": "The scope manifest did not ask for them (scheduleCells).",
+      "members": [
+        "TableView.GetCellText"
+      ]
+    },
+    {
       "area": "use of the worksets",
       "reason": "It says who has a workset or what one session loaded, which changes without the design changing.",
       "members": [
@@ -190,24 +255,6 @@
     { "area": "family internals", "reason": "A family is a document of its own; capture it as a family file." },
     { "area": "worksharing state", "reason": "Who owns or edits an element changes without the design changing." },
     { "area": "linked model contents", "reason": "A linked model is another document; capture it by itself." },
-    { "area": "view-specific graphics", "reason": "Some of it has no member in the Revit API that can be read." },
-    {
-      "area": "levels and grids in views",
-      "reason": "The API gives it only for one view at a time, and the capture does not ask for each yet.",
-      "members": [
-        "Autodesk.Revit.DB.DatumPlane.GetCurvesInView",
-        "Autodesk.Revit.DB.DatumPlane.GetDatumExtentTypeInView",
-        "Autodesk.Revit.DB.DatumPlane.GetLeader",
-        "Autodesk.Revit.DB.DatumPlane.IsBubbleVisibleInView"
-      ]
-    },
-    {
-      "area": "data of add-ins and the project position",
-      "reason": "The API gives it only for one schema or one point, and the capture does not read it yet.",
-      "members": [
-        "Autodesk.Revit.DB.Element.GetEntity",
-        "Autodesk.Revit.DB.ProjectLocation.GetProjectPosition"
-      ]
-    }
+    { "area": "view-specific graphics", "reason": "Some of it has no member in the Revit API that can be read." }
   ]
 }

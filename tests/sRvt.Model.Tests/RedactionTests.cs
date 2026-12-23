@@ -34,6 +34,10 @@ public class RedactionTests
         ("Document", new[] { "Title", "CreationGUID" }),
         ("Workset", new[] { "Name" }),
         ("FailureMessage", new[] { "GetDescriptionText" }),
+        ("Entity", new[] { "Get" }),
+        ("Schema", new[] { "VendorId" }),
+        ("ViewSchedule", new[] { "GetCellText" }),
+        ("PanelScheduleView", new[] { "GetCellText" }),
         ("SiteLocation", new[]
         {
             "Elevation", "GeoCoordinateSystemDefinition", "GeoCoordinateSystemId", "GetCoordinateDescription",
