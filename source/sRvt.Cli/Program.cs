@@ -139,10 +139,11 @@ static void PrintUsage()
 
         CONVERT AND UPGRADE
           Both write the current version of the format, schema v2, from a capture of v1 or
-          v2 that validates. A name ending in .gz is zipped. Only the way values are written
-          and the white space change; fields that srvt does not know stay. upgrade is convert
-          without options, for the one-time job. docs/READING.md says how to read both
-          versions without srvt.
+          v2 that validates. A name ending in .zip is a package, which has a part for each class
+          so that a reader unpacks only what it needs; one ending in .gz is zipped as a whole;
+          any other is plain JSON. Only the way values are written and the white space change;
+          fields that srvt does not know stay. upgrade is convert without options, for the
+          one-time job. docs/READING.md says how to read both versions without srvt.
 
           --layout lines (the default) writes each node, shape and table entry on a line of
           its own, so that grep and diff work per entry. indented writes the same content
@@ -649,6 +650,8 @@ static int ConvertCapture(string[] args, string verb)
     if (string.IsNullOrWhiteSpace(output)) return Fail($"{verb} needs -o <out>; it never writes to stdout.", ExitUsage);
     if (OutputProblem(verb, input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
     CaptureLayout chosen = layout ?? CaptureLayout.Lines;
+    if (chosen != CaptureLayout.Lines && output.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        return Fail("a package (.zip) is always in the lines layout.", ExitUsage);
 
     // A project capture as srvt writes one is checked and copied a part at a time (issue 20). Leaving out
     // geometry needs the whole text.
@@ -844,11 +847,11 @@ static string InvalidText(string input, int problems, string done) =>
 
 // Written beside the output and moved over it, so that an interrupted run cannot leave half a
 // file that looks finished. The name is short, because the output's own may be as long as names
-// get; only .gz is kept of it, so that a writer that compresses by name still does.
+// get; only .gz or .zip is kept of it, so that a writer that goes by the name still does.
 static void Replace(string input, string output, Action<string> write)
 {
     string target = Path.GetFullPath(output);
-    string suffix = target.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? ".gz" : "";
+    string suffix = new[] { ".gz", ".zip" }.FirstOrDefault(s => target.EndsWith(s, StringComparison.OrdinalIgnoreCase)) ?? "";
     string partial = Path.Combine(Path.GetDirectoryName(target) ?? "", Path.GetRandomFileName() + suffix);
     try
     {

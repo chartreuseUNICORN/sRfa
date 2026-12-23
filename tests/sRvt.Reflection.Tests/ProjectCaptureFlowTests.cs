@@ -220,6 +220,24 @@ public sealed class ProjectCaptureFlowTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void A_package_holds_the_same_bytes(bool remove)
+    {
+        _choices.Remove = remove;
+        var package = Path.Combine(_folder, "out" + ProjectFileName.Extension);
+
+        Run();
+        Run(_ => package);
+
+        CapturePackage.IsPackage(package).Should().BeTrue();
+        CanonicalJson.ReadText(package).Should().Be(File.ReadAllText(Target));
+        if (remove) NothingPlantedIn(CanonicalJson.ReadText(package));
+        DocumentCaptureValidator.ValidateFile(package).Should().BeEmpty();
+        Directory.GetFiles(_temporary).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void What_is_written_is_the_text_that_was_checked(bool zipped)
     {
         _choices.Remove = false;
@@ -292,20 +310,23 @@ public sealed class ProjectCaptureFlowTests : IDisposable
         Shown.Should().StartWith("Nothing was written").And.Contain("not deleted");
     }
 
-    // 1 is zipped, 2 is readable, 3 is all files.
+    // 1 is a package, 2 is readable, 3 is all files.
     [Theory]
-    [InlineData("Tower.project.json.gz", 1, "Tower.project.json.gz")]
+    [InlineData("Tower.project.json.gz", 1, "Tower.project.zip")]
     [InlineData("Tower.project.json.gz", 2, "Tower.project.json")]
-    [InlineData("Tower.project.json", 1, "Tower.project.json.gz")]
+    [InlineData("Tower.project.json", 1, "Tower.project.zip")]
     [InlineData("Tower.project.json", 2, "Tower.project.json")]
-    [InlineData("Tower v1.2", 1, "Tower v1.2.json.gz")]
+    [InlineData("Tower v1.2", 1, "Tower v1.2.zip")]
     [InlineData("Tower v1.2", 2, "Tower v1.2.json")]
-    [InlineData("Tower.GZ", 1, "Tower.json.gz")]
+    [InlineData("Tower.GZ", 1, "Tower.zip")]
+    [InlineData("Tower.project.zip", 1, "Tower.project.zip")]
+    [InlineData("Tower.project.zip", 2, "Tower.project.json")]
+    [InlineData("Tower.project.json.gz", 3, "Tower.project.json.gz")]
     [InlineData("Tower.txt", 3, "Tower.txt")]
     public void The_chosen_type_decides_what_the_name_ends_in(string typed, int type, string expected)
     {
         ProjectFileName.For(Path.Combine(_folder, typed), type).Should().Be(Path.Combine(_folder, expected));
-        ProjectFileName.Filter.Split('|').Where((_, i) => i % 2 == 1).Should().Equal("*.json.gz", "*.json", "*.*");
+        ProjectFileName.Filter.Split('|').Where((_, i) => i % 2 == 1).Should().Equal("*.zip", "*.json", "*.*");
     }
 
     [Theory]

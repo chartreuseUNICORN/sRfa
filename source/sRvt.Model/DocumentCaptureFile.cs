@@ -315,7 +315,8 @@ public static class DocumentCaptureFile
 
     /// <summary>
     /// Write version 2 in the line layout (docs/FORMAT.md): UTF-8 without BOM, LF, sorted keys, values declared once
-    /// and written bare. Zipped when the path ends in <c>.gz</c>. The same as <see cref="Save(DocumentCapture, string)"/>.
+    /// and written bare. Zipped when the path ends in <c>.gz</c>, and a package (<see cref="CapturePackage"/>), which holds the
+    /// same text in parts, when it ends in <c>.zip</c>. The same as <see cref="Save(DocumentCapture, string)"/>.
     /// </summary>
     /// <remarks>
     /// Like every write of version 2, this needs a writable temporary folder, also when the destination is a stream: the
@@ -345,7 +346,8 @@ public static class DocumentCaptureFile
         if (capture is null) throw new ArgumentNullException(nameof(capture));
 
         RequireCurrent(capture);
-        CanonicalJson.WriteFile(path, destination => Write(capture, destination, layout));
+        RequireLinesInPackage(path, layout);
+        CanonicalJson.WriteCaptureFile(path, destination => Write(capture, destination, layout));
     }
 
     /// <summary>As <see cref="Save(DocumentCapture, string, CaptureLayout)"/>, to a stream, which is left open.</summary>
@@ -380,7 +382,8 @@ public static class DocumentCaptureFile
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
-        CanonicalJson.WriteFile(path, destination => JsonDependencies.Guard(() =>
+        RequireLinesInPackage(path, layout);
+        CanonicalJson.WriteCaptureFile(path, destination => JsonDependencies.Guard(() =>
         {
             CaptureWriter.WriteText(() => new StringUtf8Stream(json), () => json, destination, layout);
             return true;
@@ -405,11 +408,37 @@ public static class DocumentCaptureFile
         if (string.IsNullOrWhiteSpace(sourcePath))
             throw new ArgumentException("A source path is required.", nameof(sourcePath));
 
-        CanonicalJson.WriteFile(path, destination => JsonDependencies.Guard(() =>
+        RequireLinesInPackage(path, layout);
+        CanonicalJson.WriteCaptureFile(path, destination => JsonDependencies.Guard(() =>
         {
             CaptureWriter.WriteText(() => CanonicalJson.OpenRead(sourcePath), () => CanonicalJson.ReadText(sourcePath), destination, layout);
             return true;
         }));
+    }
+
+    /// <summary>
+    /// Copy the text of a capture that this library wrote to another file, byte for byte: plain, zipped for a path ending
+    /// in <c>.gz</c>, or as a package for one ending in <c>.zip</c>. Unlike <see cref="SaveFile(string, string)"/> it
+    /// writes no value again, which takes a fraction of the time.
+    /// </summary>
+    /// <param name="sourcePath">A capture, plain, zipped or a package. For a package it must be version 2 in the line layout.</param>
+    /// <param name="path">As for <see cref="Save(DocumentCapture, string)"/>. Not <paramref name="sourcePath"/>.</param>
+    /// <exception cref="IOException">As <see cref="CanonicalJson.ReadText"/>.</exception>
+    /// <exception cref="JsonException">The text breaks a limit, or is to be a package and is not in the line layout.</exception>
+    public static void CopyFile(string sourcePath, string path) =>
+        CanonicalJson.WriteCaptureFile(path, destination => JsonDependencies.Guard(() =>
+        {
+            using var source = CanonicalJson.OpenRead(sourcePath);
+            source.CopyTo(destination, 1 << 16);
+            destination.Flush();
+            return true;
+        }));
+
+    /// <summary>The parts of a package are made of lines, so it has one layout.</summary>
+    private static void RequireLinesInPackage(string path, CaptureLayout layout)
+    {
+        if (layout != CaptureLayout.Lines && path is not null && PackageNames.IsPackagePath(path))
+            throw new ArgumentException("A package (.zip) is always in the line layout.", nameof(layout));
     }
 
     /// <summary>Nothing is written of a capture at another version: the file would claim a version whose data this library has already dropped.</summary>

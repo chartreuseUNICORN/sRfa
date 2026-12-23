@@ -82,11 +82,11 @@ public sealed class SpooledCapture : IDisposable
         });
     }
 
-    /// <summary>As <see cref="DocumentCaptureFile.Save(DocumentCapture, string)"/>: the line layout, zipped for a path ending in <c>.gz</c>.</summary>
+    /// <summary>As <see cref="DocumentCaptureFile.Save(DocumentCapture, string)"/>: the line layout, zipped for a path ending in <c>.gz</c>, a package for <c>.zip</c>.</summary>
     public void Save(string path)
     {
         DocumentCaptureFile.RequireCurrent(Envelope);
-        CanonicalJson.WriteFile(path, destination => Write(destination, CaptureLayout.Lines));
+        CanonicalJson.WriteCaptureFile(path, destination => Write(destination, CaptureLayout.Lines));
     }
 
     /// <summary>

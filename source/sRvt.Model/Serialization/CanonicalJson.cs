@@ -173,7 +173,22 @@ public static class CanonicalJson
         WriteFile(path, destination => Write(value, destination, indented));
 
     /// <summary>The same way to a file, for any writer of a whole document.</summary>
-    internal static void WriteFile(string path, Action<Stream> write)
+    internal static void WriteFile(string path, Action<Stream> write) =>
+        WriteFile(path, write, IsGzipPath(path) ? Container.Gzip : Container.None);
+
+    /// <summary>
+    /// The same way to a file, for a writer of a project capture in the line layout, which a path ending in <c>.zip</c>
+    /// makes a package (<see cref="CapturePackageWriter"/>).
+    /// </summary>
+    internal static void WriteCaptureFile(string path, Action<Stream> write)
+    {
+        if (path is not null && PackageNames.IsPackagePath(path)) WriteFile(path, write, Container.Package);
+        else WriteFile(path!, write);
+    }
+
+    private enum Container { None, Gzip, Package }
+
+    private static void WriteFile(string path, Action<Stream> write, Container container)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A destination path is required.", nameof(path));
@@ -182,21 +197,20 @@ public static class CanonicalJson
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        var compress = IsGzipPath(path);
         var temporary = Path.Combine(directory ?? string.Empty, "~" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
         if (TryCreate(temporary) is not { } file)
         {
             // Once to nowhere first: opening the target empties it.
-            WriteContent(Stream.Null, compress, write);
+            WriteContent(new Nowhere(), container, write);
             using var target = OpenInPlace(path);
-            WriteContent(target, compress, write);
+            WriteContent(target, container, write);
             return;
         }
 
         try
         {
             using (file)
-                WriteContent(file, compress, write);
+                WriteContent(file, container, write);
 
             if (!TryMove(temporary, path))
             {
@@ -233,12 +247,20 @@ public static class CanonicalJson
 
     internal static bool IsGzipPath(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
 
-    private static void WriteContent(Stream destination, bool compress, Action<Stream> write)
+    private static void WriteContent(Stream destination, Container container, Action<Stream> write)
     {
         // Every text written is checked as every reader checks it, so none is written that a reader refuses.
-        if (!compress)
+        if (container == Container.None)
         {
             write(CaptureLimits.CheckedForWriting(destination));
+            return;
+        }
+
+        if (container == Container.Package)
+        {
+            using var package = new CapturePackageWriter(destination);
+            write(CaptureLimits.CheckedForWriting(package));
+            package.Finish();
             return;
         }
 
@@ -291,8 +313,8 @@ public static class CanonicalJson
 
     /// <summary>
     /// Read a file's text, tolerating a byte-order mark the writer would never have produced.
-    /// Permissive on the way in, strict on the way out (docs/VISION.md). Gzip is recognized by its
-    /// leading bytes, whatever the file is called.
+    /// Permissive on the way in, strict on the way out (docs/VISION.md). Gzip, and the package of a
+    /// project capture (<see cref="CapturePackage"/>), are recognized by their leading bytes, whatever the file is called.
     /// </summary>
     /// <remarks>
     /// Those two bytes are the only sign, so without a <c>.gz</c> name a compressed file cut to
@@ -349,6 +371,12 @@ public static class CanonicalJson
         var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
+            if (CapturePackage.IsZip(file))
+                return CapturePackage.Open(file).OpenTextAndOwn();
+
+            if (PackageNames.IsPackagePath(path))
+                throw new IOException($"The file is named .zip but is not a ZIP: {path}");
+
             if (!GzipFile.IsGzip(file))
             {
                 return IsGzipPath(path)
@@ -373,7 +401,7 @@ public static class CanonicalJson
 
     /// <summary>An IOException because that is what callers already handle for an unreadable file.</summary>
     private static IOException Corrupt(string path, InvalidDataException ex) =>
-        new($"The gzip file is truncated or corrupt: {path}", ex);
+        new($"The {(PackageNames.IsPackagePath(path) ? "package" : "gzip file")} is truncated or corrupt: {path}", ex);
 
     /// <summary>Read and deserialize a file in one step.</summary>
     public static T ReadFile<T>(string path) => Deserialize<T>(ReadText(path));

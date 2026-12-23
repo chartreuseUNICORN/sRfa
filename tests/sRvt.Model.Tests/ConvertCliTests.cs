@@ -50,6 +50,23 @@ public sealed class ConvertCliTests : IDisposable
     }
 
     [Fact]
+    public void To_a_package_and_back_gives_the_bytes_of_the_plain_writer()
+    {
+        Convert(Plain, "-o", In("out.zip"));
+        CapturePackage.IsPackage(In("out.zip")).Should().BeTrue();
+        foreach (var verb in new[] { "validate", "show", "coverage" })
+            CliTests.Run(verb, In("out.zip")).Stdout.Replace(In("out.zip"), Plain).Should().Be(CliTests.Run(verb, Plain).Stdout);
+
+        Convert(In("out.zip"), "-o", In("back.json"));
+        File.ReadAllBytes(In("back.json")).Should().Equal(File.ReadAllBytes(Plain));
+
+        var (exit, _, stderr) = CliTests.Run("convert", Plain, "-o", In("no.zip"), "--layout", "indented");
+        exit.Should().Be(2);
+        stderr.Should().Contain("always in the lines layout");
+        Directory.GetFiles(_directory).Should().HaveCount(3);
+    }
+
+    [Fact]
     public void A_compact_file_that_is_not_zipped_becomes_readable()
     {
         File.WriteAllBytes(In("compact.json"), CanonicalJson.Compact(File.ReadAllBytes(Plain)));
