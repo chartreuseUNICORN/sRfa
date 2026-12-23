@@ -43,6 +43,8 @@ These are the default keys.
 | `gg` `G` | First and last row |
 | `Ctrl+d` `Ctrl+u` | Half a page down and up |
 | `/` | Narrow the rows by what they show. `Enter` keeps the filter, `Esc` clears it |
+| `:/` and a pattern | Jump to the first row that matches a regular expression, while you type. `Enter` stays there, `Esc` goes back. A capital letter makes the case matter |
+| `n` `N` | Next match, match before. `Esc` clears the marks |
 | `m` | Next mode |
 | `gh` | Home, with the path and filters cleared |
 | `s` | List every object with the value of this row |
@@ -88,9 +90,9 @@ the mode of the active one, which has a coloured frame and path.
 
 - **M, members:** what the capture holds of an object, its shapes, and what refers to it. A filled bar names the class that
   declares the members below it, from the most general class at the top, `Element`, to the object's own class. A member
-  that the capture does not hold stands in its place, with the reason as its value; the row under the cursor shows the
-  whole reason. The list comes from the members that the capture itself names in `coverage.notCaptured`, so an older
-  capture can lack some. `Parameters` opens the parameters, which a capture has apart from the members, and `BoundingBox`
+  that the capture does not hold stands in its place, with a short note as its value and the whole reason in its tooltip.
+  The list comes from the members that the capture itself names in `coverage.notCaptured`, so an older capture can lack
+  some. `Parameters` opens the parameters, which a capture has apart from the members, and `BoundingBox`
   is the box of the object's shapes.
 - **Document,** the first row of Home and a member of every element: what belongs to the project and not to a place in it,
   such as its units, phases, categories, settings and parameter definitions. A capture has no object for the document

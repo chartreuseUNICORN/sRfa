@@ -100,16 +100,20 @@ function say(text, seconds = 3) {
 
 let before = null; // where the focus goes back to
 
-function startCommand() {
+let seeking = null; // while a pattern is typed after :/, the panel and where it was
+
+function startCommand(text = '') {
   before = document.activeElement;
   commandLine.hidden = false;
   hints.hidden = true;
-  command.value = '';
+  command.value = text;
   command.focus();
+  if (text) typed();
 }
 
 function endCommand(goBack = true) {
   if (commandLine.hidden) return;
+  seeking = null;
   commandLine.hidden = true;
   hints.hidden = false;
   if (!goBack) return;
@@ -118,15 +122,58 @@ function endCommand(goBack = true) {
 }
 
 function typed() {
-  if (command.value.trim() !== '?') return;
-  endCommand();
-  togglePanel();
+  if (command.value.trim() === '?') {
+    endCommand();
+    return togglePanel();
+  }
+  if (command.value[0] !== '/') return stopSeeking();
+  if (!panels) return;
+  seeking ??= { panel: panels.active, start: panels.active.whereabouts };
+  const { panel, start } = seeking;
+  const pattern = toPattern(command.value.slice(1));
+  // A pattern that is not finished, such as "(a", leaves the cursor at the last match.
+  if (pattern === undefined) return;
+  if (!pattern || !panel.seek(pattern, start.cursor)) {
+    panel.returnTo(start);
+  }
+}
+
+/** Back to where the cursor was before a pattern was typed. */
+function stopSeeking() {
+  seeking?.panel.returnTo(seeking.start);
+  seeking = null;
+}
+
+/** As vim with smartcase: a capital in the pattern makes the case matter. Null for no text, undefined for a pattern that is wrong. */
+function toPattern(text) {
+  if (!text) return null;
+  try {
+    // Without an escaped letter, as \W is no capital.
+    return new RegExp(text, /\p{Lu}/u.test(text.replace(/\\./g, '')) ? '' : 'i');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Jump to the first match from the cursor, or from where it was before the pattern was typed. */
+function seek(text, from) {
+  const pattern = toPattern(text);
+  if (pattern === undefined) return say(`This is no regular expression: ${text}`);
+  const { active } = panels;
+  // Without a pattern, the last one again.
+  if (pattern) active.sought = pattern;
+  navigator.close();
+  return pattern ? active.seekAll(from) : active.nextMatch();
 }
 
 /** A command by its name or id, or else text to search for. */
 function runTyped() {
+  // The spaces of a pattern count.
+  const pattern = command.value[0] === '/' ? command.value.slice(1) : null;
   const text = command.value.trim();
+  const from = seeking?.start.cursor;
   endCommand();
+  if (pattern !== null) return panels ? void seek(pattern, from) : say('Open a capture first.');
   if (!text) return;
   const wanted = commands.parse(text);
   if (!wanted) return togglePanel(text);
@@ -149,6 +196,7 @@ const CLOSER = 0.85;
 for (const [id, run] of Object.entries({
   'rows.down': panel(p => p.down()), 'rows.up': panel(p => p.up()), 'rows.halfDown': panel(p => p.half(1)), 'rows.halfUp': panel(p => p.half(-1)),
   'rows.first': panel(p => p.first()), 'rows.last': panel(p => p.last()), 'rows.open': panel(p => { p.act(); }), 'rows.same': panel(p => { p.same(); }),
+  'rows.seek': panel((_, text) => { if (text) seek(text); else startCommand('/'); }), 'rows.nextMatch': panel(p => { p.nextMatch(1); }), 'rows.previousMatch': panel(p => { p.nextMatch(-1); }),
   'rows.usedBy': panel(p => { p.usedBy(); }), 'rows.copy': panel(p => p.copy()),
   'path.back': panel(p => { p.back(); }), 'path.home': panel(p => { p.home(); }),
   'mode.next': panel(p => p.nextMode()), 'mode.members': panel(p => p.setMode('M')), 'mode.parameters': panel(p => p.setMode('P')),
@@ -178,10 +226,10 @@ for (const [id, run] of Object.entries({
   'geometry.panLeft': shown(v => v.pan(-STEP, 0)), 'geometry.panRight': shown(v => v.pan(STEP, 0)), 'geometry.panUp': shown(v => v.pan(0, -STEP)), 'geometry.panDown': shown(v => v.pan(0, STEP)),
   'geometry.zoomIn': shown(v => v.zoom(CLOSER)), 'geometry.zoomOut': shown(v => v.zoom(1 / CLOSER)),
 
-  'command.open': startCommand, 'command.run': runTyped,
+  'command.open': () => startCommand(), 'command.run': runTyped,
   cancel() {
     if (help.open) help.close();
-    else if (!commandLine.hidden) endCommand();
+    else if (!commandLine.hidden) { stopSeeking(); endCommand(); }
     else if (navigator.isOpen()) navigator.close();
     else return panels?.active.cancel() ?? false;
   },
