@@ -87,6 +87,7 @@ internal static class Keyed
 /// The three external-reference getters are disabled on an element that is not an external file
 /// reference: on the Snowdon Towers capture each threw InvalidOperationException on every walked
 /// element (885 error values, no information).
+/// <c>BoundingBox</c> takes a view, so it needs a descriptor to be read at all.
 /// </remarks>
 internal sealed class ElementDescriptor : Descriptor, IDescriptorConfigurator
 {
@@ -111,6 +112,24 @@ internal sealed class ElementDescriptor : Descriptor, IDescriptorConfigurator
             // A string, not nameof: Revit 2022's Element has no GetExternalResourceReferencesExpanded.
             configuration.Member("GetExternalResourceReferencesExpanded").Disable();
         }
+
+        // A string, not nameof, which C# does not allow for a property with a parameter and a name.
+        configuration.Member("BoundingBox").Resolve(ReadBoundingBox);
+    }
+
+    /// <summary>
+    /// The box in the view that owns the element, or in the model for an element that no view owns. Null
+    /// when Revit has none.
+    /// </summary>
+    private object? ReadBoundingBox()
+    {
+        var view = _element.ViewSpecific
+            ? Held.Call(_element.Document, d => d.GetElement(_element.OwnerViewId)) as View
+            : null;
+        var box = _element.get_BoundingBox(view);
+        GC.KeepAlive(view);
+        GC.KeepAlive(_element);
+        return box;
     }
 
     private bool IsExternalFileReference()

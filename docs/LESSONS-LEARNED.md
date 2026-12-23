@@ -271,12 +271,21 @@ being true. Leave out anything private.
   `sRvt.Compose` was opened to `sRvt.Compose.Revit`).
 - **Do:** make the one member public, and build R25 or R26 as well as R24.
 
-### A method with parameters is missing without a trace
+### A member with parameters is not read
 
-- **Why:** the walker cannot choose arguments, so it leaves such a method out, and `coverage` does not say
-  so. `ScheduleDefinition.GetField` is one: without a descriptor a schedule has no columns.
-- **Do:** when you add a class, search its API for getters with parameters. Read them, or name them in
-  `notCaptured` of `ScopeManifest.json`, or of `ScopeManifest.Wide.json` if only that one reads the class.
+- **You see:** its name under "members that need an argument" in `coverage.notCaptured`. Until December 2026 it was
+  missing without a trace.
+- **Why:** the walker cannot choose arguments. `ScheduleDefinition.GetField` is one: without a descriptor a
+  schedule has no columns. An indexed property is one too: nobody missed `Element.BoundingBox[View]` until a user looked for it.
+- **Do:** when you add a class, read that list of a capture that has one. Give what matters a descriptor. Put it in
+  `capturedElsewhere` of `ScopeManifest.json` only if the file has the same data in another form.
+
+### A new member can bring back what redaction removes
+
+- **Why:** a rule names a class and a member. `BoundingBox` of a base point is its position again, which the rules for
+  `Position` and `SharedPosition` had removed (found while adding it, December 2026).
+- **Do:** for each new member, ask which removed value it repeats, and add a rule to `RedactionPolicy.json` or a line to
+  `REDACTION.md`. `RecordedMembersTests` finds a member that a descriptor resolves, but not the class where it is sensitive.
 
 ### An API object can lead into .NET itself
 

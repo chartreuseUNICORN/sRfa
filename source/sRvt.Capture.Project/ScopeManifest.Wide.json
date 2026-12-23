@@ -34,7 +34,7 @@
     },
     {
       "area": "values that need an argument or a check first",
-      "reason": "The API gives it only for an argument, such as an index, or for one type of value, and the capture does not read it yet. The list has the known ones and is not complete.",
+      "reason": "The API gives it only for an argument, such as an index, or for one type of value, and the capture does not read it yet. The other members that need an argument are listed in an area of their own.",
       "members": [
         "Autodesk.Revit.DB.PhaseFilter.GetPhaseStatusPresentation",
         "Autodesk.Revit.DB.PlanViewRange.GetLevelId",

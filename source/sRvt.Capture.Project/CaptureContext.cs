@@ -47,6 +47,9 @@ internal sealed class CaptureContext
     /// <summary>What <see cref="sRvt.Reflection.Walker.WalkerOptions.MethodLeftOut"/> reported.</summary>
     public SortedSet<string> MethodsLeftOut { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>What <see cref="sRvt.Reflection.Walker.WalkerOptions.MemberSkipped"/> reported.</summary>
+    public SortedSet<string> MembersSkipped { get; } = new(StringComparer.Ordinal);
+
     /// <summary>What <see cref="sRvt.Reflection.Walker.WalkerOptions.MemberDenied"/> reported: the members by the entry that denies them.</summary>
     public Dictionary<string, SortedSet<string>> MembersDenied { get; } = new(StringComparer.Ordinal);
 

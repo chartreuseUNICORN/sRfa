@@ -68,6 +68,13 @@
     { "member": "ExternalFileReference.GetLinkedFileStatus", "reason": "It says whether the linked file is loaded." },
     { "member": "Level.FindAssociatedPlanViewId", "reason": "It is the only link between a level and its plan view until views are captured." }
   ],
+  "capturedElsewhere": [
+    { "member": "Element.Parameter", "reason": "Every parameter of the element is in the node's parameters." },
+    { "member": "Element.GetParameter", "reason": "Every parameter of the element is in the node's parameters." },
+    { "member": "Element.GetParameters", "reason": "Every parameter of the element is in the node's parameters." },
+    { "member": "Element.LookupParameter", "reason": "Every parameter of the element is in the node's parameters." },
+    { "member": "Element.Geometry", "reason": "It is the node's geometry.", "onlyWithGeometry": true }
+  ],
   "budget": {
     "maxDepth": 10,
     "maxCollectionSize": 1000

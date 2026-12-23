@@ -172,7 +172,7 @@ public class RecordedMembersTests
         var suspects = Suspects();
         var leftIn = LeftIn();
 
-        suspects.Should().Contain(["ModelPath.CentralServerPath", "Instance.GetTransform", "Curve.GetEndPoint"], "otherwise nothing was read");
+        suspects.Should().Contain(["ModelPath.CentralServerPath", "Instance.GetTransform", "Curve.GetEndPoint", "Element.BoundingBox"], "otherwise nothing was read");
         var unruled = suspects.Where(m => !HasRule(m)).ToList();
         string.Join(" ", unruled.Except(Harmless).Except(leftIn)).Should().BeEmpty(
             "each needs a rule in RedactionPolicy.json, a line here, or a place in docs/REDACTION.md");
@@ -190,8 +190,12 @@ public class RecordedMembersTests
 
         var descriptors = File.ReadAllText(Path.Combine(
             Metadata("RepositoryRoot"), "source", "sRvt.Capture.Project", "Descriptors", "Descriptors.cs"));
-        List<string> InDescriptors(string action) => Regex.Matches(descriptors, @"Member\(nameof\((\w+\.\w+)\)\)\s*\." + action).Cast<Match>()
-            .Select(m => m.Groups[1].Value).ToList();
+        // A member that nameof cannot name is a text, and its class is that of the descriptor.
+        List<string> InDescriptors(string action) => Regex.Matches(descriptors, @"Member\((?:nameof\((\w+\.\w+)\)|""(\w+)"")\)\s*\." + action).Cast<Match>()
+            .Select(m => m.Groups[1].Success
+                ? m.Groups[1].Value
+                : Regex.Match(descriptors.Substring(0, m.Index), @"class (\w+)Descriptor\b", RegexOptions.RightToLeft).Groups[1].Value + "." + m.Groups[2].Value)
+            .ToList();
         denied.UnionWith(InDescriptors("Disable").Where(m => !m.StartsWith("Element.GetExternal", StringComparison.Ordinal)));
 
         var suspects = new SortedSet<string>(kept.Concat(InDescriptors("Resolve")), StringComparer.Ordinal);

@@ -137,6 +137,34 @@ public class ScopeManifestTests
     }
 
     [Theory]
+    [InlineData("""{ "capturedElsewhere": [ null ] }""", "capturedElsewhere?0? is null")]
+    [InlineData("""{ "capturedElsewhere": [ { "member": "GetX", "reason": "r" } ] }""", "capturedElsewhere?0? has no member")]
+    [InlineData("""{ "capturedElsewhere": [ { "reason": "r" } ] }""", "capturedElsewhere?0? has no member")]
+    [InlineData("""{ "capturedElsewhere": [ { "member": "T.GetX" } ] }""", "capturedElsewhere?0? has no reason")]
+    [InlineData("""{ "capturedElsewhere": [ { "member": "T.GetX", "reason": "r" }, { "member": "T.GetX", "reason": "s" } ] }""", "capturedElsewhere?1? repeats member 'T.GetX'")]
+    [InlineData("""{ "capturedElsewhere": [ { "member": "T.GetX", "reason": "r", "withGeometry": true } ] }""", "withGeometry")]
+    public void A_member_captured_elsewhere_needs_a_name_of_its_own_and_a_reason(string json, string expected)
+    {
+        var act = () => ScopeManifest.Parse(json);
+
+        act.Should().Throw<FormatException>().WithMessage($"*{expected}*");
+    }
+
+    [Fact]
+    public void Only_the_checked_in_manifests_name_what_is_captured_elsewhere()
+    {
+        var normal = ScopeManifest.LoadDefault().CapturedElsewhere!;
+
+        normal.Should().OnlyContain(c => c.Reason!.EndsWith("."));
+        normal.Where(c => c.OnlyWithGeometry).Select(c => c.Member).Should().Equal("Element.Geometry");
+        ScopeManifest.LoadWide().CapturedElsewhere.Should().BeEquivalentTo(normal, o => o.WithStrictOrdering());
+
+        var other = ScopeManifest.Parse("""{ "roots": [] }""");
+        other.CapturedElsewhere.Should().BeNull();
+        CanonicalJson.Serialize(other).Should().NotContain("capturedElsewhere", "its hash is in files that exist");
+    }
+
+    [Theory]
     [InlineData("true", GeometryLevel.Full)]
     [InlineData("\"full\"", GeometryLevel.Full)]
     [InlineData("\"summary\"", GeometryLevel.Summary)]
@@ -165,8 +193,8 @@ public class ScopeManifestTests
     [Fact]
     public void The_hash_of_a_manifest_without_the_new_parts_is_what_it_was()
     {
-        ScopeManifest.LoadDefault().ComputeHash().Should().Be("95bfcddc282128ed3c22ca597298536b578d06ea6a7897ca95f04a8fb3236dc3");
-        ScopeManifest.LoadWide().ComputeHash().Should().Be("6cbbae96dfa236b7d63db4760de0661890f64b32d0fb8c05102c3ff253fa774c");
+        ScopeManifest.LoadDefault().ComputeHash().Should().Be("71d1d5c7b44581caafbb5398f224d4bdda5f1f6faccd6fb9b6179026d23394ea");
+        ScopeManifest.LoadWide().ComputeHash().Should().Be("8a2498e6b1ff252eeaff7e1c8720905f254f5b4ed551a49a68b1e445c326741b");
     }
 
     [Fact]

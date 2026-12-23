@@ -155,6 +155,7 @@ public static class ComposeSupport
             NotComparable = new Dictionary<string, string>
             {
                 ["FindAssociatedPlanViewId"] = "It is a view that shows the level, found by searching the document; the level does not hold it.",
+                ["BoundingBox"] = "It is how far the level's plane extends, which Compose does not restore; see the limitation.",
                 [SupportRow.Geometry] = "It is how far the level's plane extends, which Compose does not restore; see the limitation."
             }
         },

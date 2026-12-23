@@ -556,6 +556,101 @@ public class ObjectWalkerTests
         Walk(new Shelf()).Members!.Keys.Should().Contain(["CanMove", "Count", "GetArea", "GetItems"]);
     }
 
+    // ---- members that need an argument ----
+
+    private class Cabinet
+    {
+        public int this[int drawer] => throw new InvalidOperationException();
+        public int GetDrawer(int index) => throw new InvalidOperationException();
+        public int GetDrawer(string name) => throw new InvalidOperationException();
+        public bool IsLocked(int index) => throw new InvalidOperationException();
+        public int GetWidth() => 1;
+        public void SetWidth(int width) => throw new InvalidOperationException();
+        public int GetWidth(int index) => throw new InvalidOperationException();
+        public int GetHeight() => 2;
+        public int GetHeight(int index) => throw new InvalidOperationException();
+        public int Open(int index) => throw new InvalidOperationException();
+        public int CreateDrawer(int index) => throw new InvalidOperationException();
+        public void GetNothing(int index) => throw new InvalidOperationException();
+        public int GetInside(Transaction transaction) => throw new InvalidOperationException();
+        public int GetSecret(int index) => throw new InvalidOperationException();
+        public int GetSession(int index) => throw new InvalidOperationException();
+        public int GetStamp(int index) => throw new InvalidOperationException();
+        public virtual int GetLabel(int index) => throw new InvalidOperationException();
+        public int GetShelf(int index) => throw new InvalidOperationException();
+    }
+
+    private sealed class SteelCabinet : Cabinet
+    {
+        public override int GetLabel(int index) => throw new InvalidOperationException();
+        public int GetGauge(int index) => throw new InvalidOperationException();
+        public int GetShelf() => 3;
+        public void SetShelf(int shelf) => throw new InvalidOperationException();
+    }
+
+    private sealed class CabinetDescriptor(bool resolves) : Descriptor, IDescriptorConfigurator
+    {
+        public void Configure(IMemberConfigurator configuration)
+        {
+            configuration.Member(nameof(Cabinet.GetSecret)).Disable();
+            if (resolves)
+                configuration.Member(nameof(Cabinet.GetDrawer)).Resolve(() => 7);
+        }
+    }
+
+    private static List<string> Skipped(ObjectWalker walker, List<string> reported, object root)
+    {
+        reported.Clear();
+        walker.Walk(root);
+        return reported.Select(m => m.Substring(m.LastIndexOfAny(['.', '+'], m.LastIndexOf('.') - 1) + 1)).ToList();
+    }
+
+    private static ObjectWalker SkippedWalker(List<string> reported, Func<object, bool> resolves) => new(new WalkerOptions
+    {
+        KeptMethods = new HashSet<string>(StringComparer.Ordinal),
+        DeniedMembers = new HashSet<string>(StringComparer.Ordinal) { "Cabinet.GetSession" },
+        DeterminismDenyList = new HashSet<string>(StringComparer.Ordinal) { "Cabinet.GetStamp" },
+        TypeResolver = (value, level) => level == typeof(Cabinet) ? new CabinetDescriptor(resolves(value!)) : null!,
+        MemberSkipped = reported.Add
+    });
+
+    /// <summary>
+    /// Not GetWidth and GetHeight, which have an overload that is read or left out, not the actions Open and
+    /// CreateDrawer, and not what a descriptor or a list denies.
+    /// </summary>
+    [Fact]
+    public void A_member_that_would_be_read_but_for_its_argument_is_reported_once()
+    {
+        var reported = new List<string>();
+
+        Skipped(SkippedWalker(reported, _ => false), reported, new Cabinet()).Should().BeEquivalentTo(
+            "Cabinet.Item", "Cabinet.GetDrawer", "Cabinet.IsLocked", "Cabinet.GetLabel", "Cabinet.GetShelf");
+        reported.Should().OnlyContain(m => m.StartsWith("sRvt.Reflection.Tests.ObjectWalkerTests"));
+    }
+
+    [Fact]
+    public void A_skipped_member_is_named_by_the_most_derived_class_and_not_when_another_level_records_the_name()
+    {
+        var reported = new List<string>();
+
+        Skipped(SkippedWalker(reported, _ => false), reported, new SteelCabinet()).Should().BeEquivalentTo(
+            "Cabinet.Item", "Cabinet.GetDrawer", "Cabinet.IsLocked", "SteelCabinet.GetLabel", "SteelCabinet.GetGauge");
+    }
+
+    /// <summary>As a curve with ends and one without: the first object must not decide for the type.</summary>
+    [Fact]
+    public void A_member_that_a_descriptor_resolves_for_one_object_is_reported_at_the_first_that_lacks_it()
+    {
+        var reported = new List<string>();
+        var bound = new Cabinet();
+        var walker = SkippedWalker(reported, value => ReferenceEquals(value, bound));
+
+        Skipped(walker, reported, bound).Should().NotBeEmpty().And.NotContain("Cabinet.GetDrawer");
+        Skipped(walker, reported, bound).Should().BeEmpty("each is told once");
+        Skipped(walker, reported, new Cabinet()).Should().Equal("Cabinet.GetDrawer");
+        Skipped(walker, reported, new Cabinet()).Should().BeEmpty();
+    }
+
     // ---- members the caller denies ----
 
     private class Valve

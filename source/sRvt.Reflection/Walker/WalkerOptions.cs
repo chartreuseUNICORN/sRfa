@@ -67,6 +67,15 @@ public sealed class WalkerOptions
     public Action<string>? MethodLeftOut { get; set; }
 
     /// <summary>
+    /// Receives each member that was not read because it needs an argument, as <c>Namespace.Type.Member</c> of
+    /// the most derived class that declares it: an indexed property, or a method with a read prefix. Not one
+    /// that the object has an entry for, from another overload, a base class or a descriptor, nor one that
+    /// <see cref="MethodLeftOut"/> or <see cref="MemberDenied"/> was told about for that object. A walker
+    /// tells each member once for a runtime type, at the first object that lacks it.
+    /// </summary>
+    public Action<string>? MemberSkipped { get; set; }
+
+    /// <summary>
     /// Members that are never invoked, in the form of <see cref="DeterminismDenyList"/>. They leave no
     /// marker on the object, so whoever sets this has to say elsewhere that they are missing: each is
     /// reported to <see cref="MemberDenied"/>. Before every descriptor. Null denies nothing.

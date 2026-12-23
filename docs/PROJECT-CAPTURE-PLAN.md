@@ -131,6 +131,7 @@ Evaluated in order; the first that decides wins.
    `SetX`, whatever its parameters. Any other method, and so every `Is`, `Has`, `Can`, `As`, `Count`,
    `Lookup` and `Find`, is left out unless a descriptor resolves it or `keptMethods` in
    `ScopeManifest.json` lists it with a reason. What is left out is named in `coverage.notCaptured`.
+   So is a member that needs an argument and that no descriptor reads, unless `capturedElsewhere` lists it.
    **When you add a root, read that list**: the exceptions were reviewed for the current roots only.
    Views, for example, need `View.GetFilters`. Geometry has its own walker without this rule, and
    Compose reads a target without it, because older captures hold more.

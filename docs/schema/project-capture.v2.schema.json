@@ -1003,7 +1003,7 @@
           }
         },
         "notCaptured": {
-          "description": "What a capture with this scope can never hold. Not a complete list.",
+          "description": "What the capture does not hold: what its scope never reads, and the members it met and did not read. Not a complete list.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/notCapturedArea"

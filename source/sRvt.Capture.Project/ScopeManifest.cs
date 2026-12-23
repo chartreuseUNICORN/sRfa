@@ -39,6 +39,12 @@ public sealed class ScopeManifest
     /// </summary>
     public List<KeptMethod>? KeptMethods { get; set; }
 
+    /// <summary>
+    /// The members that need an argument and whose data the capture has in another form, each with where it is.
+    /// They are not listed as missing in <see cref="CaptureCoverage.NotCaptured"/>. Changes nothing else.
+    /// </summary>
+    public List<CapturedMember>? CapturedElsewhere { get; set; }
+
     public ScopeBudget Budget { get; set; } = new ScopeBudget();
 
     /// <summary>
@@ -110,8 +116,8 @@ public sealed class ScopeManifest
     /// <summary>
     /// Read a manifest, rejecting unknown properties, roots that do not name exactly one of
     /// <c>class</c>, <c>category</c> or <c>source</c>, a selection that selects nothing, and entries of
-    /// <c>notCaptured</c>, <c>keptMethods</c>, <c>deniedMembers</c> or <c>excluded</c> without a name of
-    /// their own and a reason. Throws <see cref="FormatException"/>.
+    /// <c>notCaptured</c>, <c>keptMethods</c>, <c>capturedElsewhere</c>, <c>deniedMembers</c> or
+    /// <c>excluded</c> without a name of their own and a reason. Throws <see cref="FormatException"/>.
     /// </summary>
     public static ScopeManifest Parse(string json)
     {
@@ -171,19 +177,8 @@ public sealed class ScopeManifest
 
         problems.AddRange(manifest.Selection?.Problems() ?? Array.Empty<string>());
 
-        var kept = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < (manifest.KeptMethods?.Count ?? 0); i++)
-        {
-            if (manifest.KeptMethods![i] is not { } entry)
-            {
-                problems.Add($"keptMethods[{i}] is null.");
-                continue;
-            }
-
-            if (entry.Member is not { } member || member.IndexOf('.') <= 0) problems.Add($"keptMethods[{i}] has no member of the form Type.Member.");
-            else if (!kept.Add(member)) problems.Add($"keptMethods[{i}] repeats member '{member}'.");
-            if (string.IsNullOrWhiteSpace(entry.Reason)) problems.Add($"keptMethods[{i}] has no reason.");
-        }
+        CheckMembers("keptMethods", manifest.KeptMethods, e => e.Member, e => e.Reason, problems);
+        CheckMembers("capturedElsewhere", manifest.CapturedElsewhere, e => e.Member, e => e.Reason, problems);
 
         if (problems.Count > 0)
             throw new FormatException("Scope manifest is invalid: " + string.Join(" ", problems));
@@ -204,6 +199,24 @@ public sealed class ScopeManifest
 
             if (string.IsNullOrWhiteSpace(area(entry))) problems.Add($"{list}[{i}] has no area.");
             else if (!areas.Add(area(entry)!)) problems.Add($"{list}[{i}] repeats area '{area(entry)}'.");
+            if (string.IsNullOrWhiteSpace(reason(entry))) problems.Add($"{list}[{i}] has no reason.");
+        }
+    }
+
+    private static void CheckMembers<T>(string list, List<T>? entries, Func<T, string?> name, Func<T, string?> reason,
+        List<string> problems) where T : class
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < (entries?.Count ?? 0); i++)
+        {
+            if (entries![i] is not { } entry)
+            {
+                problems.Add($"{list}[{i}] is null.");
+                continue;
+            }
+
+            if (name(entry) is not { } member || member.IndexOf('.') <= 0) problems.Add($"{list}[{i}] has no member of the form Type.Member.");
+            else if (!names.Add(member)) problems.Add($"{list}[{i}] repeats member '{member}'.");
             if (string.IsNullOrWhiteSpace(reason(entry))) problems.Add($"{list}[{i}] has no reason.");
         }
     }
@@ -261,6 +274,23 @@ public sealed class KeptMethod
     public string? Member { get; set; }
 
     public string? Reason { get; set; }
+}
+
+/// <summary>One entry of <see cref="ScopeManifest.CapturedElsewhere"/>.</summary>
+public sealed class CapturedMember
+{
+    /// <summary><c>Type.Member</c> or <c>Full.Type.Member</c>, of the class that declares the member.</summary>
+    public string? Member { get; set; }
+
+    /// <summary>Where the capture has it.</summary>
+    public string? Reason { get; set; }
+
+    /// <summary>The capture has it only if the manifest reads geometry (<see cref="ScopeManifest.Geometry"/>).</summary>
+    public bool OnlyWithGeometry { get; set; }
+
+    /// <param name="member">As the walker reports it: <c>Namespace.Type.Member</c>.</param>
+    internal bool Names(string member) =>
+        member == Member || member.EndsWith("." + Member, StringComparison.Ordinal);
 }
 
 public sealed class ScopeBudget

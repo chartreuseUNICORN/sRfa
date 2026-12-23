@@ -417,6 +417,23 @@ A double in `members` has none, because the API does not tell its unit, and some
 `A_spec_that_is_no_id_is_removed`, `The_schema_and_the_validator_accept_the_same_specs`,
 `A_spec_is_carried_and_does_not_count_when_an_object_is_read_back`.
 
+## `BoundingBox`: the box of an element
+
+The member `BoundingBox` of an element is `Element.BoundingBox[View]`, an object of class `BoundingBoxXYZ` with `Min`,
+`Max`, `Transform` and `Enabled`.
+
+- **Unit and axes:** feet, along the axes of the model's own coordinates. The Revit documentation says that it is always
+  aligned to them and needs no rotation; what `Transform` holds has not been checked in Revit.
+- **Which view:** for an element that a view owns (`ViewSpecific` is true), the view in `OwnerViewId`. For any other, no
+  view: it is the box in the model, not cut by a view.
+- **`null` means that Revit has no box** for the element.
+- **Absent means "not recorded".** Captures made before December 2026 do not have it. Neither does a node
+  without members of its own: a stub, or an element that is there only for its geometry.
+- **It is not `geometry.box`.** That one is around the geometry the capture read, is rounded, and is there only if the
+  capture reads geometry. `BoundingBox` is what Revit answers for the element, not rounded, whatever `scope.geometry`
+  says. It can be larger, because Revit counts things that are not drawn, such as flip controls.
+- **Redaction** replaces that of a base point and of the internal origin under `location`, because it repeats their position.
+
 ## `types`: what the names in the file are
 
 Optional. It lets a reader use class and enum names without Revit. One entry for each type, by full name:
@@ -463,8 +480,8 @@ The rest of `present` is outside the scope of the capture. That number is not st
 (`ClassCoverage.OutOfScope()` gives it), and the other three together are never more than `present`.
 Categories and units are nodes but not elements, so they are not counted.
 
-`notCaptured` lists what a capture with the same scope can never hold, each with an `area` and a `reason`.
-It is not complete (see "Known losses" below). It is copied from the scope manifest. Elements that the manifest excludes have an entry. So have members
+`notCaptured` lists what the capture does not hold, each with an `area` and a `reason`. It is not complete (see
+"Known losses" below). Some entries are copied from the scope manifest, and others name what this capture met. Elements that the manifest excludes have an entry. So have members
 that it denies, because reading them is unsafe or does not repeat, or because they tell about the API object and
 not the model (`IsReadOnly`, `IsModifiable`); that entry's `members` names those the
 capture met, and no object in the file has them.
@@ -481,6 +498,13 @@ rest of the collection is recorded. It can be an object that describes code, a b
 one. Not denied are what has a kind of its own (`bool`, text, numbers, enums, `Guid`, dates, `TimeSpan`, and
 `Type` as its name), lists and dictionaries, and `KeyValuePair`. What is in those follows the same rule.
 
+The entry "members that need an argument" names in `members` what the capture met and did not read because the API
+gives it only for an argument, such as `Autodesk.Revit.DB.Element.GetMaterialArea`: indexed properties, and methods
+whose name says that they read (`Get`, `Is`, `Has`, `Can`, `As`, `Count`, `Lookup`, `Find`). Each has the name of the
+class that declares it, and was not recorded on at least one object. Not in the list are a member that another entry
+names, and one whose data is in the file in another form, such as `Element.GetParameters`: `capturedElsewhere` in the
+scope manifest has those. A capture without this entry was made before December 2026, or met no such member.
+
 One more entry lists in `members` the API methods that were left out because they are not stored state, such
 as `Autodesk.Revit.DB.Element.CanBeLocked`. A method is recorded only if its class has a setter for it
 (`GetX` and `SetX`), if the capture has its own way to read it, or if `keptMethods` in the scope manifest
@@ -493,7 +517,9 @@ before the rule have more members and stay valid.
 losses that also apply to the default scope are in its `notCaptured` too:
 
 - **Getters with parameters.** The walker cannot choose an argument, so such a method is read only where the
-  capture has its own way to. Nothing in the file marks the others. The known ones are in `notCaptured`:
+  capture has its own way to. The others are in `notCaptured`, by name, if an object in the file has them. Not there are
+  methods whose name does not say that they read, and those of objects that were read only as part of a shape. The ones
+  known to hold design data:
   - visibility and overrides of categories, filters, elements, links and worksets in a view, and the color fill
     scheme of a view (`View.GetCategoryOverrides`, `View.GetFilterOverrides` and others);
   - extents, leaders and bubbles of levels and grids in a view (`DatumPlane.GetCurvesInView` and others);

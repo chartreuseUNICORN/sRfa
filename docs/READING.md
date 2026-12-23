@@ -327,6 +327,9 @@ The node `Document:Units` gives the unit the project shows for each spec id.
 
 ## Shapes
 
+The quickest answer to "where is it" is the member `BoundingBox` of an element: `Min` and `Max` in feet along the axes of
+the model, or `null` if Revit has none (FORMAT.md, "`BoundingBox`").
+
 A node's `geometry` has a `box` in model coordinates and a list of `shapes`. Each names an entry of the top-level
 `geometry` and has the `placement` that puts it in the model. The entry has a `summary` (volume, area, counts)
 and the exact solids. `scope.geometry` says how much is there: `none`, `summary` or `full`.
@@ -394,7 +397,8 @@ new.project.json` writes it as version 2; nothing in it changes but the way it i
 
 - **Draw or measure exact shapes without a geometry kernel.** Solids are surfaces and trimmed edges, not triangles.
   Boxes, volumes and areas are in the file as numbers. Only a few shapes have triangles.
-- **Get what the capture did not record.** `coverage.notCaptured` lists known losses, such as the overrides of a view.
+- **Get what the capture did not record.** `coverage.notCaptured` lists known losses, such as the overrides of a view,
+  and names the members that were skipped because they need an argument.
 - **Calculate what Revit calculates,** such as joins, schedules as Revit prints them or the flow in a system.
 - **Turn it back into a Revit model.** That needs Revit.
 - **Check it fully.** The schema checks the structure. `srvt validate` also checks that references and hashes are right,

@@ -32,7 +32,7 @@ reflected member, the built-in parameter that repeats it, and that parameter's d
 | `person` | Project information: author. `EDITED_BY`. Sheet approved, checked, designed and drawn by. Revision issued by and issued to. The creator of a markup. The user in the name of a default 3D view, `{3D - ada}` |
 | `organization` | Project information: organization name and description. The IFC organization |
 | `project` | Project information: name, building name, number, issue date, status. Sheet issue date. The IFC project, building and site GUIDs |
-| `location` | Project information: address, postal code. Everything on `SiteLocation` that places it (latitude, longitude, place name, coordinate system, time zone, weather station, elevation), and its name. The same position on `SunAndShadowSettings` (latitude, longitude, time zone, location name). The name and transforms of each `ProjectLocation`. The positions, coordinate parameters and geometry of the base points and the internal origin. The offset of a point cloud type. The values of spot elevations and spot coordinates, the structural elevations at survey height, the location parameter of an energy analysis, and the weather file of a systems analysis |
+| `location` | Project information: address, postal code. Everything on `SiteLocation` that places it (latitude, longitude, place name, coordinate system, time zone, weather station, elevation), and its name. The same position on `SunAndShadowSettings` (latitude, longitude, time zone, location name). The name and transforms of each `ProjectLocation`. The positions, bounding boxes, coordinate parameters and geometry of the base points and the internal origin. The offset of a point cloud type. The values of spot elevations and spot coordinates, the structural elevations at survey height, the location parameter of an energy analysis, and the weather file of a systems analysis |
 | `path` | The capture's `source`. The file name of a linked Revit model, CAD file, image, point cloud or topography link: the name of the type and of its instances, and the parameters that repeat it. The category of an imported or linked drawing. Where a cloud or server model is (server, region, and the ids of the project, folder, model and version), and the reference information, display path and version of an external resource. The background image of a view and of a rendering. The folder of the energy and systems analysis reports, whatever it looks like, and the workflow file. The layer mapping, pattern, line type and seed files of the DWG, DXF and DGN export settings, and the file name of the PDF ones. A layer mapping goes also when it is only the name of a standard, such as AIA. Absolute paths, as described below |
 
 A member rule also applies when its type is met as an object nested inside another element.
@@ -84,7 +84,7 @@ in English; the API documentation does not give it, so other languages are unver
 Shapes, boxes and placements are kept, except those of the base points and the internal origin. They are in the model's own
 coordinates. What ties those to a place on earth (the base points, the transforms of each
 `ProjectLocation`, the site) is removed by `location`, and a base point's box would repeat the position
-removed from its members. See "What is not covered" for models drawn at real coordinates.
+removed from its members. So the box of its geometry goes, and so does its member `BoundingBox`. See "What is not covered" for models drawn at real coordinates.
 
 When the geometry of one of these points is removed, only the shapes that the remaining elements use stay in the
 file, whether an element uses them directly or through another shape. A shape that no element uses goes,
@@ -203,7 +203,7 @@ absolute path in one is still removed.
 - **Positions in model coordinates, as in the boxes and shapes:** `AnalyticalElement.GetCurve`,
   `AnalyticalElement.GetTransform`, `AnnotationSymbol.GetLeaders`, `AssemblyInstance.Location`,
   `BoundaryConditions.GetCurve`, `BoundaryConditions.GetLoops`, `Curve.GetEndPoint`,
-  `ElectricalSystem.GetCircuitPath`, `Element.Location`, `FaceSplitter.GetBoundaries`,
+  `ElectricalSystem.GetCircuitPath`, `Element.BoundingBox`, `Element.Location`, `FaceSplitter.GetBoundaries`,
   `FamilyInstance.Location`, `FamilyPointPlacementReference.Location`, `FilledRegion.GetBoundaries`,
   `Group.Location`, `Instance.GetTransform`, `MEPAnalyticalNode.Location`, `ModelText.Location`,
   `Mullion.LocationCurve`, `PathOfTravel.PathEnd`, `PathOfTravel.PathMidpoint`, `PathOfTravel.PathStart`,

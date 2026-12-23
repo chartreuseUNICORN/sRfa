@@ -37,8 +37,8 @@ public class RedactionTests
             "GetEPSGCode", "GetGeolocationBase", "Latitude", "Longitude", "Name", "PlaceName", "TimeZone", "WeatherStationName"
         }),
         ("ProjectLocation", new[] { "Name", "GetTransform", "GetTotalTransform" }),
-        ("BasePoint", new[] { "Position", "SharedPosition" }),
-        ("InternalOrigin", new[] { "Position", "SharedPosition" }),
+        ("BasePoint", new[] { "Position", "SharedPosition", "BoundingBox" }),
+        ("InternalOrigin", new[] { "Position", "SharedPosition", "BoundingBox" }),
         ("Revision", new[] { "IssuedBy", "IssuedTo" }),
         ("SunAndShadowSettings", new[] { "Latitude", "Longitude", "TimeZone", "ProjectLocationName" }),
         ("RevitLinkType", new[] { "Name" }),

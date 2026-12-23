@@ -278,6 +278,7 @@ public static class ProjectCapture
     {
         var leftOut = context.MethodsLeftOut;
         var notCaptured = CoverageCount.Areas(manifest, context.MembersDenied, context.NotOpened.Keys);
+        CoverageCount.AddSkipped(notCaptured, manifest, context.MembersSkipped, leftOut);
         try
         {
             var count = new CoverageCount();
@@ -499,6 +500,7 @@ public static class ProjectCapture
             DeterminismDenyList = new HashSet<string>(manifest.DeterminismDenyList, StringComparer.Ordinal),
             KeptMethods = manifest.KeptMethods is null ? null : new HashSet<string>(manifest.KeptMethods.Select(k => k.Member!), StringComparer.Ordinal),
             MethodLeftOut = member => context.MethodsLeftOut.Add(member),
+            MemberSkipped = member => context.MembersSkipped.Add(member),
             DeniedMembers = manifest.DeniedMembers is null ? null : new HashSet<string>(manifest.DeniedMembers.SelectMany(g => g.Members!), StringComparer.Ordinal),
             MemberDenied = context.Denied,
             ModelNamespace = "Autodesk",
