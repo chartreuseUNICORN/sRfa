@@ -174,6 +174,37 @@ public class CaptureChoicesTests
     }
 
     [Fact]
+    public void What_takes_long_in_views_is_read_only_when_asked_for()
+    {
+        var choices = new CaptureChoices { Subject = CaptureSubject.Everything };
+        choices.ToManifest().ToScope().AskedFor().Should().BeEmpty();
+
+        choices.ViewElements = true;
+        choices.ToManifest().ToScope().AskedFor().Should().Equal("viewElements");
+        choices.ElementOverrides = true;
+        choices.ToManifest().ToScope().AskedFor().Should().Equal("viewElements", "elementOverrides");
+        choices.ScheduleCells = true;
+        choices.ToManifest().ToScope().AskedFor().Should().Equal("viewElements", "elementOverrides", "scheduleCells");
+        choices.ScopeText.Should().Contain("each view shows").And.Contain("overrides").And.Contain("schedule cells");
+    }
+
+    /// <summary>The capture would otherwise say that it was asked for what it cannot have.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_takes_long_in_views_is_not_asked_for_where_no_view_is_read_with_its_properties(bool settings)
+    {
+        var choices = new CaptureChoices
+        {
+            Subject = settings ? CaptureSubject.Settings : CaptureSubject.Everything, Properties = settings,
+            ViewElements = true, ElementOverrides = true, ScheduleCells = true
+        };
+
+        choices.ToManifest().ToScope().AskedFor().Should().BeEmpty();
+        choices.ScopeText.Should().NotContain("view").And.NotContain("schedule");
+    }
+
+    [Fact]
     public void The_standards_are_full_names_without_repeats() =>
         CaptureChoices.Standards.Should().OnlyHaveUniqueItems().And.OnlyContain(c => c.StartsWith("Autodesk.Revit.DB."));
 

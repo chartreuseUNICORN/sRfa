@@ -95,6 +95,24 @@ internal sealed class CaptureChoices
     /// <summary>The warnings Revit lists for the model (<see cref="ScopeManifest.RevitWarnings"/>).</summary>
     public bool RevitWarnings { get; set; }
 
+    /// <summary>
+    /// Which elements each view shows (<see cref="ScopeManifest.ViewElements"/>). This and the two below are off by
+    /// default, because they can take long and be large, and are used only when <see cref="ReadsViews"/>.
+    /// </summary>
+    public bool ViewElements { get; set; }
+
+    /// <summary>What views change or hide of single elements (<see cref="ScopeManifest.ElementOverrides"/>).</summary>
+    public bool ElementOverrides { get; set; }
+
+    /// <summary>The texts in the cells of schedules (<see cref="ScopeManifest.ScheduleCells"/>).</summary>
+    public bool ScheduleCells { get; set; }
+
+    /// <summary>
+    /// Whether views and schedules can be read with their properties, which is where the three above are. The project
+    /// settings and types have no views.
+    /// </summary>
+    public bool ReadsViews => Properties && Subject != CaptureSubject.Settings;
+
     /// <summary>What the model has. Needed when <see cref="Narrowed"/>, and null until then.</summary>
     public ModelInventory? Inventory { get; set; }
 
@@ -209,6 +227,9 @@ internal sealed class CaptureChoices
         manifest.Parameters = Parameters ? null : false;
         manifest.Members = Properties ? null : false;
         manifest.RevitWarnings = RevitWarnings;
+        manifest.ViewElements = ReadsViews && ViewElements;
+        manifest.ElementOverrides = ReadsViews && ElementOverrides;
+        manifest.ScheduleCells = ReadsViews && ScheduleCells;
         manifest.TestRebuild = TestRebuild && Shapes == GeometryLevel.Full;
         return manifest;
     }
@@ -259,7 +280,10 @@ internal sealed class CaptureChoices
             if (ReadForRemoval() is { Count: > 0 } removal)
                 text += "; and, to find what to remove, " + string.Join(", ", removal.Select(ClassLabel));
             return text + (Parameters ? "" : "; without parameters") + (Properties ? "" : "; without properties")
-                + (RevitWarnings ? "; with the warnings of Revit" : "");
+                + (RevitWarnings ? "; with the warnings of Revit" : "")
+                + (ReadsViews && ViewElements ? "; with the elements each view shows" : "")
+                + (ReadsViews && ElementOverrides ? "; with the graphic overrides of single elements" : "")
+                + (ReadsViews && ScheduleCells ? "; with the texts in schedule cells" : "");
         }
     }
 
