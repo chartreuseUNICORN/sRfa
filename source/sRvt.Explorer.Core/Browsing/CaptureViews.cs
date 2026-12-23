@@ -327,7 +327,7 @@ internal static partial class CaptureViews
     }
 
     private static Row NotCaptured(string name, string? area, string? reason) =>
-        new(name, "not captured" + (area is null ? "" : $" ({area})")) { Hint = reason, Tone = RowTone.NotCaptured };
+        new(name, "not captured" + (area is null ? "" : $" ({area})")) { Detail = reason, Tone = RowTone.NotCaptured };
 
     private static View Parameters(OpenCapture capture, string key)
     {

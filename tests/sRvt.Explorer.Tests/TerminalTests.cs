@@ -246,6 +246,63 @@ public sealed class TerminalTests : IDisposable
     }
 
     [Fact]
+    public void A_jump_goes_along_with_the_pattern_and_escape_goes_back()
+    {
+        OpenWallA();
+        GoToRow("Width");
+
+        Press(":/^l");
+        Active.Row!.Name.Should().Be("Layers", "it goes on at the top");
+        StyleOf("Layers").Back.Should().NotBe(StyleOf("ayers").Back, "only the match is marked");
+        Press("evel");
+        Active.Row!.Name.Should().Be("LevelId");
+        Press("(");
+        Active.Row!.Name.Should().Be("LevelId", "the pattern is not finished");
+        Press(ConsoleKey.Escape);
+        Active.Row!.Name.Should().Be("Width");
+        Active.Sought.Should().BeNull();
+    }
+
+    [Fact]
+    public void The_next_match_goes_around_and_a_capital_makes_the_case_matter()
+    {
+        OpenWallA();
+        Press(":/^l");
+        Press(ConsoleKey.Enter);
+        Active.Row!.Name.Should().Be("Layers");
+        Screen().Should().Contain("1 of 3 matches");
+
+        Press("n");
+        Active.Row!.Name.Should().Be("LevelId");
+        Press("n");
+        Active.Row!.Name.Should().Be("Volume", "its value is \"left out\"");
+        Press("n");
+        Active.Row!.Name.Should().Be("Layers");
+        Press("N");
+        Screen().Should().Contain("3 of 3 matches");
+
+        Press(":/^wIdth");
+        Press(ConsoleKey.Enter);
+        Screen().Should().Contain("No row matches ^wIdth");
+        Press(ConsoleKey.Escape);
+        Active.Sought.Should().BeNull();
+        Press("n");
+        Screen().Should().Contain("Nothing to look for");
+    }
+
+    [Fact]
+    public void Why_something_is_not_captured_is_shown_only_when_asked()
+    {
+        OpenWallA();
+        GoToRow("GetMaterialIds");
+        Screen().Should().NotContain("Revit computes it.");
+
+        Press("l");
+
+        Screen().Should().Contain("Revit computes it.");
+    }
+
+    [Fact]
     public void A_command_of_the_desktop_alone_says_so()
     {
         Press(":graph");

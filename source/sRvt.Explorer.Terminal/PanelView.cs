@@ -122,12 +122,16 @@ internal sealed class PanelView(Panel panel)
 
         var (name, value) = look.Of(row);
         (name, value) = (name with { Back = back }, value with { Back = back });
-        canvas.Write(left + row.Depth * 2, y, row.Name, name, left + names, look.Keywords(row.Name, name));
-        var x = canvas.Write(left + names + 2, y, row.Text, value, right, look.Keywords(row.Text, value));
+        canvas.Write(left + row.Depth * 2, y, row.Name, name, left + names, Marks(row.Name, name));
+        var x = canvas.Write(left + names + 2, y, row.Text, value, right, Marks(row.Text, value));
         if (row.Hint is { Length: > 0 } hint && x + 4 < right)
-            x = canvas.Write(x + 2, y, hint, look.Soft with { Back = back }, right);
+            x = canvas.Write(x + 2, y, hint, look.Soft with { Back = back }, right, Marks(hint, look.Soft with { Back = back }));
         if (cursor)
             IsCut = x >= right || Canvas.WidthOf(row.Name) + row.Depth * 2 > names;
+
+        // A match goes over a keyword: the first mark counts.
+        IReadOnlyList<Mark> Marks(string text, Style style) =>
+            [.. panel.Sought?.In(text).Select(m => new Mark(m.Start, m.End, look.Found)) ?? [], .. look.Keywords(text, style)];
     }
 
     private void Measure()

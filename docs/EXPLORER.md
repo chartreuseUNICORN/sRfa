@@ -131,7 +131,7 @@ dotnet run --project source/sRvt.Explorer.Terminal -c Release -- model.project.z
 script, use `srvt query` and `srvt coverage` ([INDEX.md](INDEX.md)).
 
 - **Home** lists the classes as a tree under what they derive from, with how many objects are in each branch, in place of the map.
-- **A value that does not fit** its row is shown whole by `Enter`.
+- **A value that does not fit** its row is shown whole by `Enter`, and so is why something was not captured.
 - **Settings:** it follows the same `settings.json`, `keybindings.json` and themes as the desktop ([Settings](#settings)), but for the
   font, which the terminal has, and reads them again within a second of a change. `"terminal.background": "terminal"` keeps the
   background of the terminal in place of that of the theme.

@@ -40,6 +40,7 @@ internal sealed class Look
         // The colors of the text are made for this background, also when the one around it is that of the terminal.
         Cursor = new Style(Of("text"), Of("chosen"));
         OtherCursor = new Style(Of("text"), Of("hover"));
+        Found = new Style(Of("on-found"), Of("found"));
         Status = new Style(Of("text"), Of("bg"));
         StatusProject = On("status.project");
         StatusPanel = On("status.panel");
@@ -89,6 +90,9 @@ internal sealed class Look
 
     /// <summary>The row under the cursor of a panel that is not active.</summary>
     public Style OtherCursor { get; }
+
+    /// <summary>The matches of a jump.</summary>
+    public Style Found { get; }
 
     public Style Status { get; }
 

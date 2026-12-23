@@ -34,6 +34,7 @@ internal sealed class App
     private TextPopup? _popup;
     private Typing _typing;
     private string _text = "";
+    private (Panel Panel, int Cursor)? _seeking; // where a jump began, while its pattern is typed
     private string _said = "";
     private Area _area = new(0, 0, 80, 24);
 
@@ -76,6 +77,8 @@ internal sealed class App
             _text = edited;
             if (_typing == Typing.Filter)
                 _panels!.Active.Filter(_text);
+            else if (_text.StartsWith('/') || _seeking is not null)
+                SeekTyped();
             // As on the desktop: this is a command as soon as it is typed.
             else if (_text == "?")
             {
@@ -119,6 +122,15 @@ internal sealed class App
         var commands = new Dictionary<string, Func<string?, bool>>(StringComparer.Ordinal)
         {
             ["command.open"] = _ => Did(() => (_typing, _text) = (Typing.Command, "")),
+            ["rows.seek"] = text => WithPanel(p =>
+            {
+                if (string.IsNullOrEmpty(text))
+                    (_typing, _text) = (Typing.Command, "/");
+                else
+                    Seek(p, text, p.Cursor);
+            }),
+            ["rows.nextMatch"] = _ => WithPanel(p => NextMatch(p, 1)),
+            ["rows.previousMatch"] = _ => WithPanel(p => NextMatch(p, -1)),
             ["command.run"] = _ => Did(RunTyped),
             ["cancel"] = _ => Cancel(),
             ["help.toggle"] = _ => Did(() => _popup = _popup is null ? new TextPopup("Keys", HelpText()) : null),
@@ -198,7 +210,10 @@ internal sealed class App
         if (_popup is not null)
             _popup = null;
         else if (_typing == Typing.Command)
+        {
             _typing = Typing.Nothing;
+            StopSeeking();
+        }
         else if (_finder is not null)
             _finder = null;
         else if (_panels is { Active: var panel } && (_typing == Typing.Filter || panel.Current.Filter != ""))
@@ -206,6 +221,8 @@ internal sealed class App
             _typing = Typing.Nothing;
             panel.Filter("");
         }
+        else if (_panels?.Active.Sought is not null)
+            _panels.Active.StopSeeking();
         else
             return false;
         return true;
@@ -214,8 +231,16 @@ internal sealed class App
     /// <summary>What was typed after a colon: a command by one of its names or its id, or else something to find.</summary>
     private void RunTyped()
     {
-        var text = _text.Trim();
         _typing = Typing.Nothing;
+        if (_text.StartsWith('/') && _panels is not null)
+        {
+            // Again from where it began, so that Enter goes to the match that is shown.
+            Seek(_panels.Active, _text[1..], _seeking?.Cursor ?? _panels.Active.Cursor);
+            _seeking = null;
+            return;
+        }
+
+        var text = _text.Trim();
         if (text == "")
             return;
         var (name, rest) = text.Split(' ', 2) is [var word, var more] ? (word, more.Trim()) : (text, null);
@@ -230,6 +255,66 @@ internal sealed class App
         }
         else
             Find(text);
+    }
+
+    // ---- jumping to a row ----
+
+    /// <summary>Goes along with the pattern as it is typed, from where the cursor was.</summary>
+    private void SeekTyped()
+    {
+        if (_panels is null)
+            return;
+        if (!_text.StartsWith('/'))
+        {
+            StopSeeking();
+            return;
+        }
+
+        _seeking ??= (_panels.Active, _panels.Active.Cursor);
+        var (panel, cursor) = _seeking.Value;
+        var pattern = RowPattern.Parse(_text[1..]);
+        // One that is not finished, such as "(a", leaves the cursor at the last match.
+        if (pattern is null && _text.Length > 1)
+            return;
+        if (pattern is null || !panel.Seek(pattern, cursor))
+        {
+            panel.StopSeeking();
+            panel.Move(cursor);
+        }
+    }
+
+    /// <summary>Back to where the cursor was before a pattern was typed.</summary>
+    private void StopSeeking()
+    {
+        if (_seeking is not { } from)
+            return;
+        from.Panel.StopSeeking();
+        from.Panel.Move(from.Cursor);
+        _seeking = null;
+    }
+
+    private void Seek(Panel panel, string text, int from)
+    {
+        // Without a pattern, the last one again.
+        if (text == "")
+            NextMatch(panel, 1);
+        else if (RowPattern.Parse(text) is not { } pattern)
+            Say($"This is no regular expression: {text}");
+        else
+        {
+            panel.Seek(pattern, from);
+            NextMatch(panel, 1, from);
+        }
+    }
+
+    private void NextMatch(Panel panel, int way, int? from = null)
+    {
+        if (panel.Sought is not { } pattern)
+            Say($"Nothing to look for yet. {HintOf("rows.seek")} starts a jump.");
+        else if (panel.NextMatch(way, from) is { Count: > 0 } match)
+            Say($"{match.Number} of {match.Count} {(match.Count == 1 ? "match" : "matches")}");
+        else
+            Say($"No row matches {pattern.Text}");
     }
 
     private void OpenBeside(Panel panel)
@@ -279,8 +364,8 @@ internal sealed class App
     {
         if (panel.Row is not { } row || panel.Open())
             return;
-        if (ViewOf(_panels!.ActiveNumber).IsCut)
-            _popup = new TextPopup(row.Name, row.Hint is { Length: > 0 } hint ? $"{row.Text}\n\n{hint}" : row.Text);
+        if (row.Detail is not null || ViewOf(_panels!.ActiveNumber).IsCut)
+            _popup = new TextPopup(row.Name, string.Join("\n\n", new[] { row.Text, row.Hint, row.Detail }.Where(t => !string.IsNullOrEmpty(t))));
         else
             Say("This value has nothing more to open.");
     }

@@ -20,6 +20,9 @@ internal sealed record Row(string Name, string Text)
 
     public RowTone Tone { get; init; }
 
+    /// <summary>More about the value, for who asks: the row does not show it.</summary>
+    public string? Detail { get; init; }
+
     /// <summary>One of <see cref="ValueKinds"/>, for the emphasis. Null when the text is not a value of the capture.</summary>
     public string? Kind { get; init; }
 

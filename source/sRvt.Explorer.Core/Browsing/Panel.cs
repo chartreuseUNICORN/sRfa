@@ -48,6 +48,9 @@ internal sealed class Panel
 
     public Row? Row => Cursor < Rows.Count ? Rows[Cursor] : null;
 
+    /// <summary>The pattern of the last jump, which marks its matches. Null when there is none.</summary>
+    public RowPattern? Sought { get; private set; }
+
     /// <summary>For each of <see cref="Rows"/>, where it is without the filter.</summary>
     private List<int> _places = [];
 
@@ -108,6 +111,40 @@ internal sealed class Panel
         Cursor = Math.Clamp(to, 0, Math.Max(0, Rows.Count - 1));
         if (Rows.Count > 0)
             Current.Cursors[Mode] = _places[Cursor];
+    }
+
+    /// <summary>Go to the first row from a place on that a pattern matches. All rows stay, unlike with the filter.</summary>
+    /// <returns>False when there is none; the cursor then stays.</returns>
+    public bool Seek(RowPattern pattern, int from)
+    {
+        Sought = pattern;
+        return ToMatch(from, 1);
+    }
+
+    /// <summary>Go to the next match of the last pattern, or with -1 to the one before. Past an end it goes on at the other.</summary>
+    /// <returns>Which match it is, from 1, and of how many; 0 of 0 when there is none.</returns>
+    public (int Number, int Count) NextMatch(int way, int? from = null)
+    {
+        if (Sought is null || !ToMatch(from ?? Cursor + way, way))
+            return (0, 0);
+        var all = Enumerable.Range(0, Rows.Count).Where(i => Sought.IsIn(Rows[i])).ToList();
+        return (all.IndexOf(Cursor) + 1, all.Count);
+    }
+
+    public void StopSeeking() => Sought = null;
+
+    private bool ToMatch(int from, int way)
+    {
+        for (var step = 0; step < Rows.Count; step++)
+        {
+            var i = ((from + way * step) % Rows.Count + Rows.Count) % Rows.Count;
+            if (!Sought!.IsIn(Rows[i]))
+                continue;
+            Move(i);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Read what is shown again.</summary>
