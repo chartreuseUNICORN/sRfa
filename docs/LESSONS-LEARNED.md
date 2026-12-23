@@ -14,6 +14,8 @@ being true. Leave out anything private.
 - **Why:** Revit 2024 and earlier run on .NET Framework, which never unloads an assembly. The new
   add-in is calling the old `sRvt.Model` that is still loaded.
 - **Do:** restart Revit. The code is probably fine. This applies to `sRvt.Compare` too.
+- **Also:** a change in `sRvt.Capture.Project` can be ignored without any error: the run passes and has the old
+  result (December 2026, Revit 2024). Look for the change in the output before you trust the run.
 
 ### A capture that succeeds but comes from someone else's code
 

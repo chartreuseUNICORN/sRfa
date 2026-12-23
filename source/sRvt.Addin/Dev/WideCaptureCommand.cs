@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Nice3point.Revit.Toolkit.External;
@@ -22,15 +23,18 @@ namespace sRvt.Addin.Dev;
 [Transaction(TransactionMode.ReadOnly)]
 public class WideCaptureCommand : ExternalCommand
 {
-    private const int PartSize = 200;
+    /// <summary>How many elements to capture again by a selection. Zero where the manifest has one of its own.</summary>
+    protected virtual int PartSize => 200;
 
-    private static string OutputDirectory =>
+    protected virtual string OutputDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sRvt", "wide");
 
-    public static string ReportPath => Path.Combine(OutputDirectory, "project-capture.txt");
+    public string ReportPath => Path.Combine(OutputDirectory, "project-capture.txt");
 
     /// <summary>Whether to test that each shape can be rebuilt: see <see cref="ScopeManifest.TestRebuild"/>. Off, as in a capture by the button.</summary>
     protected virtual bool TestRebuild => false;
+
+    protected virtual ScopeManifest Manifest() => ScopeManifest.LoadWide();
 
     public override void Execute()
     {
@@ -50,7 +54,7 @@ public class WideCaptureCommand : ExternalCommand
             if (!doc.IsModifiable && !doc.IsReadOnly)
                 throw new InvalidOperationException("No transaction is open that would be rolled back. Run this with the harness's gate closed.");
 
-            ScopeManifest manifest = ScopeManifest.LoadWide();
+            ScopeManifest manifest = Manifest();
             manifest.TestRebuild = TestRebuild;
             ProjectCaptureRun run = ProjectCaptureRun.Execute(doc, OutputDirectory, manifest, PartSize,
                 CaptureLimit.ForElements(ProjectCapture.CountElements(doc)));
@@ -82,4 +86,33 @@ public class WideCaptureCommand : ExternalCommand
 public class WideCaptureTestedCommand : WideCaptureCommand
 {
     protected override bool TestRebuild => true;
+}
+
+/// <summary>
+/// The targeted capture of the button, for a few classes: with what defines them, and with the reads that are off by
+/// default, but without shapes. It takes minutes where <see cref="WideCaptureCommand"/> takes many. Writes to
+/// <c>%LOCALAPPDATA%\sRvt\part</c>. Development-only.
+/// </summary>
+[RvtDevHarness.HarnessQuery]
+[Transaction(TransactionMode.ReadOnly)]
+public class PartCaptureCommand : WideCaptureCommand
+{
+    protected override int PartSize => 0;
+
+    protected override string OutputDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "sRvt", "part");
+
+    protected override ScopeManifest Manifest()
+    {
+        var choices = new CaptureChoices
+        {
+            Subject = CaptureSubject.Classes, DrillDepth = 1, Shapes = GeometryLevel.None,
+            RevitWarnings = true, ViewElements = true, ElementOverrides = true, ScheduleCells = true
+        };
+        choices.Classes.UnionWith(new[]
+        {
+            typeof(ViewPlan), typeof(ViewSchedule), typeof(Autodesk.Revit.DB.Architecture.Room), typeof(Autodesk.Revit.DB.Analysis.EnergyAnalysisSurface)
+        }.Select(t => t.FullName!));
+        return choices.ToManifest();
+    }
 }
