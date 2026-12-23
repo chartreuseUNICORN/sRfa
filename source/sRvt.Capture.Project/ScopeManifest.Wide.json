@@ -17,30 +17,10 @@
   ],
   "notCaptured": [
     {
-      "area": "overrides in views",
-      "reason": "The API gives it only for one category, filter, element, link or workset at a time, and the capture does not ask for each yet.",
+      "area": "elements of the model hidden in a view",
+      "reason": "Revit says it only for one element in one view at a time, and no list of a view has the elements that it hides. Those that belong to the view are in #hiddenElements, if elementOverrides is on.",
       "members": [
-        "Autodesk.Revit.DB.Element.IsHidden",
-        "Autodesk.Revit.DB.View.GetCategoryHidden",
-        "Autodesk.Revit.DB.View.GetCategoryOverrides",
-        "Autodesk.Revit.DB.View.GetColorFillSchemeId",
-        "Autodesk.Revit.DB.View.GetElementOverrides",
-        "Autodesk.Revit.DB.View.GetFilterOverrides",
-        "Autodesk.Revit.DB.View.GetFilterVisibility",
-        "Autodesk.Revit.DB.View.GetIsFilterEnabled",
-        "Autodesk.Revit.DB.View.GetLinkOverrides",
-        "Autodesk.Revit.DB.View.GetWorksetVisibility"
-      ]
-    },
-    {
-      "area": "values that need an argument or a check first",
-      "reason": "The API gives it only for an argument, such as an index, or for one type of value, and the capture does not read it yet. The other members that need an argument are listed in an area of their own.",
-      "members": [
-        "Autodesk.Revit.DB.PhaseFilter.GetPhaseStatusPresentation",
-        "Autodesk.Revit.DB.PlanViewRange.GetLevelId",
-        "Autodesk.Revit.DB.PlanViewRange.GetOffset",
-        "Autodesk.Revit.DB.RoutingPreferenceManager.GetRule",
-        "Autodesk.Revit.DB.TableSectionData.GetCellText"
+        "Autodesk.Revit.DB.Element.IsHidden"
       ]
     }
   ],
@@ -104,6 +84,7 @@
         "Connector.ConnectorManager",
         "ConnectorManager.Owner",
         "ConnectorManager.UnusedConnectors",
+        "RoutingPreferenceRule.RoutingPreferenceManager",
         "ScheduleField.Definition"
       ]
     },
@@ -128,7 +109,10 @@
         "Element.IsTransient",
         "ElementType.CanBeCopied",
         "ElementType.CanBeDeleted",
-        "ElementType.CanBeRenamed"
+        "ElementType.CanBeRenamed",
+        "ViewCropRegionShapeManager.CanBeSplit",
+        "ViewCropRegionShapeManager.CanHaveAnnotationCrop",
+        "ViewCropRegionShapeManager.CanHaveShape"
       ]
     },
     {
@@ -149,6 +133,52 @@
         "RevitLinkType.GetPhaseMap"
       ]
     }
+  ],
+  "appliesWhen": [
+    { "members": ["AnalyticalElement.GetCurve"], "when": "IsSingleCurve", "reason": "A panel has a contour, not one curve." },
+    { "members": ["CompoundStructure.CutoffHeight", "CompoundStructure.SampleHeight"], "when": "IsVerticallyCompound", "reason": "Only a structure with regions above each other has them." },
+    { "members": ["Dimension.LeaderEndPosition", "SpotDimension.LeaderHasShoulder", "SpotDimension.LeaderShoulderPosition"], "when": "HasLeader", "reason": "It describes the leader." },
+    { "members": ["DimensionType.GetEqualityFormula"], "when": "CanHaveEqualityFormula", "reason": "Only the type of a continuous linear or angular dimension has one." },
+    { "members": ["Family.CurtainPanelHorizontalSpacing", "Family.CurtainPanelTilePattern", "Family.CurtainPanelVerticalSpacing"], "when": "IsCurtainPanelFamily", "reason": "It describes the pattern of a curtain panel." },
+    { "members": ["FamilyInstance.IsWorkPlaneFlipped"], "when": "CanFlipWorkPlane", "reason": "The work plane of the others cannot be flipped." },
+    { "members": ["SpatialElementTag.HasElbow", "SpatialElementTag.LeaderElbow", "SpatialElementTag.LeaderEnd"], "when": "HasLeader", "reason": "It describes the leader." },
+    { "members": ["View.Discipline"], "when": "HasViewDiscipline", "reason": "Some kinds of view have none." },
+    { "members": ["View.GetCalloutParentId"], "when": "IsCallout", "reason": "Only a callout has a parent." },
+    { "members": ["View.GetDepthCueing"], "when": "CanUseDepthCueing", "reason": "Only some kinds of view can use it." },
+    {
+      "members": [
+        "View.GetCategoryOverrides",
+        "View.GetElementOverrides",
+        "View.GetFilterOverrides",
+        "View.GetFilterVisibility",
+        "View.GetIsFilterEnabled",
+        "View.GetLinkOverrides",
+        "View.GetOrderedFilters"
+      ],
+      "when": "AreGraphicsOverridesAllowed",
+      "reason": "Some kinds of view have no graphic overrides."
+    },
+    {
+      "members": [
+        "ViewCropRegionShapeManager.BottomAnnotationCropOffset",
+        "ViewCropRegionShapeManager.LeftAnnotationCropOffset",
+        "ViewCropRegionShapeManager.RightAnnotationCropOffset",
+        "ViewCropRegionShapeManager.TopAnnotationCropOffset"
+      ],
+      "when": "CanHaveAnnotationCrop",
+      "reason": "Some kinds of view have no annotation crop."
+    },
+    { "members": ["ViewCropRegionShapeManager.GetCropShape"], "when": "ShapeSet|Split", "reason": "Any other crop is the rectangle of CropBox." },
+    {
+      "members": [
+        "ViewCropRegionShapeManager.GetSplitRegionMaximum",
+        "ViewCropRegionShapeManager.GetSplitRegionMinimum",
+        "ViewCropRegionShapeManager.GetSplitRegionOffset"
+      ],
+      "when": "Split",
+      "reason": "Only a split crop has parts."
+    },
+    { "members": ["Wall.GetStackedWallMemberIds"], "when": "IsStackedWall", "reason": "Only a stacked wall has other walls as its parts." }
   ],
   "keptMethods": [
     { "member": "Group.GetMemberIds", "reason": "It says which elements belong to it; no setter of that name exists." },
@@ -217,6 +247,8 @@
     { "member": "TextNote.GetLeaders", "reason": "It is the shape or the place that the element was drawn with." },
     { "member": "AnnotationSymbol.GetLeaders", "reason": "It is the shape or the place that the element was drawn with." },
     { "member": "RevisionCloud.GetSketchCurves", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "View.GetCropRegionShapeManager", "reason": "It holds the shape of the crop and the offsets of the annotation crop; what it returns is set in place." },
+    { "member": "ViewCropRegionShapeManager.GetCropShape", "reason": "It is the shape of the crop, or the rectangles of a split one." },
     { "member": "View3D.GetSavedOrientation", "reason": "It is the shape or the place that the element was drawn with." },
     { "member": "Segment.GetSizes", "reason": "It is the table of sizes that the segment offers." },
     { "member": "KeyBasedTreeEntryTable.GetKeyBasedTreeEntries", "reason": "They are the keynotes or assembly codes that the document loaded; elements hold only their keys." },
@@ -270,7 +302,8 @@
   "capturedElsewhere": [
     { "member": "DuctSizeSettings.Item", "reason": "It is one of the items that the node enumerates, in #items." },
     { "member": "FluidType.GetTemperature", "reason": "It is one of the items that the node enumerates, in #items." },
-    { "member": "RebarContainer.GetItem", "reason": "It is one of the items that the node enumerates, in #items." }
+    { "member": "RebarContainer.GetItem", "reason": "It is one of the items that the node enumerates, in #items." },
+    { "member": "RoutingPreferenceManager.GetNumberOfRules", "reason": "It is the length of the list that GetRule has for the group." }
   ],
   "unorderedMembers": [
     "AssemblyInstance.GetMemberIds",

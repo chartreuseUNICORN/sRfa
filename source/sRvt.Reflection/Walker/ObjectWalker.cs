@@ -61,10 +61,11 @@ namespace sRvt.Reflection.Walker;
 /// <item><b>Stored state only</b>, when <see cref="WalkerOptions.KeptMethods"/> is set — of the
 /// methods that would be read by default, one without a setter that is not listed is left out. One
 /// without a setter that layer 2 denies is left out too, instead of leaving a marker on every
-/// object. Each is reported to <see cref="WalkerOptions.MethodLeftOut"/>. A listed method with a check
-/// (<see cref="WalkerOptions.KeptWhen"/>) is absent where the check says no.</item>
+/// object. Each is reported to <see cref="WalkerOptions.MethodLeftOut"/>.</item>
 /// <item><b>Denied by the caller</b> (<see cref="WalkerOptions.DeniedMembers"/>) — checked right after
-/// layer 1: never invoked, no marker, reported to <see cref="WalkerOptions.MemberDenied"/>.</item>
+/// layer 1: never invoked, no marker, reported to <see cref="WalkerOptions.MemberDenied"/>. A descriptor's extension too.</item>
+/// <item><b>Does not apply</b> (<see cref="WalkerOptions.AppliesWhen"/>) — checked next, before layer 2: a member
+/// whose check says no is absent, and not reported.</item>
 /// <item><b>Only the model</b> (<see cref="WalkerOptions.ModelNamespace"/>) — an object outside the
 /// namespace is not walked, and neither is such an item of a collection. An object inside it that
 /// enumerates only the <c>PropertyInfo</c> of its own properties, as Revit's <c>StructuralSection</c>
@@ -117,6 +118,9 @@ public sealed class ObjectWalker
 
     private readonly WalkerOptions _options;
 
+    /// <summary><see cref="WalkerOptions.AppliesWhen"/>, taken apart. Null when there are none.</summary>
+    private readonly Dictionary<string, Check[]>? _checks;
+
     /// <summary>By type, what <see cref="WalkerOptions.MemberSkipped"/> has not been told yet. Usually empty after the first object.</summary>
     private readonly ConcurrentDictionary<Hierarchy, SkippableMember[]> _unreported = new();
 
@@ -124,6 +128,24 @@ public sealed class ObjectWalker
     {
         _options = options ?? new WalkerOptions();
         Validate(_options);
+        if (_options.AppliesWhen is { Count: > 0 } checks)
+            _checks = checks.ToDictionary(c => c.Key, c => c.Value.Split('|').Select(n => new Check(n.Trim())).ToArray(), StringComparer.Ordinal);
+    }
+
+    /// <summary>One name in a check of <see cref="WalkerOptions.AppliesWhen"/>.</summary>
+    private readonly struct Check(string text)
+    {
+        private readonly bool _negated = text.StartsWith("!", StringComparison.Ordinal);
+        private readonly string _name = text.TrimStart('!');
+
+        public bool Allows(object value)
+        {
+            var type = value.GetType();
+            var answer = type.GetMethod(_name, Type.EmptyTypes) is { } method ? method.Invoke(value, null)
+                : type.GetProperty(_name) is { } property ? property.GetValue(value)
+                : throw new MissingMemberException(TypeNames.Format(type), _name);
+            return (answer is true) != _negated;
+        }
     }
 
     /// <summary>Walk <paramref name="root"/> and everything reachable from it within budget.</summary>
@@ -136,7 +158,7 @@ public sealed class ObjectWalker
     public ValueNode Walk(object? root, ISet<string>? omittedMembers)
     {
         Validate(_options);
-        return new Run(_options, omittedMembers, _unreported).Encode(root, depth: 0, isRoot: true, unordered: false);
+        return new Run(_options, _checks, omittedMembers, _unreported).Encode(root, depth: 0, isRoot: true, unordered: false);
     }
 
     /// <summary>
@@ -158,7 +180,7 @@ public sealed class ObjectWalker
     {
         if (root is null) throw new ArgumentNullException(nameof(root));
         Validate(_options);
-        return new Run(_options, omittedMembers, _unreported).EncodeRoot(root);
+        return new Run(_options, _checks, omittedMembers, _unreported).EncodeRoot(root);
     }
 
     /// <summary>True when the name is denied by the global prefix rule.</summary>
@@ -190,7 +212,8 @@ public sealed class ObjectWalker
     }
 
     /// <summary>One walk: the path used by the cycle guard lives here.</summary>
-    private sealed class Run(WalkerOptions options, ISet<string>? omitted, ConcurrentDictionary<Hierarchy, SkippableMember[]> unreported)
+    private sealed class Run(WalkerOptions options, Dictionary<string, Check[]>? checks, ISet<string>? omitted,
+        ConcurrentDictionary<Hierarchy, SkippableMember[]> unreported)
     {
         private readonly HashSet<object> _path = new(ReferenceComparer.Instance);
 
@@ -592,6 +615,12 @@ public sealed class ObjectWalker
                         continue;
                     }
 
+                    if (options.DeniedMembers is { Count: > 0 } denied && ListedAs(denied, level.Shape, extension.Name) is { } entry)
+                    {
+                        options.MemberDenied?.Invoke(entry, TypeNames.Format(level.Type) + "." + extension.Name);
+                        continue;
+                    }
+
                     members[extension.Name] = extension.Policy switch
                     {
                         MemberEvaluationPolicy.Disabled or MemberEvaluationPolicy.Unsupported => ValueNode.Denied(ValueReasons.Disabled),
@@ -685,6 +714,13 @@ public sealed class ObjectWalker
                     }
                 }
 
+                // Before layer 2 too: an object to which the member does not apply has nothing to deny.
+                if (checks is not null && ChecksOf() is { } applies && !Array.Exists(applies, c => c.Allows(value)))
+                {
+                    leftOut.Add(name);
+                    return;
+                }
+
                 // Layer 2: a deny anywhere in the chain wins.
                 Registration? decision = null;
                 foreach (var i in chainIndices)
@@ -730,22 +766,16 @@ public sealed class ObjectWalker
 
                 if (isDerived && parameters.Length == 0 && member.HasReadPrefix)
                 {
-                    if (KeptAs() is not { } entry)
+                    if (!IsKept())
                     {
                         LeaveOut();
-                        return;
-                    }
-
-                    if (options.KeptWhen is { } checks && checks.TryGetValue(entry, out var check) && !IsTrue(check))
-                    {
-                        leftOut.Add(name);
                         return;
                     }
                 }
             }
             catch (Exception exception) when (!IsStop(exception))
             {
-                // A registration predicate or the check of a kept method threw.
+                // A registration predicate or the check of whether the member applies threw.
                 members[name] = Error(exception);
                 return;
             }
@@ -763,24 +793,28 @@ public sealed class ObjectWalker
             members[name] = Evaluate(null, member, value, levelType, name, depth);
             return;
 
-            string? KeptAs()
+            bool IsKept()
             {
                 foreach (var i in chainIndices)
                 {
-                    if (ListedAs(options.KeptMethods!, levels[i].Shape, name) is { } entry)
-                        return entry;
+                    if (IsListed(options.KeptMethods!, levels[i].Shape, name))
+                        return true;
+                }
+
+                return false;
+            }
+
+            Check[]? ChecksOf()
+            {
+                foreach (var i in chainIndices)
+                {
+                    var (qualified, full) = levels[i].Shape.NamesOf(name);
+                    if (checks!.TryGetValue(name, out var found) || checks.TryGetValue(qualified, out found) ||
+                        (full is not null && checks.TryGetValue(full, out found)))
+                        return found;
                 }
 
                 return null;
-            }
-
-            bool IsTrue(string check)
-            {
-                var type = value.GetType();
-                var answer = type.GetMethod(check, Type.EmptyTypes) is { } method ? method.Invoke(value, null)
-                    : type.GetProperty(check) is { } property ? property.GetValue(value)
-                    : throw new MissingMemberException(TypeNames.Format(type), check);
-                return answer is true;
             }
 
             void Deny(string reason)
@@ -870,9 +904,7 @@ public sealed class ObjectWalker
             if (list.Contains(name))
                 return name;
 
-            // An extension's name is not among the type's own.
-            if (!level.QualifiedNames.TryGetValue(name, out var qualified))
-                qualified = TypeShape.Qualify(level.Type, name);
+            var qualified = level.NamesOf(name);
             if (list.Contains(qualified.Short))
                 return qualified.Short;
             return qualified.Full is not null && list.Contains(qualified.Full) ? qualified.Full : null;
@@ -969,8 +1001,11 @@ public sealed class ObjectWalker
 
         public static TypeShape Of(Type type) => Known.GetOrAdd(type, static t => new TypeShape(t));
 
+        /// <summary>The names a list may use for a member. An extension's is not among the type's own.</summary>
+        public (string Short, string? Full) NamesOf(string name) =>
+            QualifiedNames.TryGetValue(name, out var names) ? names : Qualify(Type, name);
 
-        public static (string Short, string? Full) Qualify(Type type, string name) =>
+        private static (string Short, string? Full) Qualify(Type type, string name) =>
             (type.Name + "." + name, type.FullName is { } fullName ? fullName + "." + name : null);
     }
 

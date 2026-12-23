@@ -559,10 +559,17 @@ as `Autodesk.Revit.DB.Element.CanBeLocked`. A method is recorded only if its cla
 (`GetX` and `SetX`), if the capture has its own way to read it, or if `keptMethods` in the scope manifest
 lists it. A method in `members` was left out of at least one object. `members` is optional.
 
-Some entries of `keptMethods` have a `when`: a check that Revit offers for a method that throws for other objects, such as
-`IsRebarShapeDriven` for `Rebar.GetShapeDrivenAccessor`. If the check says no, the object does not have the member, and
-`notCaptured` does not name it. So its absence means "does not apply" if the check, or the member itself on another object
-of the class, is in the file, and "not recorded" in a capture made before December 2026.
+**Members that do not apply.** Revit throws for some members of some objects, such as `Curve.Period` of a line. Where
+the API has a check for that, the scope manifest names it: `when` of an entry of `keptMethods`, or an entry of
+`appliesWhen`, which can be about any member. `IsCyclic` is one, for `Curve.Period`. `!` turns a check around (`!UseDefault` for
+the settings of `FormatOptions`), and `|` means that one of several is enough. If the check says no, the object does not have
+the member, and `notCaptured` does not name it. So its absence means "does not apply" if the check, or the member itself on
+another object of the class, is in the file, and "not recorded" in a capture made before December 2026. If the check itself
+throws, the member is an `error` in its place. A member without such a check in the API is an `error` where it does not apply,
+as before. *Test:* `A_property_or_a_stored_method_is_absent_where_its_check_says_that_it_does_not_apply`.
+
+Four members that no element records, `Document`, `Parameters`, `ParametersMap` and `VersionGuid`, were a `denied`
+value on each element until December 2026. They are now in `notCaptured`, once.
 
 This did not need a new version: a member that is absent has always meant "not recorded". Captures made
 before the rule have more members and stay valid.
@@ -574,14 +581,10 @@ losses that also apply to the default scope are in its `notCaptured` too:
   capture has its own way to. The others are in `notCaptured`, by name, if an object in the file has them. Not there are
   methods whose name does not say that they read, and those of objects that were read only as part of a shape. The ones
   known to hold design data:
-  - visibility and overrides of categories, filters, elements, links and worksets in a view, and the color fill
-    scheme of a view (`View.GetCategoryOverrides`, `View.GetFilterOverrides` and others);
-  - extents, leaders and bubbles of levels and grids in a view (`DatumPlane.GetCurvesInView` and others);
-  - the data of add-ins in extensible storage (`Element.GetEntity`), and the position of the project
-    (`ProjectLocation.GetProjectPosition`);
-  - the rules of a routing preference (`RoutingPreferenceManager.GetRule`);
-  - the levels and offsets of a view range, and how a phase filter shows each status;
-  - the texts of table cells.
+  - which elements of the model are hidden in a view one by one (`Element.IsHidden`). No list of a view has them;
+  - the elements that a view shows, the overrides of single elements and the texts of table cells, unless the scope
+    asks for them (`scope`, below).
+  What is read since December 2026 is under "Settings that Revit gives for one thing at a time".
 - **The entries of a color fill scheme,** with their colors. `ColorFillScheme.GetEntries` recalculates them when
   it is called, so it is denied.
 - **What Revit calculates for a system,** such as flow, flow direction and the system type of a connector, is
@@ -589,6 +592,79 @@ losses that also apply to the default scope are in its `notCaptured` too:
 
 A file without `coverage` does not say that it holds everything. `srvt coverage <file>` prints the section,
 or says that it is not recorded.
+
+## Settings that Revit gives for one thing at a time
+
+Some getters take an argument: a category, a view, a plane. The capture asks for each and records a `map` under the name of the
+getter (since December 2026). A key is what a reference to the argument is written as: a UniqueId, `Category:OST_Walls`,
+`Workset:<UniqueId>`, or `Id:<number>` for an id that names nothing. A key that is an enum has its name.
+
+- **A key that is not in the map has the default.** The default is in the table.
+- **A member that is absent was not recorded,** or does not apply to the object, such as overrides in a schedule.
+- **Settings have only what differs.** An `OverrideGraphicSettings` in a map has the members that differ from a new
+  one of the API, and so has a `RevitLinkGraphicsSettings`. A member that is not there has the value of a new one.
+- **An exception is an `error` in its entry.** The rest of the map is recorded.
+- **The map is always complete:** the limit for collections does not apply.
+
+| On | Member | Key | Value | Not in the map |
+|---|---|---|---|---|
+| a view | `GetCategoryHidden` | category | `true` | shown, or this type of view cannot hide it |
+| | `GetCategoryOverrides` | category | the settings that differ | no overrides, or not possible in this type of view |
+| | `GetFilterOverrides` | filter | the settings that differ | no overrides |
+| | `GetFilterVisibility` | filter | `false` | visible |
+| | `GetIsFilterEnabled` | filter | `false` | enabled |
+| | `GetLinkOverrides` (2024 and later) | type or instance of a link | the settings that differ | no overrides |
+| | `GetWorksetVisibility` | workset | `Visible` or `Hidden` | `UseGlobalSetting` |
+| | `GetColorFillSchemeId` | category | the scheme | no scheme |
+| | `GetElementOverrides` (only with `scope.elementOverrides`) | element | the settings that differ | no overrides, or the element is not in the view |
+| a level, a grid or a reference plane | `GetDatumExtentTypeInView` | view, then `End0` or `End1` | `ViewSpecific` | the end follows the extents in the model, or the datum cannot be seen in the view |
+| | `GetCurvesInView` | view | the curves in the view | both ends follow the model |
+| | `IsBubbleVisibleInView` | view, then end | `true` | no bubble |
+| | `GetLeader` | view, then end | the leader | no leader |
+| the view range of a plan | `GetLevelId` | plane | the level, or the text `Current`, `LevelAbove`, `LevelBelow` or `Unlimited` | |
+| | `GetOffset` | plane | feet | |
+| a phase filter | `GetPhaseStatusPresentation` | status | the presentation | Revit takes no such status |
+| a routing preference manager | `GetRule` | group | the rules, in the order in which Revit tries them, each with its criteria (`GetCriterion`) | no rules |
+| a split crop | `GetSplitRegionMinimum`, `GetSplitRegionMaximum`, `GetSplitRegionOffset` | index of the part | as in the API | |
+
+- **The order of the filters** is `GetOrderedFilters`. A map has no order.
+- **Levels and grids have their views, not the other way round.** Only views that show elements are asked, without
+  templates, and only those for which `CanBeVisibleInView` says yes. That is about direction: the datum can still be outside the crop.
+- **`GetCropRegionShapeManager`** of a view has the four offsets of the annotation crop in feet, and `GetCropShape` when the crop is
+  split or not a rectangle. Any other crop is `CropBox`.
+
+**`GetBoundarySegments`** of a room, a space or an area is a list of loops, each a list of segments in order. A segment has
+`ElementId` (what bounds it, a reference; for a linked element, the instance of the link), `LinkElementId` (the id of the element
+in the linked model, as a number, or null; it names nothing in this file) and `GetCurve`. The boundary is always at the finish of the walls
+(`SpatialElementBoundaryLocation.Finish`), whatever the document computes areas by. One that is not placed or not enclosed has no loops.
+
+**`GetEntity`** of an element is what add-ins stored on it (extensible storage): a map from the GUID of a schema to an
+`Entity`. Only an element with stored data has the member; `GetEntitySchemaGuids` lists the schemas. An entity has:
+
+- `Schema` with `GUID`, `SchemaName`, `VendorId` and `ReadAccessGranted`. It is null if Revit does not know the schema.
+- `Get`, a map from the name of a field to its value. A list is a `list`, a map a `map`, and an entity inside is an `Entity`.
+  Numbers with a unit are in the units of the API, like all others here. **It is absent if the schema does not let sRvt read it.**
+
+**Only when asked for** (`scope`):
+
+- **`#elementsInView`** of a view: references, unordered, to the elements it shows. An element outside the crop can be among them. A
+  view that cannot show elements, such as a schedule or a template, does not have the member. An element that no root of the scope read is
+  a stub.
+- **`#hiddenElements`** of a view: the elements that belong to the view, such as its notes, and are hidden in it. **An element of the
+  model that is hidden is not there**, because no list of Revit has it.
+- **`GetCellText`** of a schedule or a panel schedule: a map from the section (`Header`, `Body` and so on) to its rows, each a list of texts. Merged
+  cells have their text in the first cell, and the others that they cover are null. A section without cells is not in the map. Revit fills some
+  sections only while the schedule is open. Such a section is `denied` with the reason `out-of-date`, because the capture does not refresh it.
+
+Example: a view that hides one category, and a grid with its own end in one view.
+
+```json
+"GetCategoryHidden": { "Category:OST_Furniture": true }
+"GetDatumExtentTypeInView": { "<UniqueId of the view>": { "End0": "ViewSpecific" } }
+```
+
+*Tests:* `tests/sRvt.Reflection.Tests/ReadyMadeTests.cs`, and `What_a_switch_asks_for_is_read_only_then`. They need no Revit. No
+test covers the calls to the API themselves.
 
 ## `scope`: what the capture was asked to read
 
@@ -600,7 +676,9 @@ Optional. `scopeManifestHash` identifies the scope, and this section says what i
 | `geometry` | `none`, `summary` or `full` |
 | `rebuildTested` | `false`: no shape was rebuilt to test it. Absent: every shape was tested. Never `true`; only with geometry `full` |
 | `revitWarnings` | `true`: the warnings of Revit were asked for, and are the member `GetWarnings` of the node `Document`. Absent: they were not, which does not say that there are none |
-| `viewElements`, `elementOverrides`, `scheduleCells` | `true`: the elements each view shows, the overrides of single elements in views, or the cells of schedules were asked for. No capture holds them yet, and one that was asked has a warning that says so |
+| `viewElements` | `true`: the elements each view shows were asked for: `#elementsInView` of a view. Absent: they were not |
+| `elementOverrides` | `true`: the overrides of single elements were asked for: `GetElementOverrides` and `#hiddenElements` of a view. Absent: they were not, which does not say that there are none |
+| `scheduleCells` | `true`: the texts of cells were asked for: `GetCellText` of a schedule. Absent: they were not |
 | `selection` | which elements were read. Absent: the capture was not narrowed |
 
 `selection` has up to four lists: `classes` (derived classes included), `categories`, `views` (what each

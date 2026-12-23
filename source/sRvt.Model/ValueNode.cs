@@ -189,4 +189,7 @@ public static class ValueReasons
 
     /// <summary>The value named a shape, and <see cref="GeometryReduction"/> left the shapes out.</summary>
     public const string GeometryLeftOut = "geometry-left-out";
+
+    /// <summary>Revit had not brought the value up to date, and a capture does not make it do so.</summary>
+    public const string OutOfDate = "out-of-date";
 }

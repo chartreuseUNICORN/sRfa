@@ -24,6 +24,20 @@ internal sealed class CaptureContext
     public Document Document { get; }
 
     /// <summary>
+    /// Records a value as the walker of the capture does, for a reader that puts it into a ready-made value. Not an
+    /// element or a category, which it would walk: <see cref="EncodeId"/> writes the reference.
+    /// </summary>
+    public Func<object?, ValueNode> Encode { get; set; } = _ => throw new InvalidOperationException("The capture has no walker yet.");
+
+    private ViewArguments? _views;
+
+    /// <summary>What the views are asked about, which is the same for all views of the document.</summary>
+    public ViewArguments Views => _views ??= new ViewArguments(this);
+
+    /// <summary>The key of a map entry that belongs to an element or a category: what a reference to it is written as.</summary>
+    public string KeyOf(ElementId id) => EncodeId(id).Ref ?? "Id:" + IdValue(id).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
     /// The stub of each element reached as a value, by UniqueId. The stub and not the element: a capture
     /// of everything reaches most of the document.
     /// </summary>
@@ -217,6 +231,15 @@ internal sealed class CaptureContext
         UnresolvedIds++;
         return RawId(value);
     }
+
+    /// <summary>
+    /// The id of an element in a linked document, as a number, or null when there is none. In this document it names
+    /// nothing, or something else, so it is never looked up here.
+    /// </summary>
+    /// <param name="link">The instance or the type of the link that has the element.</param>
+    /// <param name="id">The id in the linked document.</param>
+    public ValueNode EncodeLinkedId(ElementId link, ElementId id) =>
+        id == ElementId.InvalidElementId ? ValueNode.Null() : ValueNode.FromInteger(IdValue(id));
 
     private readonly Dictionary<long, string?> _linePatternNames = new();
 

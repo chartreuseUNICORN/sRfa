@@ -288,7 +288,7 @@
           }
         },
         "reason": {
-          "description": "For denied and truncated: why the value is not here. Known ones: cycle, disabled, deferred, determinism, unsupported, max-depth, max-collection-size, geometry-left-out (the shapes were taken out after the capture) and redacted (removed on purpose; whether there was a value is not known).",
+          "description": "For denied and truncated: why the value is not here. Known ones: cycle, disabled, deferred, determinism, unsupported, max-depth, max-collection-size, geometry-left-out (the shapes were taken out after the capture), out-of-date (Revit had not filled that part of a schedule, and a capture does not refresh it) and redacted (removed on purpose; whether there was a value is not known).",
           "type": "string"
         },
         "count": {
@@ -1090,15 +1090,15 @@
           "const": true
         },
         "viewElements": {
-          "description": "True: the elements that each view shows were asked for. No capture holds them yet, and the warnings say so. Absent: they were not asked for. Never false.",
+          "description": "True: the elements that each view shows were asked for, and are the member #elementsInView of a view. Absent: they were not asked for. Never false.",
           "const": true
         },
         "elementOverrides": {
-          "description": "True: the overrides of single elements in views were asked for. No capture holds them yet, and the warnings say so. Absent: they were not asked for. Never false.",
+          "description": "True: the overrides of single elements in views were asked for, and are the members GetElementOverrides and #hiddenElements of a view. Absent: they were not asked for, which does not say that there are none. Never false.",
           "const": true
         },
         "scheduleCells": {
-          "description": "True: the cells of schedules were asked for. No capture holds them yet, and the warnings say so. Absent: they were not asked for. Never false.",
+          "description": "True: the cells of schedules were asked for, and are the member GetCellText of a schedule. Absent: they were not asked for. Never false.",
           "const": true
         },
         "selection": {

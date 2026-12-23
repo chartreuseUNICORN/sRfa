@@ -40,6 +40,26 @@ public sealed class ScopeManifest
     public List<KeptMethod>? KeptMethods { get; set; }
 
     /// <summary>
+    /// Members that some objects of their class do not have a value for, each group with the check that the API
+    /// offers. Without the check, each is an error at every object it does not apply to.
+    /// </summary>
+    public List<ConditionalMembers>? AppliesWhen { get; set; }
+
+    /// <summary>The checks of <see cref="AppliesWhen"/> and of <see cref="KeptMethods"/>, by member.</summary>
+    internal Dictionary<string, string> Checks()
+    {
+        var checks = (KeptMethods ?? new List<KeptMethod>()).Where(k => k.When is not null)
+            .ToDictionary(k => k.Member!, k => k.When!, StringComparer.Ordinal);
+        foreach (var group in AppliesWhen ?? new List<ConditionalMembers>())
+        {
+            foreach (var member in group.Members!)
+                checks.Add(member, group.When!);
+        }
+
+        return checks;
+    }
+
+    /// <summary>
     /// The members that need an argument and whose data the capture has in another form, each with where it is.
     /// They are not listed as missing in <see cref="CaptureCoverage.NotCaptured"/>. Changes nothing else.
     /// </summary>
@@ -75,26 +95,32 @@ public sealed class ScopeManifest
     /// </summary>
     public bool? RevitWarnings { get => _revitWarnings; set => _revitWarnings = value == true ? true : null; }
 
-    /// <summary>Record which elements each view shows. Nothing reads them yet: a capture with it on says so in a warning.</summary>
+    /// <summary>Record which elements each view shows, as <c>#elementsInView</c> of the view. Revit may have to work out the graphics of every view for it.</summary>
     public bool? ViewElements { get => _viewElements; set => _viewElements = value == true ? true : null; }
 
-    /// <summary>Record the graphic overrides of single elements in views. Nothing reads them yet: a capture with it on says so in a warning.</summary>
+    /// <summary>Record the graphic overrides of single elements in views, as <c>GetElementOverrides</c>, and what a view hides of its own, as <c>#hiddenElements</c>.</summary>
     public bool? ElementOverrides { get => _elementOverrides; set => _elementOverrides = value == true ? true : null; }
 
-    /// <summary>Record the cells of schedules. Nothing reads them yet: a capture with it on says so in a warning.</summary>
+    /// <summary>Record the texts in the cells of schedules, as <c>GetCellText</c>.</summary>
     public bool? ScheduleCells { get => _scheduleCells; set => _scheduleCells = value == true ? true : null; }
 
-    /// <summary>What the switches that are on ask for and no capture records, as warnings.</summary>
-    internal IEnumerable<string> UnreadSwitches() =>
-        ToScope().AskedFor().Where(name => name != "revitWarnings").Select(name => $"{name}: asked for in the scope manifest, but nothing reads it yet; the capture does not hold it.");
+    /// <summary>The members never read. The switches decide about theirs, whatever the manifest lists.</summary>
+    internal IEnumerable<string> DeniedNow()
+    {
+        var asked = Switched();
+        return (DeniedMembers ?? new List<NotCapturedArea>()).SelectMany(g => g.Members!).Where(m => !asked.ContainsKey(m))
+            .Concat(asked.Where(s => !s.Value).Select(s => s.Key));
+    }
 
-    /// <summary>The members never read. The switch decides about the warnings, whatever the manifest lists.</summary>
-    internal IEnumerable<string> DeniedNow() =>
-        (DeniedMembers ?? new List<NotCapturedArea>()).SelectMany(g => g.Members!).Where(m => m != RevitWarningsMember)
-        .Concat(RevitWarnings == true ? Array.Empty<string>() : new[] { RevitWarningsMember });
-
-    /// <summary>The entry of <see cref="DeniedMembers"/> that <see cref="RevitWarnings"/> lifts.</summary>
-    internal const string RevitWarningsMember = "Document.GetWarnings";
+    /// <summary>The entries of <see cref="DeniedMembers"/> that a switch lifts, each with whether it is on.</summary>
+    private Dictionary<string, bool> Switched() => new(StringComparer.Ordinal)
+    {
+        ["Document.GetWarnings"] = RevitWarnings == true,
+        ["View.#elementsInView"] = ViewElements == true,
+        ["View.GetElementOverrides"] = ElementOverrides == true,
+        ["View.#hiddenElements"] = ElementOverrides == true,
+        ["TableView.GetCellText"] = ScheduleCells == true
+    };
 
     /// <summary>Narrows every root that collects elements, and the geometry. Null selects everything.</summary>
     public ScopeSelection? Selection { get; set; }
@@ -212,8 +238,9 @@ public sealed class ScopeManifest
         problems.AddRange(manifest.Selection?.Problems() ?? Array.Empty<string>());
 
         CheckMembers("keptMethods", manifest.KeptMethods, e => e.Member, e => e.Reason, problems);
-        if (manifest.KeptMethods?.Exists(k => k?.When is { } when && string.IsNullOrWhiteSpace(when)) == true)
-            problems.Add("keptMethods has an entry whose when is empty.");
+        if (manifest.KeptMethods?.Exists(k => k?.When is { } when && !IsCheck(when)) == true)
+            problems.Add("keptMethods has an entry whose when is empty or has an alternative without a name.");
+        CheckConditions(manifest, problems);
         CheckMembers("capturedElsewhere", manifest.CapturedElsewhere, e => e.Member, e => e.Reason, problems);
 
         if (problems.Count > 0)
@@ -221,6 +248,37 @@ public sealed class ScopeManifest
 
         return manifest;
     }
+
+    private static void CheckConditions(ScopeManifest manifest, List<string> problems)
+    {
+        var members = new HashSet<string>((manifest.KeptMethods ?? new List<KeptMethod>()).Where(k => k?.When is not null && k.Member is not null)
+            .Select(k => k.Member!), StringComparer.Ordinal);
+        for (var i = 0; i < (manifest.AppliesWhen?.Count ?? 0); i++)
+        {
+            if (manifest.AppliesWhen![i] is not { } entry)
+            {
+                problems.Add($"appliesWhen[{i}] is null.");
+                continue;
+            }
+
+            if (entry.When is null || !IsCheck(entry.When)) problems.Add($"appliesWhen[{i}] has no when, or one with an alternative without a name.");
+            if (string.IsNullOrWhiteSpace(entry.Reason)) problems.Add($"appliesWhen[{i}] has no reason.");
+            if (entry.Members is not { Count: > 0 }) problems.Add($"appliesWhen[{i}] has no members.");
+            foreach (var member in entry.Members ?? new List<string>())
+            {
+                if (member is null || member.IndexOf('.') <= 0) problems.Add($"appliesWhen[{i}] has a member that is not of the form Type.Member.");
+                else if (!members.Add(member)) problems.Add($"appliesWhen[{i}] gives '{member}' a second check.");
+            }
+        }
+    }
+
+    /// <summary>One or more names between bars, each with at most one <c>!</c> before it.</summary>
+    private static bool IsCheck(string when) => when.Split('|').All(part =>
+    {
+        var name = part.Trim();
+        if (name.StartsWith("!", StringComparison.Ordinal)) name = name.Substring(1);
+        return name.Length > 0 && name.All(c => char.IsLetterOrDigit(c) || c == '_');
+    });
 
     private static void CheckAreas<T>(string list, List<T>? entries, Func<T, string?> area, Func<T, string?> reason,
         ISet<string> areas, List<string> problems) where T : class
@@ -311,8 +369,23 @@ public sealed class KeptMethod
 
     /// <summary>
     /// For a method that throws for some objects: the property or method of the same object, such as
-    /// <c>IsRebarShapeDriven</c>, that says whether it applies (<see cref="sRvt.Reflection.Walker.WalkerOptions.KeptWhen"/>).
+    /// <c>IsRebarShapeDriven</c>, that says whether it applies (<see cref="sRvt.Reflection.Walker.WalkerOptions.AppliesWhen"/>).
     /// Null reads it always.
+    /// </summary>
+    public string? When { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+/// <summary>One entry of <see cref="ScopeManifest.AppliesWhen"/>: members of one class that share a check.</summary>
+public sealed class ConditionalMembers
+{
+    /// <summary>Each <c>Type.Member</c> or <c>Full.Type.Member</c>, of the class that declares it: properties or methods.</summary>
+    public List<string>? Members { get; set; }
+
+    /// <summary>
+    /// The property or parameterless method of the same object that says whether they apply. <c>!UseDefault</c> applies
+    /// where it is false, and <c>IsBound|IsCyclic</c> where one of the two is true.
     /// </summary>
     public string? When { get; set; }
 

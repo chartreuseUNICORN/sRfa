@@ -159,7 +159,6 @@ public static class ProjectCapture
         if (selection is not null)
             timings?.Area("selection", Stopwatch.GetTimestamp() - start);
         warnings.AddRange(failures);
-        warnings.AddRange(manifest.UnreadSwitches());
 
         foreach (var root in manifest.Roots)
         {
@@ -514,7 +513,7 @@ public static class ProjectCapture
             MaxCollectionSize = manifest.Budget.MaxCollectionSize,
             TypeResolver = (value, level) => RevitDescriptorResolver.Resolve(value, level, context),
             DeterminismDenyList = new HashSet<string>(manifest.DeterminismDenyList, StringComparer.Ordinal),
-            KeptWhen = manifest.KeptMethods?.Where(k => k.When is not null).ToDictionary(k => k.Member!, k => k.When!, StringComparer.Ordinal),
+            AppliesWhen = manifest.Checks(),
             KeptMethods = manifest.KeptMethods is null ? null : new HashSet<string>(manifest.KeptMethods.Select(k => k.Member!), StringComparer.Ordinal),
             MethodLeftOut = member => context.MethodsLeftOut.Add(member),
             MemberSkipped = member => context.MembersSkipped.Add(member),
@@ -528,6 +527,7 @@ public static class ProjectCapture
             NodeKey = context.NodeKey
         };
         options.Converters.Add(new RevitValueConverter(context));
+        context.Encode = new ObjectWalker(options).Walk;
         return options;
     }
 

@@ -29,8 +29,8 @@ reflected member, the built-in parameter that repeats it, and that parameter's d
 | Category | Fields |
 |---|---|
 | `client` | Project information: client name |
-| `person` | Project information: author. The names of worksets, which are often called after a person, also in the parameter `ELEM_PARTITION_PARAM` of each element. The text of a warning of Revit, which can quote any name. `EDITED_BY`. Sheet approved, checked, designed and drawn by. Revision issued by and issued to. The creator of a markup. The user in the name of a default 3D view, `{3D - ada}` |
-| `organization` | Project information: organization name and description. The IFC organization |
+| `person` | Project information: author. The names of worksets, which are often called after a person, also in the parameter `ELEM_PARTITION_PARAM` of each element. The text of a warning of Revit, which can quote any name. The texts in the cells of schedules and panel schedules. What add-ins stored in elements: every field of an entity, with its name, because nothing says what an add-in put there. `EDITED_BY`. Sheet approved, checked, designed and drawn by. Revision issued by and issued to. The creator of a markup. The user in the name of a default 3D view, `{3D - ada}` |
+| `organization` | Project information: organization name and description. The IFC organization. The vendor id of the schemas that add-ins store their data under |
 | `project` | Project information: name, building name, number, issue date, status. Sheet issue date. The IFC project, building and site GUIDs |
 | `location` | Project information: address, postal code. Everything on `SiteLocation` that places it (latitude, longitude, place name, coordinate system, time zone, weather station, elevation), and its name. The same position on `SunAndShadowSettings` (latitude, longitude, time zone, location name). The name and transforms of each `ProjectLocation`. The positions, bounding boxes, coordinate parameters and geometry of the base points and the internal origin. The offset of a point cloud type. The values of spot elevations and spot coordinates, the structural elevations at survey height, the location parameter of an energy analysis, and the weather file of a systems analysis |
 | `path` | The capture's `source`. The name and title of the document, which repeat it, and the id made when the document was created. The file name of a linked Revit model, CAD file, image, point cloud or topography link: the name of the type and of its instances, and the parameters that repeat it. The category of an imported or linked drawing. Where a cloud or server model is (server, region, and the ids of the project, folder, model and version), and the reference information, display path and version of an external resource. The background image of a view and of a rendering. The folder of the energy and systems analysis reports, whatever it looks like, and the workflow file. The layer mapping, pattern, line type and seed files of the DWG, DXF and DGN export settings, and the file name of the PDF ones. A layer mapping goes also when it is only the name of a standard, such as AIA. Absolute paths, as described below |
@@ -180,6 +180,8 @@ uses it only for the geometry of the base points and the internal origin, which 
 - **Sun angles.** An altitude and azimuth with a date and time still narrow down where the project is.
 - **The reason a value is missing.** `reason` and `typeName` are checked for absolute paths only.
 - **Dictionary keys,** including asset property names, except the keys of categories and the users in view names described above.
+- **Which add-ins stored data.** The GUID and the name of a schema stay, and so does which elements hold its
+  data. Only what the add-in stored, and its vendor id, are removed.
 - **Relative paths,** such as `Contoso\Textures\oak.png`.
 - **What kind of model it is.** The counts by class in `coverage` describe the whole document, also the
   elements that are not in the capture.
@@ -203,6 +205,7 @@ absolute path in one is still removed.
 - **Positions in model coordinates, as in the boxes and shapes:** `AnalyticalElement.GetCurve`,
   `AnalyticalElement.GetTransform`, `AnnotationSymbol.GetLeaders`, `AssemblyInstance.Location`,
   `BoundaryConditions.GetCurve`, `BoundaryConditions.GetLoops`, `Curve.GetEndPoint`,
+  `DatumPlane.GetCurvesInView`, `DatumPlane.GetLeader`,
   `ElectricalSystem.GetCircuitPath`, `Element.BoundingBox`, `Element.Location`, `ExtrusionRoof.GetProfile`,
   `FaceSplitter.GetBoundaries`, `FamilyInstance.GetSpatialElementCalculationPoint`,
   `FamilyInstance.GetSpatialElementFromToCalculationPoints`, `FamilyInstance.Location`,
@@ -212,10 +215,11 @@ absolute path in one is still removed.
   `PathOfTravel.PathMidpoint`, `PathOfTravel.PathStart`,
   `PointOnEdge.LocationOnCurve`, `Railing.GetPath`, `RebarCurvesData.GetDistributionPath`,
   `ReferencePlane.GetPlane`, `RevisionCloud.GetSketchCurves`, `SketchPlane.GetPlane`,
-  `SpatialElement.Location`, `SpatialElementTag.Location`, `StairsLanding.GetFootprintBoundary`,
+  `SpatialElement.GetBoundarySegments`, `SpatialElement.Location`, `SpatialElementTag.Location`, `StairsLanding.GetFootprintBoundary`,
   `StairsLanding.GetStairsPath`, `StairsRun.GetFootprintBoundary`, `StairsRun.GetStairsPath`,
   `StructuralConnectionHandler.GetInputPoints`, `StructuralConnectionHandler.GetOrigin`, `Sweep.Path3d`, `SweptBlend.SelectedPath`, `TextNote.GetLeaders`,
-  `TopographySurface.GetPoints`, `View3D.GetSavedOrientation`.
+  `TopographySurface.GetPoints`, `View3D.GetSavedOrientation`,
+  `ViewCropRegionShapeManager.GetCropShape`.
 - **Heights and dates:** `Level.ProjectElevation`, `Revision.RevisionDate`,
   `SunAndShadowSettings.StartDateAndTime`, `SunAndShadowSettings.EndDateAndTime`,
   `ViewSystemsAnalysisReport.AnalysisDateAndTime`.
@@ -226,7 +230,7 @@ absolute path in one is still removed.
   `Element.GetEntitySchemaGuids`, `FabricationPart.PartGuid`, `FabricationPart.Vendor`,
   `FabricationPart.VendorCode`, `MEPCalculationServerInfo.ServerName`, `Parameter.GUID`,
   `Rebar.FreeFormAlignedServerGuid`, `Rebar.FreeFormSurfaceServerGuid`,
-  `RebarFreeFormAccessor.GetServerGUID`, `SharedParameterElement.GuidValue`,
+  `RebarFreeFormAccessor.GetServerGUID`, `Schema.GUID`, `Schema.SchemaName`, `SharedParameterElement.GuidValue`,
   `StructuralConnectionHandlerType.ConnectionGuid`,
   `StructuralConnectionMatchType.GUID`, `StructuralConnectionTypeInfoData.ConnectionTypeGuid`.
 - **Names and texts that a user can type:** `HVACLoadBuildingType.BuildingTypeName`,

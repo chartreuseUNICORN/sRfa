@@ -60,11 +60,19 @@ public class RecordedMembersTests
         "WorksharingSaveAsOptions", "WorksharingTooltipInfo"
     };
 
+    /// <summary>
+    /// What a reader puts into a ready-made value and neither the documentation nor a descriptor gives away: the
+    /// members of an entity and its schema, which the walker never opens, and of a warning. And what a switch lifts.
+    /// </summary>
+    private static readonly string[] ReadyMade =
+        ["Entity.Get", "Schema.GUID", "Schema.SchemaName", "Schema.VendorId", "FailureMessage.GetDescriptionText", "TableView.GetCellText", "View.GetElementOverrides"];
+
     /// <summary>Who declares a member, where the policy names the types that inherit it: a rule goes by the type at run time.</summary>
     private static readonly Dictionary<string, string[]> Heirs = new(StringComparer.Ordinal)
     {
         ["BaseExportOptions"] = ["DWGExportOptions", "DXFExportOptions", "DGNExportOptions"],
         ["ACADExportOptions"] = ["DWGExportOptions", "DXFExportOptions"],
+        ["TableView"] = ["ViewSchedule", "PanelScheduleView"],
         ["ModelPath"] = ["ModelPath", "FilePath", "ServerPath", "CloudPath"]
     };
 
@@ -84,6 +92,7 @@ public class RecordedMembersTests
         "CoordinationModelLinkData.FileSize",
         "Curve.GetEndParameter",
         "DGNExportOptions.FileVersion",
+        "DatumPlane.GetDatumExtentTypeInView",
         "DefaultDivideSettings.PathDistance", "DefaultDivideSettings.PathLayout", "DefaultDivideSettings.PathMeasurementType", "DefaultDivideSettings.PathNumber",
         "Definition.GetDataType",
         "DirectShapeType.UserAssignability",
@@ -93,7 +102,7 @@ public class RecordedMembersTests
         "DuctSettings.GetPressLossCalculationServerInfo", "DuctSettings.GetSpecificFittingAngles",
         "ElectricalSetting.CircuitPathOffset", "ElectricalSetting.GetSpecificFittingAngles",
         "ElectricalSystem.CircuitPathMode", "ElectricalSystem.PathOffset",
-        "Element.GetExternalFileReference", "Element.GetExternalResourceReferences", "Element.GetExternalResourceReferencesExpanded",
+        "Element.GetEntity", "Element.GetExternalFileReference", "Element.GetExternalResourceReferences", "Element.GetExternalResourceReferencesExpanded",
         "ElementParameterFilter.GetRules",
         "EnergyDataSettings.BuildingConstructionClass", "EnergyDataSettings.BuildingEnvelopeDeterminationMethod", "EnergyDataSettings.BuildingHVACSystem", "EnergyDataSettings.BuildingOperatingSchedule", "EnergyDataSettings.BuildingType", "EnergyDataSettings.ProjectPhase", "EnergyDataSettings.ProjectReportType",
         "ExternalFileReference.ExternalFileReferenceType", "ExternalFileReference.GetLinkedFileStatus", "ExternalFileReference.GetPath", "ExternalFileReference.PathType",
@@ -115,7 +124,9 @@ public class RecordedMembersTests
         "Parameter.UserModifiable",
         "ParameterElement.GetDefinition",
         "PathReinforcement.PathReinforcementType",
+        "PhaseFilter.GetPhaseStatusPresentation",
         "PipeSettings.GetFlowConvertionServerInfo", "PipeSettings.GetSpecificFittingAngles",
+        "PlanViewRange.GetOffset",
         "PrintParameters.UserDefinedMarginX", "PrintParameters.UserDefinedMarginY",
         "PrintSetup.InSession",
         "ProjectLocation.GetSiteLocation",
@@ -131,6 +142,7 @@ public class RecordedMembersTests
         "RenderingSettings.UsesRegionRendering",
         "Revision.Issued",
         "RevitLinkType.PathType",
+        "RoutingPreferenceManager.GetRule", "RoutingPreferenceRule.GetCriterion",
         "ScheduleDefinition.GetField",
         "ScheduleFilter.GetDoubleValue", "ScheduleFilter.GetElementIdValue", "ScheduleFilter.GetIntegerValue",
         "SchemaCommon.VersionGUID",
@@ -147,9 +159,11 @@ public class RecordedMembersTests
         "SweptBlend.PathSketch",
         "ToposolidType.GetContourSetting",
         "Units.GetFormatOptions",
-        "View.GetOrderedFilters",
+        "View.GetCategoryHidden", "View.GetCategoryOverrides", "View.GetCropRegionShapeManager", "View.GetElementOverrides", "View.GetFilterOverrides",
+        "View.GetFilterVisibility", "View.GetIsFilterEnabled", "View.GetLinkOverrides", "View.GetOrderedFilters", "View.GetWorksetVisibility",
         "View3D.ProjectGridsOnSectionBox",
-        "ViewCropRegionShapeManager.NumberOfSplitRegions",
+        "ViewCropRegionShapeManager.GetSplitRegionMaximum", "ViewCropRegionShapeManager.GetSplitRegionMinimum",
+        "ViewCropRegionShapeManager.GetSplitRegionOffset", "ViewCropRegionShapeManager.NumberOfSplitRegions",
         "ViewSheet.GetAllPlacedViews", "ViewSheet.GetAllViewports",
         "ViewSheetSetting.InSession",
         "Viewport.GetBoxOutline",
@@ -217,6 +231,7 @@ public class RecordedMembersTests
         foreach (var file in Metadata("RevitApiDocs").Split(';'))
             suspects.UnionWith(SuspectsIn(file));
         suspects.ExceptWith(denied);
+        suspects.UnionWith(ReadyMade);
         suspects.RemoveWhere(m => SaysLittle.IsMatch(m.Substring(m.IndexOf('.') + 1)));
         return suspects;
     }
