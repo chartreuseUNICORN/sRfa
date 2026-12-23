@@ -153,6 +153,18 @@ public sealed class TerminalTests : IDisposable
         Screen().Should().Contain("only panel");
     }
 
+    /// <summary>Windows Terminal and tiling window managers take the other keys for this.</summary>
+    [Fact]
+    public void Panels_swap_with_plain_keys()
+    {
+        Press("|");
+        var before = _app.Panels!.Places(new Area(0, 0, 100, 29))[_app.Panels.ActiveNumber];
+
+        Press("xh");
+
+        _app.Panels.Places(new Area(0, 0, 100, 29))[_app.Panels.ActiveNumber].X.Should().BeLessThan(before.X);
+    }
+
     [Fact]
     public void Panels_are_not_made_where_they_have_no_room()
     {

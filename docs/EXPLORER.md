@@ -125,7 +125,8 @@ script, use `srvt query` and `srvt coverage` ([INDEX.md](INDEX.md)).
   font, which the terminal has, and reads them again within a second of a change. `"terminal.background": "terminal"` keeps the
   background of the terminal in place of that of the theme.
 - **Second keys:** many terminals cannot send `Ctrl+h`, `Ctrl+j` or `Ctrl+Enter`, so `Alt+h` `j` `k` `l`, `Ctrl`+arrows and `o`
-  do the same. `|` and `_` split a panel, `>` and `<` change its size, and `z` shows it alone. They are in
+  do the same. `x` and then `h` `j` `k` `l` swaps panels where the terminal or a window manager takes `Ctrl+Shift` and `Alt+Shift`.
+  `|` and `_` split a panel, `>` and `<` change its size, and `z` shows it alone. They are in
   `contributions/terminal.json`.
 - `:open <path>` opens another capture and `Ctrl+q` ends the program.
 - `y` asks the terminal to fill the clipboard (OSC 52). Windows Terminal does; some others refuse or have it off.
