@@ -19,8 +19,8 @@ internal static class Containment
     /// <summary>What has no place in a space: spaces themselves, and what stands for data.</summary>
     private static readonly string[] Placeless =
         [Db + "SpatialElement", Db + "ElementType", Db + "Family", Db + "View", Db + "DatumPlane", Db + "MEPSystem", Db + "Material", Db + "Mechanical.Zone", Db + "Zone",
-         // A wall bounds rooms and is in none.
-         Db + "Wall"];
+         // What bounds rooms and is in none, and what other elements are drawn with.
+         Db + "Wall", Db + "Analysis.EnergyAnalysisSurface", Db + "Sketch", Db + "CurveElement", Db + "Dimension"];
 
     /// <summary>Along a line, so that a duct through three rooms is in all three. Not at the ends, which are in walls.</summary>
     private static readonly double[] Along = [0.02, 0.26, 0.5, 0.74, 0.98];
@@ -47,6 +47,7 @@ internal static class Containment
         spaces.Sort((a, b) => a.Size.CompareTo(b.Size));
         // Rooms and spaces fill the same volume, so an object is in one of each class.
         var kinds = spaces.GroupBy(s => capture.Row(s.Key)!.Class, StringComparer.Ordinal).Select(g => g.ToList()).ToList();
+        var phases = spaces.ToDictionary(s => s.Key, s => recorded(s.Key, GraphRelations.Phase).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
         var levels = Levels(capture, @is);
         var lines = Lines(capture);
 
@@ -66,7 +67,8 @@ internal static class Containment
 
             if (spaces.Count == 0)
                 continue;
-            var found = Points(box, lines).SelectMany(p => kinds.Select(k => k.Find(s => s.Holds(p) && (lines.ContainsKey(box.Key) || Fits(box, s)))?.Key)).OfType<string>().Distinct().ToList();
+            var mine = recorded(box.Key, GraphRelations.Phase);
+            var found = Points(box, lines).SelectMany(p => kinds.Select(k => In(k, p))).OfType<string>().Distinct().ToList();
             var known = recorded(box.Key, GraphRelations.Space);
             if (known.Count == 0)
                 added += found.Count > 0 ? 1 : 0;
@@ -82,6 +84,22 @@ internal static class Containment
             {
                 foreach (var space in found.Where(s => !known.Contains(s)))
                     add(box.Key, GraphRelations.Space, space);
+            }
+
+            // Rooms of two phases can fill the same place. One that has a phase in common with the object comes first.
+            string? In(List<SpaceVolume> all, (double, double, double) point)
+            {
+                string? other = null;
+                foreach (var space in all)
+                {
+                    if (!space.Holds(point) || (!lines.ContainsKey(box.Key) && !Fits(box, space)))
+                        continue;
+                    if (mine.Count == 0 || phases[space.Key].Overlaps(mine))
+                        return space.Key;
+                    other ??= space.Key;
+                }
+
+                return other;
             }
         }
 
@@ -111,9 +129,9 @@ internal static class Containment
     private static Dictionary<string, ((double X, double Y, double Z) From, (double X, double Y, double Z) To)> Lines(OpenCapture capture)
     {
         var ends = (from end in new[] { "0", "1" } from axis in new[] { "X", "Y", "Z" } select capture.Numbers($"Location.Curve.GetEndPoint['{end}'].{axis}")).ToArray();
-        // An arc has a radius, and a chord of it can be in another room.
-        var arcs = capture.Numbers("Location.Curve.Radius");
-        return ends[0].Keys.Where(k => !arcs.ContainsKey(k) && Array.TrueForAll(ends, e => e.ContainsKey(k)))
+        // The chord of an arc or a spline can be in another room.
+        var types = capture.Types("Location.Curve");
+        return ends[0].Keys.Where(k => types.GetValueOrDefault(k) == Db + "Line" && Array.TrueForAll(ends, e => e.ContainsKey(k)))
             .ToDictionary(k => k, k => ((ends[0][k], ends[1][k], ends[2][k]), (ends[3][k], ends[4][k], ends[5][k])), StringComparer.Ordinal);
     }
 }

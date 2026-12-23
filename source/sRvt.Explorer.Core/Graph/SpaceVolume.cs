@@ -13,10 +13,11 @@ internal sealed class SpaceVolume
     /// <summary>One flat face that is not vertical: z = Z + X*x + Y*y above its outline.</summary>
     private sealed record Face(double Z, double X, double Y, List<(double X, double Y)[]> Loops);
 
-    private readonly List<Face>? _faces;
+    /// <summary>Of each solid. Null when only the box is known.</summary>
+    private readonly List<List<Face>>? _solids;
 
-    private SpaceVolume(string key, (double X, double Y, double Z) min, (double X, double Y, double Z) max, List<Face>? faces) =>
-        (Key, Min, Max, _faces) = (key, min, max, faces);
+    private SpaceVolume(string key, (double X, double Y, double Z) min, (double X, double Y, double Z) max, List<List<Face>>? solids) =>
+        (Key, Min, Max, _solids) = (key, min, max, solids);
 
     public string Key { get; }
 
@@ -25,7 +26,7 @@ internal sealed class SpaceVolume
     public (double X, double Y, double Z) Max { get; }
 
     /// <summary>False when only the box is known, which holds more than the space does unless that is a box itself.</summary>
-    public bool Exact => _faces is not null;
+    public bool Exact => _solids is not null;
 
     public double Size => (Max.X - Min.X) * (Max.Y - Min.Y) * (Max.Z - Min.Z);
 
@@ -36,37 +37,29 @@ internal sealed class SpaceVolume
     /// <param name="shape">Reads a shape by its hash.</param>
     public static SpaceVolume Of(string key, (double, double, double) min, (double, double, double) max, NodeGeometry? geometry, Func<string, GeometryBlob?> shape)
     {
-        var faces = new List<Face>();
-        var solids = 0;
+        var solids = new List<List<Face>>();
         foreach (var placed in geometry?.Shapes ?? [])
         {
-            foreach (var solid in (placed.Shape is { } hash ? shape(hash) : null)?.Solids ?? [])
+            foreach (var solid in (placed?.Shape is { } hash ? shape(hash) : null)?.Solids ?? [])
             {
-                solids++;
-                var place = Place(placed.Placement);
-                if (place is null || solid.Fallback is not null || !solid.Faces.TrueForAll(face => Add(faces, solid, face, place)))
+                // A file can say null for any list.
+                var faces = new List<Face>();
+                if (solid is not { Kind: BRepKinds.Solid, Fallback: null, Faces: { } all, Edges: not null } || Place(placed!.Placement) is not { } place
+                    || !all.TrueForAll(face => face is not null && Add(faces, solid, face, place)) || faces.Count < 2)
                     return new SpaceVolume(key, min, max, null);
+                solids.Add(faces);
             }
         }
 
-        return new SpaceVolume(key, min, max, solids > 0 && faces.Count > 1 ? faces : null);
+        return new SpaceVolume(key, min, max, solids.Count > 0 ? solids : null);
     }
 
     public bool Holds((double X, double Y, double Z) p)
     {
         if (!(p.X >= Min.X && p.X <= Max.X && p.Y >= Min.Y && p.Y <= Max.Y && p.Z >= Min.Z && p.Z <= Max.Z))
             return false;
-        if (_faces is null)
-            return true;
-
-        var inside = false;
-        foreach (var face in _faces)
-        {
-            if (face.Z + face.X * p.X + face.Y * p.Y > p.Z && Within(face.Loops, p.X, p.Y))
-                inside = !inside;
-        }
-
-        return inside;
+        return _solids is null
+               || _solids.Exists(faces => faces.Count(face => face.Z + face.X * p.X + face.Y * p.Y > p.Z && Within(face.Loops, p.X, p.Y)) % 2 == 1);
     }
 
     /// <summary>Whether a point is inside an outline, by the edges to its right. Holes are loops too, so they count themselves out.</summary>
@@ -102,13 +95,15 @@ internal sealed class SpaceVolume
                 if (Math.Abs(normal.Z) < Flat)
                     return true;
                 var loops = new List<(double, double)[]>();
-                foreach (var loop in face.Loops)
+                foreach (var loop in face.Loops ?? [])
                 {
+                    if (loop?.CoEdges is null || loop.CoEdges.Contains(null!))
+                        return false;
                     var points = new List<(double, double)>();
                     foreach (var use in loop.CoEdges)
                     {
-                        var curve = use.EdgeId >= 0 && use.EdgeId < solid.Edges.Count && solid.Edges[use.EdgeId].Id == use.EdgeId
-                            ? solid.Edges[use.EdgeId].Curve : solid.Edges.Find(e => e.Id == use.EdgeId)?.Curve;
+                        var curve = use.EdgeId >= 0 && use.EdgeId < solid.Edges.Count && solid.Edges[use.EdgeId]?.Id == use.EdgeId
+                            ? solid.Edges[use.EdgeId].Curve : solid.Edges.Find(e => e?.Id == use.EdgeId)?.Curve;
                         if (Points(curve) is not { } along)
                             return false;
                         if (use.Reversed)

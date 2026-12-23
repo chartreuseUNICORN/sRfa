@@ -34,12 +34,73 @@ public sealed class GraphTests : IDisposable
     [InlineData("Dimension", "References[0].ElementId", "Level", "annotates", false)]
     [InlineData("Family", "GetFamilySymbolIds[0]", "WallType", "type", true)]
     [InlineData("WallType", "Family", "Family", "type", false)]
+    [InlineData("Family", "FamilyCategory", "Category", "category", false)]
+    [InlineData("Mechanical.Space", "UpperLimit", "Level", "other", false)]
+    [InlineData("Wall", "parameters['builtIn:WALL_HEIGHT_TYPE']", "Level", "other", false)]
+    [InlineData("Wall", "parameters['builtIn:WALL_BASE_CONSTRAINT']", "Level", "level", false)]
+    [InlineData("Level", "FindAssociatedPlanViewId", "ViewPlan", "other", false)]
+    [InlineData("Dimension", "OwnerViewId", "ViewPlan", "view", false)]
     [InlineData("Wall", "Whatever['a.Host']", "Wall", "other", false)]
     public void A_reference_is_of_the_kind(string source, string path, string target, string kind, bool reversed)
     {
         var types = Bases.ToDictionary(b => Db + b.Key, b => new TypeDef { Base = Db + b.Value });
 
         new GraphRelations(types).Of(Db + source, path, Db + target, "key").Should().Be((kind, reversed));
+    }
+
+    [Fact]
+    public void A_built_in_category_is_one_without_a_class_too() =>
+        new GraphRelations(null).Of(Db + "MEPSystem", "Category", null, "BuiltInCategory.OST_DuctSystem").Should().Be(("category", false));
+
+    /// <summary>Several requests ask at once, and most classes are first asked for by them.</summary>
+    [Fact]
+    public async Task Many_can_ask_at_once()
+    {
+        var nodes = string.Join(',', Enumerable.Range(1, 3000).Select(i => $$"""
+            "{{Id(i)}}":{"class":"C{{i}}","name":"n"}
+            """));
+        var path = Path.Combine(_folder, "many.project.json");
+        await File.WriteAllTextAsync(path, $$"""{"kind":"project","schemaVersion":1,"nodes":{ {{nodes}} } }""");
+        _capture = OpenCapture.Open(path, new WorkFolder(Path.Combine(_folder, "own")));
+
+        for (var round = 0; round < 10; round++)
+        {
+            var graph = ModelGraph.Of(_capture);
+            Parallel.For(0, 8, _ => GraphQuery.OfClasses(graph, new GraphFilter(), 2000).Total.Should().Be(3000));
+        }
+    }
+
+    private static readonly (double, double, double) Low = (0, 0, 0), High = (20, 20, 10);
+
+    [Theory]
+    [InlineData("\"faces\":null")]
+    [InlineData("\"faces\":[null]")]
+    [InlineData("\"edges\":null")]
+    [InlineData("\"kind\":\"OpenShell\"")]
+    public void A_solid_that_cannot_be_tested_leaves_the_box(string odd)
+    {
+        var name = odd[..odd.IndexOf(':')];
+        var solid = System.Text.Json.Nodes.JsonNode.Parse(Prism([(0, 0), (10, 0), (10, 10), (0, 10)]))!["solids"]![0]!;
+        solid[name.Trim('"')] = System.Text.Json.Nodes.JsonNode.Parse("{" + odd + "}")![name.Trim('"')]!?.DeepClone();
+        var volume = Volume($$"""{"solids":[{{solid.ToJsonString()}}]}""");
+
+        (volume.Exact, volume.Holds((15, 15, 5))).Should().Be((false, true));
+    }
+
+    [Fact]
+    public void A_point_in_two_solids_of_a_space_is_in_it()
+    {
+        var one = Prism([(0, 0), (10, 0), (10, 10), (0, 10)])["{\"solids\":[".Length..^2];
+        var volume = Volume($$"""{"solids":[{{one}},{{one}}]}""");
+
+        (volume.Exact, volume.Holds((5, 5, 5)), volume.Holds((15, 15, 5))).Should().Be((true, true, false));
+    }
+
+    private static SpaceVolume Volume(string shape)
+    {
+        var geometry = new NodeGeometry { Shapes = [new PlacedShape { Shape = "s" }] };
+        var blob = System.Text.Json.JsonSerializer.Deserialize<GeometryBlob>(shape, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        return SpaceVolume.Of("k", Low, High, geometry, _ => blob);
     }
 
     [Fact]
@@ -74,6 +135,28 @@ public sealed class GraphTests : IDisposable
         // As recorded, though it stands in the store.
         Spaces(graph, "Recorded").Should().Equal(("Office", false));
         graph.Containment.Should().Be(new ContainmentCheck(Spaces: 2, Boxes: 0, Same: 0, Different: 1, Outside: 0, Added: 3, Levels: 5));
+    }
+
+    [Fact]
+    public async Task Of_two_rooms_in_one_place_the_one_of_the_objects_phase_is_taken()
+    {
+        const string Space = "Mechanical.Space";
+        var graph = await Open([Node(1, "Phase", "Existing"), Node(2, "Phase", "New"),
+            Node(3, Space, "Old room", $"\"CreatedPhaseId\":{Ref(1)}", Box(0, 0, 0, 10, 10, 10)), Node(4, Space, "New room", $"\"CreatedPhaseId\":{Ref(2)}", Box(0, 0, 0, 20, 10, 10)),
+            Node(5, "FamilyInstance", "New lamp", $"\"CreatedPhaseId\":{Ref(2)}", Box(4, 4, 4, 5, 5, 5)), Node(6, "FamilyInstance", "Lamp", "", Box(4, 4, 4, 5, 5, 5))], "");
+
+        Spaces(graph, "New lamp").Should().Equal(("New room", true));
+        Spaces(graph, "Lamp").Should().Equal(("Old room", true));
+        graph.Containment.Boxes.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task The_chord_of_a_curve_is_not_where_it_runs()
+    {
+        var line = $"\"Location\":{{\"kind\":\"object\",\"typeName\":\"L\",\"members\":{{\"Curve\":{{\"kind\":\"object\",\"typeName\":\"{Db}HermiteSpline\",\"members\":{Line(Point(1, 1, 1), Point(25, 1, 1))}}}}}}}";
+        var graph = await Open([Node(1, "Mechanical.Space", "A", "", Box(0, 0, 0, 10, 10, 10)), Node(2, "Mechanical.Duct", "Flex", line, Box(1, 0, 0, 25, 9, 2))], "");
+
+        Spaces(graph, "Flex").Should().BeEmpty();
     }
 
     [Fact]
@@ -175,7 +258,7 @@ public sealed class GraphTests : IDisposable
 
     private static readonly Dictionary<string, string> Bases = new()
     {
-        ["ElementType"] = "Element", ["HostObject"] = "Element", ["Wall"] = "HostObject", ["Floor"] = "HostObject", ["WallType"] = "ElementType", ["MEPCurve"] = "HostObject",
+        ["Phase"] = "Element", ["Category"] = "Object", ["ElementType"] = "Element", ["HostObject"] = "Element", ["Wall"] = "HostObject", ["Floor"] = "HostObject", ["WallType"] = "ElementType", ["MEPCurve"] = "HostObject",
         ["Mechanical.Duct"] = "MEPCurve", ["FamilyInstance"] = "Element", ["SpatialElement"] = "Element", ["Mechanical.Space"] = "SpatialElement",
         ["MEPSystem"] = "Element", ["Mechanical.MechanicalSystem"] = "MEPSystem", ["Mechanical.MechanicalSystemType"] = "ElementType", ["Mechanical.Zone"] = "Element",
         ["DatumPlane"] = "Element", ["Level"] = "DatumPlane", ["Family"] = "Element", ["Dimension"] = "Element", ["SpatialElementTag"] = "Element",
@@ -253,13 +336,20 @@ public sealed class GraphTests : IDisposable
             "{{Id(14)}}":{"class":"{{Db}}FamilyInstance","name":"Stub","stub":true}
             """
         ];
+        return await Open(nodes, $$"""
+            "{{office}}":{{Prism([(0, 0), (20, 0), (20, 10), (10, 10), (10, 20), (0, 20)])}},"{{store}}":{{Prism([(0, 0), (10, 0), (10, 10), (0, 10)])}}
+            """);
+    }
+
+    private async Task<ModelGraph> Open(string[] nodes, string shapes)
+    {
         var types = string.Join(',', Bases.Select(b => $$"""
             "{{Db}}{{b.Key}}":{"base":"{{Db}}{{b.Value}}"}
             """));
         var path = Path.Combine(_folder, "m.project.json");
         await File.WriteAllTextAsync(path, $$"""
             {"kind":"project","schemaVersion":1,"types":{"{{Db}}Element":{},{{types}} },"nodes":{ {{string.Join(',', nodes)}} },
-             "geometry":{"{{office}}":{{Prism([(0, 0), (20, 0), (20, 10), (10, 10), (10, 20), (0, 20)])}},"{{store}}":{{Prism([(0, 0), (10, 0), (10, 10), (0, 10)])}} } }
+             "geometry":{ {{shapes}} } }
             """);
         _capture = OpenCapture.Open(path, new WorkFolder(Path.Combine(_folder, "own")));
         return _capture.Graph();

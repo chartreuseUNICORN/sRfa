@@ -26,13 +26,15 @@ internal sealed record RelationCount(string Id, string Text, bool Shown, int Rec
 /// <remarks>Does not change once it is made, so several requests can use it at once.</remarks>
 internal sealed class ModelGraph
 {
-    private readonly GraphRelations _relations;
+    private readonly IReadOnlySet<string>[] _classes;
     private readonly Dictionary<string, int> _byKey;
     private readonly List<ModelEdge>[] _around;
 
     private ModelGraph(IReadOnlyList<ObjectRow> objects, IReadOnlyList<ModelEdge> edges, GraphRelations relations, Dictionary<string, int> byKey, ContainmentCheck containment)
     {
-        (Objects, Edges, _relations, _byKey, Containment) = (objects, edges, relations, byKey, containment);
+        (Objects, Edges, _byKey, Containment) = (objects, edges, byKey, containment);
+        // All of them now, as finding one is not safe for several requests at once.
+        _classes = objects.Select(o => relations.Line(o.Class)).ToArray();
         _around = new List<ModelEdge>[objects.Count];
         for (var i = 0; i < _around.Length; i++)
             _around[i] = [];
@@ -89,7 +91,7 @@ internal sealed class ModelGraph
         foreach (var edge in edges.Values.Where(e => e.Kind == GraphRelations.Other && known.Contains((Math.Min(e.From, e.To), Math.Max(e.From, e.To)))).ToList())
             edges.Remove((edge.From, edge.To, edge.Kind));
 
-        var recorded = edges.Values.Where(e => e.Kind is GraphRelations.Space or GraphRelations.Level or GraphRelations.View).ToLookup(e => (e.From, e.Kind), e => objects[e.To].Key);
+        var recorded = edges.Values.Where(e => e.Kind is GraphRelations.Space or GraphRelations.Level or GraphRelations.View or GraphRelations.Phase).ToLookup(e => (e.From, e.Kind), e => objects[e.To].Key);
         var containment = Explorer.Containment.Find(capture, (row, name) => relations.Is(row.Class, name),
             (key, kind) => recorded[(byKey[key], kind)].ToHashSet(StringComparer.Ordinal),
             (key, kind, whole) => edges.TryAdd((byKey[key], byKey[whole], kind), new ModelEdge(byKey[key], byKey[whole], kind, computed: true)));
@@ -103,6 +105,6 @@ internal sealed class ModelGraph
     public IReadOnlyList<ModelEdge> Around(int at) => _around[at];
 
     /// <summary>The class of an object and all it derives from.</summary>
-    public IReadOnlySet<string> Classes(int at) => _relations.Line(Objects[at].Class);
+    public IReadOnlySet<string> Classes(int at) => _classes[at];
 }
 

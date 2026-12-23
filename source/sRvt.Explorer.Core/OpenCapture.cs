@@ -268,6 +268,13 @@ internal sealed class OpenCapture : IDisposable
             return _index.Numbers(path);
     }
 
+    /// <summary>The type of what each object has at a member path.</summary>
+    public IReadOnlyDictionary<string, string> Types(string path)
+    {
+        lock (_gate)
+            return _index.Types(path);
+    }
+
     /// <summary>A shape. Null when the capture has none with this hash.</summary>
     public GeometryBlob? Shape(string hash)
     {

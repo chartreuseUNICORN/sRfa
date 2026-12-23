@@ -16,7 +16,7 @@ internal sealed record RelationKind(string Id, string Text, bool Shown);
 /// </remarks>
 internal sealed partial class GraphRelations
 {
-    public const string Connection = "connection", Space = "space", Level = "level", View = "view", Other = "other";
+    public const string Connection = "connection", Space = "space", Level = "level", View = "view", Phase = "phase", Other = "other";
 
     private const string Db = "Autodesk.Revit.DB.";
 
@@ -33,7 +33,7 @@ internal sealed partial class GraphRelations
         new("type", "uses the type or family", true),
         new(Other, "refers to", true),
         new("material", "is made of", false),
-        new("phase", "is of the phase", false),
+        new(Phase, "is of the phase", false),
         new("category", "is of the category", false),
         new("style", "is drawn with or on", false),
         new("parameter", "uses the parameter", false)
@@ -55,8 +55,16 @@ internal sealed partial class GraphRelations
         ["GetTaggedElementIds"] = ("annotates", false), ["GetTaggedReferences"] = ("annotates", false), ["References"] = ("annotates", false),
         ["TaggedLocalElementId"] = ("annotates", false), ["TaggedLocalRoomId"] = ("annotates", false),
         ["TaggedRoomId"] = ("annotates", false), ["TaggedSpaceId"] = ("annotates", false), ["TaggedAreaId"] = ("annotates", false),
+        // Not every view that is named: a level names its plan, and a plan its template.
+        ["OwnerViewId"] = (View, false), ["View"] = (View, false), ["ViewId"] = (View, false), ["SheetId"] = (View, false),
+        // How high it goes is not where it is.
+        ["UpperLimit"] = (Other, false),
         ["GetAllPlacedViews"] = (View, true), ["GetAllViewports"] = (View, true), ["GetDependentViewIds"] = (View, true)
     };
+
+    /// <summary>Built-in parameters that name the level an object goes up to.</summary>
+    private static readonly HashSet<string> TopLevels = new(StringComparer.Ordinal)
+        { "WALL_HEIGHT_TYPE", "FAMILY_TOP_LEVEL_PARAM", "SCHEDULE_TOP_LEVEL_PARAM", "ROOM_UPPER_LEVEL", "STAIRS_TOP_LEVEL_PARAM" };
 
     /// <summary>The tag of a room names the room it tags, and is not in it.</summary>
     private const string SpaceTag = Db + "SpatialElementTag";
@@ -74,7 +82,7 @@ internal sealed partial class GraphRelations
         (Db + "Level", Level, false),
         (Db + "Family", "type", true),
         (Db + "ElementType", "type", false),
-        (Db + "Phase", "phase", false),
+        (Db + "Phase", Phase, false),
         (Db + "PhaseFilter", "phase", false),
         (Db + "Material", "material", false),
         (Db + "AppearanceAssetElement", "material", false),
@@ -88,8 +96,7 @@ internal sealed partial class GraphRelations
         (Db + "ParameterElement", "parameter", false),
         (Db + "Group", "group", false),
         (Db + "AssemblyInstance", "group", false),
-        (Db + "DesignOption", "group", false),
-        (Db + "View", View, false)
+        (Db + "DesignOption", "group", false)
     ];
 
     private readonly IReadOnlyDictionary<string, TypeDef> _types;
@@ -106,6 +113,8 @@ internal sealed partial class GraphRelations
     /// <param name="targetKey">Its key, as a stub of a built-in category has no class.</param>
     public (string Kind, bool Reversed) Of(string? source, string path, string? target, string targetKey)
     {
+        if (target is null && targetKey.StartsWith("BuiltInCategory.", StringComparison.Ordinal))
+            return ("category", false);
         if (!_paths.TryGetValue(path, out var known))
             _paths.Add(path, known = MeaningOf(path));
         var (from, to) = (Class(source).Rule, Class(target).Rule);
@@ -117,11 +126,11 @@ internal sealed partial class GraphRelations
             return ("annotates", false);
         // The more telling of the two ends is the one that comes first in the table.
         if (from >= 0 && ByClass[from].Members && (to < 0 || from < to))
-            // What a system names of the types and levels is its own type and level.
-            return to >= 0 && ByClass[to].Kind is not Space && ByClass[from].Kind != "type" ? (ByClass[to].Kind, false) : (ByClass[from].Kind, true);
+            // Of its own kind are its parts, and what no rule tells more of; a system names its type and its level too.
+            return to < 0 || Rule(to) == Rule(from) ? (ByClass[from].Kind, true) : (ByClass[to].Kind, false);
         if (to >= 0)
             return (ByClass[to].Kind, false);
-        return targetKey.StartsWith("BuiltInCategory.", StringComparison.Ordinal) ? ("category", false) : (Other, false);
+        return (Other, false);
     }
 
     private static string? Rule(int at) => at < 0 ? null : ByClass[at].Kind;
@@ -137,6 +146,9 @@ internal sealed partial class GraphRelations
 
     private static (string, bool)? MeaningOf(string path)
     {
+        if (path.StartsWith("parameters['builtIn:", StringComparison.Ordinal))
+            return TopLevels.Contains(path["parameters['builtIn:".Length..].Split('\'')[0]) ? (Other, false) : null;
+
         // The outermost member that says something: AllRefs in ConnectorManager.Connectors[0].AllRefs[1].Owner.
         foreach (var member in Pattern(path).Split('.'))
         {

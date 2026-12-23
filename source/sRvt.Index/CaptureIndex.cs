@@ -319,6 +319,12 @@ public sealed class CaptureIndex : IDisposable
         + "AND v.path = (SELECT id FROM word WHERE text = $0) AND typeof(v.number) IN ('integer', 'real')",
         r => (Key: r.GetString(0), Number: r.GetDouble(1)), path).ToDictionary(v => v.Key, v => v.Number, StringComparer.Ordinal);
 
+    /// <summary>The type of the object that each node has at one member path, such as <c>Location.Curve</c>. Nodes without one are left out.</summary>
+    public IReadOnlyDictionary<string, string> Types(string path) => Query(
+        "SELECT n.key, t.text FROM value v JOIN node n ON n.id = v.node JOIN word t ON t.id = v.type WHERE v.parameter IS NULL AND v.kind = 'object' "
+        + "AND v.path = (SELECT id FROM word WHERE text = $0)",
+        r => (Key: r.GetString(0), Type: r.GetString(1)), path).ToDictionary(v => v.Key, v => v.Type, StringComparer.Ordinal);
+
     public void Dispose() => _connection.Dispose();
 
     private IndexPage<IndexedRef> Refs(string where, string order, string key, int limit) => Page(
