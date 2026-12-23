@@ -6,6 +6,12 @@ internal sealed record Fineness(double Distance)
 {
     /// <summary>In radians: how much a curve may turn from one half of a segment to the other. Gives a circle 32 sides.</summary>
     public double Turn { get; init; } = 0.15;
+
+    /// <summary>The smallest distance that makes a difference to see.</summary>
+    public const double Least = 1e-5;
+
+    /// <summary>With as many times more segments: the distance goes with the square of the turn.</summary>
+    public Fineness Closer(int times) => new(Distance / (times * times)) { Turn = Turn / times };
 }
 
 /// <summary>A curve as a function of one parameter.</summary>
