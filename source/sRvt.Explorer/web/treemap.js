@@ -91,7 +91,7 @@ function squarify(items, x, y, w, h, place) {
 }
 
 /**
- * hierarchy is that of /api/capture. onOpen(className) is called with the full name of the chosen class.
+ * hierarchy is that of /api/capture. onOpen(className, beside) is called with the full name of the chosen class, and true for one that was clicked with Ctrl.
  * The element fills the height that its parent gives it.
  */
 export function createTreemap({ hierarchy, stubs = false, onOpen } = {}) {
@@ -183,7 +183,7 @@ export function createTreemap({ hierarchy, stubs = false, onOpen } = {}) {
     const cell = cellAt(event);
     if (!cell) return;
     choose(cell);
-    onOpen?.(cell.name);
+    onOpen?.(cell.name, event.ctrlKey);
   });
   plane.addEventListener('focusin', event => { const cell = cellAt(event); if (cell !== current) line = null; choose(cell); tell(cell); });
   plane.addEventListener('focusout', () => tell(null));
@@ -243,5 +243,5 @@ export function createTreemap({ hierarchy, stubs = false, onOpen } = {}) {
     return true;
   }
 
-  return { element, handleKey, focus };
+  return { element, handleKey, focus, chosen: () => current?.name ?? '' };
 }

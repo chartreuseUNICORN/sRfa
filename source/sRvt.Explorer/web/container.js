@@ -12,10 +12,11 @@ let last = 0; // for ids of elements
 export class Container {
   /**
    * onChange(kind): 'push' for a new place, 'replace' for a change within it, 'view' for a change of what is shown.
-   * onMessage(text): something short to tell the user.
+   * onMessage(text): something short to tell the user. onBeside(state): show this in another container.
+   * isActive(): whether the keys go to this one; only then does it take the focus by itself.
    */
-  constructor(id, { onChange = () => { }, onMessage = () => { } } = {}) {
-    Object.assign(this, { id, onChange, onMessage, path: [HOME], mode: MODES[0].id });
+  constructor(id, { onChange = () => { }, onMessage = () => { }, onBeside = () => { }, isActive = () => true } = {}) {
+    Object.assign(this, { id, onChange, onMessage, onBeside, isActive, path: [HOME], mode: MODES[0].id });
     this.view = null; // null while it is read
     this.rows = []; // indexes in view.rows of what the filter leaves
     this.cursor = 0; // in rows
@@ -31,14 +32,14 @@ export class Container {
     this.head = el('header', { class: 'head' });
     this.list = el('div', {
       class: 'rows', role: 'listbox', tabindex: '0', 'aria-label': 'Attributes', onclick: event => this.#click(event), onscroll: () => this.#scrolled(),
-      // Keeps the keys working after a click, but lets text be selected.
-      onfocus: () => this.#zone(false)
+      // Not while a view is read: that one decides where the keys go.
+      onfocus: () => { if (this.view) this.#zone(false); }
     });
     this.place = el('div', { class: 'place', onfocusin: () => this.#zone(true) });
     this.input = el('input', { type: 'text', 'aria-label': 'Filter the rows', autocomplete: 'off', spellcheck: 'false', oninput: () => this.#filter(this.input.value), onkeydown: event => this.#filterKey(event) });
     this.left = el('span', { class: 'left' });
     this.filterLine = el('div', { class: 'filter', hidden: true }, el('span', { 'aria-hidden': 'true' }, '/'), this.input, this.left);
-    this.element = el('section', { class: 'container', 'aria-label': `Container ${id}` }, this.bar, el('div', { class: 'details' }, this.head, this.list, this.place, this.filterLine));
+    this.element = el('section', { class: 'container', 'aria-label': `Panel ${id}` }, this.bar, el('div', { class: 'details' }, this.head, this.list, this.place, this.filterLine));
   }
 
   get step() { return this.path.at(-1); }
@@ -59,6 +60,26 @@ export class Container {
 
   /** steps: [{ focus, label }], the last of which is shown. */
   replacePath(steps) { this.#go(steps.map(s => ({ ...s }))); }
+
+  /** Show what is under the cursor in another container, with the way to it, so that h goes back there too. */
+  openBeside(target = this.#target()) {
+    if (!target) return this.onMessage('This has nothing to open in a panel.');
+    this.#save();
+    const { id, mode, path } = structuredClone(this.state());
+    this.onBeside({ id, mode, path: sameFocus(target.focus, this.step.focus) ? path : [...path, target] });
+  }
+
+  #target() {
+    if (this.inElement) return this.view?.target?.() ?? null;
+    const row = this.#current();
+    return row?.focus ? { focus: row.focus, label: row.label ?? row.name } : null;
+  }
+
+  /** Leaves the page. An answer that is still to come is dropped. */
+  close() {
+    this.reading++;
+    this.element.remove();
+  }
 
   back() { return this.jump(this.path.length - 2); }
 
@@ -134,7 +155,7 @@ export class Container {
     try {
       const isHome = step.focus.t === 'home';
       // The map is kept, so that coming back finds the cell that was left.
-      view = isHome && this.map || await load(step.focus, this.mode, { all: step.all, onOpen: (focus, label) => this.open(focus, label) });
+      view = isHome && this.map || await load(step.focus, this.mode, { all: step.all, onOpen: (focus, label, beside) => beside ? this.openBeside({ focus, label }) : this.open(focus, label) });
       if (ticket === this.reading && isHome) this.map = view;
     } catch (caught) {
       error = caught;
@@ -192,7 +213,7 @@ export class Container {
         type: 'button', title: step.label, 'aria-label': i ? null : 'Home', 'aria-current': i === end ? 'page' : null,
         onclick: () => { if (!this.jump(i)) this.focus(); }
       }, el('span', {}, step.label)))));
-    this.bar.scrollLeft = this.bar.scrollWidth;
+    this.crumbs.scrollLeft = this.crumbs.scrollWidth;
   }
 
   // ---- the keyboard focus ----
@@ -200,7 +221,7 @@ export class Container {
   /** Takes the focus when it is in here or nowhere, but not from a text field or from another part of the page. */
   #takeFocus(toElement) {
     const now = document.activeElement;
-    const free = !now || now === document.body || (this.element.contains(now) && (now !== this.input || this.filterLine.hidden));
+    const free = this.isActive() && (!now || now === document.body || (this.element.contains(now) && (now !== this.input || this.filterLine.hidden)));
     if (toElement) this.inElement = this.step.inElement = true;
     this.element.classList.toggle('in-element', this.inElement);
     if (free) this.focus();
@@ -477,6 +498,7 @@ export class Container {
     this.#save();
     this.onChange('view');
     if (event.target.closest('.same')) this.#same();
+    else if (this.#current().focus && event.ctrlKey) this.openBeside();
     else if (this.#current().focus || this.#current().toggle) this.#act();
   }
 

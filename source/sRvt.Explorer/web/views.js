@@ -58,8 +58,8 @@ export function isFocus(focus) {
 }
 
 /**
- * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, onKey? }.
- * all: also what is hidden behind a count row. onOpen: for an element of the view that opens something itself.
+ * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, onKey?, target? }.
+ * all: also what is hidden behind a count row. onOpen(focus, label, beside): for an element of the view that opens something itself; beside: in another panel.
  */
 export function load(focus, mode, { all = false, onOpen = () => { } } = {}) {
   return VIEWS[focus.t](focus, { mode: MODES.find(m => m.id === mode) ?? MODES[0], all, onOpen });
@@ -430,9 +430,11 @@ async function usedby({ key }) {
 
 const fact = (name, text, section) => text === null || text === undefined || text === '' ? [] : [{ name, text: String(text), kind: 'fact', section }];
 
+const classLabel = name => shortClass(name) || 'No class';
+
 async function home(_, { onOpen }) {
   const hierarchy = capture.hierarchy ?? capture.classes.map(c => ({ name: c.name, base: null, count: c.count, stubs: c.stubs }));
-  const map = createTreemap({ hierarchy, stubs: false, onOpen: name => onOpen({ t: 'class', name }, shortClass(name) || 'No class') });
+  const map = createTreemap({ hierarchy, stubs: false, onOpen: (name, beside) => onOpen({ t: 'class', name }, classLabel(name), beside) });
   const stubs = capture.classes.reduce((sum, c) => sum + c.stubs, 0);
   return {
     title: fileName(capture.document) || fileName(capture.path), label: '⌂',
@@ -444,7 +446,8 @@ async function home(_, { onOpen }) {
       { name: 'Coverage', text: 'what was read, and what was not', kind: 'list', focus: { t: 'coverage' } },
       capture.warnings.length ? { name: 'Warnings', text: number(capture.warnings.length), kind: 'list', focus: { t: 'warnings' } } : quiet('Warnings', 'none', 'list')
     ],
-    element: map.element, onKey: event => map.handleKey(event)
+    element: map.element, onKey: event => map.handleKey(event),
+    target: () => ({ focus: { t: 'class', name: map.chosen() }, label: classLabel(map.chosen()) })
   };
 }
 
