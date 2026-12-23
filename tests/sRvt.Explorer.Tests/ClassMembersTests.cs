@@ -26,6 +26,11 @@ public sealed class ClassMembersTests
         Groups("Duct", "Id", "New").Should().Equal("Element: Id", "Duct: New");
 
     [Fact]
+    public void A_class_that_the_capture_names_for_a_member_is_used() =>
+        new ClassMembers(Types, Members).Groups("Duct", ["Id", "Flow"], new Dictionary<string, string> { ["Flow"] = "Curve" })
+            .Select(g => $"{string.Join('|', g.Classes)}: {string.Join(',', g.Members)}").Should().Equal("Element: Id", "Curve: Flow");
+
+    [Fact]
     public void A_type_that_the_capture_does_not_describe_has_no_groups()
     {
         Groups("Wall", "Id").Should().BeEmpty();
