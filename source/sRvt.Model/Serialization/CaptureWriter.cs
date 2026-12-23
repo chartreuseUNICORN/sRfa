@@ -27,13 +27,24 @@ internal readonly struct NodeEntry(string key, string? type, JsonDocument node, 
     }
 }
 
+/// <summary>One shape in its expanded form.</summary>
+internal readonly struct ShapeEntry(string key, JsonDocument shape) : IDisposable
+{
+    public string Key { get; } = key;
+
+    public JsonDocument Shape { get; } = shape;
+
+    public void Dispose() => Shape.Dispose();
+}
+
 /// <summary>
 /// Writes version 2 project captures without the whole document as one tree: the declarations are derived in a first
 /// pass over the nodes and shapes, which are then encoded one at a time as they are written in a second.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>A value is converted to JSON once</b>, in the first pass, and kept in a temporary file for the second: converting
+/// <b>A value is converted to JSON once</b>, in the first pass or as it went to a <see cref="NodeSpool"/> on disk, and
+/// kept in a temporary file for the second: converting
 /// is what costs most, above all inside Revit, where every garbage collection is slow. Nothing but the value being
 /// written is in memory.
 /// </para>
@@ -67,7 +78,7 @@ internal static class CaptureWriter
         using var spool = new JsonSpool(null);
         var converted = new ConvertedOnce<Node>(
             nodes.OrderBy(p => new KeyValuePair<string, string?>(p.Key, p.Value?.Class), TableOrder).ToList(), spool);
-        WriteModel(envelope, () => converted.Read().Select(p => new NodeEntry(p.Key, p.Value?.Class, p.Json, null)), destination, layout, null);
+        WriteModel(envelope, () => converted.Read().Select(p => new NodeEntry(p.Key, p.Value?.Class, p.Json, null)), null, destination, layout, null);
     }
 
     /// <summary>Whether a key cannot be sorted as it is written.</summary>
@@ -116,15 +127,24 @@ internal static class CaptureWriter
 
     /// <param name="envelope">The capture; its <see cref="DocumentCapture.Nodes"/> are not read, only whether there are any.</param>
     /// <param name="nodes">The nodes in <see cref="TableOrder"/>, which is enumerated twice. Each entry is disposed here.</param>
+    /// <param name="shapes">
+    /// The shapes in ordinal key order, also enumerated twice, each entry disposed here. The envelope's
+    /// <see cref="DocumentCapture.Geometry"/> is then not read, but must not be null. Null to write those of the envelope.
+    /// </param>
     /// <param name="destination">Where the text goes.</param>
     /// <param name="layout">Its layout.</param>
-    /// <param name="directory">Where the temporary file for the shapes goes. Null for the user's temporary folder.</param>
-    public static void WriteModel(DocumentCapture envelope, Func<IEnumerable<NodeEntry>> nodes, Stream destination, CaptureLayout layout, string? directory)
+    /// <param name="directory">Where the temporary file for the shapes of the envelope goes. Null for the user's temporary folder.</param>
+    public static void WriteModel(DocumentCapture envelope, Func<IEnumerable<NodeEntry>> nodes, Func<IEnumerable<ShapeEntry>>? shapes,
+        Stream destination, CaptureLayout layout, string? directory)
     {
+        // Makes no file until a value is added, so there is none for shapes that are in a file already.
         using var spool = new JsonSpool(directory);
-        var shapes = envelope.Geometry is { } geometry
-            ? new ConvertedOnce<GeometryBlob>(geometry.OrderBy(p => p.Key, StringComparer.Ordinal).ToList(), spool)
-            : null;
+        if (shapes is null && envelope.Geometry is { } geometry)
+        {
+            var converted = new ConvertedOnce<GeometryBlob>(geometry.OrderBy(p => p.Key, StringComparer.Ordinal).ToList(), spool);
+            shapes = () => converted.Read().Select(p => new ShapeEntry(p.Key, p.Json));
+        }
+
         var builder = new DeclarationsBuilder();
         var classless = false;
         foreach (var entry in nodes())
@@ -138,9 +158,9 @@ internal static class CaptureWriter
 
         if (shapes is not null)
         {
-            foreach (var (_, _, json) in shapes.Read())
+            foreach (var entry in shapes())
             {
-                using (json) builder.ObserveShape(json.RootElement);
+                using (entry) builder.ObserveShape(entry.Shape.RootElement);
             }
         }
 
@@ -213,11 +233,14 @@ internal static class CaptureWriter
             if (name == CaptureEntryReader.GeometryName && shapes is not null)
             {
                 writer.WriteStartObject();
-                foreach (var (key, _, json) in shapes.Read())
+                foreach (var entry in shapes())
                 {
-                    using var document = json;
-                    writer.WritePropertyName(key);
-                    encoder.Shape(writer, document.RootElement);
+                    using (entry)
+                    {
+                        writer.WritePropertyName(entry.Key);
+                        encoder.Shape(writer, entry.Shape.RootElement);
+                    }
+
                     if (writer.BytesPending > FlushThreshold) writer.Flush();
                 }
 

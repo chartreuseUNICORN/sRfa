@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Threading;
+using sRvt.Serialization;
 
 namespace sRvt.Capture.Project;
 
@@ -45,6 +46,13 @@ public static class CaptureLimit
     /// <summary>Whether the exception is the capture being stopped, and not one that something it read threw.</summary>
     public static bool IsStop(Exception exception, CancellationToken cancellation) =>
         exception is OperationCanceledException && cancellation.IsCancellationRequested;
+
+    /// <summary>
+    /// Whether the exception ends the capture, where any other costs only the element in hand: the capture was stopped, or
+    /// its temporary file failed, for example because the disk is full.
+    /// </summary>
+    public static bool EndsCapture(Exception exception, CancellationToken cancellation) =>
+        exception is SpoolFileException || IsStop(exception, cancellation);
 
     /// <param name="limit">Null for no limit.</param>
     /// <param name="capture">Must stop when the token says so.</param>

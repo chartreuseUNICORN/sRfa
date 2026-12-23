@@ -61,10 +61,30 @@ public sealed class WalkerOptions
     public ISet<string>? KeptMethods { get; set; }
 
     /// <summary>
+    /// For a member that throws for some objects, the check that the API offers: the name of a property or a
+    /// parameterless method of the same object that is true when the member applies. A <c>!</c> before the name
+    /// turns it round, and <c>|</c> between names means that one of them is enough: <c>IsBound|IsCyclic</c>,
+    /// <c>!UseDefault</c>. Where the check says no, the member is absent and is not reported, because the object has
+    /// nothing to give. One that throws, or that the object does not have, is an <c>error</c> in the place of the member.
+    /// The keys are in the form of <see cref="DeterminismDenyList"/>, for a property, a method or what a descriptor
+    /// resolves. Read once, by the constructor of <see cref="ObjectWalker"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? AppliesWhen { get; set; }
+
+    /// <summary>
     /// Receives each method that <see cref="KeptMethods"/> leaves out, as <c>Namespace.Type.Member</c>,
     /// once for every object it was left out of.
     /// </summary>
     public Action<string>? MethodLeftOut { get; set; }
+
+    /// <summary>
+    /// Receives each member that was not read because it needs an argument, as <c>Namespace.Type.Member</c> of
+    /// the most derived class that declares it: an indexed property, or a method with a read prefix. Not one
+    /// that the object has an entry for, from another overload, a base class or a descriptor, nor one that
+    /// <see cref="MethodLeftOut"/> or <see cref="MemberDenied"/> was told about for that object. A walker
+    /// tells each member once for a runtime type, at the first object that lacks it.
+    /// </summary>
+    public Action<string>? MemberSkipped { get; set; }
 
     /// <summary>
     /// Members that are never invoked, in the form of <see cref="DeterminismDenyList"/>. They leave no

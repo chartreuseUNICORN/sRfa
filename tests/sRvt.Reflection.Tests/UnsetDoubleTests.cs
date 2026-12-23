@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using sRvt.Reflection.Abstractions.Configuration;
+using sRvt.Reflection.Abstractions.Decomposition;
 using sRvt.Reflection.Walker;
 using sRvt.Serialization;
 
@@ -82,6 +84,35 @@ public class UnsetDoubleTests
                 : null;
             return node is not null;
         }
+    }
+
+    private sealed class Boxed(double unset)
+    {
+        public Point GetBox(object? view) => new() { X = view is null ? unset : 1 };
+        public Point Read() => GetBox(null);
+    }
+
+    private sealed class BoxedDescriptor(Boxed boxed) : Descriptor, IDescriptorConfigurator
+    {
+        public void Configure(IMemberConfigurator configuration) => configuration.Member(nameof(Boxed.GetBox)).Resolve(boxed.Read);
+    }
+
+    /// <summary>The box of an element: a member that needs an argument, read by a descriptor and written by a converter.</summary>
+    [Fact]
+    public void What_a_descriptor_reads_and_a_converter_writes_is_zeroed_under_the_name_of_the_member()
+    {
+        var told = new List<string>();
+        var options = new WalkerOptions
+        {
+            DoubleZeroed = told.Add,
+            TypeResolver = (value, level) => value is Boxed boxed && level == typeof(Boxed) ? new BoxedDescriptor(boxed) : null!
+        };
+        options.Converters.Add(new PointConverter());
+
+        var node = new ObjectWalker(options).Walk(new Boxed(Of(0x20)));
+
+        node.Members!["GetBox"].Members!["X"].AsDouble.Should().Be(0);
+        told.Should().NotBeEmpty().And.OnlyContain(m => m.EndsWith("Boxed.GetBox"));
     }
 
     private static Spot Read(double unset) => new()

@@ -23,9 +23,11 @@ internal static class RevitDescriptorResolver
             return null!;
 
         if (level == typeof(Element) && value is Element element)
-            return new ElementDescriptor(element);
+            return new ElementDescriptor(element, context);
         if (level == typeof(Category) && value is Category category)
             return new CategoryDescriptor(category);
+        if (level == typeof(Document) && value is Document)
+            return new DocumentDescriptor(context);
         if (level == typeof(Units) && value is Units units)
             return new UnitsDescriptor(units, context.SpecProblems);
         if (level == typeof(AssetProperties) && value is AssetProperties properties)
@@ -40,6 +42,25 @@ internal static class RevitDescriptorResolver
             return new ScheduleDefinitionDescriptor(schedule);
         if (level == typeof(ScheduleField) && value is ScheduleField)
             return new ScheduleFieldDescriptor();
+
+        if (level == typeof(View) && value is View view)
+            return new ViewDescriptor(view, context);
+        if (level == typeof(TableView) && value is TableView table)
+            return new TableViewDescriptor(table);
+        if (level == typeof(DatumPlane) && value is DatumPlane datum)
+            return new DatumPlaneDescriptor(datum, context);
+        if (level == typeof(PlanViewRange) && value is PlanViewRange range)
+            return new PlanViewRangeDescriptor(range, context);
+        if (level == typeof(ViewCropRegionShapeManager) && value is ViewCropRegionShapeManager crop)
+            return new ViewCropDescriptor(crop, context);
+        if (level == typeof(PhaseFilter) && value is PhaseFilter filter)
+            return new PhaseFilterDescriptor(filter, context);
+        if (level == typeof(SpatialElement) && value is SpatialElement space)
+            return new SpatialElementDescriptor(space, context);
+        if (level == typeof(RoutingPreferenceManager) && value is RoutingPreferenceManager routing)
+            return new RoutingPreferenceManagerDescriptor(routing, context);
+        if (level == typeof(RoutingPreferenceRule) && value is RoutingPreferenceRule rule)
+            return new RoutingPreferenceRuleDescriptor(rule);
 
         return null!;
     }
@@ -79,37 +100,69 @@ internal static class Keyed
 }
 
 /// <summary>
-/// sRvt's own. <see cref="Element"/>-level policy: the document is never walked, and the
-/// parameter collections are disabled because parameters are captured as the node's own
-/// <c>parameters</c> list (docs/PROJECT-CAPTURE-PLAN.md, "Parameters").
+/// sRvt's own. <see cref="Element"/>-level policy. The document and the collections of parameters are denied
+/// in the scope manifest, because a marker for each of them would be on every element.
 /// </summary>
 /// <remarks>
 /// The three external-reference getters are disabled on an element that is not an external file
 /// reference: on the Snowdon Towers capture each threw InvalidOperationException on every walked
 /// element (885 error values, no information).
+/// <c>BoundingBox</c> takes a view, so it needs a descriptor to be read at all.
 /// </remarks>
 internal sealed class ElementDescriptor : Descriptor, IDescriptorConfigurator
 {
     private readonly Element _element;
+    private readonly CaptureContext _context;
 
-    public ElementDescriptor(Element element)
+    public ElementDescriptor(Element element, CaptureContext context)
     {
         _element = element;
+        _context = context;
     }
 
     public void Configure(IMemberConfigurator configuration)
     {
-        configuration.Member(nameof(Element.Document)).Disable();
-        configuration.Member(nameof(Element.Parameters)).Disable();
-        configuration.Member(nameof(Element.ParametersMap)).Disable();
-        configuration.Member(nameof(Element.GetOrderedParameters)).Disable();
-
         if (!IsExternalFileReference())
         {
             configuration.Member(nameof(Element.GetExternalFileReference)).Disable();
             configuration.Member(nameof(Element.GetExternalResourceReferences)).Disable();
             // A string, not nameof: Revit 2022's Element has no GetExternalResourceReferencesExpanded.
             configuration.Member("GetExternalResourceReferencesExpanded").Disable();
+        }
+
+        // A string, not nameof, which C# does not allow for a property with a parameter and a name.
+        configuration.Member("BoundingBox").Resolve(ReadBoundingBox);
+
+        // Only where there is one: most elements have none.
+        if (HoldsEntities())
+            configuration.Member(nameof(Element.GetEntity)).Resolve(() => (object)StoredEntities.Of(_context, _element));
+    }
+
+    /// <summary>
+    /// The box in the view that owns the element, or in the model for an element that no view owns. Null
+    /// when Revit has none.
+    /// </summary>
+    private object? ReadBoundingBox()
+    {
+        var view = _element.ViewSpecific
+            ? Held.Call(_element.Document, d => d.GetElement(_element.OwnerViewId)) as View
+            : null;
+        var box = _element.get_BoundingBox(view);
+        GC.KeepAlive(view);
+        GC.KeepAlive(_element);
+        return box;
+    }
+
+    private bool HoldsEntities()
+    {
+        try
+        {
+            return _element.GetEntitySchemaGuids().Count > 0;
+        }
+        catch (Exception)
+        {
+            // Unknown: the same call then gives the error in its place.
+            return true;
         }
     }
 
@@ -124,6 +177,28 @@ internal sealed class ElementDescriptor : Descriptor, IDescriptorConfigurator
             // Unknown: leave the getters enabled, so whatever they do is recorded.
             return true;
         }
+    }
+}
+
+/// <summary>
+/// sRvt's own. The members of the node <see cref="DocumentRecord.Key"/> that the walker cannot read by itself.
+/// The title is the name that the capture has as its source, so that every copy of a workshared document gives the same.
+/// </summary>
+internal sealed class DocumentDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly CaptureContext _context;
+
+    public DocumentDescriptor(CaptureContext context)
+    {
+        _context = context;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(Document.Title)).Resolve(() => (object)ProjectCapture.StableSource(_context.Document));
+        configuration.Member(nameof(Document.ParameterBindings)).Resolve(() => (object)DocumentRecord.ParameterBindings(_context));
+        // Denied, and so not read, unless the scope manifest asks for it.
+        configuration.Member(nameof(Document.GetWarnings)).Resolve(() => (object)DocumentRecord.Warnings(_context));
     }
 }
 
@@ -338,5 +413,194 @@ internal sealed class ScheduleFieldDescriptor : Descriptor, IDescriptorConfigura
     public void Configure(IMemberConfigurator configuration)
     {
         configuration.Member(nameof(ScheduleField.Definition)).Disable();
+    }
+}
+
+/// <summary>
+/// sRvt's own. The settings of a view that take an argument (<see cref="ViewRecord"/>), and what a capture has only
+/// when it is asked for (<see cref="OptionalReads"/>).
+/// </summary>
+internal sealed class ViewDescriptor : Descriptor, IDescriptorConfigurator
+{
+    /// <summary>The names of what no single member of the API gives. The <c>#</c> cannot be in the name of one.</summary>
+    public const string ElementsInView = "#elementsInView", HiddenElements = "#hiddenElements";
+
+    private readonly View _view;
+    private readonly CaptureContext _context;
+
+    public ViewDescriptor(View view, CaptureContext context)
+    {
+        _view = view;
+        _context = context;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(View.GetCategoryHidden)).Resolve(() => (object)ViewRecord.HiddenCategories(_context, _view));
+        configuration.Member(nameof(View.GetCategoryOverrides)).Resolve(() => (object)ViewRecord.CategoryOverrides(_context, _view));
+        configuration.Member(nameof(View.GetFilterOverrides)).Resolve(() => (object)ViewRecord.FilterOverrides(_context, _view));
+        configuration.Member(nameof(View.GetFilterVisibility)).Resolve(() => (object)ViewRecord.FilterVisibility(_context, _view));
+        configuration.Member(nameof(View.GetIsFilterEnabled)).Resolve(() => (object)ViewRecord.FiltersEnabled(_context, _view));
+        configuration.Member(nameof(View.GetWorksetVisibility)).Resolve(() => (object)ViewRecord.WorksetVisibilities(_context, _view));
+        configuration.Member(nameof(View.GetColorFillSchemeId)).Resolve(() => (object)ViewRecord.ColorFillSchemes(_context, _view));
+#if REVIT2024_OR_GREATER
+        configuration.Member(nameof(View.GetLinkOverrides)).Resolve(() => (object)ViewRecord.LinkOverrides(_context, _view));
+#endif
+
+        // Denied, and so not read, unless the scope manifest asks for them.
+        configuration.Member(nameof(View.GetElementOverrides)).Resolve(() => (object)OptionalReads.ElementOverrides(_context, _view));
+        if (!OptionalReads.CanShowElements(_context, _view))
+            return;
+        configuration.Extension(ElementsInView).Register(() => (object)OptionalReads.ElementsInView(_context, _view));
+        configuration.Extension(HiddenElements).Register(() => (object)OptionalReads.HiddenElements(_context, _view));
+    }
+}
+
+/// <summary>sRvt's own. The cells, denied and so not read unless the scope manifest asks for them.</summary>
+internal sealed class TableViewDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly TableView _table;
+
+    public TableViewDescriptor(TableView table)
+    {
+        _table = table;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(TableView.GetCellText)).Resolve(() => (object)OptionalReads.Cells(_table));
+    }
+}
+
+/// <summary>sRvt's own. How a level, a grid or a reference plane is drawn in the views (<see cref="DatumRecord"/>).</summary>
+internal sealed class DatumPlaneDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly DatumRecord _record;
+
+    public DatumPlaneDescriptor(DatumPlane datum, CaptureContext context)
+    {
+        _record = new DatumRecord(context, datum);
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(DatumPlane.GetDatumExtentTypeInView)).Resolve(() => (object)_record.Extents());
+        configuration.Member(nameof(DatumPlane.GetCurvesInView)).Resolve(() => (object)_record.Curves());
+        configuration.Member(nameof(DatumPlane.IsBubbleVisibleInView)).Resolve(() => (object)_record.Bubbles());
+        configuration.Member(nameof(DatumPlane.GetLeader)).Resolve(() => (object)_record.Leaders());
+    }
+}
+
+/// <summary>sRvt's own. The level and the offset of each plane.</summary>
+internal sealed class PlanViewRangeDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly PlanViewRange _range;
+    private readonly CaptureContext _context;
+
+    public PlanViewRangeDescriptor(PlanViewRange range, CaptureContext context)
+    {
+        _range = range;
+        _context = context;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(PlanViewRange.GetLevelId)).Resolve(() => (object)ArgumentRecord.RangeLevels(_context, _range));
+        configuration.Member(nameof(PlanViewRange.GetOffset)).Resolve(() => (object)ArgumentRecord.RangeOffsets(_range));
+    }
+}
+
+/// <summary>sRvt's own. The parts of a split crop. The scope manifest reads them only where the crop is split.</summary>
+internal sealed class ViewCropDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly ViewCropRegionShapeManager _crop;
+    private readonly CaptureContext _context;
+
+    public ViewCropDescriptor(ViewCropRegionShapeManager crop, CaptureContext context)
+    {
+        _crop = crop;
+        _context = context;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(ViewCropRegionShapeManager.GetSplitRegionMinimum)).Resolve(() =>
+            (object)ArgumentRecord.CropParts(_crop, i => ValueNode.FromDouble(_crop.GetSplitRegionMinimum(i))));
+        configuration.Member(nameof(ViewCropRegionShapeManager.GetSplitRegionMaximum)).Resolve(() =>
+            (object)ArgumentRecord.CropParts(_crop, i => ValueNode.FromDouble(_crop.GetSplitRegionMaximum(i))));
+        configuration.Member(nameof(ViewCropRegionShapeManager.GetSplitRegionOffset)).Resolve(() =>
+            (object)ArgumentRecord.CropParts(_crop, i => _context.Encode(_crop.GetSplitRegionOffset(i))));
+    }
+}
+
+/// <summary>sRvt's own. How the filter shows each phase status.</summary>
+internal sealed class PhaseFilterDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly PhaseFilter _filter;
+    private readonly CaptureContext _context;
+
+    public PhaseFilterDescriptor(PhaseFilter filter, CaptureContext context)
+    {
+        _filter = filter;
+        _context = context;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(PhaseFilter.GetPhaseStatusPresentation)).Resolve(() => (object)ArgumentRecord.Presentations(_context, _filter));
+    }
+}
+
+/// <summary>sRvt's own. What bounds a room, a space or an area.</summary>
+internal sealed class SpatialElementDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly SpatialElement _space;
+    private readonly CaptureContext _context;
+
+    public SpatialElementDescriptor(SpatialElement space, CaptureContext context)
+    {
+        _space = space;
+        _context = context;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(SpatialElement.GetBoundarySegments)).Resolve(() => (object)ArgumentRecord.Boundary(_context, _space));
+    }
+}
+
+/// <summary>sRvt's own. The rules by group.</summary>
+internal sealed class RoutingPreferenceManagerDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly RoutingPreferenceManager _manager;
+    private readonly CaptureContext _context;
+
+    public RoutingPreferenceManagerDescriptor(RoutingPreferenceManager manager, CaptureContext context)
+    {
+        _manager = manager;
+        _context = context;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(RoutingPreferenceManager.GetRule)).Resolve(() => (object)ArgumentRecord.RoutingRules(_context, _manager));
+    }
+}
+
+/// <summary>sRvt's own. The criteria of a rule. The way back to the manager would walk every rule again for each rule.</summary>
+internal sealed class RoutingPreferenceRuleDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly RoutingPreferenceRule _rule;
+
+    public RoutingPreferenceRuleDescriptor(RoutingPreferenceRule rule)
+    {
+        _rule = rule;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(RoutingPreferenceRule.RoutingPreferenceManager)).Disable();
+        configuration.Member(nameof(RoutingPreferenceRule.GetCriterion)).Resolve(() =>
+            (object)Enumerable.Range(0, _rule.NumberOfCriteria).Select(i => _rule.GetCriterion(i)).ToList());
     }
 }

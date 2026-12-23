@@ -81,10 +81,8 @@ public class ScopeManifestTests
     {
         var areas = ScopeManifest.LoadDefault().NotCaptured;
 
-        areas.Should().HaveCount(6).And.OnlyContain(a => a.Reason!.EndsWith("."));
-        areas.Select(a => a.Area).Should().Equal("family internals", "worksharing state", "linked model contents", "view-specific graphics",
-            "levels and grids in views", "data of add-ins and the project position");
-        areas.SelectMany(a => a.Members ?? []).Should().Contain(["Autodesk.Revit.DB.DatumPlane.GetCurvesInView", "Autodesk.Revit.DB.Element.GetEntity"]);
+        areas.Should().OnlyContain(a => a.Reason!.EndsWith(".") && a.Members == null);
+        areas.Select(a => a.Area).Should().Equal("family internals", "worksharing state", "linked model contents", "view-specific graphics");
     }
 
     [Theory]
@@ -137,6 +135,37 @@ public class ScopeManifestTests
     }
 
     [Theory]
+    [InlineData("""{ "capturedElsewhere": [ null ] }""", "capturedElsewhere?0? is null")]
+    [InlineData("""{ "capturedElsewhere": [ { "member": "GetX", "reason": "r" } ] }""", "capturedElsewhere?0? has no member")]
+    [InlineData("""{ "capturedElsewhere": [ { "reason": "r" } ] }""", "capturedElsewhere?0? has no member")]
+    [InlineData("""{ "capturedElsewhere": [ { "member": "T.GetX" } ] }""", "capturedElsewhere?0? has no reason")]
+    [InlineData("""{ "capturedElsewhere": [ { "member": "T.GetX", "reason": "r" }, { "member": "T.GetX", "reason": "s" } ] }""", "capturedElsewhere?1? repeats member 'T.GetX'")]
+    [InlineData("""{ "capturedElsewhere": [ { "member": "T.GetX", "reason": "r", "withGeometry": true } ] }""", "withGeometry")]
+    public void A_member_captured_elsewhere_needs_a_name_of_its_own_and_a_reason(string json, string expected)
+    {
+        var act = () => ScopeManifest.Parse(json);
+
+        act.Should().Throw<FormatException>().WithMessage($"*{expected}*");
+    }
+
+    [Fact]
+    public void Only_the_checked_in_manifests_name_what_is_captured_elsewhere()
+    {
+        var normal = ScopeManifest.LoadDefault().CapturedElsewhere!;
+
+        normal.Should().OnlyContain(c => c.Reason!.EndsWith("."));
+        normal.Where(c => c.OnlyWithGeometry).Select(c => c.Member).Should().Equal("Element.Geometry");
+        var wide = ScopeManifest.LoadWide().CapturedElsewhere!;
+        wide.Take(normal.Count).Should().BeEquivalentTo(normal, o => o.WithStrictOrdering());
+        wide.Skip(normal.Count).Should().OnlyContain(c => c.Reason!.EndsWith("."));
+        wide.Skip(normal.Count).Where(c => c.Reason!.Contains(sRvt.Reflection.Walker.ObjectWalker.ItemsMember)).Should().HaveCount(3);
+
+        var other = ScopeManifest.Parse("""{ "roots": [] }""");
+        other.CapturedElsewhere.Should().BeNull();
+        CanonicalJson.Serialize(other).Should().NotContain("capturedElsewhere", "its hash is in files that exist");
+    }
+
+    [Theory]
     [InlineData("true", GeometryLevel.Full)]
     [InlineData("\"full\"", GeometryLevel.Full)]
     [InlineData("\"summary\"", GeometryLevel.Summary)]
@@ -165,8 +194,110 @@ public class ScopeManifestTests
     [Fact]
     public void The_hash_of_a_manifest_without_the_new_parts_is_what_it_was()
     {
-        ScopeManifest.LoadDefault().ComputeHash().Should().Be("95bfcddc282128ed3c22ca597298536b578d06ea6a7897ca95f04a8fb3236dc3");
-        ScopeManifest.LoadWide().ComputeHash().Should().Be("6cbbae96dfa236b7d63db4760de0661890f64b32d0fb8c05102c3ff253fa774c");
+        ScopeManifest.LoadDefault().ComputeHash().Should().Be("d2918c85259e39c23d1adce418dbc936664c60dd846c81e409cbc8b9ecb5e05b");
+        ScopeManifest.LoadWide().ComputeHash().Should().Be("5dc3a2030c54a56787221ae5c8386fe90b0320e86103e6899ddb2945b3b07df3");
+    }
+
+    [Theory]
+    [InlineData("revitWarnings")]
+    [InlineData("viewElements")]
+    [InlineData("elementOverrides")]
+    [InlineData("scheduleCells")]
+    public void A_switch_counts_in_the_hash_and_the_scope_only_when_it_is_on(string name)
+    {
+        ScopeManifest With(string value) => ScopeManifest.Parse("{ \"" + name + "\": " + value + " }");
+        var without = ScopeManifest.Parse("{ }");
+
+        With("false").ComputeHash().Should().Be(without.ComputeHash(), "a file that exists names its manifest by the hash");
+        CanonicalJson.Serialize(With("false").ToScope()).Should().Be(CanonicalJson.Serialize(without.ToScope())).And.NotContain(name);
+        With("true").ComputeHash().Should().NotBe(without.ComputeHash());
+        With("true").ToScope().AskedFor().Should().Equal(name);
+        ScopeManifest.Parse(CanonicalJson.Serialize(With("true"))).ToScope().AskedFor().Should().Equal(name);
+    }
+
+    /// <summary>Also for a manifest of a caller's own that does not deny them: going through them takes time, and they can hold names.</summary>
+    [Theory]
+    [InlineData("revitWarnings", "Document.GetWarnings")]
+    [InlineData("viewElements", "View.#elementsInView")]
+    [InlineData("elementOverrides", "View.GetElementOverrides", "View.#hiddenElements")]
+    [InlineData("scheduleCells", "TableView.GetCellText")]
+    public void What_a_switch_asks_for_is_read_only_then(string name, params string[] members)
+    {
+        foreach (var load in new Func<ScopeManifest>[] { ScopeManifest.LoadDefault, ScopeManifest.LoadWide, () => ScopeManifest.Parse("{ }") })
+        {
+            var off = load().DeniedNow().ToList();
+            off.Should().Contain(members).And.OnlyHaveUniqueItems();
+
+            var asked = load();
+            typeof(ScopeManifest).GetProperty(name, System.Reflection.BindingFlags.IgnoreCase | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)!
+                .SetValue(asked, true);
+            asked.DeniedNow().Should().BeEquivalentTo(off.Except(members), "the other switches stay as they are");
+        }
+
+        ScopeManifest.LoadDefault().DeniedMembers!.Single(d => d.Members!.Contains(members[0])).Should()
+            .Match<NotCapturedArea>(d => d.Members!.SequenceEqual(members) && d.Reason!.Contains("(" + name + ")"), "a capture without it says how to get it");
+    }
+
+    [Fact]
+    public void The_default_manifest_denies_the_state_of_the_document()
+    {
+        ScopeManifest.LoadDefault().DeniedNow().Should().Contain(["Document.PathName", "Document.IsModified", "WorksetPreview.Owner"]);
+    }
+
+    [Fact]
+    public void Both_manifests_read_the_document_and_its_worksets_and_a_selection_does_not_touch_them()
+    {
+        foreach (var manifest in new[] { ScopeManifest.LoadDefault(), ScopeManifest.LoadWide() })
+        {
+            manifest.Roots.Should().ContainSingle(r => r.Source == ScopeSources.Document).Which.Optional.Should().BeFalse();
+            manifest.Roots.Should().ContainSingle(r => r.Source == ScopeSources.Worksets).Which.Optional.Should().BeTrue("most documents are not workshared");
+        }
+
+        ScopeSources.All.Where(ScopeSources.IsOutsideSelection).Should().BeEquivalentTo("units", "categories", "document", "worksets");
+        ScopeSources.IsOutsideSelection(null).Should().BeFalse("a class or a category is a root of elements");
+    }
+
+    [Fact]
+    public void A_method_that_throws_for_some_objects_names_the_check_that_Revit_offers()
+    {
+        var kept = ScopeManifest.LoadWide().KeptMethods!.Where(k => k.When is not null).ToDictionary(k => k.Member!, k => k.When);
+
+        kept["Rebar.GetShapeDrivenAccessor"].Should().Be("IsRebarShapeDriven");
+        kept["Rebar.GetFreeFormAccessor"].Should().Be("IsRebarFreeForm");
+        kept.Values.Should().OnlyContain(w => w!.StartsWith("Is") || w.StartsWith("Has"));
+        ScopeManifest.LoadWide().Checks().Should().Contain(kept!, "the walker gets both lists as one")
+            .And.Contain("Curve.Period", "IsCyclic").And.Contain("Curve.Length", "IsBound|IsCyclic").And.Contain("FormatOptions.Accuracy", "!UseDefault")
+            .And.Contain("FamilyInstance.IsWorkPlaneFlipped", "CanFlipWorkPlane");
+        var act = () => ScopeManifest.Parse("""{ "keptMethods": [ { "member": "T.GetX", "when": " ", "reason": "r" } ] }""");
+        act.Should().Throw<FormatException>().WithMessage("*when is empty*");
+    }
+
+    [Theory]
+    [InlineData("null", "appliesWhen?0? is null")]
+    [InlineData("{ \"members\": [ \"T.X\" ], \"reason\": \"r\" }", "appliesWhen?0? has no when")]
+    [InlineData("{ \"members\": [ \"T.X\" ], \"when\": \"A|\", \"reason\": \"r\" }", "alternative without a name")]
+    [InlineData("{ \"members\": [ \"T.X\" ], \"when\": \"!!A\", \"reason\": \"r\" }", "alternative without a name")]
+    [InlineData("{ \"members\": [ \"T.X\" ], \"when\": \"A\" }", "appliesWhen?0? has no reason")]
+    [InlineData("{ \"when\": \"A\", \"reason\": \"r\" }", "appliesWhen?0? has no members")]
+    [InlineData("{ \"members\": [ \"X\" ], \"when\": \"A\", \"reason\": \"r\" }", "not of the form Type.Member")]
+    [InlineData("{ \"members\": [ \"T.X\", \"T.X\" ], \"when\": \"A\", \"reason\": \"r\" }", "gives 'T.X' a second check")]
+    [InlineData("{ \"members\": [ \"T.GetX\" ], \"when\": \"A\", \"reason\": \"r\" }", "gives 'T.GetX' a second check")]
+    public void A_check_is_complete_and_the_only_one_of_its_member_or_fails_the_load(string entry, string expected)
+    {
+        var act = () => ScopeManifest.Parse(
+            "{ \"keptMethods\": [ { \"member\": \"T.GetX\", \"when\": \"B\", \"reason\": \"r\" } ], \"appliesWhen\": [ " + entry + " ] }");
+
+        act.Should().Throw<FormatException>().WithMessage($"*{expected}*");
+    }
+
+    [Fact]
+    public void Markers_that_every_element_would_have_are_said_once()
+    {
+        foreach (var manifest in new[] { ScopeManifest.LoadDefault(), ScopeManifest.LoadWide() })
+        {
+            manifest.DeniedNow().Should().Contain(["Element.Document", "Element.Parameters", "Element.ParametersMap", "Element.GetOrderedParameters", "Element.VersionGuid"]);
+            manifest.DeterminismDenyList.Should().NotContain("Element.VersionGuid", "that would write a marker");
+        }
     }
 
     [Fact]
@@ -200,9 +331,7 @@ public class ScopeManifestTests
             .And.NotIntersectWith(wide.KeptMethods!.Select(k => k.Member!));
 
         wide.NotCaptured.Should().HaveCountGreaterThan(normal.NotCaptured.Count);
-        wide.NotCaptured.SelectMany(a => a.Members ?? []).Should().OnlyHaveUniqueItems().And.Contain([
-            "Autodesk.Revit.DB.View.GetCategoryOverrides", "Autodesk.Revit.DB.View.GetFilterOverrides",
-            "Autodesk.Revit.DB.RoutingPreferenceManager.GetRule", "Autodesk.Revit.DB.ScheduleFilter.GetDoubleValue"]);
+        wide.NotCaptured.SelectMany(a => a.Members ?? []).Should().Equal("Autodesk.Revit.DB.Element.IsHidden");
 
         wide.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = true, Geometry = "full", RebuildTested = false });
         normal.ToScope().Should().BeEquivalentTo(new CaptureScope { AllElements = false, Geometry = "full", RebuildTested = false });

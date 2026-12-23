@@ -65,6 +65,7 @@ internal static class KeyRules
         [Db + "Phase"] = new(ByName: true),
         [Db + "ProjectLocation"] = new(ByName: true),
         [Db + "SelectionFilterElement"] = new(ByName: true),
+        [Db + "Workset"] = new(ByName: true),
 
         // Types of a system family, whose name Revit translates. Only for a class with one such family,
         // because the class then says as much (seen in Revit 2024, not documented). WallType has
@@ -75,6 +76,7 @@ internal static class KeyRules
 
         // A document has one of each (one BasePoint per category), and the name is localized.
         [Db + "BasePoint"] = new(ByName: false),
+        [Db + "Document"] = new(ByName: false),
         [Db + "ProjectInfo"] = new(ByName: false),
         [Db + "Units"] = new(ByName: false),
 

@@ -45,7 +45,7 @@ internal sealed class ProjectCaptureFlow
     /// <param name="read">See <see cref="Reader"/>.</param>
     /// <param name="askWhereToSave">From the suggested name without its extension to a path, or null when the person cancelled.</param>
     /// <param name="show">Shows an instruction and a text.</param>
-    /// <param name="temporaryFolder">Where the spooled nodes and the checked text go. Null for the user's temporary folder.</param>
+    /// <param name="temporaryFolder">Where the spooled nodes and shapes and the checked text go. Null for the user's temporary folder.</param>
     public ProjectCaptureFlow(Func<CaptureChoices?> choose, Reader read, Func<string, string?> askWhereToSave, Action<string, string> show,
         string? temporaryFolder = null)
     {
@@ -123,8 +123,8 @@ internal sealed class ProjectCaptureFlow
 
     /// <summary>Null when the limit passed first.</summary>
     /// <remarks>
-    /// A removal needs the whole graph, and what is to be removed should not reach the disk, so then the nodes are
-    /// kept in memory. Otherwise they go to a file in the temporary folder as they are read (issue 20).
+    /// A removal needs the whole graph, and what is to be removed should not reach the disk, so then the nodes and
+    /// shapes are kept in memory. Otherwise they go to a file in the temporary folder as they are read (issue 20).
     /// </remarks>
     private ProjectCaptureAttempt? Read(CaptureChoices choices)
     {
@@ -178,7 +178,7 @@ internal sealed class ProjectCaptureFlow
         report.Append("  kind        ").AppendLine(capture.Kind ?? "<none>");
         report.Append("  source      ").AppendLine(capture.Source ?? "<none>");
         report.Append("  read        ").AppendLine(choices.ScopeText);
-        report.Append("  shapes      ").AppendLine(choices.ShapesText);
+        report.Append("  geometry    ").AppendLine(choices.ShapesText);
         if (choices.LimitText is { } limit)
             report.Append("  time limit  ").AppendLine(limit);
         report.Append("  nodes       ").Append(Count(capture.Nodes))

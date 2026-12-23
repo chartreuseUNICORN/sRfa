@@ -111,6 +111,8 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (a is null || b is null) return false;
 
         return a.AllElements == b.AllElements && Str(a.Geometry, b.Geometry) && a.RebuildTested == b.RebuildTested
+               && a.DrillDepth == b.DrillDepth && a.Members == b.Members && a.Parameters == b.Parameters
+               && a.Switches().SequenceEqual(b.Switches())
                && SelectionEquals(a.Selection, b.Selection)
                && FetchedEquals(a.Fetched, b.Fetched);
     }
@@ -159,7 +161,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         return Str(a.Class, b.Class)
                && Str(a.Category, b.Category)
                && Str(a.Name, b.Name)
-               && a.Stub == b.Stub
+               && a.Stub == b.Stub && a.ElementId == b.ElementId
                && DictEquals(a.Members, b.Members, NodeValueEquals)
                && ListEquals(a.Parameters, b.Parameters, ParameterEquals)
                && NodeGeometryEquals(a.Geometry, b.Geometry);

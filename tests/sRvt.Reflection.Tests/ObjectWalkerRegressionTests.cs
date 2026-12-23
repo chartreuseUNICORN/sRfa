@@ -243,6 +243,34 @@ public class ObjectWalkerRegressionTests
         }
     }
 
+    private sealed class ListedExtensionDescriptor(Extended target) : Descriptor, IDescriptorConfigurator
+    {
+        public void Configure(IMemberConfigurator configuration)
+        {
+            configuration.Extension("#listed").Register(() => ++target.Calls);
+            configuration.Extension("#read").Register(() => "yes");
+        }
+    }
+
+    [Fact]
+    public void An_extension_that_the_caller_denies_is_not_invoked_and_is_reported()
+    {
+        var target = new Extended();
+        var denied = new System.Collections.Generic.List<string>();
+        var options = new WalkerOptions
+        {
+            TypeResolver = (obj, _) => obj is Extended e ? new ListedExtensionDescriptor(e) : null!,
+            DeniedMembers = new System.Collections.Generic.HashSet<string> { "Extended.#listed" },
+            MemberDenied = (entry, member) => denied.Add(entry + " " + member)
+        };
+
+        var members = new ObjectWalker(options).Walk(target).Members!;
+
+        target.Calls.Should().Be(0);
+        members.Should().ContainKey("#read").And.NotContainKey("#listed");
+        denied.Should().ContainSingle().Which.Should().StartWith("Extended.#listed ").And.EndWith("Extended.#listed");
+    }
+
     [Fact]
     public void F6_extension_with_a_denied_name_is_never_invoked()
     {

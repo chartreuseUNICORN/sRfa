@@ -49,7 +49,7 @@ public class RecordedMembersTests
     private static readonly HashSet<string> NotReached = new(StringComparer.Ordinal)
     {
         "ATFGBXMLExportOptions", "ATFImportOptions", "ATFTranslationServiceData", "ATFXMLImportOptions", "BaseImportOptions",
-        "BasicFileInfo", "City", "ConfigurationReloadInfo", "DefinitionFile", "Document", "DocumentVersion", "DuctFittingAndAccessoryData",
+        "BasicFileInfo", "City", "ConfigurationReloadInfo", "DefinitionFile", "DocumentVersion", "DuctFittingAndAccessoryData",
         "ExportIFCCategoryInfo", "ExtensibleStorageFilter", "ExternalDefinition", "FamilyParameter", "Entity", "Field", "Schema", "ExternalDefinitionCreationOptions",
         "ExternalResourceBrowserData", "ExternalResourceSubFolder", "FDXExportOptions", "FabricationConfigurationInfo", "FabricationItemFolder",
         "FamilySizeTableErrorInfo", "IFCImportOptions", "IFCExportOptions", "ImageExportOptions", "ImagePlacementOptions", "ImageTypeOptions",
@@ -60,11 +60,19 @@ public class RecordedMembersTests
         "WorksharingSaveAsOptions", "WorksharingTooltipInfo"
     };
 
+    /// <summary>
+    /// What a reader puts into a ready-made value and neither the documentation nor a descriptor gives away: the
+    /// members of an entity and its schema, which the walker never opens, and of a warning. And what a switch lifts.
+    /// </summary>
+    private static readonly string[] ReadyMade =
+        ["Entity.Get", "Schema.GUID", "Schema.SchemaName", "Schema.VendorId", "FailureMessage.GetDescriptionText", "TableView.GetCellText", "View.GetElementOverrides"];
+
     /// <summary>Who declares a member, where the policy names the types that inherit it: a rule goes by the type at run time.</summary>
     private static readonly Dictionary<string, string[]> Heirs = new(StringComparer.Ordinal)
     {
         ["BaseExportOptions"] = ["DWGExportOptions", "DXFExportOptions", "DGNExportOptions"],
         ["ACADExportOptions"] = ["DWGExportOptions", "DXFExportOptions"],
+        ["TableView"] = ["ViewSchedule", "PanelScheduleView"],
         ["ModelPath"] = ["ModelPath", "FilePath", "ServerPath", "CloudPath"]
     };
 
@@ -78,24 +86,29 @@ public class RecordedMembersTests
         "BoundaryConditions.GetBoundaryConditionsType",
         "Category.GetGraphicsStyle", "Category.GetLineWeight",
         "CloudPath.DefaultRegion",
+        "CompoundStructure.GetFirstCoreLayerIndex", "CompoundStructure.GetLastCoreLayerIndex",
         "Connector.AllRefs", "Connector.Owner",
+        "ContourSetting.GetContourSettingItems",
         "CoordinationModelLinkData.FileSize",
         "Curve.GetEndParameter",
         "DGNExportOptions.FileVersion",
+        "DatumPlane.GetDatumExtentTypeInView",
         "DefaultDivideSettings.PathDistance", "DefaultDivideSettings.PathLayout", "DefaultDivideSettings.PathMeasurementType", "DefaultDivideSettings.PathNumber",
         "Definition.GetDataType",
         "DirectShapeType.UserAssignability",
         "DisplacementPath.PathStyle",
         "DividedPath.TotalPathLength",
-        "DuctSettings.GetPressLossCalculationServerInfo",
-        "ElectricalSetting.CircuitPathOffset",
+        "Document.ActiveProjectLocation", "Document.ParameterBindings",
+        "DuctSettings.GetPressLossCalculationServerInfo", "DuctSettings.GetSpecificFittingAngles",
+        "ElectricalSetting.CircuitPathOffset", "ElectricalSetting.GetSpecificFittingAngles",
         "ElectricalSystem.CircuitPathMode", "ElectricalSystem.PathOffset",
-        "Element.GetExternalFileReference", "Element.GetExternalResourceReferences", "Element.GetExternalResourceReferencesExpanded",
+        "Element.GetEntity", "Element.GetExternalFileReference", "Element.GetExternalResourceReferences", "Element.GetExternalResourceReferencesExpanded",
         "ElementParameterFilter.GetRules",
         "EnergyDataSettings.BuildingConstructionClass", "EnergyDataSettings.BuildingEnvelopeDeterminationMethod", "EnergyDataSettings.BuildingHVACSystem", "EnergyDataSettings.BuildingOperatingSchedule", "EnergyDataSettings.BuildingType", "EnergyDataSettings.ProjectPhase", "EnergyDataSettings.ProjectReportType",
         "ExternalFileReference.ExternalFileReferenceType", "ExternalFileReference.GetLinkedFileStatus", "ExternalFileReference.GetPath", "ExternalFileReference.PathType",
         "FabricArea.FabricLocation",
         "FabricSheet.BentFabricStraightWiresLocation", "FabricSheet.FabricLocation",
+        "FabricSheetType.GetReinforcementRoundingManager",
         "FilterRule.GetRuleParameter",
         "Form.PathCurveCount",
         "GlobalParameter.GetAffectedElements", "GlobalParameter.GetLabeledDimensions",
@@ -105,36 +118,52 @@ public class RecordedMembersTests
         "IndependentTag.GetTaggedReferences",
         "MEPCalculationServerInfo.PipeUseDefinitionOnTypeGUID",
         "ModelPath.CloudPath", "ModelPath.ServerPath",
+        "Panel.FindHostPanel",
         "PanelScheduleSheetInstance.GetSchedule",
         "PanelScheduleView.GetPanel", "PanelScheduleView.GetTemplate",
         "Parameter.UserModifiable",
         "ParameterElement.GetDefinition",
         "PathReinforcement.PathReinforcementType",
-        "PipeSettings.GetFlowConvertionServerInfo",
+        "PhaseFilter.GetPhaseStatusPresentation",
+        "PipeSettings.GetFlowConvertionServerInfo", "PipeSettings.GetSpecificFittingAngles",
+        "PlanViewRange.GetOffset",
         "PrintParameters.UserDefinedMarginX", "PrintParameters.UserDefinedMarginY",
         "PrintSetup.InSession",
         "ProjectLocation.GetSiteLocation",
         "Railing.GetHandRails",
+        "Rebar.GetFreeFormAccessor", "Rebar.GetShapeDrivenAccessor",
+        "RebarBarType.GetReinforcementRoundingManager",
+        "RebarFreeFormAccessor.GetUpdatingSharedParameters",
+        "RebarShape.GetMultiplanarDefinition", "RebarShape.GetRebarShapeDefinition",
+        "RebarShapeDefinition.GetParameters",
+        "RebarShapeDefinitionByArc.GetConstraints",
         "RebarSplice.SpliceDirParallelToDistribPath",
+        "ReinforcementSettings.GetFabricRoundingManager", "ReinforcementSettings.GetRebarRoundingManager",
         "RenderingSettings.UsesRegionRendering",
         "Revision.Issued",
         "RevitLinkType.PathType",
+        "RoutingPreferenceManager.GetRule", "RoutingPreferenceRule.GetCriterion",
         "ScheduleDefinition.GetField",
+        "ScheduleFilter.GetDoubleValue", "ScheduleFilter.GetElementIdValue", "ScheduleFilter.GetIntegerValue",
         "SchemaCommon.VersionGUID",
         "Segment.GetSizes",
         "Sketch.GetAllElements",
         "Stairs.GetAssociatedRailings", "Stairs.GetStairsLandings", "Stairs.GetStairsRuns", "Stairs.GetStairsSupports",
+        "StairsLanding.GetAllSupports", "StairsLanding.GetConnections",
         "StairsPath.StairsPathOffset",
         "StairsPathType.StairsPathDirection",
-        "StairsRun.LocationLineJustification",
+        "StairsRun.GetAllSupports", "StairsRun.GetConnections", "StairsRun.GetLeftSupports", "StairsRun.GetRightSupports", "StairsRun.LocationLineJustification",
         "StructuralSectionHotRolled.FlangeThicknessLocation", "StructuralSectionHotRolled.WebThicknessLocation",
         "StructuralSettings.BoundaryConditionFamilySymbolUserDefined",
         "Sweep.PathSketch",
         "SweptBlend.PathSketch",
+        "ToposolidType.GetContourSetting",
         "Units.GetFormatOptions",
-        "View.GetOrderedFilters",
+        "View.GetCategoryHidden", "View.GetCategoryOverrides", "View.GetCropRegionShapeManager", "View.GetElementOverrides", "View.GetFilterOverrides",
+        "View.GetFilterVisibility", "View.GetIsFilterEnabled", "View.GetLinkOverrides", "View.GetOrderedFilters", "View.GetWorksetVisibility",
         "View3D.ProjectGridsOnSectionBox",
-        "ViewCropRegionShapeManager.NumberOfSplitRegions",
+        "ViewCropRegionShapeManager.GetSplitRegionMaximum", "ViewCropRegionShapeManager.GetSplitRegionMinimum",
+        "ViewCropRegionShapeManager.GetSplitRegionOffset", "ViewCropRegionShapeManager.NumberOfSplitRegions",
         "ViewSheet.GetAllPlacedViews", "ViewSheet.GetAllViewports",
         "ViewSheetSetting.InSession",
         "Viewport.GetBoxOutline",
@@ -172,7 +201,7 @@ public class RecordedMembersTests
         var suspects = Suspects();
         var leftIn = LeftIn();
 
-        suspects.Should().Contain(["ModelPath.CentralServerPath", "Instance.GetTransform", "Curve.GetEndPoint"], "otherwise nothing was read");
+        suspects.Should().Contain(["ModelPath.CentralServerPath", "Instance.GetTransform", "Curve.GetEndPoint", "Element.BoundingBox"], "otherwise nothing was read");
         var unruled = suspects.Where(m => !HasRule(m)).ToList();
         string.Join(" ", unruled.Except(Harmless).Except(leftIn)).Should().BeEmpty(
             "each needs a rule in RedactionPolicy.json, a line here, or a place in docs/REDACTION.md");
@@ -190,14 +219,19 @@ public class RecordedMembersTests
 
         var descriptors = File.ReadAllText(Path.Combine(
             Metadata("RepositoryRoot"), "source", "sRvt.Capture.Project", "Descriptors", "Descriptors.cs"));
-        List<string> InDescriptors(string action) => Regex.Matches(descriptors, @"Member\(nameof\((\w+\.\w+)\)\)\s*\." + action).Cast<Match>()
-            .Select(m => m.Groups[1].Value).ToList();
+        // A member that nameof cannot name is a text, and its class is that of the descriptor.
+        List<string> InDescriptors(string action) => Regex.Matches(descriptors, @"Member\((?:nameof\((\w+\.\w+)\)|""(\w+)"")\)\s*\." + action).Cast<Match>()
+            .Select(m => m.Groups[1].Success
+                ? m.Groups[1].Value
+                : Regex.Match(descriptors.Substring(0, m.Index), @"class (\w+)Descriptor\b", RegexOptions.RightToLeft).Groups[1].Value + "." + m.Groups[2].Value)
+            .ToList();
         denied.UnionWith(InDescriptors("Disable").Where(m => !m.StartsWith("Element.GetExternal", StringComparison.Ordinal)));
 
         var suspects = new SortedSet<string>(kept.Concat(InDescriptors("Resolve")), StringComparer.Ordinal);
         foreach (var file in Metadata("RevitApiDocs").Split(';'))
             suspects.UnionWith(SuspectsIn(file));
         suspects.ExceptWith(denied);
+        suspects.UnionWith(ReadyMade);
         suspects.RemoveWhere(m => SaysLittle.IsMatch(m.Substring(m.IndexOf('.') + 1)));
         return suspects;
     }

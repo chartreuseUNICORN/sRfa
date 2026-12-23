@@ -36,7 +36,7 @@
       "type": "string"
     },
     "tables": {
-      "description": "The objects of the document that have a class, one table per class: `tables[class][key]` is the object, without its `class`, which is the table's name. The key of an element is its Revit UniqueId; a built-in category has the key BuiltInCategory.<name>, and other objects one that begins with a word and a colon, such as Document:Units. A key is in one table only, and not also in `nodes`. sRvt always writes it, also when empty.",
+      "description": "The objects of the document that have a class, one table per class: `tables[class][key]` is the object, without its `class`, which is the table's name. The key of an element is its Revit UniqueId; a built-in category has the key BuiltInCategory.<name>, the document itself has the key Document, and other objects one that begins with a word and a colon, such as Document:Units or Workset:<its UniqueId>. A key is in one table only, and not also in `nodes`. sRvt always writes it, also when empty.",
       "type": "object",
       "additionalProperties": {
         "type": "object",
@@ -136,6 +136,10 @@
         "stub": {
           "description": "True: the object is here only because something refers to it. It has class, category and name, and its members and parameters were not read; that they are missing says nothing about the object. Absent: not a stub. Never false.",
           "const": true
+        },
+        "elementId": {
+          "description": "The number Revit shows as the element's id, only on a stub, to look the element up in Revit by. It holds for this document at the time of the capture; the key of the node is what identifies the element. Absent: a category, an object that is not a stub, a stub that `srvt fetch` made, or a capture from before this field.",
+          "type": "integer"
         },
         "members": {
           "description": "What was read from the API object, by name of the property or method. A missing member was not recorded, which does not mean that the object has none. sRvt always writes it; it is empty for a stub. An element that is here only for its geometry has one, `GetTypeId`, and no parameters.",
@@ -288,7 +292,7 @@
           }
         },
         "reason": {
-          "description": "For denied and truncated: why the value is not here. Known ones: cycle, disabled, deferred, determinism, unsupported, max-depth, max-collection-size, geometry-left-out (the shapes were taken out after the capture) and redacted (removed on purpose; whether there was a value is not known).",
+          "description": "For denied and truncated: why the value is not here. Known ones: cycle, disabled, deferred, determinism, unsupported, max-depth, max-collection-size, geometry-left-out (the shapes were taken out after the capture), out-of-date (Revit had not filled that part of a schedule, and a capture does not refresh it) and redacted (removed on purpose; whether there was a value is not known).",
           "type": "string"
         },
         "count": {
@@ -1003,7 +1007,7 @@
           }
         },
         "notCaptured": {
-          "description": "What a capture with this scope can never hold. Not a complete list.",
+          "description": "What the capture does not hold: what its scope never reads, and the members it met and did not read. Not a complete list.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/notCapturedArea"
@@ -1085,9 +1089,38 @@
           "description": "False: no shape was rebuilt from its record to test it, so a brep without `fallback` is untested and may not rebuild; `fallback` is there only where the read itself showed the faces incomplete. Absent: every brep was tested, as in every capture made before this field. Never true. Only with geometry full.",
           "const": false
         },
+        "revitWarnings": {
+          "description": "True: the warnings of Revit were asked for. They are the member GetWarnings of the node Document. Absent: they were not, which says nothing about whether the model has any. Never false.",
+          "const": true
+        },
+        "viewElements": {
+          "description": "True: the elements that each view shows were asked for, and are the member #elementsInView of a view. Absent: they were not asked for. Never false.",
+          "const": true
+        },
+        "elementOverrides": {
+          "description": "True: the overrides of single elements in views were asked for, and are the members GetElementOverrides and #hiddenElements of a view. Absent: they were not asked for, which does not say that there are none. Never false.",
+          "const": true
+        },
+        "scheduleCells": {
+          "description": "True: the cells of schedules were asked for, and are the member GetCellText of a schedule. Absent: they were not asked for. Never false.",
+          "const": true
+        },
         "selection": {
           "description": "Which elements were read. Absent: the capture was not narrowed.",
           "$ref": "#/$defs/selection"
+        },
+        "drillDepth": {
+          "description": "How many levels of elements were added to the selected ones because they define them, such as types, levels, hosts and materials. Absent: none were added.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "members": {
+          "description": "False: the members of elements were not read, except GetTypeId, so a node without one says nothing about the element. Absent: they were read. Never true.",
+          "const": false
+        },
+        "parameters": {
+          "description": "False: the parameters of elements were not read. Absent: they were read. Never true.",
+          "const": false
         },
         "fetched": {
           "description": "How the file was fetched from another capture by srvt fetch, which makes it a slice: selection.uniqueIds lists its full nodes, every other node is a stub, and what it counts is the slice, not the model. Absent: a capture of a model. A file says what it is; a hand-edited one can say anything.",

@@ -55,22 +55,31 @@ public class CaptureDifferenceTests
         CaptureDifference.Shapes(before, after).Should().Equal("changed", "gone", "new");
     }
 
-    [Fact]
-    public void A_part_is_checked_without_the_rest_of_the_whole()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_part_is_checked_without_the_rest_of_the_whole(bool disk)
     {
         var whole = new DocumentCapture
         {
             Nodes =
             {
                 ["one"] = new Node { Class = "Wall", Name = "1" }, ["two"] = new Node { Class = "Wall", Name = "2" },
-                ["category"] = new Node { Class = "Autodesk.Revit.DB.Category", Name = "c" }
+                ["category"] = new Node { Class = "Autodesk.Revit.DB.Category", Name = "c" },
+                ["Document"] = new Node { Class = "Autodesk.Revit.DB.Document" }, ["Workset:1"] = new Node { Class = "Autodesk.Revit.DB.Workset" }
             }
         };
-        var part = new DocumentCapture { Nodes = { ["one"] = whole.Nodes["one"], ["category"] = whole.Nodes["category"], ["two"] = new Node { Stub = true } } };
+        var part = new DocumentCapture { Nodes = { ["one"] = whole.Nodes["one"], ["category"] = whole.Nodes["category"], ["Document"] = whole.Nodes["Document"], ["Workset:1"] = whole.Nodes["Workset:1"], ["two"] = new Node { Stub = true } } };
 
-        var kept = CaptureDifference.WhatPartNeeds(whole, ["one"]);
+        DocumentCapture kept;
+        using (var spool = disk ? NodeSpool.OnDisk() : NodeSpool.InMemory())
+        {
+            foreach (var pair in whole.Nodes)
+                spool.Add(pair.Key, pair.Value);
+            kept = CaptureDifference.WhatPartNeeds(spool, ["one"]);
+        }
 
-        kept.Nodes.Keys.Should().BeEquivalentTo("one", "category");
+        kept.Nodes.Keys.Should().BeEquivalentTo("one", "category", "Document", "Workset:1");
         CaptureDifference.Part(kept, part, ["one"]).Should().BeEmpty();
         part.Nodes["one"] = new Node { Class = "Wall", Name = "other" };
         CaptureDifference.Part(kept, part, ["one"]).Should().ContainSingle();

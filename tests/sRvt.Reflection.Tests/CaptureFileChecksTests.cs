@@ -24,7 +24,9 @@ public sealed class CaptureFileChecksTests : IDisposable
         var checks = new CaptureFileChecks();
         var bad = Write("1", "{\n  \"nodes\": nothing\n}");
 
-        checks.Validate(new DocumentCapture());
+        var good = Path.Combine(_directory, "good");
+        DocumentCaptureFile.Write(new DocumentCapture(), good);
+        checks.ValidateFile(good);
         var problems = checks.Problems;
         checks.Compare(bad, Write("2", "{\n  \"nodes\": {}\n}"));
         checks.ReadBack(bad);
@@ -33,10 +35,34 @@ public sealed class CaptureFileChecksTests : IDisposable
         checks.Failed[0].Should().StartWith("listing the differences by member: Json");
         checks.Failed[1].Should().StartWith("reading the first file back: Json");
         checks.FirstDifference.Should().Be("$['nodes'] (nothing vs {})");
-        checks.Problems.Should().NotBeNull().And.BeSameAs(problems, "the validation in memory still counts");
+        checks.Problems.Should().NotBeNull().And.BeSameAs(problems, "the validation an entry at a time still counts");
         checks.Passed.Should().BeFalse();
         checks.Lines().Should().Contain(l => l.StartsWith("check failed  : FAIL reading the first file back"))
             .And.Contain("byte-identical: no").And.Contain("first diff    : $['nodes'] (nothing vs {})");
+    }
+
+    [Fact]
+    public void Both_ways_of_validating_count_and_a_problem_both_find_counts_once()
+    {
+        DocumentCapture Dangling(string key) => new() { Kind = DocumentKinds.Project, Nodes = { ["a"] = new Node { Class = "C", Members = { ["To"] = ValueNode.FromRef(key) } } } };
+        string Saved(string key)
+        {
+            var path = Path.Combine(_directory, key);
+            DocumentCaptureFile.Write(Dangling(key), path);
+            return path;
+        }
+
+        var (one, two) = (Saved("one"), Saved("two"));
+        var expected = DocumentCaptureValidator.ValidateFile(one);
+        expected.Should().NotBeEmpty();
+
+        var checks = new CaptureFileChecks();
+        checks.ValidateFile(one);
+        checks.ReadBack(one);
+        checks.Problems.Should().Equal(expected);
+
+        checks.ReadBack(two);
+        checks.Problems.Should().Contain(expected).And.Contain(DocumentCaptureValidator.ValidateFile(two));
     }
 
     [Fact]

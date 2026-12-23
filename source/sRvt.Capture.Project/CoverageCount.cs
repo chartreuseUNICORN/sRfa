@@ -21,6 +21,11 @@ internal sealed class CoverageCount
     private const string NotOpenedReason =
         "The member gave an object whose type is not in the Revit API. What is in it is not recorded.";
 
+    private const string SkippedArea = "members that need an argument";
+
+    private const string SkippedReason =
+        "The Revit API gives each only for an argument, such as a view, an index or a point, and the capture does not choose one. Not recorded on at least one object.";
+
     private readonly Dictionary<string, ClassCoverage> _classes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _classByKey = new(StringComparer.Ordinal);
     private int _unreadable;
@@ -128,6 +133,26 @@ internal sealed class CoverageCount
             });
 
         return areas;
+    }
+
+    /// <summary>
+    /// Adds the area of the members that were not read because they need an argument, if any is left: not one
+    /// that another area of the same file names, nor one that the capture holds in another form
+    /// (<see cref="ScopeManifest.CapturedElsewhere"/>).
+    /// </summary>
+    /// <param name="areas">The other areas of the capture, except that of <paramref name="leftOut"/>.</param>
+    /// <param name="manifest">The manifest of the capture.</param>
+    /// <param name="skipped">The members, as the walker reported them.</param>
+    /// <param name="leftOut">The methods the walker left out, which <see cref="Finish"/> makes an area of.</param>
+    public static void AddSkipped(List<NotCapturedArea> areas, ScopeManifest manifest, IEnumerable<string> skipped, IEnumerable<string> leftOut)
+    {
+        var named = new HashSet<string>(areas.SelectMany(a => a.Members ?? new List<string>()).Concat(leftOut), StringComparer.Ordinal);
+        var elsewhere = (manifest.CapturedElsewhere ?? new())
+            .Where(c => !c.OnlyWithGeometry || manifest.Geometry != GeometryLevel.None).ToList();
+        var members = skipped.Where(m => !named.Contains(m) && !elsewhere.Exists(c => c.Names(m)))
+            .Distinct(StringComparer.Ordinal).OrderBy(m => m, StringComparer.Ordinal).ToList();
+        if (members.Count > 0)
+            areas.Add(new NotCapturedArea { Area = SkippedArea, Reason = SkippedReason, Members = members });
     }
 
     private static string Text(int count) => count.ToString(CultureInfo.InvariantCulture);

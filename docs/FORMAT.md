@@ -417,6 +417,72 @@ A double in `members` has none, because the API does not tell its unit, and some
 `A_spec_that_is_no_id_is_removed`, `The_schema_and_the_validator_accept_the_same_specs`,
 `A_spec_is_carried_and_does_not_count_when_an_object_is_read_back`.
 
+## `BoundingBox`: the box of an element
+
+The member `BoundingBox` of an element is `Element.BoundingBox[View]`, an object of class `BoundingBoxXYZ` with `Min`,
+`Max`, `Transform` and `Enabled`.
+
+- **Unit and axes:** feet, along the axes of the model's own coordinates. The Revit documentation says that it is always
+  aligned to them and needs no rotation; what `Transform` holds has not been checked in Revit.
+- **Which view:** for an element that a view owns (`ViewSpecific` is true), the view in `OwnerViewId`, or the box in
+  the model if Revit has none for that view. For any other, no view: it is the box in the model, not cut by a view.
+- **`null` means that Revit has no box** for the element.
+- **Absent means "not recorded".** Captures made before December 2026 do not have it. Neither does a node
+  without members of its own: a stub, or an element that is there only for its geometry.
+- **It is not `geometry.box`.** That one is around the geometry the capture read, is rounded, and is there only if the
+  capture reads geometry. `BoundingBox` is what Revit answers for the element, not rounded, whatever `scope.geometry`
+  says. It can be larger, because Revit counts things that are not drawn, such as flip controls.
+- **Redaction** replaces that of a base point and of the internal origin under `location`, because it repeats their position.
+
+## `#items`: what an object lists beside its members
+
+A few objects of Revit are an element or a table and a collection at the same time, such as a `FluidType` with its
+temperatures or a `RebarContainer` with its bars. The node of one has its members, like any other node, and one more
+called `#items` with what it lists. No member of the API can have that name.
+
+- A `list` for most. It is unordered (`ordered` is false) if Revit gives the items in no fixed order.
+- A `map` if the items are pairs of a key and a value and each key has a text, as in `DuctSizeSettings` (by the name of
+  the `DuctShape`) and `ConduitSizeSettings` (by the name of the standard).
+- **Only a node has it.** A collection inside a node is a `list` or a `map` itself, as before.
+- **Absent means "not recorded".** Captures made before December 2026 have neither the members nor the items of such an
+  object: its node is empty, and a warning names it.
+
+*Tests:* `A_node_that_enumerates_keeps_its_members_and_has_its_items_beside_them` and the tests beside it.
+
+## The document and its worksets
+
+Three kinds of node are not elements. They have no `category` and no parameters, and `coverage.classes` does not count
+them. `Document:Units` has the units. The other two were added in December 2026, and older captures do not have them.
+
+**`Document`** is the document itself, class `Autodesk.Revit.DB.Document`. Its name and its `Title` are the same as
+`source`. It has what no element says: `ActiveProjectLocation`, `DisplayUnitSystem`, `IsWorkshared`, `IsFamilyDocument`,
+`Phases` in their order, `CreationGUID` (Revit 2024 and later) and these two:
+
+- **`ParameterBindings`**: a map of the project and shared parameters that are bound to categories. The key is the
+  UniqueId of the `ParameterElement`, which is a node too. If Revit gives none, it is `Definition:` and the name, and a
+  repeated key gets `#2` as in any map. The value is an object of class `InstanceBinding` or `TypeBinding`, with
+  `Categories` (references, unordered) and `Definition`: its `Id` (a reference to the parameter), `Name` and
+  `VariesAcrossGroups`, which says whether the value may differ between the instances of a group. The map is always
+  complete: the limit for collections does not apply.
+- **`GetWarnings`**: the warnings that Revit shows under Review Warnings. It is there only if `scope.revitWarnings` is
+  true. An unordered list, always complete, of `FailureMessage` objects: `GetDescriptionText`, `GetSeverity`,
+  `GetFailureDefinitionId` (a GUID, the same in every language), `GetFailingElements` and `GetAdditionalElements`
+  (references, unordered). The text is in the language of Revit. An empty list means that there are none.
+
+What is left out of the node, such as where the file is, is in `coverage.notCaptured` with a reason.
+
+**`Workset:<UniqueId>`** is one workset that users made, class `Autodesk.Revit.DB.Workset`, with `Id`, `Name`, `Kind`,
+`UniqueId`, `IsDefaultWorkset` and `IsVisibleByDefault`. A document that is not workshared has none.
+
+- **To find the workset of an element,** compare the element's member `WorksetId` with the member `Id` of these nodes. Both
+  are objects with an `IntegerValue`. An id that no node has is a workset that Revit made, for a view, a family or a
+  project standard.
+- **`Id` can change** when a user synchronizes, and `UniqueId` does not. To compare two captures, use the key.
+- Who owns a workset, and whether it is open or editable, is not recorded: it changes without the design changing.
+
+*Tests:* `What_belongs_to_the_document_is_not_an_element`, `The_warnings_of_Revit_are_read_only_when_asked_for`,
+`Ready_made_maps_and_lists_have_an_order_of_their_own_and_every_repeat`. What Revit itself returns has no headless test.
+
 ## `types`: what the names in the file are
 
 Optional. It lets a reader use class and enum names without Revit. One entry for each type, by full name:
@@ -461,10 +527,10 @@ Optional. `classes` has the numbers for each class of element, types included:
 
 The rest of `present` is outside the scope of the capture. That number is not stored
 (`ClassCoverage.OutOfScope()` gives it), and the other three together are never more than `present`.
-Categories and units are nodes but not elements, so they are not counted.
+Categories, units, the document and its worksets are nodes but not elements, so they are not counted.
 
-`notCaptured` lists what a capture with the same scope can never hold, each with an `area` and a `reason`.
-It is not complete (see "Known losses" below). It is copied from the scope manifest. Elements that the manifest excludes have an entry. So have members
+`notCaptured` lists what the capture does not hold, each with an `area` and a `reason`. It is not complete (see
+"Known losses" below). Some entries are copied from the scope manifest, and others name what this capture met. Elements that the manifest excludes have an entry. So have members
 that it denies, because reading them is unsafe or does not repeat, or because they tell about the API object and
 not the model (`IsReadOnly`, `IsModifiable`); that entry's `members` names those the
 capture met, and no object in the file has them.
@@ -481,10 +547,29 @@ rest of the collection is recorded. It can be an object that describes code, a b
 one. Not denied are what has a kind of its own (`bool`, text, numbers, enums, `Guid`, dates, `TimeSpan`, and
 `Type` as its name), lists and dictionaries, and `KeyValuePair`. What is in those follows the same rule.
 
+The entry "members that need an argument" names in `members` what the capture met and did not read because the API
+gives it only for an argument, such as `Autodesk.Revit.DB.Element.GetMaterialArea`: indexed properties, and methods
+whose name says that they read (`Get`, `Is`, `Has`, `Can`, `As`, `Count`, `Lookup`, `Find`). Each has the name of the
+class that declares it, and was not recorded on at least one object. Not in the list are a member that another entry
+names, and one whose data is in the file in another form, such as `Element.GetParameters`: `capturedElsewhere` in the
+scope manifest has those. A capture without this entry was made before December 2026, or met no such member.
+
 One more entry lists in `members` the API methods that were left out because they are not stored state, such
 as `Autodesk.Revit.DB.Element.CanBeLocked`. A method is recorded only if its class has a setter for it
 (`GetX` and `SetX`), if the capture has its own way to read it, or if `keptMethods` in the scope manifest
 lists it. A method in `members` was left out of at least one object. `members` is optional.
+
+**Members that do not apply.** Revit throws for some members of some objects, such as `Curve.Period` of a line. Where
+the API has a check for that, the scope manifest names it: `when` of an entry of `keptMethods`, or an entry of
+`appliesWhen`, which can be about any member. `IsCyclic` is one, for `Curve.Period`. `!` turns a check around (`!UseDefault` for
+the settings of `FormatOptions`), and `|` means that one of several is enough. If the check says no, the object does not have
+the member, and `notCaptured` does not name it. So its absence means "does not apply" if the check, or the member itself on
+another object of the class, is in the file, and "not recorded" in a capture made before December 2026. If the check itself
+throws, the member is an `error` in its place. A member without such a check in the API is an `error` where it does not apply,
+as before. *Test:* `A_property_or_a_stored_method_is_absent_where_its_check_says_that_it_does_not_apply`.
+
+Four members that no element records, `Document`, `Parameters`, `ParametersMap` and `VersionGuid`, were a `denied`
+value on each element until December 2026. They are now in `notCaptured`, once.
 
 This did not need a new version: a member that is absent has always meant "not recorded". Captures made
 before the rule have more members and stay valid.
@@ -493,17 +578,13 @@ before the rule have more members and stay valid.
 losses that also apply to the default scope are in its `notCaptured` too:
 
 - **Getters with parameters.** The walker cannot choose an argument, so such a method is read only where the
-  capture has its own way to. Nothing in the file marks the others. The known ones are in `notCaptured`:
-  - visibility and overrides of categories, filters, elements, links and worksets in a view, and the color fill
-    scheme of a view (`View.GetCategoryOverrides`, `View.GetFilterOverrides` and others);
-  - extents, leaders and bubbles of levels and grids in a view (`DatumPlane.GetCurvesInView` and others);
-  - the data of add-ins in extensible storage (`Element.GetEntity`), and the position of the project
-    (`ProjectLocation.GetProjectPosition`);
-  - the rules of a routing preference (`RoutingPreferenceManager.GetRule`);
-  - the levels and offsets of a view range, and how a phase filter shows each status;
-  - the texts of table cells.
-- **The value of a schedule filter.** There is one getter for each type of value (`GetDoubleValue` and others),
-  and none is read. The field and the kind of comparison are in the file.
+  capture has its own way to. The others are in `notCaptured`, by name, if an object in the file has them. Not there are
+  methods whose name does not say that they read, and those of objects that were read only as part of a shape. The ones
+  known to hold design data:
+  - which elements of the model are hidden in a view one by one (`Element.IsHidden`). No list of a view has them;
+  - the elements that a view shows, the overrides of single elements and the texts of table cells, unless the scope
+    asks for them (`scope`, below).
+  What is read since December 2026 is under "Settings that Revit gives for one thing at a time".
 - **The entries of a color fill scheme,** with their colors. `ColorFillScheme.GetEntries` recalculates them when
   it is called, so it is denied.
 - **What Revit calculates for a system,** such as flow, flow direction and the system type of a connector, is
@@ -511,6 +592,80 @@ losses that also apply to the default scope are in its `notCaptured` too:
 
 A file without `coverage` does not say that it holds everything. `srvt coverage <file>` prints the section,
 or says that it is not recorded.
+
+## Settings that Revit gives for one thing at a time
+
+Some getters take an argument: a category, a view, a plane. The capture asks for each and records a `map` under the name of the
+getter (since December 2026). A key is what a reference to the argument is written as: a UniqueId, `BuiltInCategory.OST_Walls`,
+`Workset:<UniqueId>`, or `Id:<number>` for an id that names nothing. For a link it is the UniqueId of the link, although a
+reference to one is a text. A key that is an enum has its name.
+
+- **A key that is not in the map has the default.** The default is in the table.
+- **A member that is absent was not recorded,** or does not apply to the object, such as overrides in a schedule.
+- **Settings have only what differs.** An `OverrideGraphicSettings` in a map has the members that differ from a new
+  one of the API, and so has a `RevitLinkGraphicsSettings`. A member that is not there has the value of a new one.
+- **An exception is an `error` in its entry.** The rest of the map is recorded.
+- **The map is always complete:** the limit for collections does not apply.
+
+| On | Member | Key | Value | Not in the map |
+|---|---|---|---|---|
+| a view | `GetCategoryHidden` | category | `true` | shown, or this type of view cannot hide it |
+| | `GetCategoryOverrides` | category | the settings that differ | no overrides, or not possible in this type of view |
+| | `GetFilterOverrides` | filter | the settings that differ | no overrides |
+| | `GetFilterVisibility` | filter | `false` | visible |
+| | `GetIsFilterEnabled` | filter | `false` | enabled |
+| | `GetLinkOverrides` (2024 and later) | type or instance of a link | the settings that differ | no overrides |
+| | `GetWorksetVisibility` | workset | `Visible` or `Hidden` | `UseGlobalSetting` |
+| | `GetColorFillSchemeId` | category | the scheme | no scheme |
+| | `GetElementOverrides` (only with `scope.elementOverrides`) | element | the settings that differ | no overrides, or the element is not in the view |
+| a level, a grid or a reference plane | `GetDatumExtentTypeInView` | view, then `End0` or `End1` | `ViewSpecific` | the end follows the extents in the model, or the datum cannot be seen in the view |
+| | `GetCurvesInView` | view | the curves in the view | both ends follow the model |
+| | `IsBubbleVisibleInView` | view, then end | `true` | no bubble |
+| | `GetLeader` | view, then end | the leader | no leader |
+| the view range of a plan | `GetLevelId` | plane | the level, or the text `Current`, `LevelAbove`, `LevelBelow` or `Unlimited` | |
+| | `GetOffset` | plane | feet | |
+| a phase filter | `GetPhaseStatusPresentation` | status | the presentation | Revit takes no such status |
+| a routing preference manager | `GetRule` | group | the rules, in the order in which Revit tries them, each with its criteria (`GetCriterion`) | no rules |
+| a split crop | `GetSplitRegionMinimum`, `GetSplitRegionMaximum`, `GetSplitRegionOffset` | index of the part | as in the API | |
+
+- **The order of the filters** is `GetOrderedFilters`. A map has no order.
+- **Levels and grids have their views, not the other way round.** Only views that show elements are asked, without
+  templates, and only those for which `CanBeVisibleInView` says yes. That is about direction: the datum can still be outside the crop.
+- **`GetCropRegionShapeManager`** of a view has the four offsets of the annotation crop, in feet on paper (times `Scale` of the view for
+  feet in the model), and `GetCropShape` when the crop is split or not a rectangle. Any other crop is `CropBox`.
+
+**`GetBoundarySegments`** of a room, a space or an area is a list of loops, each a list of segments in order. A segment has
+`ElementId` (what bounds it, a reference; for a linked element, the text for the instance of the link), `LinkElementId` (the
+element in the linked model as a text, or null; see "Links" below) and `GetCurve`. The boundary is always at the finish of the walls
+(`SpatialElementBoundaryLocation.Finish`), whatever the document computes areas by. One that is not placed or not enclosed has no loops.
+
+**`GetEntity`** of an element is what add-ins stored on it (extensible storage): a map from the GUID of a schema to an
+`Entity`. Only an element with stored data has the member; `GetEntitySchemaGuids` lists the schemas. An entity has:
+
+- `Schema` with `GUID`, `SchemaName`, `VendorId` and `ReadAccessGranted`. It is null if Revit does not know the schema.
+- `Get`, a map from the name of a field to its value. A list is a `list`, a map a `map`, and an entity inside is an `Entity`.
+  Numbers with a unit are in the units of the API, like all others here. **It is absent if the schema does not let sRvt read it.**
+
+**Only when asked for** (`scope`):
+
+- **`#elementsInView`** of a view: references, unordered, to the elements it shows. An element outside the crop can be among them. A
+  view that cannot show elements, such as a schedule or a template, does not have the member. An element that no root of the scope read is
+  a stub.
+- **`#hiddenElements`** of a view: the elements that belong to the view, such as its notes, and are hidden in it. **An element of the
+  model that is hidden is not there**, because no list of Revit has it.
+- **`GetCellText`** of a schedule or a panel schedule: a map from the section (`Header`, `Body` and so on) to its rows, each a list of texts. Merged
+  cells have their text in the first cell, and the others that they cover are null. A section without cells is not in the map. Revit fills some
+  sections only while the schedule is open. Such a section is `denied` with the reason `out-of-date`, because the capture does not refresh it.
+
+Example: a view that hides one category, and a grid with its own end in one view.
+
+```json
+"GetCategoryHidden": { "BuiltInCategory.OST_Furniture": true }
+"GetDatumExtentTypeInView": { "<UniqueId of the view>": { "End0": "ViewSpecific" } }
+```
+
+*Tests:* `tests/sRvt.Reflection.Tests/ReadyMadeTests.cs`, and `What_a_switch_asks_for_is_read_only_then`. They need no Revit. No
+test covers the calls to the API themselves.
 
 ## `scope`: what the capture was asked to read
 
@@ -521,14 +676,43 @@ Optional. `scopeManifestHash` identifies the scope, and this section says what i
 | `allElements` | whether every element was to be read in full, or only the areas of the manifest |
 | `geometry` | `none`, `summary` or `full` |
 | `rebuildTested` | `false`: no shape was rebuilt to test it. Absent: every shape was tested. Never `true`; only with geometry `full` |
+| `revitWarnings` | `true`: the warnings of Revit were asked for, and are the member `GetWarnings` of the node `Document`. Absent: they were not, which does not say that there are none |
+| `viewElements` | `true`: the elements each view shows were asked for: `#elementsInView` of a view. Absent: they were not |
+| `elementOverrides` | `true`: the overrides of single elements were asked for: `GetElementOverrides` and `#hiddenElements` of a view. Absent: they were not, which does not say that there are none |
+| `scheduleCells` | `true`: the texts of cells were asked for: `GetCellText` of a schedule. Absent: they were not |
 | `selection` | which elements were read. Absent: the capture was not narrowed |
+| `drillDepth` | how many levels of elements were added because they define those that were read. Absent: none |
+| `members` | `false`: the members of elements were not read, except `GetTypeId`. Absent: they were. Never `true` |
+| `parameters` | `false`: the parameters of elements were not read. Absent: they were. Never `true` |
 
 `selection` has up to four lists: `classes` (derived classes included), `categories`, `views` (what each
 view shows, and the view itself) and `uniqueIds`. An element is selected if it matches one entry of **every** list
-that is there. Categories, units and whatever a selected element refers to are in the file as before, the
+that is there. Categories, units, the document, its worksets and whatever a selected element refers to are in the file as before, the
 last as stubs. So a missing element may only mean that it was not selected, and two captures of one model
 with different selections differ without a change to the model. The numbers in `coverage` still count the
-whole document.
+whole document. The dialog of Capture Document reads the categories only when "Object styles" is chosen, so a
+capture of chosen classes or of a query has a stub for each category it names.
+
+**Links.** In every capture, a reference from an element to a link is a text and not a `ref`: `(354127)Site.rvt : 2 :
+location <Not Shared> <RevitLinkInstance>`, that is the element id, the name and the API class. This is so for linked
+Revit models, CAD files, point clouds and topography. The parts of a link still refer to each other. `LinkedElementId`
+of a `Reference` or a `LinkElementId`, `LinkElementId` of a boundary segment, and the view, phase and phase filter in the
+overrides of a link name an element in the linked model in the same form, or are `(354127) <link not loaded>`. An id that belongs to no link stays an `ElementId` object with its value: an energy analysis surface that comes from no element has 0. Captures made before December 2026 have a `ref` to the link, and looked `LinkedElementId` up in the wrong
+document. *Tests:* `tests/sRvt.Reflection.Tests/LinkReferenceTests.cs`.
+
+**`drillDepth`.** With 1, the elements that the selected ones name are read in full too: the type, level, host,
+materials and system. With 2, also what those name, and so on. The rule goes upwards only (`ReferenceDrill`):
+
+- A reference that is itself an item of a list is not followed, since it mostly names what belongs to the element,
+  such as the ducts of a system. The few lists that say what an element is made from, placed on or shows are.
+- Neighbours of a connector, the base equipment of a system, what bounds a room, a space or an area, and the room or space an instance stands in are not followed.
+- A link is never followed, also not as the host of an element.
+
+Whatever was not followed is a stub. An added element is in no list of `selection`; it is full, not a stub.
+*Tests:* `tests/sRvt.Reflection.Tests/ReferenceDrillTests.cs`.
+
+The four optional reads are never `false`. `scopeManifestHash` changes only for one that is on, so the hash of a scope
+without them is what it was. *Test:* `A_switch_counts_in_the_hash_and_the_scope_only_when_it_is_on`.
 
 **`rebuildTested`.** The test of each shape (rebuild every solid from its record in Revit, compare it with the
 original, and add triangles where it fails) is a capture option, off by default since December 2026, because

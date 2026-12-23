@@ -14,6 +14,8 @@ being true. Leave out anything private.
 - **Why:** Revit 2024 and earlier run on .NET Framework, which never unloads an assembly. The new
   add-in is calling the old `sRvt.Model` that is still loaded.
 - **Do:** restart Revit. The code is probably fine. This applies to `sRvt.Compare` too.
+- **Also:** a change in `sRvt.Capture.Project` can be ignored without any error: the run passes and has the old
+  result (December 2026, Revit 2024). Look for the change in the output before you trust the run.
 
 ### A capture that succeeds but comes from someone else's code
 
@@ -271,12 +273,59 @@ being true. Leave out anything private.
   `sRvt.Compose` was opened to `sRvt.Compose.Revit`).
 - **Do:** make the one member public, and build R25 or R26 as well as R24.
 
-### A method with parameters is missing without a trace
+### A member with parameters is not read
 
-- **Why:** the walker cannot choose arguments, so it leaves such a method out, and `coverage` does not say
-  so. `ScheduleDefinition.GetField` is one: without a descriptor a schedule has no columns.
-- **Do:** when you add a class, search its API for getters with parameters. Read them, or name them in
-  `notCaptured` of `ScopeManifest.json`, or of `ScopeManifest.Wide.json` if only that one reads the class.
+- **You see:** its name under "members that need an argument" in `coverage.notCaptured`. Until December 2026 it was
+  missing without a trace.
+- **Why:** the walker cannot choose arguments. `ScheduleDefinition.GetField` is one: without a descriptor a
+  schedule has no columns. An indexed property is one too: nobody missed `Element.BoundingBox[View]` until a user looked for it.
+- **Do:** when you add a class, read that list of a capture that has one. Give what matters a descriptor. Put it in
+  `capturedElsewhere` of `ScopeManifest.json` only if the file has the same data in another form.
+
+### A room's boundary names an element of another model
+
+- **You see:** an id that finds nothing, or a wrong element, for a wall in a link.
+- **Why:** `BoundarySegment.LinkElementId` and the ids in `RevitLinkGraphicsSettings` belong to the linked document. The same number
+  can be another element of the host (from the documentation, December 2026).
+- **Do:** never look one up in the host. Write it with `CaptureContext.EncodeLinkedId`.
+
+### A schedule can say that its cells are out of date
+
+- **Why:** the documentation of `TableSectionData.IsDataOutOfDate` says that the body is not updated while the schedule is closed.
+  `RefreshData` would fill it, and a capture does not do that.
+- **Do:** ask first, and record that the section is out of date. Empty cells would look like an empty schedule.
+
+### A generic dictionary does not give `DictionaryEntry`
+
+- **You see:** `InvalidCastException`, or an error in place of a map, but only when the map has an entry.
+- **Why:** `map.Cast<DictionaryEntry>()` goes through `IEnumerable`, and there a generic dictionary gives `KeyValuePair`.
+- **Do:** use `ReadyMade.EntriesOf`, and test with an entry in the map. *Test:* `A_dictionary_of_any_type_gives_its_entries`.
+
+### Most errors say only that a member does not apply
+
+- **You see:** thousands of `error` values, such as `Curve.Period` of a line. The few that are real losses disappear among them.
+- **Why:** Revit throws where a property has no meaning, and often has a check beside it (`IsCyclic`).
+- **Do:** count the errors of a capture by member. If the API has a check, add it to `appliesWhen`. If it has none, leave the error.
+
+### An element can be a collection too
+
+- **You see:** a node without members, and the warning "the root walk produced 'list', not an object".
+- **Why:** `FluidType`, `RebarContainer` and the MEP size settings implement `IEnumerable`, and the walker took each for a
+  list and lost its members (found December 2026).
+- **Do:** read a node with `ObjectWalker.WalkObject`, which gives the members and puts the items under `#items`. `Walk` is
+  for a value inside one.
+
+### A document changes ids that look fixed
+
+- **Why:** the documentation says that `WorksetId` can change when a user synchronizes, and that `Workset.UniqueId` does not.
+- **Do:** make the key of a node from what the API calls stable, and keep the id as a member, for matching inside one file.
+
+### A new member can bring back what redaction removes
+
+- **Why:** a rule names a class and a member. `BoundingBox` of a base point is its position again, which the rules for
+  `Position` and `SharedPosition` had removed (found while adding it, December 2026).
+- **Do:** for each new member, ask which removed value it repeats, and add a rule to `RedactionPolicy.json` or a line to
+  `REDACTION.md`. `RecordedMembersTests` finds a member that a descriptor resolves, but not the class where it is sensitive.
 
 ### An API object can lead into .NET itself
 

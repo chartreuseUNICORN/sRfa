@@ -17,34 +17,10 @@
   ],
   "notCaptured": [
     {
-      "area": "overrides in views",
-      "reason": "The API gives it only for one category, filter, element, link or workset at a time, and the capture does not ask for each yet.",
+      "area": "elements of the model hidden in a view",
+      "reason": "Revit says it only for one element in one view at a time, and no list of a view has the elements that it hides. Those that belong to the view are in #hiddenElements, if elementOverrides is on.",
       "members": [
-        "Autodesk.Revit.DB.Element.IsHidden",
-        "Autodesk.Revit.DB.View.GetCategoryHidden",
-        "Autodesk.Revit.DB.View.GetCategoryOverrides",
-        "Autodesk.Revit.DB.View.GetColorFillSchemeId",
-        "Autodesk.Revit.DB.View.GetElementOverrides",
-        "Autodesk.Revit.DB.View.GetFilterOverrides",
-        "Autodesk.Revit.DB.View.GetFilterVisibility",
-        "Autodesk.Revit.DB.View.GetIsFilterEnabled",
-        "Autodesk.Revit.DB.View.GetLinkOverrides",
-        "Autodesk.Revit.DB.View.GetWorksetVisibility"
-      ]
-    },
-    {
-      "area": "values that need an argument or a check first",
-      "reason": "The API gives it only for an argument, such as an index, or for one type of value, and the capture does not read it yet. The list has the known ones and is not complete.",
-      "members": [
-        "Autodesk.Revit.DB.PhaseFilter.GetPhaseStatusPresentation",
-        "Autodesk.Revit.DB.PlanViewRange.GetLevelId",
-        "Autodesk.Revit.DB.PlanViewRange.GetOffset",
-        "Autodesk.Revit.DB.RoutingPreferenceManager.GetRule",
-        "Autodesk.Revit.DB.ScheduleFilter.GetDoubleValue",
-        "Autodesk.Revit.DB.ScheduleFilter.GetElementIdValue",
-        "Autodesk.Revit.DB.ScheduleFilter.GetIntegerValue",
-        "Autodesk.Revit.DB.ScheduleFilter.GetStringValue",
-        "Autodesk.Revit.DB.TableSectionData.GetCellText"
+        "Autodesk.Revit.DB.Element.IsHidden"
       ]
     }
   ],
@@ -108,6 +84,7 @@
         "Connector.ConnectorManager",
         "ConnectorManager.Owner",
         "ConnectorManager.UnusedConnectors",
+        "RoutingPreferenceRule.RoutingPreferenceManager",
         "ScheduleField.Definition"
       ]
     },
@@ -132,9 +109,76 @@
         "Element.IsTransient",
         "ElementType.CanBeCopied",
         "ElementType.CanBeDeleted",
-        "ElementType.CanBeRenamed"
+        "ElementType.CanBeRenamed",
+        "ViewCropRegionShapeManager.CanBeSplit",
+        "ViewCropRegionShapeManager.CanHaveAnnotationCrop",
+        "ViewCropRegionShapeManager.CanHaveShape"
+      ]
+    },
+    {
+      "area": "dimensions that only some rebar shapes have",
+      "reason": "It throws for a bar of any other shape, and the API has no check for it. The parameters of the bar hold the same values.",
+      "members": [
+        "RebarShapeDrivenAccessor.BaseFinishingTurns",
+        "RebarShapeDrivenAccessor.Height",
+        "RebarShapeDrivenAccessor.MultiplanarDepth",
+        "RebarShapeDrivenAccessor.Pitch",
+        "RebarShapeDrivenAccessor.TopFinishingTurns"
+      ]
+    },
+    {
+      "area": "ids of a linked model",
+      "reason": "It gives ids of elements in the linked model, which in this document name nothing or something else.",
+      "members": [
+        "RevitLinkType.GetPhaseMap"
       ]
     }
+  ],
+  "appliesWhen": [
+    { "members": ["AnalyticalElement.GetCurve"], "when": "IsSingleCurve", "reason": "A panel has a contour, not one curve." },
+    { "members": ["CompoundStructure.CutoffHeight", "CompoundStructure.SampleHeight"], "when": "IsVerticallyCompound", "reason": "Only a structure with regions above each other has them." },
+    { "members": ["Dimension.LeaderEndPosition", "SpotDimension.LeaderHasShoulder", "SpotDimension.LeaderShoulderPosition"], "when": "HasLeader", "reason": "It describes the leader." },
+    { "members": ["DimensionType.GetEqualityFormula"], "when": "CanHaveEqualityFormula", "reason": "Only the type of a continuous linear or angular dimension has one." },
+    { "members": ["Family.CurtainPanelHorizontalSpacing", "Family.CurtainPanelTilePattern", "Family.CurtainPanelVerticalSpacing"], "when": "IsCurtainPanelFamily", "reason": "It describes the pattern of a curtain panel." },
+    { "members": ["FamilyInstance.IsWorkPlaneFlipped"], "when": "CanFlipWorkPlane", "reason": "The work plane of the others cannot be flipped." },
+    { "members": ["SpatialElementTag.HasElbow", "SpatialElementTag.LeaderElbow", "SpatialElementTag.LeaderEnd"], "when": "HasLeader", "reason": "It describes the leader." },
+    { "members": ["View.Discipline"], "when": "HasViewDiscipline", "reason": "Some kinds of view have none." },
+    { "members": ["View.GetCalloutParentId"], "when": "IsCallout", "reason": "Only a callout has a parent." },
+    { "members": ["View.GetDepthCueing"], "when": "CanUseDepthCueing", "reason": "Only some kinds of view can use it." },
+    {
+      "members": [
+        "View.GetCategoryOverrides",
+        "View.GetElementOverrides",
+        "View.GetFilterOverrides",
+        "View.GetFilterVisibility",
+        "View.GetIsFilterEnabled",
+        "View.GetLinkOverrides",
+        "View.GetOrderedFilters"
+      ],
+      "when": "AreGraphicsOverridesAllowed",
+      "reason": "Some kinds of view have no graphic overrides."
+    },
+    {
+      "members": [
+        "ViewCropRegionShapeManager.BottomAnnotationCropOffset",
+        "ViewCropRegionShapeManager.LeftAnnotationCropOffset",
+        "ViewCropRegionShapeManager.RightAnnotationCropOffset",
+        "ViewCropRegionShapeManager.TopAnnotationCropOffset"
+      ],
+      "when": "CanHaveAnnotationCrop",
+      "reason": "Some kinds of view have no annotation crop."
+    },
+    { "members": ["ViewCropRegionShapeManager.GetCropShape"], "when": "ShapeSet|Split", "reason": "Any other crop is the rectangle of CropBox." },
+    {
+      "members": [
+        "ViewCropRegionShapeManager.GetSplitRegionMaximum",
+        "ViewCropRegionShapeManager.GetSplitRegionMinimum",
+        "ViewCropRegionShapeManager.GetSplitRegionOffset"
+      ],
+      "when": "Split",
+      "reason": "Only a split crop has parts."
+    },
+    { "members": ["Wall.GetStackedWallMemberIds"], "when": "IsStackedWall", "reason": "Only a stacked wall has other walls as its parts." }
   ],
   "keptMethods": [
     { "member": "Group.GetMemberIds", "reason": "It says which elements belong to it; no setter of that name exists." },
@@ -203,8 +247,63 @@
     { "member": "TextNote.GetLeaders", "reason": "It is the shape or the place that the element was drawn with." },
     { "member": "AnnotationSymbol.GetLeaders", "reason": "It is the shape or the place that the element was drawn with." },
     { "member": "RevisionCloud.GetSketchCurves", "reason": "It is the shape or the place that the element was drawn with." },
+    { "member": "View.GetCropRegionShapeManager", "reason": "It holds the shape of the crop and the offsets of the annotation crop; what it returns is set in place." },
+    { "member": "ViewCropRegionShapeManager.GetCropShape", "reason": "It is the shape of the crop, or the rectangles of a split one." },
     { "member": "View3D.GetSavedOrientation", "reason": "It is the shape or the place that the element was drawn with." },
-    { "member": "Segment.GetSizes", "reason": "It is the table of sizes that the segment offers." }
+    { "member": "Segment.GetSizes", "reason": "It is the table of sizes that the segment offers." },
+    { "member": "KeyBasedTreeEntryTable.GetKeyBasedTreeEntries", "reason": "They are the keynotes or assembly codes that the document loaded; elements hold only their keys." },
+    { "member": "RebarShape.GetRebarShapeDefinition", "reason": "It is how the shape is defined; it is set when the shape is created." },
+    { "member": "RebarShape.GetMultiplanarDefinition", "reason": "It is the third dimension of the shape; null for a flat one." },
+    { "member": "RebarShapeDefinition.GetParameters", "reason": "They are the parameters that give the shape its dimensions." },
+    { "member": "RebarShapeDefinitionByArc.GetConstraints", "reason": "They say how the parameters drive the arc; the setters are called AddConstraint." },
+    { "member": "RebarShapeConstraint.GetParamId", "reason": "It is the parameter that the constraint uses." },
+    { "member": "Rebar.GetShapeDrivenAccessor", "when": "IsRebarShapeDriven", "reason": "It holds the layout and the normal of a bar with a shape; a free-form one has none." },
+    { "member": "Rebar.GetFreeFormAccessor", "when": "IsRebarFreeForm", "reason": "It holds the settings of a free-form bar; one with a shape has none." },
+    { "member": "RebarFreeFormAccessor.GetServerGUID", "when": "HasValidServer", "reason": "It says which add-in computes the bar." },
+    { "member": "RebarFreeFormAccessor.GetUpdatingSharedParameters", "reason": "They are the parameters that the bar is computed from." },
+    { "member": "RebarInSystem.GetHostId", "reason": "It is the element it reinforces; it is set when it is placed." },
+    { "member": "RebarContainer.GetHostId", "reason": "It is the element it reinforces; it is set when it is placed." },
+    { "member": "RebarBarType.GetReinforcementRoundingManager", "reason": "It holds how lengths of the type are rounded; what it returns is set in place." },
+    { "member": "FabricSheetType.GetReinforcementRoundingManager", "reason": "It holds how lengths of the type are rounded; what it returns is set in place." },
+    { "member": "ReinforcementSettings.GetRebarRoundingManager", "reason": "It holds how the project rounds the lengths of bars; what it returns is set in place." },
+    { "member": "ReinforcementSettings.GetFabricRoundingManager", "reason": "It holds how the project rounds the lengths of fabric; what it returns is set in place." },
+    { "member": "FabricArea.GetBoundaryCurveIds", "reason": "They are the curves of its boundary." },
+    { "member": "StructuralConnectionHandler.GetInputPoints", "reason": "They are points that define some connections; they are set when it is created." },
+    { "member": "StairsRun.GetAllSupports", "reason": "Nothing else says which supports belong to the run." },
+    { "member": "StairsRun.GetLeftSupports", "reason": "Nothing else says on which side of the run a support is." },
+    { "member": "StairsRun.GetRightSupports", "reason": "Nothing else says on which side of the run a support is." },
+    { "member": "StairsRun.GetConnections", "reason": "Nothing else says which landings the run joins, and how." },
+    { "member": "StairsLanding.GetAllSupports", "reason": "Nothing else says which supports belong to the landing." },
+    { "member": "StairsLanding.GetConnections", "reason": "Nothing else says which runs the landing joins, and how." },
+    { "member": "MultiSegmentGrid.GetGridIds", "reason": "It says which grids belong to it; they do not name it." },
+    { "member": "FamilyInstance.GetSpatialElementCalculationPoint", "when": "HasSpatialElementCalculationPoint", "reason": "It is the point that decides in which room the instance is." },
+    { "member": "FamilyInstance.GetSpatialElementFromToCalculationPoints", "when": "HasSpatialElementFromToCalculationPoints", "reason": "They are the points that decide which rooms the instance connects." },
+    { "member": "ExtrusionRoof.GetProfile", "reason": "They are the curves the roof is extruded from." },
+    { "member": "FootPrintRoof.GetProfiles", "reason": "They are the curves of the footprint, by loop." },
+    { "member": "Floor.GetSpanDirectionSymbolIds", "reason": "They are the symbols that give its span direction; nothing else records that link." },
+    { "member": "CompoundStructure.GetFirstCoreLayerIndex", "reason": "It is where the core begins; the setter is called SetNumberOfShellLayers." },
+    { "member": "CompoundStructure.GetLastCoreLayerIndex", "reason": "It is where the core ends; the setter is called SetNumberOfShellLayers." },
+    { "member": "Panel.FindHostPanel", "reason": "It is the wall that takes the place of the panel; nothing else records that link." },
+    { "member": "ToposolidType.GetContourSetting", "reason": "It holds the contours of the type; what it returns is set in place." },
+    { "member": "ContourSetting.GetContourSettingItems", "reason": "They are the contours; the setters are called AddContourRange and AddSingleContour." },
+    { "member": "PathOfTravel.GetCurves", "reason": "They are the path that was found; its parameters have only the length and the time." },
+    { "member": "PathOfTravel.GetWaypoints", "reason": "They are the points that a user made the path go through." },
+    { "member": "RevitLinkType.GetParentId", "reason": "It is the link that brought this one in." },
+    { "member": "ScheduleField.GetName", "reason": "It is the name of what the column shows; the heading can be another text." },
+    { "member": "ScheduleField.GetSpecTypeId", "reason": "It is the quantity of the numbers in the column." },
+    { "member": "ScheduleFilter.GetStringValue", "when": "IsStringValue", "reason": "It is the value the filter tests." },
+    { "member": "ScheduleFilter.GetIntegerValue", "when": "IsIntegerValue", "reason": "It is the value the filter tests." },
+    { "member": "ScheduleFilter.GetDoubleValue", "when": "IsDoubleValue", "reason": "It is the value the filter tests." },
+    { "member": "ScheduleFilter.GetElementIdValue", "when": "IsElementIdValue", "reason": "It is the value the filter tests." },
+    { "member": "DuctSettings.GetSpecificFittingAngles", "reason": "They are the angles that may be used; the setter works on one at a time." },
+    { "member": "PipeSettings.GetSpecificFittingAngles", "reason": "They are the angles that may be used; the setter works on one at a time." },
+    { "member": "ElectricalSetting.GetSpecificFittingAngles", "reason": "They are the angles that may be used; the setter works on one at a time." }
+  ],
+  "capturedElsewhere": [
+    { "member": "DuctSizeSettings.Item", "reason": "It is one of the items that the node enumerates, in #items." },
+    { "member": "FluidType.GetTemperature", "reason": "It is one of the items that the node enumerates, in #items." },
+    { "member": "RebarContainer.GetItem", "reason": "It is one of the items that the node enumerates, in #items." },
+    { "member": "RoutingPreferenceManager.GetNumberOfRules", "reason": "It is the length of the list that GetRule has for the group." }
   ],
   "unorderedMembers": [
     "AssemblyInstance.GetMemberIds",
@@ -219,19 +318,27 @@
     "ElectricalDemandFactorDefinition.GetValues",
     "FamilyInstance.GetCopingIds",
     "FamilyInstance.GetSubComponentIds",
+    "Floor.GetSpanDirectionSymbolIds",
     "IndependentTag.GetTaggedElementIds",
     "LinearArray.GetCopiedMemberIds",
     "LinearArray.GetOriginalMemberIds",
+    "MultiSegmentGrid.GetGridIds",
     "Part.GetSourceElementIds",
     "PartMaker.GetSourceElementIds",
     "RadialArray.GetCopiedMemberIds",
     "RadialArray.GetOriginalMemberIds",
+    "RebarFreeFormAccessor.GetUpdatingSharedParameters",
+    "RebarShapeDefinition.GetParameters",
     "RouteAnalysisSettings.GetIgnoredCategoryIds",
     "Segment.GetSizes",
     "Stairs.GetAssociatedRailings",
     "Stairs.GetStairsLandings",
     "Stairs.GetStairsRuns",
     "Stairs.GetStairsSupports",
+    "StairsLanding.GetAllSupports",
+    "StairsRun.GetAllSupports",
+    "StairsRun.GetLeftSupports",
+    "StairsRun.GetRightSupports",
     "Truss.Members",
     "View.GetDependentViewIds",
     "View.GetNonControlledTemplateParameterIds",
@@ -239,14 +346,19 @@
     "ViewSheet.GetAllViewports"
   ],
   "unorderedCollectionTypes": [
+    "CableTraySizes",
+    "ConduitSizes",
     "ConnectorSet",
     "CorrectionFactorSet",
     "CurtainGridSet",
     "DistributionSysTypeSet",
+    "DuctSizes",
+    "FluidType",
     "GeomCombinationSet",
     "GroundConductorSizeSet",
     "GroupSet",
     "InsulationTypeSet",
+    "KeyBasedTreeEntries",
     "MEPBuildingConstructionSet",
     "SpaceSet",
     "TemperatureRatingTypeSet",

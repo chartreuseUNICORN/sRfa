@@ -135,6 +135,7 @@ public sealed class RemapTable
             Category = node.Category,
             Name = node.Name,
             Stub = node.Stub,
+            ElementId = node.ElementId,
             Members = Rewrite(node.Members, "members", report)!,
             Parameters = node.Parameters?.Select((p, i) => Rewrite(p, $"parameters[{Text(i)}].value", report)).ToList()!,
             Geometry = Rewrite(node.Geometry, report)

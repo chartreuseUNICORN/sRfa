@@ -29,11 +29,11 @@ reflected member, the built-in parameter that repeats it, and that parameter's d
 | Category | Fields |
 |---|---|
 | `client` | Project information: client name |
-| `person` | Project information: author. `EDITED_BY`. Sheet approved, checked, designed and drawn by. Revision issued by and issued to. The creator of a markup. The user in the name of a default 3D view, `{3D - ada}` |
-| `organization` | Project information: organization name and description. The IFC organization |
+| `person` | Project information: author. The names of worksets, which are often called after a person, also in the parameter `ELEM_PARTITION_PARAM` of each element. The text of a warning of Revit, which can quote any name. The texts in the cells of schedules and panel schedules. What add-ins stored in elements: every field of an entity, with its name, because nothing says what an add-in put there. `EDITED_BY`. Sheet approved, checked, designed and drawn by. Revision issued by and issued to. The creator of a markup. The user in the name of a default 3D view, `{3D - ada}` |
+| `organization` | Project information: organization name and description. The IFC organization. The vendor id of the schemas that add-ins store their data under |
 | `project` | Project information: name, building name, number, issue date, status. Sheet issue date. The IFC project, building and site GUIDs |
-| `location` | Project information: address, postal code. Everything on `SiteLocation` that places it (latitude, longitude, place name, coordinate system, time zone, weather station, elevation), and its name. The same position on `SunAndShadowSettings` (latitude, longitude, time zone, location name). The name and transforms of each `ProjectLocation`. The positions, coordinate parameters and geometry of the base points and the internal origin. The offset of a point cloud type. The values of spot elevations and spot coordinates, the structural elevations at survey height, the location parameter of an energy analysis, and the weather file of a systems analysis |
-| `path` | The capture's `source`. The file name of a linked Revit model, CAD file, image, point cloud or topography link: the name of the type and of its instances, and the parameters that repeat it. The category of an imported or linked drawing. Where a cloud or server model is (server, region, and the ids of the project, folder, model and version), and the reference information, display path and version of an external resource. The background image of a view and of a rendering. The folder of the energy and systems analysis reports, whatever it looks like, and the workflow file. The layer mapping, pattern, line type and seed files of the DWG, DXF and DGN export settings, and the file name of the PDF ones. A layer mapping goes also when it is only the name of a standard, such as AIA. Absolute paths, as described below |
+| `location` | Project information: address, postal code. Everything on `SiteLocation` that places it (latitude, longitude, place name, coordinate system, time zone, weather station, elevation), and its name. The same position on `SunAndShadowSettings` (latitude, longitude, time zone, location name). The name and transforms of each `ProjectLocation`. The positions, bounding boxes, coordinate parameters and geometry of the base points and the internal origin. The offset of a point cloud type. The values of spot elevations and spot coordinates, the structural elevations at survey height, the location parameter of an energy analysis, and the weather file of a systems analysis |
+| `path` | The capture's `source`. The name and title of the document, which repeat it, and the id made when the document was created. The file name of a linked Revit model, CAD file, image, point cloud or topography link: the name of the type and of its instances, and the parameters that repeat it. The category of an imported or linked drawing. Where a cloud or server model is (server, region, and the ids of the project, folder, model and version), and the reference information, display path and version of an external resource. The background image of a view and of a rendering. The folder of the energy and systems analysis reports, whatever it looks like, and the workflow file. The layer mapping, pattern, line type and seed files of the DWG, DXF and DGN export settings, and the file name of the PDF ones. A layer mapping goes also when it is only the name of a standard, such as AIA. Absolute paths, as described below |
 
 A member rule also applies when its type is met as an object nested inside another element.
 
@@ -79,12 +79,29 @@ In a workshared model the default 3D view of each user is called `{3D - ada}`. U
 `{3D - redacted}` in every text and in the keys of maps, and the user's name goes like a `value` sweep. The form is what users see in Revit
 in English; the API documentation does not give it, so other languages are unverified. A view that a user renamed keeps its name.
 
+### The texts for links
+
+A capture writes a reference to a link, or to an element in a linked file, as a text:
+`(7)Tower.rvt : 2 : location X <RevitLinkInstance>`. When a whole string has this form, the name in it is judged as
+if it were a text of its own:
+
+- It goes when it is a removed `value`, or a removed file name, also without its extension. What an instance adds after
+  the file name (` : 2 : location X`) does not hide it.
+- It goes when a rule removes the name of elements of the class in the text, also when the element is not in the
+  capture. The rules are `nodeName`, and for a class without one, `member` `Name`.
+
+The whole text then goes, with the id and the class. The user in the name of a view goes as described above, and the
+rest of that text stays. This holds in values, display strings, node names, `views` and `uniqueIds` of the scope, the keys
+of maps, and a warning that is nothing but such a text. The name of a file goes from the other elements as well, as the
+name of a node does. A name that only contains a removed text stays, and so does an ordinary text such as "Structural"
+when a link is called `Structural.rvt`.
+
 ### Geometry
 
 Shapes, boxes and placements are kept, except those of the base points and the internal origin. They are in the model's own
 coordinates. What ties those to a place on earth (the base points, the transforms of each
 `ProjectLocation`, the site) is removed by `location`, and a base point's box would repeat the position
-removed from its members. See "What is not covered" for models drawn at real coordinates.
+removed from its members. So the box of its geometry goes, and so does its member `BoundingBox`. See "What is not covered" for models drawn at real coordinates.
 
 When the geometry of one of these points is removed, only the shapes that the remaining elements use stay in the
 file, whether an element uses them directly or through another shape. A shape that no element uses goes,
@@ -163,7 +180,7 @@ uses it only for the geometry of the base points and the internal origin, which 
 
 - **Free text.** Descriptions, comments, notes and keywords can hold anything, and a longer text that
   mentions the client is left as it is.
-- **Names.** Materials, types, views, sheets, levels, filters, phases, worksets and categories keep
+- **Names.** Materials, types, views, sheets, levels, filters, phases and categories keep
   their names. "Contoso lobby wall" stays.
 - **Heights.** A level keeps its elevation and its project elevation. Their difference can give the height of
   the survey point.
@@ -179,7 +196,11 @@ uses it only for the geometry of the base points and the internal origin, which 
   material textures lose their absolute paths, but a bare file name stays.
 - **Sun angles.** An altitude and azimuth with a date and time still narrow down where the project is.
 - **The reason a value is missing.** `reason` and `typeName` are checked for absolute paths only.
-- **Dictionary keys,** including asset property names, except the keys of categories and the users in view names described above.
+- **Dictionary keys,** including asset property names, except the keys of categories, the users in view names and the texts for links described above.
+- **What a linked file calls its own.** The client or author of a linked file is not known here. An element of it that is
+  named after them keeps that name in the text for it, unless the class is one that loses its name.
+- **Which add-ins stored data.** The GUID and the name of a schema stay, and so does which elements hold its
+  data. Only what the add-in stored, and its vendor id, are removed.
 - **Relative paths,** such as `Contoso\Textures\oak.png`.
 - **What kind of model it is.** The counts by class in `coverage` describe the whole document, also the
   elements that are not in the capture.
@@ -200,19 +221,24 @@ that is not part of the schema is left out of the copy.
 A capture can record these, they can hold a position, a date, a file name or a GUID, and no rule names them. An
 absolute path in one is still removed.
 
-- **Positions in model coordinates, as in the boxes and shapes:** `AnalyticalElement.GetCurve`,
+- **Positions in the coordinates of the model or of a view, as in the boxes and shapes:** `AnalyticalElement.GetCurve`,
   `AnalyticalElement.GetTransform`, `AnnotationSymbol.GetLeaders`, `AssemblyInstance.Location`,
   `BoundaryConditions.GetCurve`, `BoundaryConditions.GetLoops`, `Curve.GetEndPoint`,
-  `ElectricalSystem.GetCircuitPath`, `Element.Location`, `FaceSplitter.GetBoundaries`,
-  `FamilyInstance.Location`, `FamilyPointPlacementReference.Location`, `FilledRegion.GetBoundaries`,
+  `DatumPlane.GetCurvesInView`, `DatumPlane.GetLeader`,
+  `ElectricalSystem.GetCircuitPath`, `Element.BoundingBox`, `Element.Location`, `ExtrusionRoof.GetProfile`,
+  `FaceSplitter.GetBoundaries`, `FamilyInstance.GetSpatialElementCalculationPoint`,
+  `FamilyInstance.GetSpatialElementFromToCalculationPoints`, `FamilyInstance.Location`,
+  `FamilyPointPlacementReference.Location`, `FilledRegion.GetBoundaries`, `FootPrintRoof.GetProfiles`,
   `Group.Location`, `Instance.GetTransform`, `MEPAnalyticalNode.Location`, `ModelText.Location`,
-  `Mullion.LocationCurve`, `PathOfTravel.PathEnd`, `PathOfTravel.PathMidpoint`, `PathOfTravel.PathStart`,
+  `Mullion.LocationCurve`, `PathOfTravel.GetCurves`, `PathOfTravel.GetWaypoints`, `PathOfTravel.PathEnd`,
+  `PathOfTravel.PathMidpoint`, `PathOfTravel.PathStart`,
   `PointOnEdge.LocationOnCurve`, `Railing.GetPath`, `RebarCurvesData.GetDistributionPath`,
   `ReferencePlane.GetPlane`, `RevisionCloud.GetSketchCurves`, `SketchPlane.GetPlane`,
-  `SpatialElement.Location`, `SpatialElementTag.Location`, `StairsLanding.GetFootprintBoundary`,
+  `SpatialElement.GetBoundarySegments`, `SpatialElement.Location`, `SpatialElementTag.Location`, `StairsLanding.GetFootprintBoundary`,
   `StairsLanding.GetStairsPath`, `StairsRun.GetFootprintBoundary`, `StairsRun.GetStairsPath`,
-  `StructuralConnectionHandler.GetOrigin`, `Sweep.Path3d`, `SweptBlend.SelectedPath`, `TextNote.GetLeaders`,
-  `TopographySurface.GetPoints`, `View3D.GetSavedOrientation`.
+  `StructuralConnectionHandler.GetInputPoints`, `StructuralConnectionHandler.GetOrigin`, `Sweep.Path3d`, `SweptBlend.SelectedPath`, `TextNote.GetLeaders`,
+  `TopographySurface.GetPoints`, `View3D.GetSavedOrientation`,
+  `ViewCropRegionShapeManager.GetCropShape`.
 - **Heights and dates:** `Level.ProjectElevation`, `Revision.RevisionDate`,
   `SunAndShadowSettings.StartDateAndTime`, `SunAndShadowSettings.EndDateAndTime`,
   `ViewSystemsAnalysisReport.AnalysisDateAndTime`.
@@ -222,10 +248,12 @@ absolute path in one is still removed.
 - **GUIDs and names that can tell whose shared parameters, add-ins or products were used:**
   `Element.GetEntitySchemaGuids`, `FabricationPart.PartGuid`, `FabricationPart.Vendor`,
   `FabricationPart.VendorCode`, `MEPCalculationServerInfo.ServerName`, `Parameter.GUID`,
-  `Rebar.FreeFormAlignedServerGuid`, `Rebar.FreeFormSurfaceServerGuid`, `SharedParameterElement.GuidValue`,
+  `Rebar.FreeFormAlignedServerGuid`, `Rebar.FreeFormSurfaceServerGuid`,
+  `RebarFreeFormAccessor.GetServerGUID`, `Schema.GUID`, `Schema.SchemaName`, `SharedParameterElement.GuidValue`,
   `StructuralConnectionHandlerType.ConnectionGuid`,
   `StructuralConnectionMatchType.GUID`, `StructuralConnectionTypeInfoData.ConnectionTypeGuid`.
-- **Names that a user can type:** `HVACLoadBuildingType.BuildingTypeName`.
+- **Names and texts that a user can type:** `HVACLoadBuildingType.BuildingTypeName`,
+  `KeyBasedTreeEntryTable.GetKeyBasedTreeEntries`, `ScheduleField.GetName`, `ScheduleFilter.GetStringValue`.
 
 `RecordedMembersTests` keeps this list complete as far as the documentation of the Revit API allows. It takes
 every method that the scope manifests and the descriptors name, and the properties whose name or description

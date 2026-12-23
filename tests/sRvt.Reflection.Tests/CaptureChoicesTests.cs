@@ -51,6 +51,163 @@ public class CaptureChoicesTests
         choices.ToManifest().ComputeHash().Should().Be(new CaptureChoices { Shapes = shapes }.ToManifest().ComputeHash());
     }
 
+    private static readonly string Wall = typeof(FakeApi.Wall).FullName!;
+
+    private static CaptureChoices Narrowed(CaptureSubject subject) =>
+        new() { Subject = subject, Inventory = CollectorQueryTests.Inventory(["w1"]) };
+
+    [Fact]
+    public void Chosen_classes_are_read_with_the_units_and_nothing_else()
+    {
+        var choices = Narrowed(CaptureSubject.Classes);
+        choices.Problem.Should().Contain("at least one class");
+        choices.Classes.Add(Wall);
+
+        var manifest = choices.ToManifest();
+
+        choices.Problem.Should().BeNull();
+        choices.Matches.Should().Be(2);
+        manifest.Roots.Select(r => r.Source).Should().BeEquivalentTo([ScopeSources.Units, ScopeSources.Document, ScopeSources.Worksets, ScopeSources.Elements]);
+        manifest.Selection!.Classes.Should().Equal(Wall);
+        manifest.Selection.Problems().Should().BeEmpty();
+        manifest.DrillDepth.Should().Be(1);
+        manifest.ToScope().DrillDepth.Should().Be(1);
+        manifest.Geometry.Should().Be(GeometryLevel.Full);
+        choices.Limit.Should().NotBeNull("chosen elements can be most of a model");
+    }
+
+    [Fact]
+    public void Object_styles_alone_read_no_element()
+    {
+        var choices = Narrowed(CaptureSubject.Classes);
+        choices.Classes.Add(CaptureChoices.ObjectStyles);
+
+        var manifest = choices.ToManifest();
+
+        choices.Problem.Should().BeNull();
+        manifest.Roots.Select(r => r.Source).Should().BeEquivalentTo([ScopeSources.Units, ScopeSources.Document, ScopeSources.Worksets, ScopeSources.Categories]);
+        manifest.Selection.Should().BeNull();
+        manifest.Geometry.Should().Be(GeometryLevel.None, "without a selection it would be that of every element");
+    }
+
+    [Fact]
+    public void A_query_is_read_as_the_elements_it_selects()
+    {
+        var choices = Narrowed(CaptureSubject.Query);
+        choices.Problem.Should().NotBeNull();
+        choices.Matches.Should().BeNull();
+        choices.Query = "OfCategory(BuiltInCategory.OST_Doors)";
+        choices.Problem.Should().Contain("matches no element");
+        choices.Query = "OfClass(typeof(Wall))";
+        choices.DrillDepth = 0;
+
+        choices.Problem.Should().BeNull();
+        choices.Matches.Should().Be(2);
+        choices.ToManifest().Selection!.UniqueIds.Should().Equal("w1", "w2");
+        choices.ToManifest().DrillDepth.Should().BeNull();
+    }
+
+    /// <summary>A text is removed where it repeats only if the element that holds it was read.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void With_a_removal_the_project_information_is_read_too_and_the_report_says_so(bool query)
+    {
+        var choices = Narrowed(query ? CaptureSubject.Query : CaptureSubject.Classes);
+        choices.Classes.Add(Wall);
+        choices.Query = "OfClass(typeof(Wall))";
+        choices.ScopeText.Should().NotContain("ProjectInfo");
+
+        choices.Remove = true;
+
+        var selection = choices.ToManifest().Selection!;
+        if (!query)
+            selection.Classes.Should().BeEquivalentTo([Wall, typeof(FakeApi.ProjectInfo).FullName!]);
+        else
+            selection.UniqueIds.Should().BeEquivalentTo("i1", "w1", "w2");
+        choices.ScopeText.Should().Contain("ProjectInfo");
+        choices.Matches.Should().Be(2, "it was not the person who chose it");
+    }
+
+    [Fact]
+    public void Parameters_and_properties_can_be_left_out_but_not_everything()
+    {
+        var choices = new CaptureChoices { Properties = false };
+        choices.ToManifest().ToScope().Members.Should().BeFalse();
+        choices.ToManifest().ToScope().Parameters.Should().BeNull();
+        choices.ScopeText.Should().Contain("without properties");
+
+        choices.Parameters = false;
+        choices.ToManifest().ToScope().Parameters.Should().BeFalse();
+        choices.Problem.Should().BeNull();
+        choices.Remove = true;
+        choices.Problem.Should().Contain("Removing needs");
+        choices.Remove = false;
+        choices.Shapes = GeometryLevel.None;
+        choices.Problem.Should().Contain("at least one");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_drill_depth_does_nothing_unless_elements_are_chosen(bool everyElement)
+    {
+        var choices = new CaptureChoices { EveryElement = everyElement, DrillDepth = 5 };
+
+        choices.ToManifest().DrillDepth.Should().BeNull();
+        choices.ToManifest().ComputeHash().Should().Be((everyElement ? ScopeManifest.LoadWide() : ScopeManifest.LoadDefault()).ComputeHash());
+        choices.ScopeText.Should().NotContain("level(s)");
+    }
+
+    [Fact]
+    public void The_warnings_of_Revit_are_read_only_when_asked_for()
+    {
+        var choices = Narrowed(CaptureSubject.Classes);
+        choices.Classes.Add(Wall);
+        choices.ToManifest().ToScope().RevitWarnings.Should().BeNull();
+
+        choices.RevitWarnings = true;
+
+        choices.ToManifest().ToScope().RevitWarnings.Should().BeTrue();
+        choices.ToManifest().Roots.Should().Contain(r => r.Source == ScopeSources.Document, "the warnings are on its node");
+        choices.ScopeText.Should().Contain("warnings");
+    }
+
+    [Fact]
+    public void What_takes_long_in_views_is_read_only_when_asked_for()
+    {
+        var choices = new CaptureChoices { Subject = CaptureSubject.Everything };
+        choices.ToManifest().ToScope().AskedFor().Should().BeEmpty();
+
+        choices.ViewElements = true;
+        choices.ToManifest().ToScope().AskedFor().Should().Equal("viewElements");
+        choices.ElementOverrides = true;
+        choices.ToManifest().ToScope().AskedFor().Should().Equal("viewElements", "elementOverrides");
+        choices.ScheduleCells = true;
+        choices.ToManifest().ToScope().AskedFor().Should().Equal("viewElements", "elementOverrides", "scheduleCells");
+        choices.ScopeText.Should().Contain("each view shows").And.Contain("overrides").And.Contain("schedule cells");
+    }
+
+    /// <summary>The capture would otherwise say that it was asked for what it cannot have.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_takes_long_in_views_is_not_asked_for_where_no_view_is_read_with_its_properties(bool settings)
+    {
+        var choices = new CaptureChoices
+        {
+            Subject = settings ? CaptureSubject.Settings : CaptureSubject.Everything, Properties = settings,
+            ViewElements = true, ElementOverrides = true, ScheduleCells = true
+        };
+
+        choices.ToManifest().ToScope().AskedFor().Should().BeEmpty();
+        choices.ScopeText.Should().NotContain("view").And.NotContain("schedule");
+    }
+
+    [Fact]
+    public void The_standards_are_full_names_without_repeats() =>
+        CaptureChoices.Standards.Should().OnlyHaveUniqueItems().And.OnlyContain(c => c.StartsWith("Autodesk.Revit.DB."));
+
     [Fact]
     public void Every_category_of_the_default_policy_is_offered_ticked_and_in_words()
     {

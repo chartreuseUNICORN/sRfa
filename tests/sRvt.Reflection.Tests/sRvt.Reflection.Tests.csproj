@@ -27,7 +27,7 @@
         <Compile Include="..\sRvt.Model.Tests\Geometry\*.cs" Link="Linked\Geometry\%(Filename)%(Extension)" />
     </ItemGroup>
 
-    <!-- GeometryTableTests, GeometryStagesTests, HermiteConversionTests, RuledConversionTests, RebuildCheckTests, ReadDifferenceTests: the Revit-free part of
+    <!-- GeometryTableTests, TestedShapesTests, GeometryStagesTests, HermiteConversionTests, RuledConversionTests, RebuildCheckTests, ReadDifferenceTests: the Revit-free part of
          sRvt.Geometry, which no headless project can reference either. Boundary.cs,
          SolidDistance.cs and FaceMaterials.cs compile against RevitStubs.cs. -->
     <ItemGroup>
@@ -35,6 +35,7 @@
         <Compile Include="..\..\source\sRvt.Geometry\RuledConversion.cs" Link="Linked\RuledConversion.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\RebuildCheck.cs" Link="Linked\RebuildCheck.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\GeometryTable.cs" Link="Linked\GeometryTable.cs" />
+        <Compile Include="..\..\source\sRvt.Geometry\TestedShapes.cs" Link="Linked\TestedShapes.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\GeometryStages.cs" Link="Linked\GeometryStages.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\ReadProblems.cs" Link="Linked\ReadProblems.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\ReadDifference.cs" Link="Linked\ReadDifference.cs" />
@@ -48,10 +49,13 @@
         <Compile Include="..\..\source\sRvt.Capture.Project\ParameterSpec.cs" Link="Linked\ParameterSpec.cs" />
     </ItemGroup>
 
-    <!-- SpecKeysTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests, CoverageCountTests, CaptureProfileReportTests: the Revit-free part of the project
+    <!-- SpecKeysTests, ReadyMadeTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests, CoverageCountTests, CaptureProfileReportTests: the Revit-free part of the project
          capture, linked for the same reason as the manifest below. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Capture.Project\SpecKeys.cs" Link="Linked\SpecKeys.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ReadyMade.cs" Link="Linked\ReadyMade.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\Differences.cs" Link="Linked\Differences.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\TableCells.cs" Link="Linked\TableCells.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryNodes.cs" Link="Linked\GeometryNodes.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryTally.cs" Link="Linked\GeometryTally.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureDifference.cs" Link="Linked\CaptureDifference.cs" />
@@ -60,6 +64,10 @@
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureSize.cs" Link="Linked\CaptureSize.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CoverageCount.cs" Link="Linked\CoverageCount.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\ElementSelection.cs" Link="Linked\ElementSelection.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ReferenceDrill.cs" Link="Linked\ReferenceDrill.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\LinkReference.cs" Link="Linked\LinkReference.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ModelInventory.cs" Link="Linked\ModelInventory.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CollectorQuery.cs" Link="Linked\CollectorQuery.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureTimings.cs" Link="Linked\CaptureTimings.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\FinalizerWait.cs" Link="Linked\FinalizerWait.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureProfileReport.cs" Link="Linked\CaptureProfileReport.cs" />

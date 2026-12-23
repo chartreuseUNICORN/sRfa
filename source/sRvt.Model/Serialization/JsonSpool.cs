@@ -19,7 +19,7 @@ internal readonly struct SpoolPlace(long offset, int length)
 /// </summary>
 /// <remarks>
 /// The file is made with the first value, and deleted when this is disposed, or by the system when the process ends
-/// without that. Nobody else can open it meanwhile.
+/// without that. Nobody else can open it meanwhile. Whatever goes wrong with it is a <see cref="SpoolFileException"/>.
 /// </remarks>
 /// <param name="directory">Where the file goes. Null for the user's temporary folder.</param>
 internal sealed class JsonSpool(string? directory) : IDisposable
@@ -63,13 +63,21 @@ internal sealed class JsonSpool(string? directory) : IDisposable
     private SpoolPlace Append()
     {
         if (_disposed) throw new ObjectDisposedException(nameof(JsonSpool));
-        _file ??= new FileStream(
-            Path.Combine(directory ?? Path.GetTempPath(), "sRvt-" + Guid.NewGuid().ToString("N") + ".spool"),
-            FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
-
-        if (_file.Position != _length) _file.Position = _length;
         var place = new SpoolPlace(_length, (int)_added.Length);
-        _file.Write(_added.GetBuffer(), 0, place.Length);
+        try
+        {
+            _file ??= new FileStream(
+                Path.Combine(directory ?? Path.GetTempPath(), "sRvt-" + Guid.NewGuid().ToString("N") + ".spool"),
+                FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
+
+            if (_file.Position != _length) _file.Position = _length;
+            _file.Write(_added.GetBuffer(), 0, place.Length);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new SpoolFileException("The temporary file of a capture could not be written: " + exception.Message, exception);
+        }
+
         _length += place.Length;
         _holdsLast = true;
         return place;
@@ -89,13 +97,20 @@ internal sealed class JsonSpool(string? directory) : IDisposable
             return new MemoryStream(_added.GetBuffer(), 0, place.Length, writable: false);
 
         if (_read.Length < place.Length) _read = new byte[Math.Max(place.Length, _read.Length * 2)];
-        if (_file!.Position != place.Offset) _file.Position = place.Offset;
-        var done = 0;
-        while (done < place.Length)
+        try
         {
-            var n = _file.Read(_read, done, place.Length - done);
-            if (n == 0) throw new EndOfStreamException("The temporary file of a capture is shorter than it should be.");
-            done += n;
+            if (_file!.Position != place.Offset) _file.Position = place.Offset;
+            var done = 0;
+            while (done < place.Length)
+            {
+                var n = _file.Read(_read, done, place.Length - done);
+                if (n == 0) throw new EndOfStreamException("It is shorter than it should be.");
+                done += n;
+            }
+        }
+        catch (IOException exception)
+        {
+            throw new SpoolFileException("The temporary file of a capture could not be read back: " + exception.Message, exception);
         }
 
         return new MemoryStream(_read, 0, place.Length, writable: false);

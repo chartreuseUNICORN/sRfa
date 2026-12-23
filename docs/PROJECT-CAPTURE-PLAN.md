@@ -124,13 +124,15 @@ Evaluated in order; the first that decides wins.
 2. **Descriptors.** Per-type `Disable`, `Resolve` (expand a parametric method into keyed variants)
    and `Extension` (add a computed member, e.g. `Family → GetFamilySymbolIds` as references).
 3. **Determinism overlay.** Members whose value changes without a model edit are excluded and
-   listed in the capture's warnings: `Document.PathName`, `IsModified`, `Element.VersionGuid`,
+   listed in the capture's warnings:
    `GetHashCode`, worksharing ownership/checkout state, timestamps. This list grows from evidence
    (step 2's double-capture test), not from guessing.
 4. **Stored state only.** Properties are read. A method `GetX` is read if the object has a public
    `SetX`, whatever its parameters. Any other method, and so every `Is`, `Has`, `Can`, `As`, `Count`,
    `Lookup` and `Find`, is left out unless a descriptor resolves it or `keptMethods` in
-   `ScopeManifest.json` lists it with a reason. What is left out is named in `coverage.notCaptured`.
+   `ScopeManifest.json` lists it with a reason. An entry can name a check of the API with `when`, for a method
+   that throws where it does not apply, and `appliesWhen` does the same for any member. What is left out is named in `coverage.notCaptured`.
+   So is a member that needs an argument and that no descriptor reads, unless `capturedElsewhere` lists it.
    **When you add a root, read that list**: the exceptions were reviewed for the current roots only.
    Views, for example, need `View.GetFilters`. Geometry has its own walker without this rule, and
    Compose reads a target without it, because older captures hold more.
@@ -333,16 +335,42 @@ Known gaps are in [FORMAT.md](FORMAT.md), "Known losses". `notCaptured` in the m
 
 The add-in no longer holds the capture's nodes, its text or a second copy of it. Without a removal, each node
 is written to a temporary file as it is read (`NodeSpool`), and only its key, class and place in the file stay in
-memory. `SpooledCapture` writes the nodes in key order by sorting those keys and reading each node back; geometry
+memory. The shapes go to the same file, below. `SpooledCapture` writes the nodes in key order by sorting those keys and reading each node back; geometry
 found after its node was written is put in its place among the node's properties then. The checked text is a
 compact file in the temporary folder, which `DocumentCaptureValidator.ValidateFile` reads twice, an entry at a time:
 first the keys, then the checks. The file that is saved is that text with its white space changed. Anything a
 file as sRvt writes it would not have, such as a repeated key or a name in another case, sends the validator back
 to reading the whole text, so the problems are the same either way. With a removal the graph is needed whole, so
-the nodes stay in memory; only the text and the second graph are gone.
+the nodes and shapes stay in memory; only the text and the second graph are gone.
 
-What still grows: the shapes, which the geometry reader holds anyway to test each distinct one once, and about
-250 bytes for each node (its key and where it is). `srvt validate` and `srvt convert` stream the same way;
+**The shapes** (added 2026-12-23) go to the file of the nodes as each element is recorded. They were held in two
+places, and both let go:
+
+- `GeometryTable` puts them into the `NodeSpool` in two steps. First everything that can fail: they are converted and
+  written. Then the element is recorded, and only then does the spool have them, so an element is still recorded whole
+  or not at all. A shape that takes the place of one with its key is written after it; the old text stays, unused.
+- `GeometryReader` holds a shape until the capture says that it has it (`Recorded`). It keeps what the shape's test
+  found, so it still tests each distinct one once, and leaves the shape out of what it gives for later elements.
+
+The writer reads the shapes back by sorted key in both of its passes, and makes no second file for them. The type table
+reads each back once more at the end of the capture. A temporary file that cannot be written or read back throws a
+`SpoolFileException`, which fails the geometry as a whole and is not a warning of one element: with a full disk, the
+capture would otherwise look complete. `ProjectCaptureRun` captures to disk in the same way, and reports the memory
+before and after the first capture.
+
+Measured outside Revit on .NET Framework, 2026-12-23, managed memory held after everything was read, with the nodes on
+disk in both cases. The written files are byte for byte those of the source:
+
+| Capture | Shapes held | Shapes on disk |
+|---|---|---|
+| 27,372 nodes, 3,232 shapes (219 MB file) | 1,537 MB | 69 MB |
+| 10,495 nodes, 769 shapes (57 MB file) | 190 MB | 8 MB |
+
+Reading the shapes back for the type table took 11 s for the larger one. A shape too deeply nested to have JSON is now
+a warning of its element; it used to fail the whole write.
+
+What still grows: about 250 bytes for each node (its key and where it is), the key and place of each shape, and the
+problems and tests the reader keeps of it. `srvt validate` and `srvt convert` stream the same way;
 `convert --geometry` and `redact` read the whole capture; the index was already built a node at a time.
 
 Measured outside Revit on the full capture of 10,495 nodes (304 MB indented, 769 shapes), in one process with
@@ -356,8 +384,9 @@ workstation garbage collection. Peak managed memory, with the process's peak wor
 | Convert | about as validate | 106 MB (149) | about as validate | 255 MB (313) |
 | Redact (graph read whole) | 5,396 MB (5,234) | 1,362 MB (1,492) | 6,509 MB (6,293) | 1,475 MB (1,945) |
 
-The add-in rows start from nodes that arrive one at a time, as from Revit, with the shapes held; the before rows
-held the graph from the start. Of the 203 MB after, about 180 MB are the shapes. The four-times capture is the
+The add-in rows start from nodes that arrive one at a time, as from Revit, with the shapes still held then; the before rows
+held the graph from the start. Of the 203 MB after, about 180 MB are the shapes, which
+have gone to disk since: the table is from before that. The four-times capture is the
 same document with each node also written under three new keys. The written files are byte for byte those of the
 earlier writer on both runtimes, plain and zipped. Revit's own memory is not in these numbers; only a run in
 Revit shows what the capture costs there beside the model.

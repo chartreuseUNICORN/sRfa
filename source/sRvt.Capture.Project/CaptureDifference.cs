@@ -102,14 +102,14 @@ internal static class CaptureDifference
         return problems;
     }
 
-    /// <summary>The nodes of a capture that <see cref="Part"/> looks at, so that the rest need not be kept.</summary>
-    public static DocumentCapture WhatPartNeeds(DocumentCapture whole, IReadOnlyCollection<string> selected)
+    /// <summary>The nodes of a capture that <see cref="Part"/> looks at, so that the rest need not be kept, or read back from a spool on disk.</summary>
+    public static DocumentCapture WhatPartNeeds(NodeSpool whole, IReadOnlyCollection<string> selected)
     {
         var kept = new HashSet<string>(selected, StringComparer.Ordinal);
         return new DocumentCapture
         {
-            Nodes = whole.Nodes.Where(n => kept.Contains(n.Key) || NotElements.Contains(n.Value.Class ?? ""))
-                .ToDictionary(n => n.Key, n => n.Value, StringComparer.Ordinal)
+            Nodes = whole.Outlines().Where(n => kept.Contains(n.Key) || NotElements.Contains(n.Value.Class ?? ""))
+                .ToDictionary(n => n.Key, n => whole.Node(n.Key)!, StringComparer.Ordinal)
         };
     }
 
@@ -125,7 +125,7 @@ internal static class CaptureDifference
     /// <summary>Nodes that a selection of elements does not touch.</summary>
     public static readonly HashSet<string> NotElements = new(StringComparer.Ordinal)
     {
-        "Autodesk.Revit.DB.Category", "Autodesk.Revit.DB.Units"
+        "Autodesk.Revit.DB.Category", "Autodesk.Revit.DB.Document", "Autodesk.Revit.DB.Units", "Autodesk.Revit.DB.Workset"
     };
 
     /// <summary>The same for <see cref="DocumentCapture.Geometry"/>.</summary>
@@ -166,6 +166,7 @@ internal static class CaptureDifference
         Category = node.Category,
         Name = node.Name,
         Stub = node.Stub,
+        ElementId = node.ElementId,
         Members = node.Members,
         Parameters = node.Parameters
     };

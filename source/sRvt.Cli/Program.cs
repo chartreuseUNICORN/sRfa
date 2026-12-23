@@ -349,7 +349,10 @@ static int ShowCapture(DocumentCapture capture)
         var selected = scope.Selection?.Given().Select(l => $"{l.Value.Count} {l.Key}").ToList();
         Console.WriteLine($"  scope           {(scope.AllElements ? "all elements" : "the areas of the manifest")}, "
                           + $"geometry {scope.Geometry}{(scope.RebuildTested == false && scope.Geometry == GeometryLevels.Full ? " (shapes not tested by rebuilding)" : "")}"
-                          + $"{(selected is null ? "" : ", selected by " + string.Join(", ", selected))}");
+                          + $"{string.Concat(scope.AskedFor().Select(a => ", with " + a))}"
+                          + $"{(selected is null ? "" : ", selected by " + string.Join(", ", selected))}"
+                          + $"{(scope.DrillDepth is { } drill ? $", {drill.ToString(CultureInfo.InvariantCulture)} level(s) of what defines them" : "")}"
+                          + $"{(scope.Members == false ? ", without properties" : "")}{(scope.Parameters == false ? ", without parameters" : "")}");
     }
     Console.WriteLine();
     Console.WriteLine($"  nodes           {capture.Nodes.Count}{ByClass(capture)}");
@@ -797,7 +800,7 @@ static int FetchCommand(string[] args)
     int full = result.Envelope.Scope!.Selection!.UniqueIds!.Count;
     Console.Error.WriteLine($"wrote {output}: {full.ToString(CultureInfo.InvariantCulture)} full node(s), "
                             + $"{(result.Nodes.Count - full).ToString(CultureInfo.InvariantCulture)} stub(s), "
-                            + $"{result.Envelope.Geometry.Count.ToString(CultureInfo.InvariantCulture)} shape(s)");
+                            + $"{result.ShapeCount.ToString(CultureInfo.InvariantCulture)} shape(s)");
     // The slice's own cut only: a slice of a slice leaves out what its source said of its own fetch.
     foreach (string warning in result.Envelope.Warnings.Where(w => w.StartsWith(CaptureFetch.CutPrefix + " ", StringComparison.Ordinal)))
         Console.Error.WriteLine(warning);

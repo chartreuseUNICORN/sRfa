@@ -275,7 +275,14 @@ internal static class SampleCapture
             ["CaptureScope.Geometry"] = c => c.Scope!.Geometry = GeometryLevels.Summary,
             // Absent in the sample, as in a capture whose shapes were all tested; that keeps the fixture as it was.
             ["CaptureScope.RebuildTested"] = c => c.Scope!.RebuildTested = false,
+            ["CaptureScope.RevitWarnings"] = c => c.Scope!.RevitWarnings = true,
+            ["CaptureScope.ViewElements"] = c => c.Scope!.ViewElements = true,
+            ["CaptureScope.ElementOverrides"] = c => c.Scope!.ElementOverrides = true,
+            ["CaptureScope.ScheduleCells"] = c => c.Scope!.ScheduleCells = true,
             ["CaptureScope.Selection"] = c => c.Scope!.Selection = null,
+            ["CaptureScope.DrillDepth"] = c => c.Scope!.DrillDepth = 2,
+            ["CaptureScope.Members"] = c => c.Scope!.Members = false,
+            ["CaptureScope.Parameters"] = c => c.Scope!.Parameters = false,
             ["CaptureScope.Fetched"] = c => c.Scope!.Fetched = new FetchRecord { Direction = "uses" },
 
             // FetchRecord: a capture of a model has none, so each case gives one with the named member set.
@@ -317,6 +324,7 @@ internal static class SampleCapture
             ["Node.Category"] = c => Wall(c).Category = "OST_Doors",
             ["Node.Name"] = c => Wall(c).Name = "Curtain Wall",
             ["Node.Stub"] = c => Wall(c).Stub = true,
+            ["Node.ElementId"] = c => Wall(c).ElementId = 354127,
             ["Node.Members"] = c => Wall(c).Members["Extra"] = ValueNode.Null(),
             ["Node.Parameters"] = c => Wall(c).Parameters.Add(new ParameterEntry()),
             ["Node.Geometry"] = c => Wall(c).Geometry = null,

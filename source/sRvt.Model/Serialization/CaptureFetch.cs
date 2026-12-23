@@ -60,7 +60,7 @@ public static class CaptureSources
     public static ICaptureSource Of(DocumentCapture capture) =>
         new Whole(capture ?? throw new ArgumentNullException(nameof(capture)));
 
-    /// <summary>A capture whose nodes are in a spool, on disk or not.</summary>
+    /// <summary>A capture whose nodes are in a spool, on disk or not, and its shapes there or in the envelope.</summary>
     public static ICaptureSource Of(SpooledCapture capture) =>
         new Spooled(capture ?? throw new ArgumentNullException(nameof(capture)));
 
@@ -81,8 +81,7 @@ public static class CaptureSources
 
         public Node? Node(string key) => capture.Nodes.Node(key);
 
-        public GeometryBlob? Shape(string hash) =>
-            capture.Envelope.Geometry is { } shapes && shapes.TryGetValue(hash, out var shape) ? shape : null;
+        public GeometryBlob? Shape(string hash) => capture.Shape(hash);
 
         public IEnumerable<string> Keys() => capture.Nodes.Keys;
     }
@@ -217,6 +216,13 @@ public static class CaptureFetch
                 // The shapes are those of the source, tested or not as it says; without this a slice of an untested
                 // capture would claim its shapes were tested (docs/FORMAT.md, "rebuildTested").
                 RebuildTested = envelope.Scope?.RebuildTested,
+                // What the source left out of its nodes, the slice lacks too. Its drill depth is not the slice's.
+                Members = envelope.Scope?.Members,
+                Parameters = envelope.Scope?.Parameters,
+                RevitWarnings = envelope.Scope?.RevitWarnings,
+                ViewElements = envelope.Scope?.ViewElements,
+                ElementOverrides = envelope.Scope?.ElementOverrides,
+                ScheduleCells = envelope.Scope?.ScheduleCells,
                 // The full nodes, and only those: a node that is a stub in the source stays one, and is no more
                 // selected here than any other stub.
                 Selection = new ScopeSelection

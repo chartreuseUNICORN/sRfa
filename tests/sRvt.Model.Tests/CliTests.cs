@@ -75,6 +75,19 @@ public class CliTests
     }
 
     [Fact]
+    public void Show_names_what_was_asked_for()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Scope!.RevitWarnings = true;
+
+        var (exit, stdout, _) = RunOnCapture(capture, "show");
+
+        exit.Should().Be(0);
+        stdout.Should().Contain("with revitWarnings");
+        Run("show", CaptureFixture).Stdout.Should().NotContain("revitWarnings");
+    }
+
+    [Fact]
     public void Validate_fails_a_scope_that_says_the_shapes_were_tested()
     {
         var capture = SampleCapture.Populated();

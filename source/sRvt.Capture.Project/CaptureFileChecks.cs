@@ -22,7 +22,7 @@ internal sealed class CaptureFileChecks
     /// <summary>Every member and parameter that differs, by class (<see cref="CaptureDifference.Places"/>).</summary>
     public List<string> Differences { get; private set; } = new();
 
-    /// <summary>What the validator found, in the file if it could be read back and else in memory. Null when it did not finish.</summary>
+    /// <summary>What the validator found, reading the file an entry at a time or whole (<see cref="ReadBack"/>). Null when neither finished.</summary>
     public List<string>? Problems { get; private set; }
 
     /// <summary>Each check that could not be made, and why.</summary>
@@ -43,8 +43,18 @@ internal sealed class CaptureFileChecks
         }
     }
 
-    public void Validate(DocumentCapture capture) =>
-        Try("validating the capture", () => Problems = DocumentCaptureValidator.Validate(capture));
+    /// <summary>Validate a file as <c>ProjectCaptureAttempt</c> does, without holding the capture.</summary>
+    public void ValidateFile(string path) =>
+        Try("validating the first file", () => Found(DocumentCaptureValidator.ValidateFile(path)));
+
+    /// <summary>What one way of validating finds and the other does not still counts.</summary>
+    private void Found(List<string> problems)
+    {
+        if (Problems is null)
+            Problems = problems;
+        else
+            Problems.AddRange(problems.Except(Problems).ToList());
+    }
 
     public void Compare(string first, string second)
     {
@@ -58,13 +68,13 @@ internal sealed class CaptureFileChecks
             Differences = CaptureDifference.Places(DocumentCaptureFile.Read(first), DocumentCaptureFile.Read(second)));
     }
 
-    /// <summary>Validate a file as it was written. One too large for a string or the JSON reader fails here.</summary>
+    /// <summary>Read a file whole and validate that. One too large for a string or the JSON reader fails here.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public void ReadBack(string path) =>
         Try("reading the first file back", () =>
         {
             var text = CanonicalJson.ReadText(path);
-            Problems = DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(text), text);
+            Found(DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(text), text));
         });
 
     public IEnumerable<string> Lines()

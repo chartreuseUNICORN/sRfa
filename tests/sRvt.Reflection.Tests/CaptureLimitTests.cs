@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using sRvt.Capture.Project;
 using sRvt.Reflection.Walker;
+using sRvt.Serialization;
 
 namespace sRvt.Reflection.Tests;
 
@@ -92,6 +94,22 @@ public class CaptureLimitTests
 
         node.Members!["First"].Kind.Should().Be(ValueKinds.Error);
         node.Members["Second"].AsInteger.Should().Be(2);
+    }
+
+    /// <summary>A full disk must not cost one element after another and end in a list of them (issue 20).</summary>
+    [Fact]
+    public void A_failed_temporary_file_and_a_stop_end_the_capture_and_another_error_does_not()
+    {
+        using var source = new CancellationTokenSource();
+        var token = source.Token;
+
+        CaptureLimit.EndsCapture(new SpoolFileException("full", new IOException()), token).Should().BeTrue();
+        CaptureLimit.EndsCapture(new IOException(), token).Should().BeFalse();
+        CaptureLimit.EndsCapture(new OperationCanceledException(), token).Should().BeFalse("nobody stopped the capture");
+
+        source.Cancel();
+        CaptureLimit.EndsCapture(new OperationCanceledException(), token).Should().BeTrue();
+        CaptureLimit.IsStop(new SpoolFileException("full", new IOException()), token).Should().BeFalse("it is a failure to report");
     }
 
     /// <summary>The harness looks for this name, and runs a type without it unprotected or not at all.</summary>
