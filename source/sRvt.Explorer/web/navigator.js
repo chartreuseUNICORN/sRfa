@@ -1,7 +1,8 @@
-import { el, get, number, plural, shortClass, shortCategory } from '/web/dom.js';
+import { hintOf } from './commands.js';
+import { el, get, number, plural, shortClass, shortCategory } from './dom.js';
 
 // The floating panel that finds an object: a tree of Class > Instance that shrinks as you type.
-// The app passes it the keys. The panel listens only on its own nodes.
+// The app says what its keys do, through the functions that this gives. The panel listens only on its own nodes.
 
 const PAGE = 200;        // instances of a class read at once
 const FOUND = 300;       // rows a search asks for
@@ -36,7 +37,7 @@ function marked(text, words) {
 }
 
 /**
- * onPick(objectRow) is called when an instance is chosen, after the panel has closed.
+ * onPick(objectRow, beside) is called when an instance is chosen, after the panel has closed. beside: with Ctrl.
  * onClose() is called each time the panel goes from open to closed, whoever closed it.
  */
 export function createNavigator({ onPick, onClose } = {}) {
@@ -51,6 +52,7 @@ export function createNavigator({ onPick, onClose } = {}) {
   let timer = null;
   let failed = false;
   let enterWaits = false; // Enter was pressed before the answer to what is typed
+  let withCtrl = false;   // and whether Ctrl was too
   const about = new WeakMap(); // row -> { section, object? }
 
   const treeId = `nav-tree-${++ids}`;
@@ -61,15 +63,16 @@ export function createNavigator({ onPick, onClose } = {}) {
   });
   const stubs = el('input', { type: 'checkbox', onchange: () => { fillBrowse(); typed(true); } });
   const status = el('span', { class: 'nav-status', role: 'status' });
+  const keys = el('span', { class: 'nav-keys', 'aria-hidden': 'true' });
   const tree = el('div', { class: 'nav-tree', role: 'tree', id: treeId, tabindex: '-1', 'aria-label': 'Objects by class', onclick: clicked });
   const element = el('section', { class: 'navigator', role: 'dialog', 'aria-label': 'Find an object', hidden: true, onmousedown: keepFocus },
     el('div', { class: 'nav-top' },
       el('span', { class: 'nav-prompt', 'aria-hidden': 'true' }, ':?'), search,
-      el('label', { class: 'nav-stubs', title: 'Objects that were not read themselves, only named because another refers to them (Alt+s)' }, stubs, ' stubs'),
-      el('button', { type: 'button', class: 'nav-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close() }, '×')),
+      el('label', { class: 'nav-stubs', onpointerenter: event => { event.currentTarget.title = `Objects that were not read themselves, only named because another refers to them (${hintOf('find.stubs')})`; } }, stubs, ' stubs'),
+      el('button', { type: 'button', class: 'nav-close', 'aria-label': 'Close', title: 'Close', onclick: () => close() }, '×')),
     tree,
     el('div', { class: 'nav-foot' }, status,
-      el('span', { class: 'nav-keys', 'aria-hidden': 'true' }, '↑↓ move · ←→ fold · Enter open · Esc close')));
+      keys));
 
   // Reads the next page of a class when the row that stands for the rest of it comes near.
   const near = new IntersectionObserver(entries => {
@@ -79,7 +82,7 @@ export function createNavigator({ onPick, onClose } = {}) {
   // ---- sections: a class row, its instances, and a last row for what is not read yet ----
 
   function makeSection(name, total, words = []) {
-    const head = el('div', { class: 'nav-row nav-class', role: 'treeitem', 'aria-level': '1', id: `nav-${++ids}`, title: name || null },
+    const head = el('div', { class: 'nav-row nav-class', role: 'treeitem', 'aria-level': '1', id: `nav-${++ids}`, title: name || null, 'data-class': shortClass(name) || null },
       el('span', { class: 'nav-fold', 'aria-hidden': 'true' }), el('span', { class: 'nav-label' }, name ? marked(shortClass(name), words) : '(no class)'),
       el('span', { class: 'nav-count' }, number(total)));
     const section = { name, total, words, head, rows: 0, tail: null, open: false, loading: false, error: null, dead: false };
@@ -271,7 +274,7 @@ export function createNavigator({ onPick, onClose } = {}) {
     if (sections.length) tree.scrollTop = 0;
     if (enterWaits) {
       enterWaits = false;
-      act();
+      act(active, withCtrl);
     }
   }
 
@@ -320,12 +323,12 @@ export function createNavigator({ onPick, onClose } = {}) {
     select(node);
   }
 
-  function act(node = active) {
+  function act(node = active, beside = false) {
     if (!node) return;
     const { section, object } = about.get(node);
     if (object) {
       close();
-      onPick?.(object);
+      onPick?.(object, beside);
     } else if (node === section.tail) {
       select(node);
       more(section, true);
@@ -334,11 +337,18 @@ export function createNavigator({ onPick, onClose } = {}) {
     }
   }
 
+  function enter(beside) {
+    withCtrl = beside;
+    if (failed) typed(true);
+    else if (search.value.trim() !== query) enterWaits = true;
+    else act(active, beside);
+  }
+
   function clicked(event) {
     const node = event.target.closest('.nav-row');
     if (!node) return;
     enterWaits = false;
-    act(node);
+    act(node, event.ctrlKey);
   }
 
   /** A click on a row leaves the search box focused, so that typing goes on. */
@@ -346,65 +356,46 @@ export function createNavigator({ onPick, onClose } = {}) {
     if (event.target !== tree && !event.target.closest('input, button, label')) event.preventDefault();
   }
 
-  // ---- keys ----
+  // ---- for the commands ----
 
   const halfPage = () => Math.max(1, Math.floor(tree.clientHeight / (active?.offsetHeight || 22) / 2));
 
-  /**
-   * True when the key belongs to the panel, also when it is text that the search box takes by itself, so the app must then leave
-   * the event alone. False for ':' in an empty box, and for all but Escape while the focus is outside the panel.
-   */
-  function handleKey(event) {
-    if (element.hidden) return false;
-    const { key, ctrlKey, altKey, metaKey } = event;
-    const plain = !ctrlKey && !altKey && !metaKey;
-    const done = () => { event.preventDefault(); return true; };
-    if (event.isComposing) return element.contains(document.activeElement);
-    if (key === 'Escape' && plain) { close(); return done(); }
+  /** Text typed while something else in the panel has the focus goes to the search box, which then takes the character. */
+  function typeHere(event) {
     const focused = document.activeElement;
-    if (!element.contains(focused)) return false;
-    if (key === ':' && plain && search.value === '') return false;
-    if (altKey && !ctrlKey && !metaKey && event.code === 'KeyS') { stubs.click(); return done(); }
-    if (key === 'Tab') return true;
-    if (focused.tagName === 'BUTTON' || focused === stubs) if (key === 'Enter' || key === ' ') return true;
+    if (!element.contains(focused) || focused === search || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key.length === 1 && !(event.key === ' ' && (focused === stubs || focused.tagName === 'BUTTON'))) search.focus();
+  }
 
-    if (ctrlKey && !altKey && !metaKey) {
-      const step = { n: 1, j: 1, p: -1, k: -1, d: halfPage(), u: -halfPage() }[key.toLowerCase()];
-      if (step) { move(step); return done(); }
-      return true;
-    }
-    if (!plain) return true;
+  // The arrows fold classes while the caret is at the end of the text, where typing leaves it; elsewhere they move the caret.
+  const atEnd = () => document.activeElement !== search || (search.selectionStart === search.value.length && search.selectionEnd === search.value.length);
 
-    // The arrows fold classes while the caret is at the end of the text, where typing leaves it; elsewhere they move the caret.
-    const atEnd = focused !== search || (search.selectionStart === search.value.length && search.selectionEnd === search.value.length);
-    switch (key) {
-      case 'ArrowDown': move(1); return done();
-      case 'ArrowUp': move(-1); return done();
-      case 'PageDown': move(2 * halfPage()); return done();
-      case 'PageUp': move(-2 * halfPage()); return done();
-      case 'Home': if (search.value !== '') return true; move(-Infinity); return done();
-      case 'End': if (search.value !== '') return true; move(Infinity); return done();
-      case 'Enter':
-        if (failed) typed(true);
-        else if (search.value.trim() !== query) enterWaits = true;
-        else act();
-        return done();
-      case 'ArrowRight': case 'ArrowLeft': {
-        if (!atEnd || event.shiftKey) return true;
-        if (!active) return done();
-        enterWaits = false;
-        const { section } = about.get(active);
-        if (key === 'ArrowLeft') {
-          if (active !== section.head) select(section.head);
-          else if (section.open) toggle(section, false);
-        } else if (active === section.head) {
-          if (section.open) move(1);
-          else toggle(section, true);
-        }
-        return done();
-      }
+  function unfold() {
+    if (!atEnd()) return false;
+    if (!active) return true;
+    enterWaits = false;
+    const { section } = about.get(active);
+    if (active === section.head) {
+      if (section.open) move(1);
+      else toggle(section, true);
     }
-    if (key.length === 1 && focused !== search) search.focus(); // the box then takes the character
+    return true;
+  }
+
+  function foldUp() {
+    if (!atEnd()) return false;
+    if (!active) return true;
+    enterWaits = false;
+    const { section } = about.get(active);
+    if (active !== section.head) select(section.head);
+    else if (section.open) toggle(section, false);
+    return true;
+  }
+
+  /** To the first (-1) or last (1) row. False while there is text, in which the caret moves. */
+  function toEnd(way) {
+    if (search.value !== '') return false;
+    move(way * Infinity);
     return true;
   }
 
@@ -414,6 +405,7 @@ export function createNavigator({ onPick, onClose } = {}) {
   function open(text = '') {
     const was = !element.hidden;
     element.hidden = false;
+    keys.textContent = [['find.up', 'up'], ['find.down', 'down'], ['find.fold', 'fold'], ['find.unfold', 'unfold'], ['find.open', 'open'], ['cancel', 'close']].map(([id, text]) => `${hintOf(id)} ${text}`).join(' · ');
     if (!was || text !== '') {
       search.value = text;
       typed(true);
@@ -444,5 +436,5 @@ export function createNavigator({ onPick, onClose } = {}) {
   }
 
   setCapture(null);
-  return { element, open, close, isOpen: () => !element.hidden, setCapture, handleKey };
+  return { element, open, close, isOpen: () => !element.hidden, setCapture, typeHere, move, halfPage, toEnd, fold: foldUp, unfold, enter, toggleStubs: () => stubs.click() };
 }

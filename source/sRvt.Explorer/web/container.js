@@ -2,6 +2,8 @@
 // mode or a cursor belongs to an instance, so that a page can hold several.
 
 import { copyText, el, number } from './dom.js';
+import { hintOf } from './commands.js';
+import { highlighted } from './settings.js';
 import { MODES, forget, isFocus, load } from './views.js';
 
 const STEP = 200; // rows added to the page at a time
@@ -9,19 +11,22 @@ const HOME = { focus: { t: 'home' }, label: '⌂' };
 const sameFocus = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 let last = 0; // for ids of elements
 
+/** The shape of the data in a row, for its emphasis. A row that only says that there is no data has none. */
+const shapeOf = row => row.focus ? 'composite' : row.quiet || row.toggle || ['denied', 'error', 'truncated'].includes(row.kind) ? null : 'atomic';
+
 export class Container {
   /**
    * onChange(kind): 'push' for a new place, 'replace' for a change within it, 'view' for a change of what is shown.
-   * onMessage(text): something short to tell the user.
+   * onMessage(text): something short to tell the user. onBeside(state): show this in another container.
+   * isActive(): whether the keys go to this one; only then does it take the focus by itself.
    */
-  constructor(id, { onChange = () => { }, onMessage = () => { } } = {}) {
-    Object.assign(this, { id, onChange, onMessage, path: [HOME], mode: MODES[0].id });
+  constructor(id, { onChange = () => { }, onMessage = () => { }, onBeside = () => { }, isActive = () => true } = {}) {
+    Object.assign(this, { id, onChange, onMessage, onBeside, isActive, path: [HOME], mode: MODES[0].id });
     this.view = null; // null while it is read
     this.rows = []; // indexes in view.rows of what the filter leaves
     this.cursor = 0; // in rows
     this.nodes = new Map(); // index in rows -> its element, for the part that is on the page
     this.name = `c${++last}`;
-    this.prefix = null;
     this.inElement = false; // the keys go to the element of the view, such as the map of classes
     this.reading = 0; // goes up with every load; an answer to an earlier one is dropped
     this.moves = 0; // goes up when the cursor is moved, so that a slow read does not take it elsewhere
@@ -31,14 +36,14 @@ export class Container {
     this.head = el('header', { class: 'head' });
     this.list = el('div', {
       class: 'rows', role: 'listbox', tabindex: '0', 'aria-label': 'Attributes', onclick: event => this.#click(event), onscroll: () => this.#scrolled(),
-      // Keeps the keys working after a click, but lets text be selected.
-      onfocus: () => this.#zone(false)
+      // Not while a view is read: that one decides where the keys go.
+      onfocus: () => { if (this.view) this.#zone(false); }
     });
     this.place = el('div', { class: 'place', onfocusin: () => this.#zone(true) });
-    this.input = el('input', { type: 'text', 'aria-label': 'Filter the rows', autocomplete: 'off', spellcheck: 'false', oninput: () => this.#filter(this.input.value), onkeydown: event => this.#filterKey(event) });
+    this.input = el('input', { type: 'text', 'aria-label': 'Filter the rows', autocomplete: 'off', spellcheck: 'false', oninput: () => this.#filter(this.input.value) });
     this.left = el('span', { class: 'left' });
     this.filterLine = el('div', { class: 'filter', hidden: true }, el('span', { 'aria-hidden': 'true' }, '/'), this.input, this.left);
-    this.element = el('section', { class: 'container', 'aria-label': `Container ${id}` }, this.bar, el('div', { class: 'details' }, this.head, this.list, this.place, this.filterLine));
+    this.element = el('section', { class: 'container', 'aria-label': `Panel ${id}` }, this.bar, el('div', { class: 'details' }, this.head, this.list, this.place, this.filterLine));
   }
 
   get step() { return this.path.at(-1); }
@@ -54,11 +59,33 @@ export class Container {
 
   open(focus, label) {
     if (sameFocus(focus, this.step.focus)) return;
-    this.#go([...this.path, { focus, label }]);
+    // A copy, as a graph writes into its own.
+    this.#go([...this.path, { focus: structuredClone(focus), label }]);
   }
 
   /** steps: [{ focus, label }], the last of which is shown. */
-  replacePath(steps) { this.#go(steps.map(s => ({ ...s }))); }
+  replacePath(steps) { this.#go(structuredClone(steps)); }
+
+  /** Show what is under the cursor in another container, with the way to it, so that h goes back there too. */
+  openBeside(target = this.#target()) {
+    if (!target) return this.onMessage('This has nothing to open in a panel.');
+    this.#save();
+    const { id, mode, path } = structuredClone(this.state());
+    this.onBeside({ id, mode, path: sameFocus(target.focus, this.step.focus) ? path : [...path, target] });
+  }
+
+  #target() {
+    if (this.inElement) return this.view?.target?.() ?? null;
+    const row = this.#current();
+    return row?.focus ? { focus: row.focus, label: row.label ?? row.name } : null;
+  }
+
+  /** Leaves the page. An answer that is still to come is dropped. */
+  close() {
+    this.reading++;
+    this.view?.dispose?.();
+    this.element.remove();
+  }
 
   back() { return this.jump(this.path.length - 2); }
 
@@ -121,6 +148,7 @@ export class Container {
   async show() {
     const ticket = ++this.reading;
     const { step } = this;
+    this.view?.dispose?.();
     this.view = null;
     this.paging = null;
     this.#drawCrumbs();
@@ -134,13 +162,15 @@ export class Container {
     try {
       const isHome = step.focus.t === 'home';
       // The map is kept, so that coming back finds the cell that was left.
-      view = isHome && this.map || await load(step.focus, this.mode, { all: step.all, onOpen: (focus, label) => this.open(focus, label), onKeep: () => this.onChange('replace') });
+      view = isHome && this.map || await load(step.focus, this.mode, {
+        all: step.all, onOpen: (focus, label, beside) => beside ? this.openBeside({ focus, label }) : this.open(focus, label), onKeep: () => this.onChange('replace')
+      });
       if (ticket === this.reading && isHome) this.map = view;
     } catch (caught) {
       error = caught;
     }
     clearTimeout(slow);
-    if (ticket !== this.reading) return;
+    if (ticket !== this.reading) return view?.dispose?.();
     if (error) return this.#failed(error);
 
     this.view = view;
@@ -180,7 +210,7 @@ export class Container {
 
   #failed(error) {
     this.#blank('This could not be read.', el('p', { class: 'bad', role: 'alert' }, error.message),
-      el('button', { type: 'button', onclick: () => this.reload() }, 'Try again (r)'));
+      el('button', { type: 'button', onclick: () => this.reload() }, `Try again (${hintOf('capture.reload')})`));
     this.#takeFocus(false);
     this.onChange('view');
   }
@@ -192,7 +222,7 @@ export class Container {
         type: 'button', title: step.label, 'aria-label': i ? null : 'Home', 'aria-current': i === end ? 'page' : null,
         onclick: () => { if (!this.jump(i)) this.focus(); }
       }, el('span', {}, step.label)))));
-    this.bar.scrollLeft = this.bar.scrollWidth;
+    this.crumbs.scrollLeft = this.crumbs.scrollWidth;
   }
 
   // ---- the keyboard focus ----
@@ -200,7 +230,7 @@ export class Container {
   /** Takes the focus when it is in here or nowhere, but not from a text field or from another part of the page. */
   #takeFocus(toElement) {
     const now = document.activeElement;
-    const free = !now || now === document.body || (this.element.contains(now) && (now !== this.input || this.filterLine.hidden));
+    const free = this.isActive() && (!now || now === document.body || (this.element.contains(now) && (now !== this.input || this.filterLine.hidden)));
     if (toElement) this.inElement = this.step.inElement = true;
     this.element.classList.toggle('in-element', this.inElement);
     if (free) this.focus();
@@ -290,18 +320,18 @@ export class Container {
     const more = view.more && this.to >= this.rows.length;
     this.end.replaceChildren(...(error ? [el('p', { class: 'bad', role: 'alert' }, `The rest could not be read. ${error.message}`), el('button', { type: 'button', onclick: () => this.#page() }, 'Try again')]
       : more ? [el('p', {}, view.total ? `${number(view.total - view.rows.length)} more…` : 'more…')]
-        : this.rows.length ? [] : [el('p', {}, view.rows.length ? 'No row matches. Esc clears the filter.' : view.empty ?? 'Nothing here.')]));
+        : this.rows.length ? [] : [el('p', {}, view.rows.length ? `No row matches. ${hintOf('cancel')} clears the filter.` : view.empty ?? 'Nothing here.')]));
   }
 
   #row(row, i) {
     return el('div', {
-      class: 'row' + (row.focus ? ' composite' : '') + (row.quiet ? ' quiet' : ''), role: 'option', id: `${this.name}-${i}`, 'aria-selected': 'false',
-      'data-kind': row.kind, 'data-i': i, 'aria-description': row.focus ? 'opens' : null, 'aria-expanded': row.toggle ? String(!!row.on) : null
+      class: 'row' + (row.focus ? ' opens' : '') + (row.quiet ? ' quiet' : ''), role: 'option', id: `${this.name}-${i}`, 'aria-selected': 'false',
+      'data-kind': row.kind, 'data-shape': shapeOf(row), 'data-class': row.class, 'data-i': i, 'aria-description': row.focus ? 'opens' : null, 'aria-expanded': row.toggle ? String(!!row.on) : null
     },
-    el('span', { class: 'name', title: row.key ?? row.title }, row.toggle ? `${row.on ? '−' : '+'} ${row.name}` : row.name),
-    el('span', { class: 'value' }, el('span', { class: 'text', title: row.focus ? row.title : null }, row.text ?? ''),
-      row.hint ? el('span', { class: 'hint' }, row.hint) : null, row.key ? el('span', { class: 'hint key' }, row.key) : null,
-      row.test ? el('span', { class: 'same', title: 'List every object with this value (s)' }, 'find same') : null));
+    el('span', { class: 'name', title: row.key ?? row.title }, row.toggle ? `${row.on ? '−' : '+'} ${row.name}` : highlighted(row.name)),
+    el('span', { class: 'value' }, el('span', { class: 'text', title: row.focus ? row.title : null }, highlighted(row.text ?? '')),
+      row.hint ? el('span', { class: 'hint' }, row.hint) : null, row.detail ? el('span', { class: 'hint detail' }, row.detail) : null, row.key ? el('span', { class: 'hint key' }, row.key) : null,
+      row.test ? el('span', { class: 'same', title: `List every object with this value (${hintOf('rows.same')})` }, 'find same') : null));
   }
 
   #mark() {
@@ -329,6 +359,42 @@ export class Container {
     this.#save();
     this.onChange('view');
     if (i >= this.rows.length && this.view.more) this.#page();
+  }
+
+  /** One row down. At the end the keys go on to the element of the view, such as the map of classes. */
+  down() {
+    if (this.inElement) return;
+    if (!this.filtering && this.cursor >= this.rows.length - 1 && !this.view?.more && this.#enterElement()) return;
+    this.#moveTo(this.cursor + 1);
+  }
+
+  up() {
+    if (!this.inElement) return this.#moveTo(this.cursor - 1);
+    this.#leaveElement();
+    this.#moveTo(this.rows.length - 1);
+  }
+
+  /** way: 1 for down, -1 for up. */
+  half(way) {
+    this.#leaveElement();
+    this.#moveTo(this.cursor + way * this.#halfPage());
+  }
+
+  first() {
+    this.#leaveElement();
+    this.#top();
+  }
+
+  last() {
+    this.#leaveElement();
+    this.#bottom();
+  }
+
+  /** Draws the rows again, after a setting changed how they look. */
+  redraw() {
+    if (!this.view) return;
+    this.#draw();
+    this.view.redraw?.();
   }
 
   #top() { this.#moveTo(0); }
@@ -399,7 +465,7 @@ export class Container {
     this.onChange('view');
   }
 
-  #startFilter() {
+  startFilter() {
     this.filterLine.hidden = false;
     this.input.select();
     this.input.focus();
@@ -412,25 +478,28 @@ export class Container {
     this.list.focus({ preventScroll: true });
   }
 
-  #filterKey(event) {
-    if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
-    switch (event.key) {
-      case 'Escape': this.#clearFilter(); break;
-      case 'Enter': if (this.input.value) this.list.focus({ preventScroll: true }); else this.#clearFilter(); break;
-      case 'ArrowDown': this.#moveTo(this.cursor + 1); break;
-      case 'ArrowUp': this.#moveTo(this.cursor - 1); break;
-      case 'Backspace': if (this.input.value) return; this.#clearFilter(); break;
-      default: return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
+  /** Whether the filter has the keys. */
+  get filtering() { return document.activeElement === this.input; }
+
+  /** Back to the rows with what the filter leaves. */
+  keepFilter() {
+    if (this.input.value) this.list.focus({ preventScroll: true });
+    else this.#clearFilter();
+  }
+
+  /** Leaves what the element of the view has begun, or else clears the filter. False when there is neither. */
+  cancel() {
+    if (this.inElement && this.view?.cancel?.()) return true;
+    if (this.filterLine.hidden) return false;
+    this.#clearFilter();
+    return true;
   }
 
   // ---- what can be done on a row ----
 
   #current() { return this.view?.rows[this.rows[this.cursor]]; }
 
-  #act() {
+  act() {
     const row = this.#current();
     if (!row) return;
     if (row.toggle) {
@@ -443,20 +512,20 @@ export class Container {
     } else this.onMessage('This value has nothing more to open.');
   }
 
-  #same() {
+  same() {
     const test = this.#current()?.test;
     if (!test) return this.onMessage('No search for this row.');
     this.open({ t: 'same', tests: [test] }, `${this.#current().name} = ${this.#current().text}`);
   }
 
-  #usedBy() {
+  usedBy() {
     const row = this.#current();
     const key = this.view?.objectKey ?? (row?.focus?.t === 'object' ? row.focus.key : null);
     if (key) this.open({ t: 'usedby', key }, 'Referred to by');
     else this.onMessage('No object here.');
   }
 
-  async #copy() {
+  async copy() {
     if (!this.view?.json) return this.onMessage('Nothing here to copy as JSON.');
     try {
       const text = await this.view.json();
@@ -476,8 +545,9 @@ export class Container {
     this.#mark();
     this.#save();
     this.onChange('view');
-    if (event.target.closest('.same')) this.#same();
-    else if (this.#current().focus || this.#current().toggle) this.#act();
+    if (event.target.closest('.same')) this.same();
+    else if (this.#current().focus && event.ctrlKey) this.openBeside();
+    else if (this.#current().focus || this.#current().toggle) this.act();
   }
 
   #halfPage() {
@@ -485,55 +555,7 @@ export class Container {
     return Math.max(1, Math.floor(this.list.clientHeight / height / 2));
   }
 
-  /** True when the key did something here. */
-  handleKey(event) {
-    if (event.altKey || event.metaKey) return false;
-    const { key } = event;
-    if (event.ctrlKey) {
-      if (event.shiftKey || (key !== 'd' && key !== 'u')) return false;
-      this.#leaveElement();
-      this.#moveTo(this.cursor + (key === 'd' ? 1 : -1) * this.#halfPage());
-      return true;
-    }
-
-    const prefix = this.prefix && event.timeStamp - this.prefix < 1000;
-    this.prefix = null;
-    if (prefix && key === 'g') { this.#leaveElement(); this.#top(); return true; }
-    if (prefix && key === 'h') { this.home(); return true; }
-
-    if (this.inElement && this.view?.onKey) {
-      if (this.view.onKey(event)) return true;
-      if (key === 'k' || key === 'ArrowUp') { this.#leaveElement(); this.#moveTo(this.rows.length - 1); return true; }
-      if (key === 'j' || key === 'ArrowDown') return true;
-    }
-
-    switch (key) {
-      case 'j': case 'ArrowDown':
-        if (this.cursor >= this.rows.length - 1 && !this.view?.more && this.#enterElement()) return true;
-        this.#moveTo(this.cursor + 1);
-        return true;
-      case 'k': case 'ArrowUp': this.#moveTo(this.cursor - 1); return true;
-      case 'l': case 'ArrowRight': case 'Enter': this.#act(); return true;
-      case 'h': case 'ArrowLeft': case 'Backspace': this.back(); return true;
-      case 'g': this.prefix = event.timeStamp; return true;
-      case 'G': this.#leaveElement(); this.#bottom(); return true;
-      case 'Home': this.#leaveElement(); this.#top(); return true;
-      case 'End': this.#leaveElement(); this.#bottom(); return true;
-      case '/': this.#startFilter(); return true;
-      case 'm': this.nextMode(); return true;
-      case 's': this.#same(); return true;
-      case 'u': this.#usedBy(); return true;
-      case 'y': this.#copy(); return true;
-      case 'r': this.reload(); return true;
-      case 'Escape':
-        if (this.filterLine.hidden) return false;
-        this.#clearFilter();
-        return true;
-      default: return false;
-    }
-  }
-
   #leaveElement() {
-    if (this.inElement) this.list.focus({ preventScroll: true });
+    if (this.inElement && this.view?.rows.length) this.list.focus({ preventScroll: true });
   }
 }

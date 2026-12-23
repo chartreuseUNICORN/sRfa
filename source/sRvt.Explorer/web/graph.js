@@ -1,11 +1,14 @@
 // A graph of the capture: classes or objects as dots, and how they relate as lines. The server picks what is in it; this
 // lays it out, draws it on a canvas, and has the panel that narrows it. What it is narrowed to is kept in the focus.
 
+import { hintOf } from './commands.js';
 import { el, get, number, plural, shortCategory, shortClass } from './dom.js';
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from './d3-force.js';
+import { value } from './settings.js';
 
 const DB = 'Autodesk.Revit.DB.';
-const MOST = 300; // dots; more are neither read nor told apart
+/** The most dots to ask for. */
+const most = () => Math.round(value('graph.most') ?? 300);
 
 /** What the dots are by the class they derive from: the first that fits. Shape and colour say the same. */
 const GROUPS = [
@@ -35,10 +38,12 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
   let nodes = [], links = [], around = new Map();
   let chosen = null, over = null;
   let view = { x: 0, y: 0, k: 1 }, fitting = true; // fitted until it is moved by hand
-  let simulation = null, reading = 0, frame = 0, colors = {};
+  let simulation = null, reading = 0, frame = 0, colors = {}, asked = 0;
+  let rest = ''; // what the line below says while no dot is chosen
+  let said = null; // what it says instead, while reading and after a failure
   const kept = new Map(); // where dots were, so that a change of the filter does not shuffle them
 
-  const canvas = el('canvas', { tabindex: '0', role: 'application', 'aria-label': 'Graph. Arrows move to the next dot, Enter opens it, e shows what is around it, x hides its class.' });
+  const canvas = el('canvas', { tabindex: '0', role: 'application', 'aria-label': `Graph. Arrows move to the next dot, ${hintOf('graph.open')} opens it, ${hintOf('graph.expand')} shows what is around it, ${hintOf('graph.hide')} hides its class.` });
   const plane = el('div', { class: 'graph-plane' }, canvas);
   const info = el('div', { class: 'graph-info', role: 'status' });
   const side = el('aside', { class: 'graph-side', 'aria-label': 'What the graph shows' });
@@ -56,28 +61,42 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
 
   async function read() {
     const mine = ++reading;
+    asked = most();
     // The choices can come from an address, so each is checked here.
     const keys = texts(options.keys);
     const wanted = {
       key: keys.length ? keys : null, objects: options.objects ? 1 : null, steps: Number.isInteger(options.steps) ? options.steps : null,
       q: typeof options.q === 'string' && options.q ? options.q : null, class: texts(options.only), without: texts(options.without),
       // An empty list would be no choice, and mean the usual ones.
-      relation: options.relations ? [...texts(options.relations), ''] : null, computed: options.computed === false ? 0 : null, stubs: options.stubs ? 1 : null, limit: MOST
+      relation: options.relations ? [...texts(options.relations), ''] : null, computed: options.computed === false ? 0 : null, stubs: options.stubs ? 1 : null, limit: asked
     };
-    info.textContent = 'Reading…';
+    say('Reading…');
     let answer;
     try {
       answer = await get('/api/graph', wanted);
     } catch (error) {
-      if (mine === reading) info.textContent = `The graph could not be read. ${error.message}`;
+      if (mine === reading) say(`The graph could not be read. ${error.message}`);
       return;
     }
     if (mine !== reading) return;
-    if (!answer) { info.textContent = 'The capture has no such object.'; return; }
+    if (!answer) return say('The capture has no such object.');
+    said = null;
     take(answer);
   }
 
+  function say(text) { info.textContent = said = text; }
+
+  /** Takes a search that is still being typed, before something else happens. */
+  function settle() {
+    if (typing === null) return;
+    clearTimeout(typing);
+    typing = null;
+    options.q = search.value.trim() || undefined;
+    onKeep();
+  }
+
   function change(what) {
+    settle();
     Object.assign(options, what);
     onKeep();
     drawSide();
@@ -115,8 +134,11 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
       .force('link', forceLink(links).distance(l => l.source.r + l.target.r + (l.source.row ? 34 : 60)))
       .force('charge', forceManyBody().strength(n => n.row ? -110 : -420).distanceMax(700))
       .force('collide', forceCollide(n => n.r + 4)).force('x', forceX().strength(0.06)).force('y', forceY().strength(0.09)).on('tick', draw);
-    simulation.tick(matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 80);
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) simulation.restart();
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    simulation.tick(still ? 300 : 80);
+    if (!still) simulation.restart();
+    // What the user moved to may be gone.
+    if (!nodes.some(n => isInPlane(n))) fitting = true;
 
     const unit = nodes[0]?.row || options.objects || texts(options.keys).length ? ['object'] : ['class', 'classes'];
     rest = !nodes.length ? 'Nothing matches the filter.'
@@ -125,18 +147,21 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
     drawSide();
     draw();
   }
-  let rest = '';
-
   // ---- drawing ----
 
   function readColors() {
     const style = getComputedStyle(element);
     const color = name => style.getPropertyValue(name).trim();
-    colors = { text: color('--text'), soft: color('--soft'), panel: color('--panel'), line: color('--graph-line'), accent: color('--accent'), font: color('--mono') };
+    colors = { text: color('--text'), soft: color('--soft'), panel: color('--panel'), line: color('--graph-line'), accent: color('--accent'), font: color('--font'), size: parseFloat(color('--font-size')) - 2 || 11 };
     for (const { id } of GROUPS) colors[id] = color(`--graph-${id}`);
   }
 
-  function fit() {
+  function isInPlane({ x, y }) {
+    const [left, top] = [x * view.k + view.x, y * view.k + view.y];
+    return left >= 0 && top >= 0 && left <= plane.clientWidth && top <= plane.clientHeight;
+  }
+
+  function fitAll() {
     const { clientWidth: w, clientHeight: h } = plane;
     if (!nodes.length || !w || !h) return;
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -163,7 +188,7 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
     const { clientWidth: w, clientHeight: h } = plane;
     const ratio = devicePixelRatio || 1;
     if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) [canvas.width, canvas.height] = [Math.round(w * ratio), Math.round(h * ratio)];
-    if (fitting) fit();
+    if (fitting) fitAll();
     const g = canvas.getContext('2d');
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.clearRect(0, 0, w, h);
@@ -203,7 +228,7 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
     }
 
     // Names last, the important ones first; one that would cover another is left out until there is room.
-    const size = 11 / view.k;
+    const size = colors.size / view.k;
     g.font = `${size}px ${colors.font}`;
     g.textAlign = 'center';
     g.textBaseline = 'top';
@@ -230,19 +255,29 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
   }
 
   function tell(node) {
+    if (said) return;
     const text = !node ? rest : [labelOf(node), node.row ? shortClass(node.class) : plural(node.count, 'object'), node.row && shortCategory(node.row.category), plural(node.degree, 'relation'), node.hidden && `${number(node.hidden)} not shown`].filter(Boolean).join(' · ');
     if (info.textContent !== text) info.textContent = text;
   }
 
   // ---- the panel ----
 
+  /** Puts new controls in a part of the panel. The focus stays on the control with the same data-key, or goes to the dots. */
+  function renew(part, ...children) {
+    const held = part.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    part.replaceChildren(...children.flat().filter(c => c !== null && c !== undefined));
+    if (held === null) return;
+    const same = [...side.querySelectorAll('[data-key]')].find(control => control.dataset.key === held);
+    (same ?? canvas).focus({ preventScroll: true });
+  }
+
   const flip = (list, value) => list.includes(value) ? list.filter(v => v !== value) : [...list, value];
-  const check = (label, on, change, count) => el('label', { class: 'graph-check' }, el('input', { type: 'checkbox', checked: on, onchange: change }), el('span', {}, label), count === undefined ? null : el('span', { class: 'graph-count' }, number(count)));
+  const check = (label, on, change, count) => el('label', { class: 'graph-check' }, el('input', { type: 'checkbox', 'data-key': `check ${label}`, checked: on, onchange: change }), el('span', {}, label), count === undefined ? null : el('span', { class: 'graph-count' }, number(count)));
   const section = (title, ...inside) => el('section', {}, el('h2', {}, title), ...inside);
 
   const search = el('input', { type: 'text', class: 'graph-search', placeholder: 'name, class, category or id', 'aria-label': 'Show only what has these words', autocomplete: 'off', spellcheck: 'false', value: typeof options.q === 'string' ? options.q : '' });
-  let typing;
-  search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => change({ q: search.value.trim() || undefined }), 250); });
+  let typing = null; // a timer
+  search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => change({}), 250); });
   const classes = el('datalist', { id: `graph-classes-${Math.random().toString(36).slice(2)}` }, [...bases.keys()].filter(Boolean).sort().map(name => el('option', { value: shortClass(name) })));
   const only = el('input', { type: 'text', class: 'graph-search', placeholder: 'only this class and below', 'aria-label': 'Show only a class and those that derive from it', list: classes.id, autocomplete: 'off', spellcheck: 'false', onchange: () => {
     const name = [...bases.keys()].find(c => c && (c === only.value.trim() || shortClass(c).toLowerCase() === only.value.trim().toLowerCase()));
@@ -253,21 +288,21 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
   side.append(chosenPart, section('Find', search, only, classes), parts);
 
   function drawSide() {
-    const chips = (name, sign) => texts(options[name]).map(c => el('button', { type: 'button', class: 'graph-chip', title: `Remove: ${c}`, onclick: () => { const left = flip(texts(options[name]), c); change({ [name]: left.length ? left : undefined }); } }, `${sign} ${shortClass(c) || 'No class'} ×`));
+    const chips = (name, sign) => texts(options[name]).map(c => el('button', { type: 'button', class: 'graph-chip', 'data-key': `${name} ${c}`, title: `Remove: ${c}`, onclick: () => { const left = flip(texts(options[name]), c); change({ [name]: left.length ? left : undefined }); } }, `${sign} ${shortClass(c) || 'No class'} ×`));
     const keyed = texts(options.keys).length > 0;
     const steps = Number.isInteger(options.steps) ? options.steps : 1;
     const counts = new Map();
     for (const n of nodes) counts.set(n.class, (counts.get(n.class) ?? 0) + n.count);
     const listed = GROUPS.map(g => [g, [...counts].filter(([name]) => groupOf(name) === g).sort((a, b) => b[1] - a[1])]).filter(([, all]) => all.length);
-    parts.replaceChildren(
+    renew(parts,
       el('div', { class: 'graph-chips' }, ...chips('only', 'only'), ...chips('without', 'not')),
-      keyed ? section('Steps from the start', el('div', { class: 'graph-steps', role: 'group' }, [1, 2, 3, 4].map(n => el('button', { type: 'button', 'aria-pressed': String(n === steps), onclick: () => change({ steps: n }) }, String(n)))))
-        : section('Dots are', el('div', { class: 'graph-steps', role: 'group' }, [['Classes', undefined], ['Objects', true]].map(([text, objects]) => el('button', { type: 'button', 'aria-pressed': String(!!options.objects === !!objects), onclick: () => change({ objects }) }, text)))),
+      keyed ? section('Steps from the start', el('div', { class: 'graph-steps', role: 'group' }, [1, 2, 3, 4].map(n => el('button', { type: 'button', 'data-key': `steps ${n}`, 'aria-pressed': String(n === steps), onclick: () => change({ steps: n }) }, String(n)))))
+        : section('Dots are', el('div', { class: 'graph-steps', role: 'group' }, [['Classes', undefined], ['Objects', true]].map(([text, objects]) => el('button', { type: 'button', 'data-key': `dots ${text}`, 'aria-pressed': String(!!options.objects === !!objects), onclick: () => change({ objects }) }, text)))),
       section('Relations', ...relations.filter(r => r.recorded + r.computed > 0).map(r => check(r.text, isShown(r), () => change({ relations: flip(relations.filter(isShown).map(s => s.id), r.id) }), r.recorded + (options.computed === false ? 0 : r.computed))),
         check('worked out from position (dashed)', options.computed !== false, () => change({ computed: options.computed === false ? undefined : false })),
         check('stubs', !!options.stubs, () => change({ stubs: options.stubs ? undefined : true }))),
       ...listed.map(([group, all]) => el('section', {}, el('h2', {}, mark(group), group.name),
-        ...all.map(([name, count]) => el('button', { type: 'button', class: 'graph-class', title: `Hide ${name || 'objects without a class'}`, onclick: () => change({ without: [...texts(options.without), name] }) }, el('span', {}, shortClass(name) || 'No class'), el('span', { class: 'graph-count' }, number(count)))))));
+        ...all.map(([name, count]) => el('button', { type: 'button', class: 'graph-class', 'data-key': `class ${name}`, title: `Hide ${name || 'objects without a class'}`, onclick: () => change({ without: [...texts(options.without), name] }) }, el('span', {}, shortClass(name) || 'No class'), el('span', { class: 'graph-count' }, number(count)))))));
     drawChosen();
   }
 
@@ -281,21 +316,27 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
     return small;
   }
 
+  /** Which members and parameters say so. */
+  function why({ paths, computed, count }) {
+    const all = [...paths.slice(0, 3), paths.length > 3 && `${paths.length - 3} more`, computed && (computed === count ? 'worked out from position' : `${number(computed)} worked out from position`)];
+    return el('p', { class: 'graph-why' }, all.filter(Boolean).join(', '));
+  }
+
   /** What the chosen dot is related to, in words: the same as the lines, for reading and for the keyboard. */
   function drawChosen() {
     chosenPart.hidden = !chosen;
-    if (!chosen) return;
+    if (!chosen) return renew(chosenPart);
     const all = around.get(chosen.id);
     const rows = relations.flatMap(r => [true, false].flatMap(out => {
       const some = all.filter(a => a.edge.relation === r.id && a.out === out);
-      return some.length ? [el('h3', {}, out ? `${r.text}` : `← ${r.text}`), ...some.slice(0, 50).map(({ edge, node }) => el('button', {
-        type: 'button', class: 'graph-class', title: edge.computed === edge.count ? 'Worked out from where they are' : edge.paths.join('\n'), onclick: () => choose(node, true)
-      }, el('span', {}, labelOf(node)), el('span', { class: 'graph-count' }, node.row ? (edge.computed ? 'worked out' : '') : number(edge.count)))),
+      return some.length ? [el('h3', {}, out ? `${r.text}` : `← ${r.text}`), ...some.slice(0, 50).flatMap(({ edge, node }) => [el('button', {
+        type: 'button', class: 'graph-class', 'data-key': `dot ${r.id} ${out} ${node.id}`, title: labelOf(node), onclick: () => choose(node, true)
+      }, el('span', {}, labelOf(node)), node.row ? null : el('span', { class: 'graph-count' }, number(edge.count))), why(edge)]),
       some.length > 50 ? el('p', {}, `and ${number(some.length - 50)} more`) : null] : [];
     }));
-    chosenPart.replaceChildren(el('h2', {}, labelOf(chosen)), el('div', { class: 'graph-steps' },
-      el('button', { type: 'button', onclick: open }, 'Open'), el('button', { type: 'button', onclick: expand }, chosen.row ? 'Expand' : 'Show its objects'), el('button', { type: 'button', onclick: hide }, 'Hide class')),
-    ...rows, chosen.hidden ? el('p', {}, `${plural(chosen.hidden, 'relation')} to what is not shown`) : '');
+    renew(chosenPart, el('h2', {}, labelOf(chosen)), el('div', { class: 'graph-steps' },
+      el('button', { type: 'button', 'data-key': 'open', onclick: () => open() }, 'Open'), el('button', { type: 'button', 'data-key': 'expand', onclick: expand }, chosen.row ? 'Expand' : 'Show its objects'), el('button', { type: 'button', 'data-key': 'hide', onclick: hide }, 'Hide class')),
+    ...rows, chosen.hidden ? el('p', {}, `${plural(chosen.hidden, 'relation')} to what is not shown`) : null);
   }
 
   // ---- what can be done with a dot ----
@@ -318,19 +359,27 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
     view.y += h / 2 - y;
   }
 
-  function open() {
+  /** What a dot opens, or null when none is chosen. */
+  const target = () => !chosen ? null : { focus: chosen.row ? { t: 'object', key: chosen.id } : { t: 'class', name: chosen.class }, label: labelOf(chosen) };
+
+  function open(beside = false) {
     if (!chosen) return;
-    if (chosen.row) onOpen({ t: 'object', key: chosen.id }, labelOf(chosen));
-    else onOpen({ t: 'class', name: chosen.class }, labelOf(chosen));
+    settle();
+    const { focus, label } = target();
+    onOpen(focus, label, beside);
   }
 
   /** An object: also what is around it. A class: a graph of its objects. */
   function expand() {
     if (!chosen) return;
-    if (!chosen.row) return onOpen({ t: 'graph', objects: true, only: [chosen.class], relations: options.relations }, `Graph of ${labelOf(chosen)}`);
+    settle();
     const keys = texts(options.keys);
-    if (!keys.length) return onOpen({ t: 'graph', keys: [chosen.id], relations: options.relations }, `Graph of ${labelOf(chosen)}`);
-    if (!keys.includes(chosen.id)) change({ keys: [...keys, chosen.id] });
+    if (chosen.row && keys.length) {
+      if (!keys.includes(chosen.id)) change({ keys: [...keys, chosen.id] });
+      return;
+    }
+    const { relations, computed, stubs } = options;
+    onOpen({ t: 'graph', ...(chosen.row ? { keys: [chosen.id] } : { objects: true, only: [chosen.class] }), relations, computed, stubs }, `Graph of ${labelOf(chosen)}`);
   }
 
   function hide() {
@@ -363,22 +412,36 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
     draw();
   }
 
-  let drag = null;
+  let drag = null; // of one pointer: { id, node, x, y, moved }
+  const fingers = new Map(); // pointer that is down -> where it is on the page
+
+  function letGo() {
+    if (drag?.node) {
+      drag.node.fx = drag.node.fy = null;
+      simulation?.alphaTarget(0);
+    }
+    drag = null;
+  }
+
   canvas.addEventListener('pointerdown', event => {
     if (event.button) return;
     canvas.setPointerCapture(event.pointerId);
-    drag = { node: hit(event), x: event.clientX, y: event.clientY, moved: false };
+    fingers.set(event.pointerId, [event.clientX, event.clientY]);
+    letGo();
+    if (fingers.size === 1) drag = { id: event.pointerId, node: hit(event), x: event.clientX, y: event.clientY, moved: false };
   });
   canvas.addEventListener('pointermove', event => {
+    if (fingers.size === 2 && fingers.has(event.pointerId)) return pinch(event);
     if (!drag) {
-      const now = hit(event);
+      const now = fingers.size ? null : hit(event);
       canvas.classList.toggle('on-dot', !!now);
       if (now !== over) { over = now; draw(); }
       return;
     }
+    if (event.pointerId !== drag.id) return;
     const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-    if (!drag.moved && drag.node) simulation.alphaTarget(.2).restart();
+    if (!drag.moved && drag.node) simulation?.alphaTarget(.2).restart();
     drag.moved = true;
     fitting = false;
     [drag.x, drag.y] = [event.clientX, event.clientY];
@@ -386,16 +449,35 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
     else { view.x += dx; view.y += dy; }
     draw();
   });
-  const drop = event => {
-    if (!drag) return;
-    if (!drag.moved && event.type === 'pointerup') choose(drag.node);
-    if (drag.node) { drag.node.fx = drag.node.fy = null; simulation.alphaTarget(0); }
-    drag = null;
-  };
-  canvas.addEventListener('pointerup', drop);
-  canvas.addEventListener('pointercancel', drop);
+
+  /** Two fingers zoom by how far apart they are, and move by where they are. */
+  function pinch(event) {
+    const measure = () => {
+      const [[ax, ay], [bx, by]] = [...fingers.values()];
+      return { apart: Math.max(1, Math.hypot(ax - bx, ay - by)), x: (ax + bx) / 2, y: (ay + by) / 2 };
+    };
+    const before = measure();
+    fingers.set(event.pointerId, [event.clientX, event.clientY]);
+    const now = measure();
+    const box = canvas.getBoundingClientRect();
+    view.x += now.x - before.x;
+    view.y += now.y - before.y;
+    zoom(now.apart / before.apart, now.x - box.left, now.y - box.top);
+  }
+
+  canvas.addEventListener('pointerup', event => {
+    if (event.pointerId !== drag?.id || drag.moved) return;
+    const { node } = drag;
+    choose(node);
+    if (node && event.ctrlKey) open(true);
+  });
+  // Comes after every end of a drag, also one that the browser broke off.
+  canvas.addEventListener('lostpointercapture', event => {
+    fingers.delete(event.pointerId);
+    if (event.pointerId === drag?.id) letGo();
+  });
   canvas.addEventListener('pointerleave', () => { if (over && !drag) { over = null; draw(); } });
-  canvas.addEventListener('dblclick', event => { if (hit(event)) open(); });
+  canvas.addEventListener('dblclick', event => { if (!event.ctrlKey && hit(event)) open(); });
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
     const box = canvas.getBoundingClientRect();
@@ -405,7 +487,7 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
   // ---- keys ----
 
   /** The nearest dot on one side of the chosen one. */
-  function step(dx, dy) {
+  function move(dx, dy) {
     if (!nodes.length) return;
     if (!chosen) return choose(nodes.find(n => n.start) ?? nodes.reduce((a, b) => b.degree > a.degree ? b : a), true);
     let best = null, least = Infinity;
@@ -419,39 +501,52 @@ export function createGraph({ options, capture, relations, onOpen = () => { }, o
     if (best) choose(best, true);
   }
 
-  const KEYS = {
-    ArrowLeft: () => step(-1, 0), h: () => step(-1, 0), ArrowRight: () => step(1, 0), l: () => step(1, 0),
-    ArrowUp: () => step(0, -1), k: () => step(0, -1), ArrowDown: () => step(0, 1), j: () => step(0, 1),
-    Enter: open, e: expand, x: hide, '+': () => zoom(1.25), '=': () => zoom(1.25), '-': () => zoom(.8), 0: () => { fitting = true; draw(); },
-    '/': () => { element.classList.add('with-side'); toggle.setAttribute('aria-expanded', 'true'); search.focus(); search.select(); }
-  };
+  function find() {
+    element.classList.add('with-side');
+    toggle.setAttribute('aria-expanded', 'true');
+    search.focus();
+    search.select();
+  }
 
-  /** True when the graph used the key. Backspace is left to the page, which goes one step back. */
-  function handleKey(event) {
-    if (event.ctrlKey || event.altKey || event.metaKey || document.activeElement !== canvas) return false;
-    if (event.key === 'Escape' && chosen) { choose(null); return true; }
-    if (!Object.hasOwn(KEYS, event.key)) return false;
-    KEYS[event.key]();
+  /** From the panel back to the dots, or else no dot chosen. */
+  function cancel() {
+    if (side.contains(document.activeElement)) canvas.focus();
+    else if (chosen) choose(null);
+    else return false;
     return true;
   }
 
-  // The page would take these for the rows.
-  side.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { canvas.focus(); event.preventDefault(); event.stopPropagation(); }
-    else if (event.key === 'Enter' || event.key === ' ' || event.target.matches('input[type=text]')) event.stopPropagation();
-  });
-  toggle.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); });
+  function fit() {
+    fitting = true;
+    draw();
+  }
 
-  new ResizeObserver(() => { if (plane.clientWidth) { readColors(); draw(); } }).observe(plane);
-  const dark = matchMedia('(prefers-color-scheme: dark)');
-  const recolor = () => {
-    if (!element.isConnected) return dark.removeEventListener('change', recolor);
+  // These press the control that has them, and do not open the chosen dot.
+  const press = event => { if ((event.key === 'Enter' || event.key === ' ') && !event.ctrlKey) event.stopPropagation(); };
+  side.addEventListener('keydown', press);
+  toggle.addEventListener('keydown', press);
+
+  const resized = new ResizeObserver(() => { if (plane.clientWidth) { readColors(); draw(); } });
+  resized.observe(plane);
+
+  function redraw() {
     readColors();
+    if (asked !== most()) read();
     drawSide();
     draw();
-  };
-  dark.addEventListener('change', recolor);
+  }
+
+  /** Stops all that goes on by itself. */
+  function dispose() {
+    reading++;
+    clearTimeout(typing);
+    simulation?.stop();
+    simulation = null;
+    resized.disconnect();
+    cancelAnimationFrame(frame);
+  }
+
   drawSide();
   read();
-  return { element, handleKey };
+  return { element, target, cancel, redraw, dispose, move, open, expand, hide, find, zoom, fit };
 }

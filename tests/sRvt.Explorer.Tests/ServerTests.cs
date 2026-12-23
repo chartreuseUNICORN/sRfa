@@ -219,8 +219,31 @@ public sealed class ServerTests : IAsyncLifetime
         Of("A").Should().Equal("Element: Id", "A: OnlyA");
         Of("Line").Should().Equal("Curve|Line: Length");
 
-        IEnumerable<string> Of(string type) => declared.GetProperty(type).EnumerateArray().Select(g =>
+        IEnumerable<string> Of(string type) => declared.GetProperty(type).GetProperty("groups").EnumerateArray().Select(g =>
             string.Join('|', g.GetProperty("classes").EnumerateArray()) + ": " + string.Join(',', g.GetProperty("members").EnumerateArray()));
+    }
+
+    [Fact]
+    public async Task What_the_capture_says_it_does_not_hold_is_listed_with_the_class_that_declares_it()
+    {
+        await OpenText($$$"""
+            {"kind":"project","schemaVersion":1,"types":{"Autodesk.Revit.DB.Element":{},"N.Wall":{"base":"Autodesk.Revit.DB.Element"}},
+             "coverage":{"classes":{},"notCaptured":[
+              {"area":"computed","reason":"Revit computes it.","members":["Autodesk.Revit.DB.Element.GetMaterialIds","Autodesk.Revit.DB.Element.Id","N.Wall.GetX","N.Door.GetY"]},
+              {"area":"families","reason":"Not about members."} ]},"nodes":{
+             "{{{Id(1)}}}":{"class":"N.Wall","name":"a","members":{"Id":{"kind":"null"},"Width":{"kind":"null"} },"parameters":[]},
+             "{{{Id(2)}}}":{"class":"N.Wall","name":"b","stub":true,"members":{},"parameters":[]} } }
+            """);
+
+        var wall = (await Get("/api/object?key=" + Id(1))).GetProperty("declared").GetProperty("N.Wall");
+
+        wall.GetProperty("absent").EnumerateArray().Select(m => $"{m.GetProperty("name")}: {m.GetProperty("area")}")
+            .Should().BeEquivalentTo("GetX: computed", "GetMaterialIds: computed", "BoundingBox: recorded only with shapes");
+        var groups = wall.GetProperty("groups").EnumerateArray().ToDictionary(
+            g => string.Join('|', g.GetProperty("classes").EnumerateArray()), g => string.Join(',', g.GetProperty("members").EnumerateArray()));
+        groups["Autodesk.Revit.DB.Element"].Should().Be("BoundingBox,GetMaterialIds");
+        groups["N.Wall"].Should().Be("GetX");
+        (await Get("/api/object?key=" + Id(2))).GetProperty("declared").EnumerateObject().Should().BeEmpty();
     }
 
     [Fact]

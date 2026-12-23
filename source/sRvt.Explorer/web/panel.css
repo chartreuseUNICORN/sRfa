@@ -4,28 +4,28 @@
   position: fixed; z-index: 20; top: 9vh; left: 50%; transform: translateX(-50%);
   display: flex; flex-direction: column; width: min(760px, calc(100vw - 24px)); height: min(660px, 76vh);
   background: var(--panel); color: var(--text); border: 1px solid color-mix(in srgb, var(--text) 35%, var(--line)); border-radius: 4px;
-  box-shadow: 0 12px 40px rgb(0 0 0 / .32); font: 13px/22px var(--mono);
+  box-shadow: 0 12px 40px rgb(0 0 0 / .32); font: var(--font-size)/calc(var(--font-line) + 2px) var(--font);
 }
 .navigator[hidden] { display: none; }
 
 .nav-top { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .nav-prompt { color: var(--accent); font-weight: 700; }
-.nav-top .nav-search { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; }
+.nav-top .nav-search { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; font-size: calc(var(--font-size) + 1px); }
 .nav-top .nav-search:focus-visible { outline: 0; }
 .nav-search::placeholder { color: var(--soft); opacity: 1; }
 .nav-top:has(.nav-search:focus) { box-shadow: inset 0 -1px var(--accent); }
 .nav-stubs { display: flex; align-items: center; gap: 5px; color: var(--soft); white-space: nowrap; cursor: pointer; }
 .nav-stubs input { margin: 0; accent-color: var(--accent); }
-.nav-close { border: 0; background: none; color: var(--soft); padding: 0 6px; font: inherit; font-size: 16px; }
+.nav-close { border: 0; background: none; color: var(--soft); padding: 0 6px; font: inherit; font-size: calc(var(--font-size) + 3px); }
 
-.nav-tree { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: 22px; padding-bottom: 4px; }
+.nav-tree { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: calc(var(--font-line) + 2px); padding-bottom: 4px; }
 .nav-tree:focus-visible { outline: 0; }
 .nav-tree[aria-busy] { opacity: .6; }
 .nav-section.closed > :not(.nav-class) { display: none; }
-.nav-row { display: flex; height: 22px; padding: 0 10px; white-space: nowrap; cursor: pointer; }
+.nav-row { display: flex; height: calc(var(--font-line) + 2px); padding: 0 10px; white-space: nowrap; cursor: pointer; }
 .nav-class { position: sticky; top: 0; z-index: 1; background: var(--panel); font-weight: 700; }
 .nav-section:not(.closed) > .nav-class { box-shadow: 0 1px var(--line); }
-.nav-object, .nav-more { padding-left: 30px; content-visibility: auto; contain-intrinsic-size: auto 22px; }
+.nav-object, .nav-more { padding-left: 30px; content-visibility: auto; contain-intrinsic-size: auto calc(var(--font-line) + 2px); }
 .nav-row:hover { background: var(--hover); }
 .nav-row.on { background: var(--chosen); box-shadow: inset 3px 0 var(--accent); }
 .nav-fold { flex: none; width: 20px; color: var(--soft); }
@@ -36,52 +36,48 @@
 .nav-kind { max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .nav-id, .nav-more { color: var(--soft); }
 .navigator mark { background: none; color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-.nav-note { margin: 0; padding: 4px 10px 4px 30px; color: var(--soft); line-height: 18px; }
+.nav-note { margin: 0; padding: 4px 10px 4px 30px; color: var(--soft); line-height: calc(var(--font-line) - 2px); }
 .nav-more.bad, .nav-note.bad { color: var(--bad); }
 
-.nav-foot { display: flex; justify-content: space-between; gap: 16px; padding: 2px 10px; border-top: 1px solid var(--line); color: var(--soft); font-size: 12px; white-space: nowrap; }
+.nav-foot { display: flex; justify-content: space-between; gap: 16px; padding: 2px 10px; border-top: 1px solid var(--line); color: var(--soft); font-size: calc(var(--font-size) - 1px); white-space: nowrap; }
 .nav-keys { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 560px) { .nav-keys { display: none; } }
 
-.treemap { display: flex; flex-direction: column; height: 100%; min-height: 320px; font-family: var(--mono); font-size: 12px; }
+.treemap { display: flex; flex-direction: column; height: 100%; min-height: 320px; font-family: var(--font); font-size: calc(var(--font-size) - 1px); }
 .treemap-plane { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-.treemap-info { flex: none; height: 22px; line-height: 22px; padding: 0 4px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.treemap-info { flex: none; height: calc(var(--font-line) + 2px); line-height: calc(var(--font-line) + 2px); padding: 0 4px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The deeper a class is, the more of the text colour is in its shade. */
 .treemap-region, .treemap-cell { position: absolute; overflow: hidden; margin: 0; }
 .treemap-region { background: color-mix(in srgb, var(--text) calc(2% + var(--depth) * 3%), var(--panel)); border: 1px solid color-mix(in srgb, var(--text) 45%, var(--panel)); }
-.treemap-label { display: block; height: 15px; line-height: 14px; padding: 0 4px; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.treemap-label { display: block; height: calc(var(--font-line) * .75); line-height: calc(var(--font-line) * .7); padding: 0 4px; font-size: calc(var(--font-size) - 2px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .treemap-region.bare > .treemap-label { display: none; }
 .treemap-cell {
-  display: flex; flex-direction: column; padding: 1px 4px; border: 0; border-radius: 0; color: var(--text); text-align: left; font: inherit; line-height: 15px; white-space: nowrap; cursor: pointer;
+  display: flex; flex-direction: column; padding: 1px 4px; border: 0; border-radius: 0; color: var(--text); text-align: left; font: inherit; line-height: calc(var(--font-line) * .75); white-space: nowrap; cursor: pointer;
   background: color-mix(in srgb, var(--text) calc(8% + var(--depth) * 4%), var(--panel));
 }
 .treemap-cell.bare { padding: 0; }
 .treemap-cell.bare > * { display: none; }
 .treemap-cell > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.treemap-count { font-size: 11px; opacity: .85; }
+.treemap-count { font-size: calc(var(--font-size) - 2px); opacity: .85; }
 .treemap-cell:not(.two) > .treemap-count { display: none; }
 .treemap-cell:hover { background: color-mix(in srgb, var(--accent) 35%, var(--panel)); }
 .treemap-cell:focus { z-index: 1; outline: 2px solid var(--accent); outline-offset: 0; background: var(--chosen); }
 
 /* The graph (graph.js). The shapes of the dots say the same as the colours, of which only three
-   can be told apart by everyone; the others are the ink and a grey. */
+   can be told apart by everyone; the others are the ink and a grey. They are in contributions/graph.json. */
 .graph {
-  --graph-element: #257de0; --graph-type: #f47230; --graph-place: #00b894; --graph-system: #1c2327; --graph-view: #76838a; --graph-data: #76838a; --graph-line: #b4bec4;
   display: flex; height: 100%; min-height: 240px; margin: -4px -12px; container-type: inline-size;
-}
-@media (prefers-color-scheme: dark) {
-  .graph { --graph-element: #338ced; --graph-type: #e76624; --graph-place: #00a888; --graph-system: #e3e8ea; --graph-view: #8d9aa1; --graph-data: #8d9aa1; --graph-line: #4c585e; }
 }
 .graph-main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .graph-plane { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .graph-plane canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .graph-plane canvas.on-dot { cursor: pointer; }
 .graph-plane canvas:focus-visible { outline: 0; box-shadow: inset 0 0 0 1px var(--accent); }
-.graph-info { flex: none; padding: 1px 12px; color: var(--soft); border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.graph-info { flex: none; min-height: calc(var(--font-line) + 3px); padding: 1px 12px; color: var(--soft); border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .graph-toggle { display: none; position: absolute; top: 8px; right: 8px; }
-.graph-side { flex: none; width: 290px; overflow: auto; border-left: 1px solid var(--line); padding: 4px 12px 12px; font-size: 12px; line-height: 19px; }
-.graph-side h2 { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 10px 0 2px; overflow-wrap: anywhere; }
-.graph-side h3 { font-size: 12px; font-weight: 400; color: var(--soft); margin: 6px 0 0; }
+.graph-side { flex: none; width: 290px; overflow: auto; border-left: 1px solid var(--line); padding: 4px 12px 12px; font-size: calc(var(--font-size) - 1px); line-height: 1.55; }
+.graph-side h2 { display: flex; align-items: center; gap: 6px; font-size: inherit; margin: 10px 0 2px; overflow-wrap: anywhere; }
+.graph-side h3 { font-size: inherit; font-weight: 400; color: var(--soft); margin: 6px 0 0; }
 .graph-side p { margin: 4px 0; color: var(--soft); }
 .graph-mark { width: 14px; height: 14px; flex: none; }
 .graph-search { display: block; width: 100%; margin: 2px 0 4px; padding: 2px 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 3px; }
@@ -92,6 +88,7 @@
 .graph-class > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .graph-check:hover, .graph-class:hover { background: var(--hover); }
 .graph-count { margin-left: auto; color: var(--soft); white-space: nowrap; }
+.graph-why { padding-left: 12px; overflow-wrap: anywhere; }
 .graph-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .graph-chip { padding: 0 6px; overflow-wrap: anywhere; text-align: left; }
 .graph-steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
@@ -99,7 +96,7 @@
 .graph-steps [aria-pressed=true] { background: var(--chosen); border-color: var(--accent); font-weight: 700; }
 .graph-chosen { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 /* Beside another panel there is no room for both. */
-@container (max-width: 640px) {
+@container (max-width: 760px) {
   .graph-toggle { display: block; z-index: 2; }
   .graph-side { display: none; }
   .with-side > .graph-side { display: block; }

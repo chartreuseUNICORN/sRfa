@@ -1,26 +1,10 @@
-/* Shared colours and the layout. navigator.js and treemap.js have theirs in panel.css. */
-:root {
-  color-scheme: light dark;
-  --bg: #f6f7f8; --panel: #ffffff; --line: #dfe3e6; --text: #1c2327; --soft: #5b676f; --accent: #0b6e75;
-  --chosen: #d5ebec; --hover: #eef2f3; --note: #8a5a00; --bad: #a3261c;
-  --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
-  /* Crumbs, dark to light, each with a text colour that can be read on it. */
-  --shade0: #20272b; --shade1: #3b464c; --shade2: #566269; --shade3: #a9b4ba; --shade4: #c4cdd2; --shade5: #dde3e6;
-  --on-dark: #ffffff; --on-light: #14191c;
-  --one: #0b6e75; --two: #7a4a12; --three: #3f4fa3; --three-other: #8b2f6b; --on-color: #ffffff;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14181a; --panel: #1b2023; --line: #30383c; --text: #e3e8ea; --soft: #98a5ac; --accent: #62c3ca;
-    --chosen: #17383b; --hover: #232a2e; --note: #e0b060; --bad: #f0887e;
-    --shade0: #2c3439; --shade1: #434e54; --shade2: #5a666d; --shade3: #98a4ab; --shade4: #b3bdc3; --shade5: #ced6da;
-    --one: #62c3ca; --two: #e0b060; --three: #9fb0f5; --three-other: #e79ac9; --on-color: #14181a;
-  }
-}
+/* The layout. The colors, fonts and emphasis are in contributions/*.json, and settings.js puts them here as variables:
+   status.text is --status-text. Before that a page has those of the browser. */
+:root { color-scheme: light dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
-body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 13px/20px var(--mono); }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: var(--font-size)/var(--font-line) var(--font); }
 button, input { font: inherit; color: inherit; }
 button { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 3px 10px; cursor: pointer; }
 button:hover { background: var(--hover); }
@@ -28,33 +12,48 @@ button:hover { background: var(--hover); }
 
 main { flex: 1; min-height: 0; display: flex; }
 .message { width: min(38rem, 100%); margin: 14vh auto 0; padding: 0 20px; text-align: center; }
-.message h1 { font-size: 17px; line-height: 24px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.message h1 { font-size: calc(var(--font-size) + 4px); line-height: calc(var(--font-line) + 4px); margin: 0 0 8px; overflow-wrap: anywhere; }
 .message p { color: var(--soft); margin: 0 0 16px; overflow-wrap: anywhere; }
 .message button { margin: 0 4px; }
 .message .bad, .said .bad { color: var(--bad); }
 body.dropping main { outline: 2px dashed var(--accent); outline-offset: -10px; }
 
-/* Containers stand side by side; there is one for now. */
-.container { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); }
-.container + .container { border-left: 1px solid var(--line); }
+/* Panels tile the page; panels.js sets their places. With more than one, the active one has a coloured frame and path. */
+.panels { position: relative; flex: 1; min-width: 0; min-height: 0; }
+.container { position: absolute; container-type: inline-size; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); }
+.many > .container { border: 2px solid var(--line); }
+.many > .container.active { border-color: var(--panel-active); }
+.many > .container.active .crumbs { background: color-mix(in srgb, var(--panel-active) 22%, var(--bg)); }
+.many > .container.active .crumbs .last { --shade: var(--panel-path); --ink: var(--status-text); }
+.many > .container:not(.active) .crumbs ol { opacity: .7; }
+.many > .container:not(.active) .row.on { background: none; box-shadow: inset 3px 0 var(--line); }
+.panel-id, .panel-close { display: none; }
+.many .panel-id { display: block; flex: none; padding: 3px 8px; font-weight: 700; color: var(--soft); }
+.many .active .panel-id { background: var(--panel-number); color: var(--status-text); }
+.many .panel-close { display: block; flex: none; margin-left: auto; padding: 0 9px; border: 0; background: none; color: var(--soft); }
+.many .panel-close:hover { color: var(--text); }
+.divider { position: absolute; z-index: 5; touch-action: none; }
+.divider.row { width: 9px; margin-left: -4px; cursor: col-resize; }
+.divider.column { height: 9px; margin-top: -4px; cursor: row-resize; }
+.divider:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 
 /* The path as a stack of chevrons. Older crumbs give way first; the last keeps its text. */
-.crumbs { --tip: 10px; flex: none; overflow-x: auto; scrollbar-width: none; background: var(--bg); }
-.crumbs ol { display: flex; list-style: none; margin: 0; padding: 0; min-width: min-content; }
+.crumbs { --tip: 10px; flex: none; display: flex; background: var(--bg); }
+.crumbs ol { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; display: flex; list-style: none; margin: 0; padding: 0; }
 .crumbs li { flex: 0 1 auto; min-width: 58px; }
 .crumbs li + li { margin-left: calc(2px - var(--tip)); }
 .crumbs li:first-child { flex: none; min-width: 0; }
-.crumbs li.last { flex: 0 0 auto; max-width: min(60vw, 60ch); }
-.crumbs button {
-  display: block; width: 100%; height: 26px; border: 0; border-radius: 0; padding: 0 calc(var(--tip) + 6px) 0 calc(var(--tip) + 8px); background: var(--shade); color: var(--ink);
+.crumbs li.last { flex: 0 0 auto; max-width: min(60cqw, 60ch); }
+.crumbs li button {
+  display: block; width: 100%; height: calc(var(--font-line) + 6px); border: 0; border-radius: 0; padding: 0 calc(var(--tip) + 6px) 0 calc(var(--tip) + 8px); background: var(--shade); color: var(--ink);
   clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%, var(--tip) 50%);
 }
 .crumbs li:first-child button { padding-left: 12px; clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%); }
-.crumbs button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumbs li button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumbs .last button { font-weight: 700; }
 /* An outline would be cut off by the chevron. */
-.crumbs button:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: 3px; }
-.crumbs button:focus-visible { outline: 0; box-shadow: inset 0 -3px var(--accent); }
+.crumbs li button:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: 3px; }
+.crumbs li button:focus-visible { outline: 0; box-shadow: inset 0 -3px var(--accent); }
 .shade0 { --shade: var(--shade0); --ink: var(--on-dark); }
 .shade1 { --shade: var(--shade1); --ink: var(--on-dark); }
 .shade2 { --shade: var(--shade2); --ink: var(--on-dark); }
@@ -65,8 +64,8 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -10px; }
 .details { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .head { flex: none; padding: 6px 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .head:empty { display: none; }
-.head h1 { font-size: 14px; line-height: 20px; margin: 0; max-height: 60px; overflow: hidden; }
-.head p { margin: 0; color: var(--soft); font-size: 12px; line-height: 18px; }
+.head h1 { font-size: calc(var(--font-size) + 1px); line-height: var(--font-line); margin: 0; max-height: calc(3 * var(--font-line)); overflow: hidden; }
+.head p { margin: 0; color: var(--soft); font-size: calc(var(--font-size) - 1px); line-height: calc(var(--font-line) - 2px); }
 .head .note { color: var(--note); }
 
 .rows { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 4px 0; }
@@ -74,18 +73,17 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -10px; }
 .row { display: grid; grid-template-columns: min(var(--name, 24ch), 45%) minmax(0, 1fr); gap: 0 12px; padding: 0 12px; scroll-margin: 24px 0; }
 .row .name, .row .value { min-width: 0; overflow-wrap: anywhere; }
 .row .value { white-space: pre-wrap; }
-/* What opens a view of its own is bold. data-kind is there for colours later. */
-.composite { cursor: pointer; }
-.composite > .name, .composite > .value > .text { font-weight: 700; }
+/* How the values stand out, such as bold for what opens a view of its own, comes from settings.js. */
+.opens { cursor: pointer; }
 .row[data-kind=toggle] { cursor: pointer; color: var(--soft); }
 .quiet .text, .row .hint { color: var(--soft); }
 .row:is([data-kind=denied], [data-kind=error], [data-kind=truncated]) .text { color: var(--note); }
 .row .hint { margin-left: 2ch; }
-.row .key, .row .same { display: none; }
+.row .key, .row .same, .row .detail { display: none; }
 .row:hover { background: var(--hover); }
 .row.on { background: var(--chosen); box-shadow: inset 3px 0 var(--accent); }
 .in-element .row.on { background: none; box-shadow: inset 3px 0 var(--line); }
-.row.on .key { display: inline; }
+.row.on .key, .row.on .detail { display: inline; }
 .row.on .same { display: inline; margin-left: 2ch; color: var(--accent); cursor: pointer; }
 .row .same:hover { text-decoration: underline; }
 /* A filled bar over the rows of one class. It stays in sight while they scroll. */
@@ -104,17 +102,17 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -10px; }
 .filter:focus-within { box-shadow: inset 0 1px var(--accent); }
 
 /* The status bar, after vim-airline. */
-#status { --tip: 10px; flex: none; display: flex; align-items: center; height: 24px; overflow: hidden; background: var(--bg); border-top: 1px solid var(--line); white-space: nowrap; }
+#status { --tip: 10px; flex: none; display: flex; align-items: center; height: calc(var(--font-line) + 4px); overflow: hidden; background: var(--bg); border-top: 1px solid var(--line); white-space: nowrap; }
 .segment {
-  height: 100%; border: 0; border-radius: 0; padding: 0 calc(var(--tip) + 6px) 0 calc(var(--tip) + 8px); background: var(--color); color: var(--on-color); font-weight: 700;
+  height: 100%; border: 0; border-radius: 0; padding: 0 calc(var(--tip) + 6px) 0 calc(var(--tip) + 8px); background: var(--color); color: var(--status-text); font-weight: 700;
   clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%, var(--tip) 50%); margin-left: calc(2px - var(--tip)); flex: none;
 }
 .segment:hover { background: var(--color); text-decoration: underline; text-underline-offset: 3px; }
 .segment:focus-visible { outline: 0; box-shadow: inset 0 -3px var(--text); }
-.segment.project { --color: var(--one); margin-left: 0; padding-left: 12px; clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%); flex: 0 1 auto; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; }
-.segment.container-id { --color: var(--two); }
-.segment.mode { --color: var(--three); }
-.segment.mode[data-mode=P] { --color: var(--three-other); }
+.segment.project { --color: var(--status-project); margin-left: 0; padding-left: 12px; clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%); flex: 0 1 auto; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; }
+.segment.container-id { --color: var(--status-panel); }
+.segment.mode { --color: var(--status-members); }
+.segment.mode[data-mode=P] { --color: var(--status-parameters); }
 #status.empty > :is(.segment, .position) { display: none; }
 .message-line { flex: 1; min-width: 0; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; color: var(--note); }
 .position { padding: 0 12px; color: var(--soft); }
@@ -123,17 +121,22 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -10px; }
 .hint-key { border: 0; background: none; padding: 0 6px; color: var(--soft); }
 .hint-key b { color: var(--text); }
 
-.help { max-width: min(720px, calc(100vw - 24px)); padding: 14px 20px; border: 1px solid var(--soft); border-radius: 4px; background: var(--panel); color: var(--text); }
+.help { max-width: min(860px, calc(100vw - 24px)); padding: 14px 20px; border: 1px solid var(--soft); border-radius: 4px; background: var(--panel); color: var(--text); }
 .help::backdrop { background: rgb(0 0 0 / .35); }
-.help h2 { margin: 0 0 8px; font-size: 14px; }
-.help dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 20px; margin: 0; }
+.help h2 { margin: 0 0 8px; font-size: calc(var(--font-size) + 1px); }
+.help dl { display: grid; grid-template-columns: 30ch 1fr; gap: 0 20px; margin: 0; }
 .help dt { font-weight: 700; }
 .help dd { margin: 0; }
-.help p { color: var(--soft); }
+.help h3 { margin: 10px 0 2px; font-size: inherit; color: var(--accent); }
+.help .id { margin-left: 1ch; }
+.help :is(p, .id) { color: var(--soft); }
+.help .bad { color: var(--bad); }
 
-@media (max-width: 640px) {
+@container (max-width: 560px) {
   .row { grid-template-columns: 1fr; }
   .row .value { padding-left: 2ch; }
+}
+@media (max-width: 640px) {
   .hint-key:nth-child(2) { display: none; }
   .help dl { grid-template-columns: 1fr; }
   .help dd { padding-left: 2ch; }

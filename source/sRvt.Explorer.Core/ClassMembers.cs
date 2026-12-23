@@ -41,14 +41,17 @@ internal sealed partial class ClassMembers
     }
 
     /// <summary>The members of a type by the class that declares them, from the most general class to the type itself.</summary>
+    /// <param name="type">The type.</param>
+    /// <param name="members">Its members.</param>
+    /// <param name="known">The class of members for which the capture does say it.</param>
     /// <returns>Nothing when the capture does not say what the type derives from.</returns>
-    public IReadOnlyList<DeclaredGroup> Groups(string type, IEnumerable<string> members)
+    public IReadOnlyList<DeclaredGroup> Groups(string type, IEnumerable<string> members, IReadOnlyDictionary<string, string>? known = null)
     {
         var line = Line(type);
         if (line.Count == 0)
             return [];
 
-        return members.GroupBy(m => Declares(line, m)).OrderByDescending(g => g.Key.Highest).ThenByDescending(g => g.Key.Lowest)
+        return members.GroupBy<string, (int Lowest, int Highest)>(m => known?.GetValueOrDefault(m) is { } by && line.IndexOf(by) is >= 0 and var at ? (at, at) : Declares(line, m)).OrderByDescending(g => g.Key.Highest).ThenByDescending(g => g.Key.Lowest)
             .Select(g => new DeclaredGroup(
                 line.GetRange(g.Key.Lowest, g.Key.Highest - g.Key.Lowest + 1).AsEnumerable().Reverse().ToList(), g.Order(StringComparer.Ordinal).ToList()))
             .ToList();
@@ -70,7 +73,7 @@ internal sealed partial class ClassMembers
     private List<string> Below(string type) => _below.GetValueOrDefault(type) ?? [];
 
     /// <summary>A type and its bases. Empty when the capture does not record the type. Ends also when a type derives from itself.</summary>
-    private List<string> Line(string type)
+    public List<string> Line(string type)
     {
         var line = new List<string>();
         for (var at = type; at is not null && _types.TryGetValue(at, out var found) && !line.Contains(at); at = found?.Base)

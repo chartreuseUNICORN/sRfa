@@ -32,6 +32,8 @@ copies the whole object.
 - **The panel** (`:?`) finds an object by name or ElementId, in a tree of classes and their objects that shrinks as you type.
 - **The status bar** has the project, the container (one for now) and the mode.
 
+These are the default keys.
+
 | Key | What it does |
 | --- | --- |
 | `j` `k`, arrows | Move |
@@ -50,18 +52,43 @@ copies the whole object.
 | `:?` | Show or hide the panel |
 | `:` and an ElementId or text | Open the panel with that search |
 | `:home` `:graph` `:m` `:p` `:open` `:help` | Commands. `:open` chooses another file |
+| `:settings` `:keys` `:theme <name>` | Your settings, see [below](#settings) |
 | `?` | Show the keys |
+| `Ctrl+Enter`, `Ctrl`+click | Open the row, a class of the map or a found object in a new panel |
+| `Ctrl+h` `j` `k` `l`, `Ctrl`+arrows | Go to the panel on that side |
+| `Ctrl+1` to `Ctrl+9` | Go to a panel by its number |
+| `Ctrl+Shift+h` `j` `k` `l` | Change places with the panel on that side |
+| `Ctrl+.` `Ctrl+,` | Make the panel larger, smaller. The line between two panels can be dragged |
+| `Ctrl+Shift+Enter` | Show the panel alone, and all again |
+| `Ctrl+w`, `:q` | Close the panel. A browser keeps `Ctrl+w` for its own tab, so use `:q` there |
+| `:vs` `:sp` `:only` | Split side by side, split one above the other, close the other panels |
 
 On Home, the arrows and `h` `j` `k` `l` move over the map; `k` at its top edge goes to the rows above it.
 
 **ElementIds are derived.** A capture does not record them. The number in `Name [123]` comes from the last eight digits
 of the UniqueId, and can be wrong in a workshared model.
 
+## Panels
+
+The page can hold up to nine panels. Each has its own path, mode, cursor and filter; the status bar shows the number and
+the mode of the active one, which has a coloured frame and path.
+
+- A new panel takes half of the active one, along its longer side, to the right or below, and becomes active. It is not
+  made where it would have no room.
+- `Ctrl+Enter` gives it the path so far and the opened row, so `h` goes back there too. `:vs` and `:sp` copy the panel as it is.
+- When a panel closes, the panel or panels it was split from get its place, and the one that was active before is active
+  again. The last one does not close.
+- To one side there can be several panels: the one that was active last is chosen.
+- The browser's Back also undoes opening and closing a panel.
+
 ## What it shows
 
 - **M, members:** what the capture holds of an object, its shapes, and what refers to it. A filled bar names the class that
-  declares the members below it, from the most general class at the top, `Element`, to the object's own class. What could
-  not be read is behind a row that counts it. `Parameters` opens the parameters, which a capture has apart from the members.
+  declares the members below it, from the most general class at the top, `Element`, to the object's own class. A member
+  that the capture does not hold stands in its place, with the reason as its value; the row under the cursor shows the
+  whole reason. The list comes from the members that the capture itself names in `coverage.notCaptured`, so an older
+  capture can lack some. `Parameters` opens the parameters, which a capture has apart from the members, and `BoundingBox`
+  is the box of the object's shapes.
 - **Document,** the first row of Home and a member of every element: what belongs to the project and not to a place in it,
   such as its units, phases, categories, settings and parameter definitions. A capture has no object for the document
   itself, so the explorer puts this together, and lists the known parts of it that no capture has, such as
@@ -95,23 +122,80 @@ and which members say so.
 | arrows, `h` `j` `k` `l` | Choose the next dot |
 | `Enter`, double click | Open the object or the list of the class |
 | `e` | Also show what is around an object. For a class: a graph of its objects |
-| `x` | Hide the class of the dot |
-| `+` `-` `0`, wheel, drag | Zoom, fit, move |
-| `/` | Go to the filter. `Esc` goes back |
+| `x` | Hide the class of the dot, with all that derive from it. What the graph starts from stays |
+| `+` `-` `0`, wheel, two fingers, drag | Zoom, fit, move |
+| `Ctrl+Enter`, `Ctrl`+click | Open the object or the list of the class in a new panel |
+| `/` | Go to the filter. `Esc` goes back. A narrow panel hides the filter behind a button |
 
 - **Relations** are sorted into kinds by the class at the other end or the name of the member, in the tables of
   `GraphRelations.cs`. An edge goes from the part to the whole. A relation that several members and parameters state is
-  one edge.
+  one edge. The top level of a wall or a room is only one that it refers to; the level it is on is the one at its base.
 - **The filter** takes words, classes with all that derive from them, kinds of relations, and stubs. Materials, phases,
   categories, styles and parameters are off at first, because nearly every object leads to the same few.
-- **At most 300 dots** are shown, and the line below says of how many. An object with over 40 relations, such as a level,
+- **At most 300 dots** are shown (`graph.most` in the settings), and the line below says of how many. An object with over 40 relations, such as a level,
   is shown but not followed further, or everything would be two steps from everything.
 - **Dashed lines are worked out,** not recorded: the space or room an object is in, and the level below an object that
-  names none. A space is tested by its solid where floor and ceiling are flat, and otherwise by its box. A duct or
-  pipe is tested at five points along it, and any other object at the middle of its box. A space that the capture records
-  stands.
+  names none. A space is tested by its solid, and by its box where the capture has no faces that can be tested. A
+  straight duct or pipe is tested at five points along it, and any other object at the middle of its box. Where spaces of
+  two phases overlap, the one of the object's phase counts. A space that the capture records stands. Objects with no one
+  place, such as walls, sketches and dimensions, get none.
 - **Not in the graph:** which elements a view shows. A capture records only the view that a tag, dimension or detail line
   belongs to, and the crop of a view says nothing of its filters, its range or what is hidden.
+
+## Settings
+
+`:settings` opens `settings.json` and `:keys` opens `keybindings.json` in your editor, and makes the file when it is not
+there. They are in `%APPDATA%\sRvt\explorer` on Windows and `~/.config/sRvt/explorer` elsewhere. As in VS Code, a file has
+only what differs from the defaults, and may have comments and trailing commas. `settings.schema.json` beside them gives
+an editor the names and descriptions. The explorer reads the files again when you come back to its window, or with
+`:reload`. It tells what is wrong in a file and uses the rest; `?` lists every problem.
+
+```jsonc
+{
+  "$schema": "./settings.schema.json",
+  "font.family": "\"JetBrains Mono\", monospace",
+  "font.size": 14,
+  "theme": "auto",                                      // or light, dark, or one of your own
+  "colors": { "accent": "#ffcc66", "[light]": { "accent": "#884400" } },
+  "emphasis": {
+    "composite": { "style": "bold" },                   // shape: atomic, composite
+    "bool": { "color": "#d19a66", "style": "italic" },  // type: int, double, bool, string, enum, typeId, list, map, geometry
+    "class": { "color": "#8fb8f0" },                    // every object, and names of classes
+    "class.Wall": { "style": "bold underline" }         // one class, without Autodesk.Revit.DB.
+  },
+  "highlight.keywords": [{ "words": ["fire", "rated"], "color": "#e06c75", "style": "bold" }]
+}
+```
+
+- **Emphasis** goes from the general to the special: the shape, then the type, then one class. A shape is for the name and
+  the value of a row, the others for the value. `"color": "none"` takes a color away, and `"style": ""` is plain.
+- **A theme** is a file `themes/<name>.json` with `"type": "light"` or `"dark"`, and `colors` and `emphasis` as above. What it
+  leaves out comes from the built-in theme of that type. `:theme <name>` tries one until the explorer closes.
+- **Colors** are `#rgb`, `#rrggbb` or `#rrggbbaa`.
+
+```jsonc
+[
+  { "key": "ctrl+r", "command": "capture.reload" },
+  { "key": "g d", "command": "rows.usedBy", "when": "view" },  // one key after another
+  { "key": "s", "command": "-rows.same" }                      // takes a default away
+]
+```
+
+`?` shows the id of every command; an id can also be typed after a colon. The last binding that fits a key wins, and the
+bindings of the user come last. `when` joins contexts with `&&`, each with an optional `!`: `view` (the active panel), `map`,
+`filter`, `find`, `command`, `help`, `typing`, `text` (the field is not empty) and `terminal`.
+
+### Adding to them
+
+Every command, key, setting, color and emphasis is in `source/sRvt.Explorer.Core/contributions`, one file for each feature,
+with the lists `commands`, `contexts`, `keybindings`, `settings`, `colors` and `emphasis`. Nothing else names a key or a color.
+
+- In the page, `register('graph.show', run)` of `commands.js` says what a command does. A `run` that gives `false` passes the
+  key on to the next binding. `context('graph', test)` says when a name in a `when` holds. A context is besides `view`, so a
+  part that has the keys itself binds with its own name, and its file goes over `core.json`.
+- The color `graph.line` is `var(--graph-line)` in a style sheet. What draws by itself listens for `themechange` on the
+  document. `value('graph.most')` of `settings.js` gives a setting.
+- An explorer ignores commands that it does not register. A binding with `terminal` in its `when` is for the terminal only.
 
 ## Files and privacy
 
