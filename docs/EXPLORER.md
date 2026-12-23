@@ -51,8 +51,9 @@ of the UniqueId, and can be wrong in a workshared model.
 
 ## What it shows
 
-- **M, members:** what the capture holds of an object, its shapes, and what refers to it. What could not be read is
-  behind a row that counts it.
+- **M, members:** what the capture holds of an object, its shapes, and what refers to it. A filled bar names the class that
+  declares the members below it, the object's own class first and `Element` last. What could not be read is behind a row
+  that counts it.
 - **P, parameters:** the parameters of the object and then those of its type, as Revit showed them, with the stored
   number beside. Built-in names are made readable, and the row under the cursor shows the recorded one. A shared parameter has its
   name when the capture holds its definition, or else its GUID. Views that are not of an object are the same in both modes.
@@ -64,6 +65,12 @@ of the UniqueId, and can be wrong in a workshared model.
   counts them in a row that shows them.
 
 It does not compare captures, change them, or open family captures.
+
+**The declaring class is worked out.** A capture records the bases of each class, but not which of them declares a
+member. The explorer puts a member at the highest base below which every class in the capture has it. A bar with two
+names, such as `Duct or MEPCurve`, means that no other class in the capture tells them apart. A member that a class
+declares again over its base, such as `Location` of a family instance, is shown at the base. There are no bars where the
+capture does not record the bases.
 
 ## Files and privacy
 

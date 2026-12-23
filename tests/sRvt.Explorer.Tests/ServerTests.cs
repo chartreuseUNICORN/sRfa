@@ -205,6 +205,25 @@ public sealed class ServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_object_comes_with_the_classes_that_declare_its_members_and_those_of_the_objects_in_it()
+    {
+        const string Curve = """{"kind":"object","typeName":"Line","members":{"Length":{"kind":"int","asInteger":1}}}""";
+        await OpenText($$$"""
+            {"kind":"project","schemaVersion":1,"types":{"Element":{},"A":{"base":"Element"},"B":{"base":"Element"},"Curve":{},"Line":{"base":"Curve"}},"nodes":{
+             "{{{Id(1)}}}":{"class":"A","name":"a","members":{"Id":{"kind":"null"},"OnlyA":{"kind":"list","items":[ {{{Curve}}} ]}},"parameters":[]},
+             "{{{Id(2)}}}":{"class":"B","name":"b","members":{"Id":{"kind":"null"},"OnlyB":{"kind":"null"} },"parameters":[]}} }
+            """);
+
+        var declared = (await Get("/api/object?key=" + Id(1))).GetProperty("declared");
+
+        Of("A").Should().Equal("A: OnlyA", "Element: Id");
+        Of("Line").Should().Equal("Line|Curve: Length");
+
+        IEnumerable<string> Of(string type) => declared.GetProperty(type).EnumerateArray().Select(g =>
+            string.Join('|', g.GetProperty("classes").EnumerateArray()) + ": " + string.Join(',', g.GetProperty("members").EnumerateArray()));
+    }
+
+    [Fact]
     public async Task An_object_without_a_type_in_the_capture_has_none()
     {
         await OpenText(Model);

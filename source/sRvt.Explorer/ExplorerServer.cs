@@ -164,7 +164,7 @@ internal static class ExplorerServer
         var typeParameters = type is null ? [] : capture.Node(type.Key)?.Parameters ?? [];
         return new
         {
-            row, node = Canonical(node), uses = capture.Uses(key),
+            row, node = Canonical(node), uses = capture.Uses(key), declared = capture.Declared(node),
             parameterNames = capture.SharedNames((node.Parameters ?? []).Concat(typeParameters)),
             type = type is null ? null : new { row = type, parameters = Canonical(typeParameters) }
         };

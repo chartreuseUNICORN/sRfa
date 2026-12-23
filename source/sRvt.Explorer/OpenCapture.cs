@@ -63,6 +63,9 @@ internal sealed class OpenCapture : IDisposable
     /// <summary>The names of the shared parameters whose definitions are in the capture. Read when first asked for.</summary>
     private readonly Lazy<Dictionary<Guid, string>> _sharedNames;
 
+    /// <summary>Which class declares which member. Worked out when first asked for.</summary>
+    private readonly Lazy<ClassMembers> _classMembers;
+
     private OpenCapture(string path, string indexPath, CaptureIndex index, CaptureFileSource source, WorkFolder work)
     {
         (Path, IndexPath, _index, _source, _work) = (path, indexPath, index, source, work);
@@ -78,6 +81,7 @@ internal sealed class OpenCapture : IDisposable
         Hierarchy = ClassHierarchy.Of(Classes, Envelope.Types);
         // This mode does not keep an exception, so a read that failed is tried again.
         _sharedNames = new Lazy<Dictionary<Guid, string>>(ReadSharedNames, LazyThreadSafetyMode.PublicationOnly);
+        _classMembers = new Lazy<ClassMembers>(ReadClassMembers, LazyThreadSafetyMode.PublicationOnly);
     }
 
     public string Path { get; }
@@ -199,6 +203,18 @@ internal sealed class OpenCapture : IDisposable
         return names;
     }
 
+    /// <summary>
+    /// The members of an object, and of the objects in it, by the class that declares them; for each type. A type whose
+    /// bases the capture does not record is left out.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<DeclaredGroup>> Declared(Node node)
+    {
+        var members = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        ClassMembers.Collect(members, node.Class, node.Members);
+        return members.Select(m => (m.Key, Groups: _classMembers.Value.Groups(m.Key, m.Value))).Where(m => m.Groups.Count > 0)
+            .ToDictionary(m => m.Key, m => m.Groups, StringComparer.Ordinal);
+    }
+
     /// <summary>A shape as canonical JSON. Null when the capture has none with this hash.</summary>
     public string? ShapeJson(string hash)
     {
@@ -246,6 +262,27 @@ internal sealed class OpenCapture : IDisposable
         }
 
         return names;
+    }
+
+    /// <summary>All objects of a class have the same members, so a few of each are enough; more find more types inside them.</summary>
+    private ClassMembers ReadClassMembers()
+    {
+        const int Sample = 3;
+        var members = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var rows in _rows.Where(r => !r.Stub && r.Class is not (null or "")).GroupBy(r => r.Class!, StringComparer.Ordinal))
+        {
+            foreach (var row in rows.Take(Sample))
+            {
+                IReadOnlyList<IndexedValue> values;
+                lock (_gate)
+                    values = _index.Members(row.Key, int.MaxValue).Items;
+                // An object that is there only for its geometry has one member, and says nothing of its class.
+                if (values.Count > 1)
+                    ClassMembers.Collect(members, rows.Key, values);
+            }
+        }
+
+        return new ClassMembers(Envelope.Types, members);
     }
 
     /// <summary>Tell a family capture by its name, for a clearer message than that of the readers.</summary>

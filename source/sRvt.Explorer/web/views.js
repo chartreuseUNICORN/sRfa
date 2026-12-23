@@ -178,13 +178,25 @@ function jsonRow(name, item, child, names) {
 }
 
 /** What could not be read goes last, behind a row that says how much it is. */
-function hidden(rows, gone, all) {
+function hidden(rows, gone, all, section) {
   if (!gone.length) return rows;
-  return [...rows, { name: `${number(gone.length)} not captured`, text: all ? 'shown below' : 'left out or not readable', kind: 'toggle', toggle: true, on: all }, ...(all ? gone : [])];
+  return [...rows, { name: `${number(gone.length)} not captured`, text: all ? 'shown below' : 'left out or not readable', kind: 'toggle', toggle: true, on: all, section }, ...(all ? gone : [])];
 }
 
-/** The rows of what is in an item. between: rows that go before what could not be read. */
-function inside(item, focus, at, names, all, between = []) {
+// ---- the classes that members come from ----
+
+/** The text of the bar above the members of a class. Two names: the capture cannot tell which of them it is. */
+const barOf = classes => classes.map(shortClass).join(' or ');
+
+/** Put rows of members under a bar for each class that declares some, the class of the object first and its last base last. */
+function byClass(rows, groups, more = '') {
+  if (!groups) return rows;
+  const place = new Map(groups.flatMap((group, i) => group.members.map(name => [name, i])));
+  return groups.flatMap((group, i) => rows.filter(row => place.get(row.name) === i).map(row => ({ ...row, section: barOf(group.classes) + more })));
+}
+
+/** The rows of what is in an item. between: rows that go before what could not be read. declared: the classes of members, by type. */
+function inside(item, focus, at, names, all, between = [], declared = {}) {
   const child = step => ({ ...focus, path: [...focus.path, step] });
   if (!isValue(item)) {
     if (Array.isArray(item)) {
@@ -198,7 +210,9 @@ function inside(item, focus, at, names, all, between = []) {
   if (item.kind === 'map') return Object.entries(item.entries || {}).map(([key, one]) => valueRow(key, one, atEntry(at, key), child(key), names));
   const entries = Object.entries(item.members || {});
   const rows = wanted => entries.filter(([, one]) => UNREAD.has(one.kind) === wanted).map(([key, one]) => valueRow(key, one, atMember(at, key), child(key), names));
-  return hidden([...rows(false), ...between], rows(true), all);
+  const groups = Object.hasOwn(declared, item.typeName ?? '') ? declared[item.typeName] : null;
+  const section = groups ? 'Added by the explorer' : undefined;
+  return hidden([...byClass(rows(false), groups), ...between.map(row => ({ ...row, section }))], byClass(rows(true), groups, ' · not captured'), all, section);
 }
 
 /** Follow a path of names and numbers from an item. Null when it leads nowhere. */
@@ -255,7 +269,7 @@ async function object({ key }, { mode, all }) {
   };
 }
 
-function memberRows({ node, key, usedBy, names }, all) {
+function memberRows({ row, node, key, usedBy, names, declared }, all) {
   const placed = node.geometry?.shapes || [];
   const between = [
     placed.length || node.geometry?.box
@@ -263,7 +277,7 @@ function memberRows({ node, key, usedBy, names }, all) {
       : quiet('Shapes', 'none recorded', 'geometry'),
     usedBy
   ];
-  return { rows: inside({ kind: 'object', members: node.members }, { t: 'value', key, path: [] }, '', names, all, between) };
+  return { rows: inside({ kind: 'object', typeName: row.class, members: node.members }, { t: 'value', key, path: [] }, '', names, all, between, declared) };
 }
 
 function parameterRows({ node, type, names, parameterNames = {} }) {
@@ -279,7 +293,7 @@ function parameterRows({ node, type, names, parameterNames = {} }) {
     const isNumber = value.kind === 'double' || value.kind === 'int';
     return { ...about, text: shown, kind: value.kind, test, hint: isNumber && shown !== raw ? raw + (value.kind === 'double' ? ' internal' : '') : null };
   }).sort((a, b) => a.name.localeCompare(b.name));
-  const [own, ofType] = [rows(node.parameters), rows(type?.parameters, type && `Type parameters · ${objectLabel(type.row)}`)];
+  const [own, ofType] = [rows(node.parameters, type?.parameters?.length ? 'Instance parameters' : undefined), rows(type?.parameters, type && `Type parameters · ${objectLabel(type.row)}`)];
   return {
     rows: [...own, ...ofType],
     note: own.length || !ofType.length ? undefined : 'This object has no parameters of its own.',
@@ -294,7 +308,7 @@ async function value(focus, { all }) {
   const names = new Map((answer.uses || []).map(o => [o.key, o]));
   return {
     title: `${objectLabel(answer.row)}: ${found.at}`, subtitle: describe(found.item), objectKey: focus.key, json: objectJson(focus.key),
-    rows: inside(found.item, focus, found.at, names, all)
+    rows: inside(found.item, focus, found.at, names, all, [], answer.declared)
   };
 }
 

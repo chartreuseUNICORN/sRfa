@@ -88,7 +88,9 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -10px; }
 .row.on .key { display: inline; }
 .row.on .same { display: inline; margin-left: 2ch; color: var(--accent); cursor: pointer; }
 .row .same:hover { text-decoration: underline; }
-.section { margin-top: 8px; padding: 0 12px; color: var(--soft); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+/* A filled bar over the rows of one class. It stays in sight while they scroll. */
+.section { position: sticky; top: -4px; z-index: 1; margin-top: 6px; padding: 1px 12px; background: var(--shade2); color: var(--on-dark); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section:first-child { margin-top: -4px; }
 .said { padding: 0 12px; color: var(--soft); }
 .said p { margin: 4px 0; overflow-wrap: anywhere; }
 
