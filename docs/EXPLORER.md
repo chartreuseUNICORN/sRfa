@@ -1,15 +1,22 @@
 # Explorer
 
-`srvt-explorer` shows what a project capture holds, on a computer without Revit. It is a small program that opens a
-page in your browser. It is an application of its own, `source/sRvt.Explorer`: it uses `sRvt.Model` and `sRvt.Index`
-through their public API, and no other project references it.
+`srvt-explorer` shows what a project capture holds, on a computer without Revit. It is a Windows application with its
+own window. There is no web server, no port and no browser tab: the window draws its page with the WebView2 that Windows
+has, and answers the page itself.
 
 ```powershell
-dotnet run --project source/sRvt.Explorer -c Release -- model.project.zip
+dotnet run --project source/sRvt.Explorer.Desktop -c Release -- model.project.zip
 ```
 
-It opens `.project.json`, `.project.json.gz` and `.project.zip`. Without a file, choose one in the page or drop one there. `--port <number>` fixes the port and `--no-browser` only
-prints the address. Ctrl+C stops it.
+It opens `.project.json`, `.project.json.gz` and `.project.zip`. Without a file, choose one in the window or drop one there.
+
+| Project | What it is |
+| --- | --- |
+| `source/sRvt.Explorer.Core` | Reads captures and answers the page (`ExplorerApi`). No interface and no server. Uses `sRvt.Model` and `sRvt.Index` through their public API |
+| `source/sRvt.Explorer.Desktop` | The application, `srvt-explorer.exe` |
+| `source/sRvt.Explorer` | The page (`web`), and a local server to work on it and test it in a browser: `dotnet run --project source/sRvt.Explorer -- <capture> [--port <number>] [--no-browser]` |
+
+Only the explorers reference these.
 
 ## Finding your way
 
@@ -17,8 +24,7 @@ The page is text, and the keyboard is enough. A row in **bold** opens a view of 
 nested value, a shape. Everything else is shown where it stands. Of a text over 2,000 letters the row has the start; `y`
 copies the whole object.
 
-- **The path** is at the top, one crumb for each step. Click a crumb to go back to it. The browser's Back and Forward
-  walk the same steps, and a reload stays where you are.
+- **The path** is at the top, one crumb for each step. Click a crumb to go back to it. `h` goes back one step.
 - **Home** (`⌂`) shows a map of the classes, nested as the classes derive from each other, and the coverage and
   warnings of the capture. The area grows with the square root of the count, so that small classes can be found.
 - **The panel** (`:?`) finds an object by name or ElementId, in a tree of classes and their objects that shrinks as you type.
@@ -81,17 +87,20 @@ capture does not record the bases.
 
 ## Files and privacy
 
-- The server listens on this computer only and refuses requests that come from other web sites.
+- The window lets its page read from the explorer and nowhere else, so nothing in a capture can reach the network. It
+  keeps no history on the disk.
 - The search index is written beside the capture, where `srvt` puts it too ([INDEX.md](INDEX.md)), and stays. If that
   folder cannot be written, it goes to a temporary folder.
-- A file chosen in the page is first copied to a temporary folder, because a browser does not say where it is. The
-  copy and its index are deleted when another capture is opened or the program stops. If the program is killed, the
-  next start deletes them.
+- A capture is opened where it is, not copied. Temporary files are deleted when another capture is opened or the program
+  stops. If the program is killed, the next start deletes them.
+- The development server listens on this computer only and refuses requests from other web sites. A browser does not say
+  where a file is, so there a chosen file is first copied to a temporary folder.
 
 ## One program to hand on
 
 ```powershell
-dotnet publish source/sRvt.Explorer -c Release -r win-x64 -o artifacts/explorer
+dotnet publish source/sRvt.Explorer.Desktop -c Release -r win-x64 -o artifacts/explorer
 ```
 
-This gives `srvt-explorer.exe`, which needs no .NET installed. A capture can be dropped on it.
+This gives `srvt-explorer.exe`, which needs no .NET installed. A capture can be dropped on it. It needs the
+WebView2 Runtime, which comes with Windows 11 and with Microsoft Edge.

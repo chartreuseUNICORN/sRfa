@@ -121,7 +121,7 @@ function run(text) {
   const name = text.toLowerCase();
   const chosen = MODES.find(m => m.id.toLowerCase() === name);
   if (!text) return;
-  if (name === 'open') return file.click();
+  if (name === 'open') return choose();
   if (name === 'help') return help.showModal();
   if (!active) return say('Open a capture first.');
   if (name !== 'home' && !chosen) return togglePanel(text);
@@ -215,9 +215,25 @@ addEventListener('pagehide', save);
 function message(title, text, { bad = false, again = null, busy = false } = {}) {
   retry = again;
   main.replaceChildren(el('div', { class: 'message', role: bad ? 'alert' : 'status' }, el('h1', {}, title), el('p', { class: bad ? 'bad' : null }, text),
-    busy ? null : el('button', { type: 'button', onclick: () => file.click() }, 'Choose a capture'),
+    busy ? null : el('button', { type: 'button', onclick: choose }, 'Choose a capture'),
     again ? el('button', { type: 'button', onclick: again }, 'Try again (r)') : null));
 }
+
+// The desktop window, when the page is in it. It knows where a file is, so it opens the file there and nothing is copied.
+const desktop = window.chrome?.webview;
+
+function choose() {
+  if (desktop) desktop.postMessage('choose');
+  else file.click();
+}
+
+desktop?.addEventListener('message', ({ data }) => {
+  if (data === 'busy') return say('Another capture is being opened. Wait until it is done.');
+  if (data !== 'opening') return;
+  close();
+  history.replaceState(null, '', '#');
+  start();
+});
 
 file.addEventListener('change', () => { if (file.files[0]) open(file.files[0]); file.value = ''; });
 addEventListener('dragover', event => { event.preventDefault(); document.body.classList.add('dropping'); });
@@ -225,7 +241,10 @@ addEventListener('dragleave', event => { if (!event.relatedTarget) document.body
 addEventListener('drop', event => {
   event.preventDefault();
   document.body.classList.remove('dropping');
-  if (event.dataTransfer.files[0]) open(event.dataTransfer.files[0]);
+  const [dropped] = event.dataTransfer.files;
+  if (!dropped) return;
+  if (desktop) desktop.postMessageWithAdditionalObjects('drop', [dropped]);
+  else open(dropped);
 });
 
 let upload = null; // what stops the file that is being sent
