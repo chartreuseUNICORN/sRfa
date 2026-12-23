@@ -45,13 +45,13 @@ export const MODES = [
 // ---- focus -> view ----
 
 const VIEWS = {
-  home, coverage, warnings, class: classList, object, value, shapes, shape, usedby, same
+  home, document: documentView, coverage, warnings, class: classList, object, parameters, value, shapes, shape, usedby, same
 };
 
 /** Is this a focus that can be shown? One from an address can be anything. */
 export function isFocus(focus) {
   if (typeof focus?.t !== 'string' || !Object.hasOwn(VIEWS, focus.t)) return false;
-  const texts = { class: ['name'], object: ['key'], value: ['key'], shapes: ['key'], usedby: ['key'], shape: ['hash'] }[focus.t] ?? [];
+  const texts = { class: ['name'], object: ['key'], parameters: ['key'], value: ['key'], shapes: ['key'], usedby: ['key'], shape: ['hash'] }[focus.t] ?? [];
   return texts.every(name => typeof focus[name] === 'string')
     && (!['value', 'shapes', 'shape'].includes(focus.t) || Array.isArray(focus.path))
     && (focus.t !== 'same' || (Array.isArray(focus.tests) && focus.tests.every(test => Array.isArray(test))));
@@ -188,15 +188,15 @@ function hidden(rows, gone, all, section) {
 /** The text of the bar above the members of a class. Two names: the capture cannot tell which of them it is. */
 const barOf = classes => classes.map(shortClass).join(' or ');
 
-/** Put rows of members under a bar for each class that declares some, the class of the object first and its last base last. */
+/** Put rows of members under a bar for each class that declares some, from the most general class to that of the object. */
 function byClass(rows, groups, more = '') {
   if (!groups) return rows;
   const place = new Map(groups.flatMap((group, i) => group.members.map(name => [name, i])));
   return groups.flatMap((group, i) => rows.filter(row => place.get(row.name) === i).map(row => ({ ...row, section: barOf(group.classes) + more })));
 }
 
-/** The rows of what is in an item. between: rows that go before what could not be read. declared: the classes of members, by type. */
-function inside(item, focus, at, names, all, between = [], declared = {}) {
+/** The rows of what is in an item. between: rows that go before what could not be read. declared: the classes of members, by type. instead: rows for members that the capture has elsewhere. */
+function inside(item, focus, at, names, all, between = [], declared = {}, instead = {}) {
   const child = step => ({ ...focus, path: [...focus.path, step] });
   if (!isValue(item)) {
     if (Array.isArray(item)) {
@@ -209,7 +209,8 @@ function inside(item, focus, at, names, all, between = [], declared = {}) {
   if (item.kind === 'list') return (item.items || []).map((one, i) => valueRow(`[${i}]`, one, atItem(at, i), child(i), names));
   if (item.kind === 'map') return Object.entries(item.entries || {}).map(([key, one]) => valueRow(key, one, atEntry(at, key), child(key), names));
   const entries = Object.entries(item.members || {});
-  const rows = wanted => entries.filter(([, one]) => UNREAD.has(one.kind) === wanted).map(([key, one]) => valueRow(key, one, atMember(at, key), child(key), names));
+  const rows = wanted => entries.filter(([key, one]) => (UNREAD.has(one.kind) && !Object.hasOwn(instead, key)) === wanted)
+    .map(([key, one]) => Object.hasOwn(instead, key) ? instead[key] : valueRow(key, one, atMember(at, key), child(key), names));
   const groups = Object.hasOwn(declared, item.typeName ?? '') ? declared[item.typeName] : null;
   const section = groups ? 'Added by the explorer' : undefined;
   return hidden([...byClass(rows(false), groups), ...between.map(row => ({ ...row, section }))], byClass(rows(true), groups, ' · not captured'), all, section);
@@ -269,15 +270,26 @@ async function object({ key }, { mode, all }) {
   };
 }
 
+/** Members that a capture leaves out because it has them elsewhere: each opens where they are. */
+function elsewhere({ node, key }) {
+  const count = (node.parameters || []).length;
+  const parameters = name => count ? { name, text: plural(count, 'parameter'), kind: 'list', focus: { t: 'parameters', key } } : quiet(name, 'none', 'list');
+  const rows = [parameters('Parameters'), parameters('ParametersMap'), { name: 'Document', text: fileName(capture.document) || 'Document', kind: 'object', focus: { t: 'document' } }];
+  const leftOut = name => node.members?.[name]?.kind === 'denied' && node.members[name].reason === 'disabled';
+  return { instead: Object.fromEntries(rows.filter(r => leftOut(r.name)).map(r => [r.name, r])), more: count && !node.members?.Parameters ? [rows[0]] : [] };
+}
+
 function memberRows({ row, node, key, usedBy, names, declared }, all) {
   const placed = node.geometry?.shapes || [];
+  const { instead, more } = elsewhere({ node, key });
   const between = [
+    ...more,
     placed.length || node.geometry?.box
       ? { name: 'Shapes', text: number(placed.length), kind: 'geometry', focus: { t: 'shapes', key, path: [] } }
       : quiet('Shapes', 'none recorded', 'geometry'),
     usedBy
   ];
-  return { rows: inside({ kind: 'object', typeName: row.class, members: node.members }, { t: 'value', key, path: [] }, '', names, all, between, declared) };
+  return { rows: inside({ kind: 'object', typeName: row.class, members: node.members }, { t: 'value', key, path: [] }, '', names, all, between, declared, instead) };
 }
 
 function parameterRows({ node, type, names, parameterNames = {} }) {
@@ -298,6 +310,17 @@ function parameterRows({ node, type, names, parameterNames = {} }) {
     rows: [...own, ...ofType],
     note: own.length || !ofType.length ? undefined : 'This object has no parameters of its own.',
     empty: 'This object has no parameters in the capture. Press m to see its members.'
+  };
+}
+
+/** The parameters of an object as one of its members, without those of its type, which has its own. */
+async function parameters({ key }) {
+  const answer = await readObject(key);
+  if (!answer) return gone('Parameters', 'The capture has no object with this key.');
+  const names = new Map((answer.uses || []).map(o => [o.key, o]));
+  return {
+    title: `${objectLabel(answer.row)}: Parameters`, subtitle: plural((answer.node.parameters || []).length, 'parameter'), objectKey: key, json: objectJson(key),
+    rows: parameterRows({ node: answer.node, names, parameterNames: answer.parameterNames }).rows, empty: 'This object has no parameters in the capture.'
   };
 }
 
@@ -412,13 +435,64 @@ async function home(_, { onOpen }) {
   return {
     title: fileName(capture.document) || fileName(capture.path), label: '⌂',
     rows: [
-      ...fact('Document', capture.document), ...fact('Revit version', capture.revitVersion),
+      { name: 'Document', text: capture.document || 'project information, units, phases and settings', kind: 'object', focus: { t: 'document' }, label: 'Document' },
+      ...fact('Revit version', capture.revitVersion),
       ...fact('Captured', capture.capturedUtc && new Date(capture.capturedUtc).toLocaleString()),
       ...fact('Objects', `${number(capture.count)} in ${plural(capture.classes.length, 'class', 'classes')}${stubs ? `, ${number(stubs)} of them stubs` : ''}`),
       { name: 'Coverage', text: 'what was read, and what was not', kind: 'list', focus: { t: 'coverage' } },
       capture.warnings.length ? { name: 'Warnings', text: number(capture.warnings.length), kind: 'list', focus: { t: 'warnings' } } : quiet('Warnings', 'none', 'list')
     ],
     element: map.element, onKey: event => map.handleKey(event)
+  };
+}
+
+const DB = 'Autodesk.Revit.DB.';
+
+/** Members of Revit's Document that a capture has as objects, and the class of those objects. */
+const IN_DOCUMENT = [
+  ['ProjectInformation', 'ProjectInfo'], ['GetUnits', 'Units'], ['Phases', 'Phase'], ['ProjectLocations', 'ProjectLocation'],
+  ['SiteLocation', 'SiteLocation'], ['Settings.Categories', 'Category']
+];
+
+/** Those that no capture has yet, and what is in them. */
+const NOT_IN_DOCUMENT = [
+  ['ParameterBindings', 'the categories of each project parameter, and whether it is on instances or types'],
+  ['GetDefaultElementTypeId', 'the type that each tool starts with'], ['GetDefaultFamilyTypeId', 'the family type that each category starts with'],
+  ['GetWarnings', 'the warnings that Revit lists for the model'], ['GetWorksetTable', 'the worksets and their names'],
+  ['DisplayUnitSystem', 'metric or imperial'], ['IsWorkshared', 'whether the model has worksets']
+];
+
+/** The document. A capture has no object for it, so this puts together the objects that belong to it and not to a place in the model. */
+async function documentView() {
+  const groups = new Map(capture.classes.map(c => [c.name, c]));
+  const bases = new Map((capture.hierarchy ?? []).map(c => [c.name, c.base]));
+  const isElement = name => {
+    const seen = new Set();
+    for (let at = name; at && !seen.has(at); at = bases.get(at)) if (seen.add(at) && at === DB + 'Element') return true;
+    return false;
+  };
+  // The only object of a class opens at once, without a list of one.
+  const row = async (name, group, section) => {
+    if (!group) return { ...quiet(name, 'none in the capture'), section };
+    const only = group.count === 1 ? (await get('/api/objects', { class: group.name, limit: 1 }))?.rows[0] : null;
+    const label = only && objectLabel({ ...only, name: only.name || shortClass(only.class) });
+    return only ? { ...objectRow(only, label), name, section, label }
+      : { name, text: plural(group.count, 'object'), kind: 'list', section, focus: { t: 'class', name: group.name }, title: group.name };
+  };
+  const own = new Set(IN_DOCUMENT.map(([, name]) => DB + name));
+  const rest = capture.classes.filter(c => c.name && !own.has(c.name));
+  const settings = rest.filter(c => /Settings?$/.test(c.name));
+  const definitions = rest.filter(c => /ParameterElement$|\.GlobalParameter$/.test(c.name));
+  // Without the bases of the classes nothing tells which are elements.
+  const others = [...groups.keys()].some(isElement) ? rest.filter(c => !isElement(c.name) && !settings.includes(c) && !definitions.includes(c)) : [];
+  const list = (classes, section) => classes.map(c => row(shortClass(c.name), c, section));
+  return {
+    title: 'Document', subtitle: capture.document,
+    rows: [
+      ...await Promise.all([
+        ...IN_DOCUMENT.map(([name, type]) => row(name, groups.get(DB + type), 'Document')), ...list(settings, 'Settings'),
+        ...list(definitions, 'Parameter definitions'), ...list(others, 'Other objects that are not elements')]),
+      ...NOT_IN_DOCUMENT.map(([name, text]) => ({ name, text, kind: 'denied', section: 'Document · not captured' }))]
   };
 }
 
