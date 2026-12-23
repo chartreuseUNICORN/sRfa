@@ -17,8 +17,14 @@ namespace sRvt.Capture.Project;
 /// compare bytes, validate the first, and report. Pure read; no transaction.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Both captures go through a <see cref="NodeSpool"/> on disk, as the add-in's Capture Document does without a removal,
+/// so that the run shows the time and memory of that.
+/// </para>
+/// <para>
 /// Both captures carry the same <see cref="DocumentCapture.CapturedUtc"/> (taken once, at
 /// second precision) so that the comparison measures content, not the clock.
+/// </para>
 /// </remarks>
 public sealed class ProjectCaptureRun
 {
@@ -63,8 +69,25 @@ public sealed class ProjectCaptureRun
     public long SecondCaptureMs { get; private set; }
     public long WriteMs { get; private set; }
 
-    /// <summary>Managed memory in use right after the first capture, garbage included.</summary>
-    public long ManagedBytes { get; private set; }
+    /// <summary>Memory just before the first capture.</summary>
+    public MemoryUse MemoryBefore { get; private set; }
+
+    /// <summary>Memory just after the first capture, which is still held then, as far as it is not on disk.</summary>
+    public MemoryUse MemoryAfter { get; private set; }
+
+    /// <param name="Managed">Bytes of managed memory in use after one collection. What waits for its finalizer still counts.</param>
+    /// <param name="Private">Private bytes of the whole process, Revit included.</param>
+    public readonly record struct MemoryUse(long Managed, long Private)
+    {
+        internal static MemoryUse Now()
+        {
+            GC.Collect();
+            using var process = Process.GetCurrentProcess();
+            return new MemoryUse(GC.GetTotalMemory(forceFullCollection: false), process.PrivateMemorySize64);
+        }
+
+        public override string ToString() => string.Format(CultureInfo.InvariantCulture, "{0} MB managed, {1} MB private", Managed >> 20, Private >> 20);
+    }
 
     public long TotalMs { get; private set; }
 
@@ -142,7 +165,7 @@ public sealed class ProjectCaptureRun
     public static string AbortedReport(string title, Exception exception, string outputDirectory, DateTime startedUtc) =>
         CaptureReport.Aborted(title, exception, startedUtc, Path.Combine(outputDirectory, FirstFileName), Path.Combine(outputDirectory, SecondFileName));
 
-    private DocumentCapture? WithinLimit(string which, CaptureTimings timings, Func<CancellationToken, DocumentCapture> capture)
+    private T? WithinLimit<T>(string which, CaptureTimings timings, Func<CancellationToken, T> capture) where T : class
     {
         var made = CaptureLimit.Run(_limit, capture);
         if (made is null)
@@ -158,27 +181,28 @@ public sealed class ProjectCaptureRun
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool CaptureFirst(Document document, ScopeManifest manifest, DateTime capturedUtc, int partSize)
     {
+        MemoryBefore = MemoryUse.Now();
         var watch = Stopwatch.StartNew();
         var areas = new Dictionary<string, string>();
         var rootFailures = new List<string>();
-        var capture = WithinLimit("first", _timings, stop =>
-            ProjectCapture.Capture(document, manifest, capturedUtc, _timings, out areas, out rootFailures, stop));
+        using var capture = WithinLimit("first", _timings, stop =>
+            ProjectCapture.Capture(document, manifest, capturedUtc, NodeSpool.OnDisk(), _timings, out areas, out rootFailures, stop));
         FirstCaptureMs = watch.ElapsedMilliseconds;
         if (capture is null)
             return false;
 
-        ManagedBytes = GC.GetTotalMemory(forceFullCollection: false);
+        MemoryAfter = MemoryUse.Now();
         RootFailures = rootFailures;
         watch.Restart();
-        DocumentCaptureFile.Write(capture, FirstPath);
+        capture.Save(FirstPath);
         WriteMs = watch.ElapsedMilliseconds;
 
-        _checks.Validate(capture);
-        WarningCount = capture.Warnings.Count;
+        _checks.ValidateFile(FirstPath);
+        WarningCount = capture.Envelope.Warnings.Count;
         NodeCount = capture.Nodes.Count;
-        ShapeCount = capture.Geometry.Count;
+        ShapeCount = capture.ShapeCount;
         var elements = new List<string>();
-        foreach (var node in capture.Nodes)
+        foreach (var node in capture.Nodes.Outlines())
         {
             var className = node.Value.Class ?? "(none)";
             NodesByClass[className] = NodesByClass.TryGetValue(className, out var n) ? n + 1 : 1;
@@ -193,7 +217,7 @@ public sealed class ProjectCaptureRun
             _checks.Try("choosing the selection", () =>
             {
                 _selected = CaptureDifference.Spread(elements, partSize);
-                _whole = CaptureDifference.WhatPartNeeds(capture, _selected);
+                _whole = CaptureDifference.WhatPartNeeds(capture.Nodes, _selected);
             });
         }
 
@@ -206,13 +230,13 @@ public sealed class ProjectCaptureRun
     {
         var watch = Stopwatch.StartNew();
         var timings = new CaptureTimings();
-        var capture = WithinLimit("second", timings, stop =>
-            ProjectCapture.Capture(document, manifest, capturedUtc, timings, out _, out _, stop));
+        using var capture = WithinLimit("second", timings, stop =>
+            ProjectCapture.Capture(document, manifest, capturedUtc, NodeSpool.OnDisk(), timings, out _, out _, stop));
         SecondCaptureMs = watch.ElapsedMilliseconds;
         if (capture is null)
             return false;
 
-        DocumentCaptureFile.Write(capture, SecondPath);
+        capture.Save(SecondPath);
         return true;
     }
 
@@ -280,7 +304,7 @@ public sealed class ProjectCaptureRun
 
         report.AppendLine("warnings      : " + WarningCount.ToString(CultureInfo.InvariantCulture));
         report.AppendLine("elapsed ms    : first " + FirstCaptureMs + ", second " + SecondCaptureMs + ", total " + TotalMs + ", writing " + WriteMs);
-        report.AppendLine("memory        : " + (ManagedBytes / (1024 * 1024)).ToString(CultureInfo.InvariantCulture) + " MB managed after the first capture");
+        report.AppendLine("memory        : " + MemoryBefore + " before the first capture; " + MemoryAfter + " after it");
         report.AppendLine("nodes         : " + NodeCount.ToString(CultureInfo.InvariantCulture));
         report.AppendLine("shapes        : " + ShapeCount.ToString(CultureInfo.InvariantCulture));
         foreach (var line in _timings.Lines(Slowest))

@@ -326,8 +326,8 @@ and its place. The version 2 bytes are therefore a function of the version 1 con
 checks this by encoding each capture twice, once with its nodes and shapes shuffled, and comparing the bytes.
 They were identical for every input.
 
-**Streaming.** The derivation is a first pass over the content. The writer works from `SpooledCapture`: geometry
-and the envelope are in memory, and the nodes are in a `NodeSpool` (on disk for large captures) that
+**Streaming.** The derivation is a first pass over the content. The writer works from `SpooledCapture`: the
+envelope is in memory, and the nodes and shapes are in a `NodeSpool` (on disk for large captures) that
 `Read(sorted: true)` streams one node at a time. The capture already reads the spool twice: once for policy
 warnings and type uses (`ProjectCapture.AddPolicyWarnings`), and once when writing. A declarations pass is a
 third read. It keeps only the declarations, about 0.3 MB for the full capture, not the nodes.

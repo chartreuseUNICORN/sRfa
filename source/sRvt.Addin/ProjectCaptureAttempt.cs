@@ -19,8 +19,8 @@ namespace sRvt.Addin;
 /// </para>
 /// <para>
 /// <b>Memory (issue 20).</b> The checked text is a file in the user's temporary folder, not a string, and the
-/// validator reads it an entry at a time. Without a removal the nodes come from a spool on disk, so neither the
-/// graph nor the text is held. A removal needs the whole graph, so then it is in memory, and only the text is not.
+/// validator reads it an entry at a time. Without a removal the nodes and shapes come from a spool on disk, so
+/// neither the graph nor the text is held. A removal needs the whole graph, so then it is in memory, and only the text is not.
 /// The file is deleted when the attempt is disposed.
 /// </para>
 /// </remarks>

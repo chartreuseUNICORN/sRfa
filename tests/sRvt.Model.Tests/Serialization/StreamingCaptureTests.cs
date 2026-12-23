@@ -114,9 +114,10 @@ public class StreamingCaptureTests : IDisposable
 
     /// <summary>
     /// The nodes into a spool on disk, every other one with its geometry set after it was added, as the project
-    /// capture does when the geometry pass finds a node's shapes.
+    /// capture does when the geometry pass finds a node's shapes. The shapes stay in the envelope, or go to the spool in
+    /// reverse key order, each after another one that it replaces.
     /// </summary>
-    private SpooledCapture Spool(DocumentCapture capture)
+    private SpooledCapture Spool(DocumentCapture capture, bool shapes = false)
     {
         var spool = NodeSpool.OnDisk(_root);
         var late = new List<KeyValuePair<string, NodeGeometry>>();
@@ -140,6 +141,16 @@ public class StreamingCaptureTests : IDisposable
             spool.TrySetGeometry(pair.Key, pair.Value).Should().BeTrue();
 
         var envelope = SpooledCapture.Of(capture).Envelope;
+        if (shapes && capture.Geometry is not null)
+        {
+            envelope.Geometry = new Dictionary<string, GeometryBlob>();
+            foreach (var pair in capture.Geometry.OrderByDescending(p => p.Key, StringComparer.Ordinal))
+            {
+                spool.PrepareShapes([new(pair.Key, new GeometryBlob { Summary = new GeometrySummary { Volume = 12345 } })])();
+                spool.PrepareShapes([pair])();
+            }
+        }
+
         return new SpooledCapture(envelope, spool);
     }
 
@@ -153,14 +164,22 @@ public class StreamingCaptureTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Captures))]
-    public void A_spool_on_disk_writes_the_bytes_of_the_whole_capture(string name)
+    public void A_spool_on_disk_writes_the_bytes_of_the_whole_capture(string name) => WritesTheBytesOfTheWhole(name, shapes: false);
+
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public void A_spool_on_disk_with_the_shapes_too_writes_the_bytes_of_the_whole_capture(string name) => WritesTheBytesOfTheWhole(name, shapes: true);
+
+    private void WritesTheBytesOfTheWhole(string name, bool shapes)
     {
         var capture = Capture(name);
         // A spool takes nodes, not nulls, and writes only the current version, as Save does.
         if (capture.Nodes.Values.Any(n => n is null) || capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent) return;
 
-        using var spooled = Spool(capture);
+        using var spooled = Spool(capture, shapes);
         spooled.Nodes.IsOnDisk.Should().BeTrue();
+        spooled.Nodes.ShapeCount.Should().Be(shapes ? capture.Geometry?.Count ?? 0 : 0);
+        spooled.ShapeCount.Should().Be(capture.Geometry?.Count ?? 0);
 
         foreach (var layout in Layouts)
         {
@@ -191,12 +210,16 @@ public class StreamingCaptureTests : IDisposable
         if (capture.Nodes.Values.Any(n => n is null) || capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent) return;
 
         using var spooled = Spool(capture);
+        using var shapesToo = Spool(capture, shapes: true);
         if (Encoded(capture, CaptureLayout.Lines) is null) return;
-        foreach (var extension in new[] { ".json", ".json.gz" })
+        foreach (var extension in new[] { ".json", ".json.gz", ".zip" })
         {
             DocumentCaptureFile.Save(capture, PathFor("whole" + extension));
-            spooled.Save(PathFor("spooled" + extension));
-            SameBytes(Bytes(PathFor("whole" + extension)), Bytes(PathFor("spooled" + extension)));
+            foreach (var each in new[] { spooled, shapesToo })
+            {
+                each.Save(PathFor("spooled" + extension));
+                SameBytes(Bytes(PathFor("whole" + extension)), Bytes(PathFor("spooled" + extension)));
+            }
         }
     }
 
@@ -273,11 +296,13 @@ public class StreamingCaptureTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Writing_a_spool_on_disk_leaves_only_the_nodes_beside_it(bool fail)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Writing_a_spool_on_disk_leaves_only_its_file(bool fail, bool shapes)
     {
-        using var spooled = SpooledCapture.Of(SampleCapture.Populated(), NodeSpool.OnDisk(_root));
+        using var spooled = Spool(SampleCapture.Populated(), shapes);
         var nodes = Directory.GetFiles(_root).Should().ContainSingle().Subject;
 
         using var stream = new WatchingStream(_root, fail);
@@ -285,7 +310,8 @@ public class StreamingCaptureTests : IDisposable
         if (fail) write.Should().Throw<IOException>();
         else write.Should().NotThrow();
 
-        stream.Files.Should().ContainSingle("the shapes wait in the folder that was chosen for the nodes");
+        if (shapes) stream.Files.Should().BeEmpty("the shapes are in the file of the nodes and need no copy");
+        else stream.Files.Should().ContainSingle("the shapes of the envelope wait in the folder that was chosen for the nodes");
         Directory.GetFiles(_root).Should().Equal(nodes);
         spooled.Dispose();
         Directory.GetFiles(_root).Should().BeEmpty();
@@ -309,20 +335,151 @@ public class StreamingCaptureTests : IDisposable
     [Fact]
     public void A_value_that_cannot_be_converted_leaves_no_temporary_file()
     {
-        var capture = SampleCapture.Populated();
-        using var spooled = SpooledCapture.Of(capture, NodeSpool.OnDisk(_root));
+        using var spooled = Spool(SampleCapture.Populated());
         var nodes = Directory.GetFiles(_root).Should().ContainSingle().Subject;
 
         // The last shape in key order nests deeper than a reader takes, so those before it are in the file by then.
-        var deep = ValueNode.FromDouble(1);
-        for (var i = 0; i < 70; i++) deep = ValueNode.FromList([deep], ordered: true);
-        spooled.Envelope.Geometry![new string('z', 64)] = new GeometryBlob
-        {
-            Primitives = [new PrimitiveDef { Type = "Autodesk.Revit.DB.Line", Members = new Dictionary<string, ValueNode> { ["deep"] = deep } }]
-        };
+        spooled.Envelope.Geometry![new string('z', 64)] = TooDeep();
 
         FluentActions.Invoking(() => spooled.Write(new MemoryStream(), CaptureLayout.Lines)).Should().Throw<System.Text.Json.JsonException>();
         Directory.GetFiles(_root).Should().Equal(nodes);
+    }
+
+    private static GeometryBlob TooDeep()
+    {
+        var deep = ValueNode.FromDouble(1);
+        for (var i = 0; i < 70; i++) deep = ValueNode.FromList([deep], ordered: true);
+        return new GeometryBlob
+        {
+            Primitives = [new PrimitiveDef { Type = "Autodesk.Revit.DB.Line", Members = new Dictionary<string, ValueNode> { ["deep"] = deep } }]
+        };
+    }
+
+    // ---- shapes in the spool ----
+
+    private static GeometryBlob Shape(double volume) => new() { Summary = new GeometrySummary { Volume = volume } };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Shapes_are_in_the_spool_from_the_second_step_and_a_later_one_replaces_an_earlier(bool disk)
+    {
+        using var spool = disk ? NodeSpool.OnDisk(_root) : NodeSpool.InMemory();
+        spool.Add("a", new Node { Class = "Autodesk.Revit.DB.Wall" });
+
+        var keep = spool.PrepareShapes([new("s", Shape(1)), new("t", Shape(2))]);
+        spool.ShapeCount.Should().Be(0);
+        spool.Shape("s").Should().BeNull();
+
+        keep();
+        spool.PrepareShapes([new("s", Shape(3))])();
+
+        spool.ShapeCount.Should().Be(2);
+        spool.ShapeKeys.Should().BeEquivalentTo("s", "t");
+        spool.ContainsShape("t").Should().BeTrue();
+        spool.ContainsShape("a").Should().BeFalse("a node is not a shape");
+        spool.Shape("s")!.Summary!.Volume.Should().Be(3);
+        spool.Shape("t")!.Summary!.Volume.Should().Be(2);
+        ReferenceEquals(spool.Shape("t"), spool.Shape("t")).Should().Be(!disk, "one on disk is not held");
+        Directory.GetFiles(_root).Should().HaveCount(disk ? 1 : 0, "nodes and shapes share one file");
+        spool.Node("a")!.Class.Should().Be("Autodesk.Revit.DB.Wall");
+    }
+
+    [Fact]
+    public void Of_puts_the_shapes_on_disk_with_the_nodes_and_leaves_them_in_the_envelope_in_memory()
+    {
+        var capture = SampleCapture.Populated();
+        using var disk = SpooledCapture.Of(capture, NodeSpool.OnDisk(_root));
+        using var memory = SpooledCapture.Of(capture);
+
+        disk.Envelope.Geometry.Should().BeEmpty();
+        disk.Nodes.ShapeCount.Should().Be(capture.Geometry.Count).And.BePositive();
+        memory.Envelope.Geometry.Should().BeSameAs(capture.Geometry);
+        memory.Nodes.ShapeCount.Should().Be(0);
+        foreach (var spooled in new[] { disk, memory })
+        {
+            spooled.ShapeCount.Should().Be(capture.Geometry.Count);
+            CanonicalJson.Serialize(spooled.Shape(SampleCapture.GeometryHash)).Should().Be(CanonicalJson.Serialize(capture.Geometry[SampleCapture.GeometryHash]));
+            spooled.Shape("nope").Should().BeNull();
+            spooled.ToCapture().Geometry.Keys.Should().BeEquivalentTo(capture.Geometry.Keys);
+        }
+    }
+
+    [Fact]
+    public void Shapes_put_into_a_spool_in_memory_are_written()
+    {
+        var capture = SampleCapture.Populated();
+        var envelope = SpooledCapture.Of(capture).Envelope;
+        envelope.Geometry = new Dictionary<string, GeometryBlob>();
+        using var spooled = new SpooledCapture(envelope, NodeSpool.InMemory(capture.Nodes, capture.Geometry));
+
+        using var stream = new MemoryStream();
+        spooled.Write(stream, CaptureLayout.Lines);
+
+        SameBytes(Encoded(capture, CaptureLayout.Lines)!, stream.ToArray());
+        spooled.ToCapture().Geometry.Should().BeSameAs(capture.Geometry);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Shapes_in_two_places_are_refused(bool disk)
+    {
+        NodeSpool WithShape()
+        {
+            var spool = disk ? NodeSpool.OnDisk(_root) : NodeSpool.InMemory();
+            spool.PrepareShapes([new("s", Shape(1))])();
+            return spool;
+        }
+
+        using var first = WithShape();
+        FluentActions.Invoking(() => new SpooledCapture(new DocumentCapture { Geometry = { ["t"] = Shape(1) } }, first)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => new SpooledCapture(new DocumentCapture { Geometry = null! }, first)).Should().Throw<ArgumentException>();
+
+        // The envelope can change later. Then nothing is written rather than a part of the shapes.
+        using var spooled = new SpooledCapture(new DocumentCapture(), WithShape());
+        spooled.Envelope.Geometry["t"] = Shape(1);
+        FluentActions.Invoking(() => spooled.Write(new MemoryStream(), CaptureLayout.Lines)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => spooled.ToCapture()).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void A_shape_key_with_a_lone_surrogate_takes_the_whole_path_too()
+    {
+        var capture = SampleCapture.Populated();
+        capture.Geometry["odd\uD800key"] = Shape(1);
+        capture.Geometry["odd\uE000key"] = Shape(2);
+        using var spooled = Spool(capture, shapes: true);
+
+        foreach (var layout in Layouts)
+        {
+            using var stream = new MemoryStream();
+            spooled.Write(stream, layout);
+            SameBytes(Encoded(capture, layout)!, stream.ToArray());
+        }
+    }
+
+    [Fact]
+    public void A_shape_without_json_leaves_the_spool_as_it_was()
+    {
+        using var spool = NodeSpool.OnDisk(_root);
+        spool.PrepareShapes([new("s", Shape(1))])();
+
+        FluentActions.Invoking(() => spool.PrepareShapes([new("s", Shape(2)), new("t", TooDeep())])).Should().Throw<System.Text.Json.JsonException>();
+
+        spool.ShapeKeys.Should().Equal("s");
+        spool.Shape("s")!.Summary!.Volume.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_temporary_file_that_cannot_be_made_has_an_exception_of_its_own()
+    {
+        using var spool = NodeSpool.OnDisk(PathFor("no such folder"));
+
+        FluentActions.Invoking(() => spool.Add("a", new Node())).Should().Throw<SpoolFileException>().WithInnerException<DirectoryNotFoundException>();
+        FluentActions.Invoking(() => spool.PrepareShapes([new("s", Shape(1))])).Should().Throw<SpoolFileException>();
+        spool.Count.Should().Be(0);
+        spool.ShapeCount.Should().Be(0);
     }
 
     [Fact]
