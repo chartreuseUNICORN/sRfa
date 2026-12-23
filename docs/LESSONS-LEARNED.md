@@ -223,7 +223,9 @@ being true. Leave out anything private.
   collection. The counter `# GC Handles` climbs from 200,000 to 3.65 million over two captures, and reading the
   geometry takes 922 s where a healthy run takes 161 s. A later capture in the same session stays at 205,000
   (December 2026).
-- **Why:** reproduced outside Revit; not yet confirmed in Revit. All finalizers run on one thread. To release a COM
+- **Why:** reproduced outside Revit, and the cure confirmed in Revit 2024: with it, the first capture of a fresh
+  session stayed below 217,000 handles, read in 396 s instead of 1,323 s, and waited 3 times for 49 ms in all.
+  Which object blocked the thread is not known. All finalizers run on one thread. To release a COM
   object of a single-threaded apartment, that thread calls the apartment's thread and waits for it. Revit's main
   thread is one, and during a command it serves such calls only while it waits in managed code (`Monitor.Wait`,
   `Thread.Join`, `WaitOne`; not `Thread.Sleep`). In a small .NET Framework program one dropped `Scripting.Dictionary`
