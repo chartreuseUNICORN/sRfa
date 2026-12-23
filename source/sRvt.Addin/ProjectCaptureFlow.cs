@@ -178,7 +178,7 @@ internal sealed class ProjectCaptureFlow
         report.Append("  kind        ").AppendLine(capture.Kind ?? "<none>");
         report.Append("  source      ").AppendLine(capture.Source ?? "<none>");
         report.Append("  read        ").AppendLine(choices.ScopeText);
-        report.Append("  shapes      ").AppendLine(choices.ShapesText);
+        report.Append("  geometry    ").AppendLine(choices.ShapesText);
         if (choices.LimitText is { } limit)
             report.Append("  time limit  ").AppendLine(limit);
         report.Append("  nodes       ").Append(Count(capture.Nodes))

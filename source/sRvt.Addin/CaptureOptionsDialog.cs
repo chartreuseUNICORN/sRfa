@@ -83,7 +83,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         // Controls get their tab order from the order they are added in.
         Controls.Add(Column(
             Group("What to read", settings, _everyElement),
-            Group("Shapes", _shapes.Values.Take(1).Append<WinForms.Control>(_testRebuild).Concat(_shapes.Values.Skip(1)).ToArray()),
+            Group("Geometry", _shapes.Values.Take(1).Append<WinForms.Control>(_testRebuild).Concat(_shapes.Values.Skip(1)).ToArray()),
             Group("Remove before saving", new WinForms.Control[] { _remove }
                 .Concat(_categories.Values).Append(Paragraph(CaptureChoices.RemovalLimits)).ToArray()),
             _notice, _problem, buttons));
