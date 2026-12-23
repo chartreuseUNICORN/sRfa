@@ -94,6 +94,93 @@ public sealed class ServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_element_id_is_the_end_of_a_unique_id_and_null_for_any_other_key()
+    {
+        await OpenText(Model);
+
+        var ids = (await Get("/api/objects")).GetProperty("rows").EnumerateArray()
+            .ToDictionary(r => r.GetProperty("key").GetString()!, r => r.GetProperty("elementId"));
+        ids[Id(0x64)].GetInt64().Should().Be(100);
+        ids[Id(0xfffffffe)].GetInt64().Should().Be(4294967294);
+        ids["BuiltInCategory.OST_Walls"].ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task The_hierarchy_has_every_class_with_objects_and_what_it_derives_from()
+    {
+        await OpenText(Model);
+
+        Hierarchy(await Get("/api/capture")).Should().Equal(
+            ("Autodesk.Revit.DB.Element", null, 0, 0),
+            ("Autodesk.Revit.DB.ElementType", "Autodesk.Revit.DB.Element", 0, 0),
+            ("Autodesk.Revit.DB.HostObject", "Autodesk.Revit.DB.Element", 0, 0),
+            ("Autodesk.Revit.DB.Level", "Not.In.Types", 1, 1),
+            ("Autodesk.Revit.DB.SharedParameterElement", "Autodesk.Revit.DB.Element", 2, 0),
+            ("Autodesk.Revit.DB.Wall", "Autodesk.Revit.DB.HostObject", 3, 0),
+            ("Autodesk.Revit.DB.WallType", "Autodesk.Revit.DB.ElementType", 1, 0),
+            ("Not.In.Types", null, 0, 0),
+            ("", null, 1, 1));
+    }
+
+    [Fact]
+    public async Task Without_types_the_hierarchy_is_flat()
+    {
+        await Open("v1-geometry.capture.json");
+
+        Hierarchy(await Get("/api/capture")).Should().Equal(
+            ("Autodesk.Revit.DB.Level", null, 1, 1), ("Autodesk.Revit.DB.Wall", null, 1, 0), ("Autodesk.Revit.DB.WallType", null, 1, 0));
+    }
+
+    [Fact]
+    public async Task A_search_gives_classes_by_their_best_row_and_counts_what_it_leaves_out()
+    {
+        await OpenText(Model);
+
+        var all = await Get("/api/search?q=wall");
+        all.GetProperty("total").GetInt32().Should().Be(5);
+        Groups(all).Should().Equal(("Autodesk.Revit.DB.Wall", 3, 3), ("", 1, 1), ("Autodesk.Revit.DB.WallType", 1, 1));
+
+        var cut = await Get("/api/search?q=wall&limit=1");
+        cut.GetProperty("total").GetInt32().Should().Be(5);
+        Groups(cut).Should().Equal(("Autodesk.Revit.DB.Wall", 3, 1), ("", 1, 0), ("Autodesk.Revit.DB.WallType", 1, 0));
+
+        Groups(await Get("/api/search?q=wall&stubs=0")).Should().Equal(("Autodesk.Revit.DB.Wall", 3, 3), ("Autodesk.Revit.DB.WallType", 1, 1));
+        Groups(await Get("/api/search?q=100")).First().Should().Be(("Autodesk.Revit.DB.Wall", 1, 1));
+        (await Get("/api/search?q=nothing%20like%20this")).GetProperty("total").GetInt32().Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(0x64, "by its parameter")]
+    [InlineData(0x65, "by its member")]
+    public async Task An_object_comes_with_its_type_and_the_names_of_the_shared_parameters_of_both(uint id, string because)
+    {
+        await OpenText(Model);
+
+        var wall = await Get("/api/object?key=" + Id(id));
+
+        var type = wall.GetProperty("type");
+        type.GetProperty("row").GetProperty("name").GetString().Should().Be("Generic", because);
+        type.GetProperty("parameters")[0].GetProperty("key").GetString().Should().Be(OnType);
+        type.GetProperty("parameters")[0].GetProperty("value").GetProperty("asString").GetString().Should().Be("EI 60");
+        // The third shared parameter has no definition in the capture.
+        wall.GetProperty("parameterNames").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString())
+            .Should().Equal(id == 0x64
+                ? new Dictionary<string, string?> { [OnWall] = "Asset Tag", [OnType] = "Fire Class" }
+                : new Dictionary<string, string?> { [OnType] = "Fire Class" });
+    }
+
+    [Fact]
+    public async Task An_object_without_a_type_in_the_capture_has_none()
+    {
+        await OpenText(Model);
+
+        var wall = await Get("/api/object?key=" + Id(0xfffffffe));
+
+        wall.TryGetProperty("type", out _).Should().BeFalse();
+        wall.GetProperty("parameterNames").EnumerateObject().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_shape_is_given_in_its_serialized_form()
     {
         await Open("v2-geometry.capture.json");
@@ -170,6 +257,55 @@ public sealed class ServerTests : IAsyncLifetime
         Directory.GetDirectories(root).Should().Equal(used.Path);
     }
 
+    private const string OnWall = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+    private const string OnType = "3f2504e0-4f89-11d3-9a0c-0305e82c3302";
+
+    /// <summary>Three walls, one of them without a type, with bases that end in a type the table does not have.</summary>
+    private static readonly string Model = $$"""
+        {
+          "kind": "project", "schemaVersion": 1, "source": "Model", "revitVersion": "2024", "capturedUtc": "2026-01-01T00:00:00Z",
+          "types": {
+            "Autodesk.Revit.DB.Element": {},
+            "Autodesk.Revit.DB.ElementType": { "base": "Autodesk.Revit.DB.Element" },
+            "Autodesk.Revit.DB.HostObject": { "base": "Autodesk.Revit.DB.Element" },
+            "Autodesk.Revit.DB.Level": { "base": "Not.In.Types" },
+            "Autodesk.Revit.DB.SharedParameterElement": { "base": "Autodesk.Revit.DB.Element" },
+            "Autodesk.Revit.DB.Wall": { "base": "Autodesk.Revit.DB.HostObject" },
+            "Autodesk.Revit.DB.WallType": { "base": "Autodesk.Revit.DB.ElementType" }
+          },
+          "nodes": {
+            "BuiltInCategory.OST_Walls": { "name": "Walls", "stub": true },
+            "{{Id(0x10)}}": { "class": "Autodesk.Revit.DB.SharedParameterElement", "name": "Asset Tag",
+              "members": { "GuidValue": { "kind": "string", "asString": "{{OnWall}}" } } },
+            "{{Id(0x11)}}": { "class": "Autodesk.Revit.DB.SharedParameterElement", "name": "Fire Class",
+              "members": { "GuidValue": { "kind": "string", "asString": "{{OnType}}" } } },
+            "{{Id(0x20)}}": { "class": "Autodesk.Revit.DB.Level", "name": "Level 1", "stub": true },
+            "{{Id(0x30)}}": { "class": "Autodesk.Revit.DB.WallType", "name": "Generic",
+              "parameters": [ { "kind": "shared", "key": "{{OnType}}", "storageType": "String", "value": { "kind": "string", "asString": "EI 60" } } ] },
+            "{{Id(0x64)}}": { "class": "Autodesk.Revit.DB.Wall", "category": "OST_Walls", "name": "Wall A",
+              "parameters": [
+                { "kind": "builtIn", "key": "ELEM_TYPE_PARAM", "storageType": "ElementId", "value": { "kind": "ref", "ref": "{{Id(0x30)}}" } },
+                { "kind": "shared", "key": "{{OnWall}}", "storageType": "String", "value": { "kind": "string", "asString": "A-1" } },
+                { "kind": "shared", "key": "3f2504e0-4f89-11d3-9a0c-0305e82c3303", "storageType": "String", "value": { "kind": "null" } }
+              ] },
+            "{{Id(0x65)}}": { "class": "Autodesk.Revit.DB.Wall", "category": "OST_Walls", "name": "Wall B",
+              "members": { "GetTypeId": { "kind": "ref", "ref": "{{Id(0x30)}}" } } },
+            "{{Id(0xfffffffe)}}": { "class": "Autodesk.Revit.DB.Wall", "category": "OST_Walls", "name": "Wall C",
+              "members": { "GetTypeId": { "kind": "null" } } }
+          }
+        }
+        """;
+
+    private static string Id(uint id) => $"a1b2c3d4-0000-4000-8000-0000000000ff-{id:x8}";
+
+    private static (string?, string?, int, int)[] Hierarchy(JsonElement overview) =>
+        overview.GetProperty("hierarchy").EnumerateArray().Select(c => (c.GetProperty("name").GetString(), c.GetProperty("base").GetString(),
+            c.GetProperty("count").GetInt32(), c.GetProperty("stubs").GetInt32())).ToArray();
+
+    private static (string?, int, int)[] Groups(JsonElement result) =>
+        result.GetProperty("groups").EnumerateArray().Select(g => (g.GetProperty("class").GetString(),
+            g.GetProperty("total").GetInt32(), g.GetProperty("rows").GetArrayLength())).ToArray();
+
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "TestData", "ProjectCapture", "Versions", name);
 
     private static string?[] Keys(JsonElement page) =>
@@ -182,6 +318,15 @@ public sealed class ServerTests : IAsyncLifetime
         await using (Stream to = zipped ? new GZipStream(File.Create(path), CompressionLevel.Fastest) : File.Create(path))
             await from.CopyToAsync(to);
 
+        _workspace.TryOpen(path, _workspace.NewWorkFolder()).Should().BeTrue();
+        await _workspace.Opened();
+        _workspace.Status.Should().Be(new WorkspaceStatus("open", Path.GetFileName(path)));
+    }
+
+    private async Task OpenText(string json)
+    {
+        var path = Path.Combine(_folder, "text.project.json");
+        await File.WriteAllTextAsync(path, json);
         _workspace.TryOpen(path, _workspace.NewWorkFolder()).Should().BeTrue();
         await _workspace.Opened();
         _workspace.Status.Should().Be(new WorkspaceStatus("open", Path.GetFileName(path)));

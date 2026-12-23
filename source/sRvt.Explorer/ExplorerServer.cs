@@ -90,6 +90,7 @@ internal static class ExplorerServer
 
         app.MapGet("/api/capture", context => Send(context, workspace.With(Overview)));
         app.MapGet("/api/objects", context => Send(context, workspace.With(capture => Objects(capture, context.Request.Query))));
+        app.MapGet("/api/search", context => Send(context, workspace.With(capture => Search(capture, context.Request.Query))));
         app.MapGet("/api/object", context =>
         {
             var key = Text(context, "key") ?? "";
@@ -111,7 +112,7 @@ internal static class ExplorerServer
         var envelope = capture.Envelope;
         return new
         {
-            capture.Path, capture.Size, capture.IndexPath, capture.Count, capture.Classes, capture.Categories,
+            capture.Path, capture.Size, capture.IndexPath, capture.Count, capture.Classes, capture.Categories, capture.Hierarchy,
             Document = envelope.Source, envelope.RevitVersion, envelope.CapturedUtc, envelope.Scope, envelope.Warnings,
             Coverage = envelope.Coverage is { } coverage
                 ? new
@@ -140,6 +141,9 @@ internal static class ExplorerServer
         return new { rows, total };
     }
 
+    private static object Search(OpenCapture capture, IQueryCollection query) =>
+        capture.Search(query["q"].FirstOrDefault() ?? "", query["stubs"] != "0", Number(query, "limit", 300, 1, MostRows));
+
     /// <summary>A condition as the page sends it: a JSON array of <c>parameter</c> or <c>member</c>, its name, and the text or number it equals.</summary>
     private static ValueTest Test(string json)
     {
@@ -151,9 +155,23 @@ internal static class ExplorerServer
         return test;
     }
 
-    private static object? Object(OpenCapture capture, string key) => capture.Row(key) is not { } row || capture.ObjectJson(key) is not { } json
-        ? null
-        : new { row, node = JsonSerializer.Deserialize<JsonElement>(json), uses = capture.Uses(key) };
+    private static object? Object(OpenCapture capture, string key)
+    {
+        if (capture.Row(key) is not { } row || capture.Node(key) is not { } node)
+            return null;
+
+        var type = capture.TypeOf(key, node);
+        var typeParameters = type is null ? [] : capture.Node(type.Key)?.Parameters ?? [];
+        return new
+        {
+            row, node = Canonical(node), uses = capture.Uses(key),
+            parameterNames = capture.SharedNames(node.Parameters.Concat(typeParameters)),
+            type = type is null ? null : new { row = type, parameters = Canonical(typeParameters) }
+        };
+    }
+
+    /// <summary>A part of a capture as the file has it, to go inside an answer.</summary>
+    private static JsonElement Canonical<T>(T value) => JsonSerializer.Deserialize<JsonElement>(CanonicalJson.Serialize(value));
 
     private static object UsedBy(OpenCapture capture, string key, int limit)
     {
