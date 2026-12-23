@@ -79,13 +79,14 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -10px; }
 .quiet .text, .row .hint { color: var(--soft); }
 .row:is([data-kind=denied], [data-kind=error], [data-kind=truncated]) .text { color: var(--note); }
 .row .hint { margin-left: 2ch; }
-.row .key, .row .same, .row .detail { display: none; }
+.row .key, .row .same { display: none; }
 .row:hover { background: var(--hover); }
 .row.on { background: var(--chosen); box-shadow: inset 3px 0 var(--accent); }
 .in-element .row.on { background: none; box-shadow: inset 3px 0 var(--line); }
-.row.on .key, .row.on .detail { display: inline; }
+.row.on .key { display: inline; }
 .row.on .same { display: inline; margin-left: 2ch; color: var(--accent); cursor: pointer; }
 .row .same:hover { text-decoration: underline; }
+::highlight(found) { background-color: var(--found); color: var(--on-found); }
 /* A filled bar over the rows of one class. It stays in sight while they scroll. */
 .section { position: sticky; top: -4px; z-index: 1; margin-top: 6px; padding: 1px 12px; background: var(--shade2); color: var(--on-dark); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .section:first-child { margin-top: -4px; }
