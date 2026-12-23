@@ -12,8 +12,8 @@
     <Authors>chartreuseUNICORN</Authors>
     <Company>chartreuseUNICORN</Company>
     <Product>sRvt</Product>
-    <PackageProjectUrl>https://github.com/chartreuseUNICORN/sRfa</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/chartreuseUNICORN/sRfa</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/chartreuseUNICORN/sRvt</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/chartreuseUNICORN/sRvt</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
 
     <!-- See LICENSE. Directory.Build.targets puts the text in every package and output. -->

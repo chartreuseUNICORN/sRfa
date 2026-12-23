@@ -4,7 +4,7 @@ Thank you for helping. Coding agents should also read [AGENTS.md](AGENTS.md).
 
 ## Before you start
 
-- Look for an [open issue](https://github.com/chartreuseUNICORN/sRfa/issues), or open one for
+- Look for an [open issue](https://github.com/chartreuseUNICORN/sRvt/issues), or open one for
   anything larger than a small fix. The planned work is written up there, each with steps and proofs.
 - Check that the change belongs here. sRvt serializes Revit documents and composes objects from the
   result, and `sRvt.Explorer` shows what a capture holds. Other viewers, project diffs and reports belong in the
