@@ -29,6 +29,14 @@ internal sealed record ObjectRow(string Key, string? Class, string? Category, st
 /// <summary>How many objects a class or category has.</summary>
 internal sealed record Group(string? Name, int Count, int Stubs);
 
+/// <summary>A member that Revit has and the capture does not.</summary>
+/// <param name="Area">A few words on why.</param>
+/// <param name="Reason">The whole of it.</param>
+internal sealed record AbsentMember(string Name, string? Area, string? Reason);
+
+/// <summary>The members of one type of object: which class declares them, and which are not in the capture.</summary>
+internal sealed record TypeMembers(IReadOnlyList<DeclaredGroup> Groups, IReadOnlyList<AbsentMember> Absent);
+
 /// <summary>What a list of objects is narrowed to. What is not set does not narrow it.</summary>
 internal sealed class ObjectFilter
 {
@@ -51,6 +59,12 @@ internal sealed class ObjectFilter
 /// </summary>
 internal sealed class OpenCapture : IDisposable
 {
+    private const string Element = "Autodesk.Revit.DB.Element";
+
+    /// <summary>A member with an argument, for which captures have no entry.</summary>
+    private static readonly AbsentMember BoundingBox = new("BoundingBox", "recorded only with shapes",
+        "Revit gives it for one view at a time. The capture has only the box of the shapes of an object, and this one has none.");
+
     private readonly object _gate = new();
     private readonly CaptureIndex _index;
     private readonly CaptureFileSource _source;
@@ -65,6 +79,9 @@ internal sealed class OpenCapture : IDisposable
 
     /// <summary>Which class declares which member. Worked out when first asked for.</summary>
     private readonly Lazy<ClassMembers> _classMembers;
+
+    /// <summary>The members that the capture says it does not hold, by the class that declares them.</summary>
+    private readonly ILookup<string, AbsentMember> _absent;
 
     private OpenCapture(string path, string indexPath, CaptureIndex index, CaptureFileSource source, WorkFolder work)
     {
@@ -81,6 +98,10 @@ internal sealed class OpenCapture : IDisposable
         Hierarchy = ClassHierarchy.Of(Classes, Envelope.Types);
         // This mode does not keep an exception, so a read that failed is tried again.
         _sharedNames = new Lazy<Dictionary<Guid, string>>(ReadSharedNames, LazyThreadSafetyMode.PublicationOnly);
+        _absent = (Envelope.Coverage?.NotCaptured ?? [])
+            .SelectMany(a => (a.Members ?? []).Select(m => (Dot: m.LastIndexOf('.'), Member: m, Area: a)))
+            .Where(m => m.Dot > 0)
+            .ToLookup(m => m.Member[..m.Dot], m => new AbsentMember(m.Member[(m.Dot + 1)..], m.Area.Area, m.Area.Reason), StringComparer.Ordinal);
         _classMembers = new Lazy<ClassMembers>(ReadClassMembers, LazyThreadSafetyMode.PublicationOnly);
     }
 
@@ -204,15 +225,36 @@ internal sealed class OpenCapture : IDisposable
     }
 
     /// <summary>
-    /// The members of an object, and of the objects in it, by the class that declares them; for each type. A type whose
-    /// bases the capture does not record is left out.
+    /// The members of an object, and of the objects in it, by the class that declares them, with those that the capture
+    /// does not hold; for each type. A type whose bases the capture does not record is left out.
     /// </summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<DeclaredGroup>> Declared(Node node)
+    public IReadOnlyDictionary<string, TypeMembers> Declared(Node node)
     {
         var members = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        ClassMembers.Collect(members, node.Class, node.Members);
-        return members.Select(m => (m.Key, Groups: _classMembers.Value.Groups(m.Key, m.Value))).Where(m => m.Groups.Count > 0)
-            .ToDictionary(m => m.Key, m => m.Groups, StringComparer.Ordinal);
+        // An object that was not read itself, or only for its geometry, says nothing of what its class has.
+        if (node.Stub != true && node.Members is { Count: > 1 })
+            ClassMembers.Collect(members, node.Class, node.Members);
+
+        var types = new Dictionary<string, TypeMembers>(StringComparer.Ordinal);
+        foreach (var (type, present) in members)
+        {
+            var absent = new Dictionary<string, AbsentMember>(StringComparer.Ordinal);
+            var known = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var by in _classMembers.Value.Line(type))
+            {
+                foreach (var member in by == Element ? _absent[by].Append(BoundingBox) : _absent[by])
+                {
+                    if (!present.Contains(member.Name) && absent.TryAdd(member.Name, member))
+                        known.Add(member.Name, by);
+                }
+            }
+
+            var groups = _classMembers.Value.Groups(type, present.Concat(absent.Keys), known);
+            if (groups.Count > 0)
+                types.Add(type, new TypeMembers(groups, absent.Values.ToList()));
+        }
+
+        return types;
     }
 
     /// <summary>A shape as canonical JSON. Null when the capture has none with this hash.</summary>

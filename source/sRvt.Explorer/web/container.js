@@ -300,7 +300,7 @@ export class Container {
     },
     el('span', { class: 'name', title: row.key ?? row.title }, row.toggle ? `${row.on ? '−' : '+'} ${row.name}` : row.name),
     el('span', { class: 'value' }, el('span', { class: 'text', title: row.focus ? row.title : null }, row.text ?? ''),
-      row.hint ? el('span', { class: 'hint' }, row.hint) : null, row.key ? el('span', { class: 'hint key' }, row.key) : null,
+      row.hint ? el('span', { class: 'hint' }, row.hint) : null, row.detail ? el('span', { class: 'hint detail' }, row.detail) : null, row.key ? el('span', { class: 'hint key' }, row.key) : null,
       row.test ? el('span', { class: 'same', title: 'List every object with this value (s)' }, 'find same') : null));
   }
 

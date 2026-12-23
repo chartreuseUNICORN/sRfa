@@ -52,8 +52,11 @@ of the UniqueId, and can be wrong in a workshared model.
 ## What it shows
 
 - **M, members:** what the capture holds of an object, its shapes, and what refers to it. A filled bar names the class that
-  declares the members below it, from the most general class at the top, `Element`, to the object's own class. What could
-  not be read is behind a row that counts it. `Parameters` opens the parameters, which a capture has apart from the members.
+  declares the members below it, from the most general class at the top, `Element`, to the object's own class. A member
+  that the capture does not hold stands in its place, with the reason as its value; the row under the cursor shows the
+  whole reason. The list comes from the members that the capture itself names in `coverage.notCaptured`, so an older
+  capture can lack some. `Parameters` opens the parameters, which a capture has apart from the members, and `BoundingBox`
+  is the box of the object's shapes.
 - **Document,** the first row of Home and a member of every element: what belongs to the project and not to a place in it,
   such as its units, phases, categories, settings and parameter definitions. A capture has no object for the document
   itself, so the explorer puts this together, and lists the known parts of it that no capture has, such as
