@@ -248,8 +248,9 @@ public sealed class CapturePackageTests : IDisposable
         DocumentCaptureFile.Save(capture, Package);
 
         CanonicalJson.ReadText(Package).Should().Be(File.ReadAllText(Plain));
-        using var package = CapturePackage.Open(Package);
-        var parts = package.Parts.Where(p => p.Kind == CapturePartKind.Geometry).ToList();
+        List<CapturePart> parts;
+        using (var package = CapturePackage.Open(Package))
+            parts = package.Parts.Where(p => p.Kind == CapturePartKind.Geometry).ToList();
         parts.Should().HaveCountGreaterThan(2);
         parts.Sum(p => p.Count).Should().Be(40);
         Rewrite(Package, parts[0].Path, text => text.Replace('1', '2'));
@@ -302,6 +303,8 @@ public sealed class CapturePackageTests : IDisposable
             var part = manifest["parts"]!.AsArray().Single(p => (string?)p!["path"] == entry)!;
             part["sha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
             part["length"] = bytes.Length;
+            manifest["partsSha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes(manifest["parts"]!.ToJsonString()))).ToLowerInvariant();
             return manifest.ToJsonString();
         });
     }
@@ -370,6 +373,24 @@ public sealed class CapturePackageTests : IDisposable
 
         refused.Should().BeGreaterThan(1000);
         Directory.GetFiles(_root, "sRvt-*").Should().BeEmpty();
+    }
+
+    /// <summary>A kind changed by one letter would drop its part, and a class would name it wrong.</summary>
+    [Fact]
+    public void A_changed_character_of_the_manifest_does_not_go_unnoticed()
+    {
+        DocumentCaptureFile.Save(new DocumentCapture { Nodes = { ["a"] = Named("X", "a"), ["b"] = new Node { Name = "b" } } }, Package);
+        var text = CanonicalJson.ReadText(Package);
+        var manifest = Unzipped(Package)["manifest.json"];
+        for (var i = 0; i < manifest.Length; i++)
+        {
+            var changed = manifest[..i] + (manifest[i] == 'x' ? 'y' : 'x') + manifest[(i + 1)..];
+            File.Copy(Package, PathFor("changed.zip"), overwrite: true);
+            Rewrite(PathFor("changed.zip"), "manifest.json", _ => changed);
+            FluentActions.Invoking(() => CanonicalJson.ReadText(PathFor("changed.zip"))).Should().Throw<IOException>(changed);
+        }
+
+        CanonicalJson.ReadText(Package).Should().Be(text);
     }
 
     [Fact]

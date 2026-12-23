@@ -108,7 +108,7 @@ function close() {
 async function wait() {
   for (;;) {
     const status = await get('/api/status');
-    if (status.state === 'none') return message('Open a project capture', 'Choose a .project.json or .project.json.gz file, or drop one here. It stays on this computer.');
+    if (status.state === 'none') return message('Open a project capture', 'Choose a .project.zip, .project.json or .project.json.gz file, or drop one here. It stays on this computer.');
     if (status.state === 'failed') return message(`${status.name} could not be opened`, status.error, true);
     if (status.state === 'open') break;
     message(`Opening ${status.name}`, `Reading and indexing it. ${Math.floor(status.seconds || 0)} s so far; a very large capture can take a minute.`);

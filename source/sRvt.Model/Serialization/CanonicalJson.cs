@@ -174,7 +174,7 @@ public static class CanonicalJson
 
     /// <summary>The same way to a file, for any writer of a whole document.</summary>
     internal static void WriteFile(string path, Action<Stream> write) =>
-        WriteFile(path, write, IsGzipPath(path) ? Container.Gzip : Container.None);
+        WriteFile(path!, write, path is not null && IsGzipPath(path) ? Container.Gzip : Container.None);
 
     /// <summary>
     /// The same way to a file, for a writer of a project capture in the line layout, which a path ending in <c>.zip</c>
@@ -183,7 +183,7 @@ public static class CanonicalJson
     internal static void WriteCaptureFile(string path, Action<Stream> write)
     {
         if (path is not null && PackageNames.IsPackagePath(path)) WriteFile(path, write, Container.Package);
-        else WriteFile(path!, write);
+        else WriteFile(path!, write); // which refuses null
     }
 
     private enum Container { None, Gzip, Package }

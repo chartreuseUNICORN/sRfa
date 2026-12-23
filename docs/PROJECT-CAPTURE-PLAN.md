@@ -205,9 +205,9 @@ resolves to a node or a built-in, every `geometry` hash resolves to a blob, and 
 duplicated.
 
 **Size.** Projects are large. `CanonicalJson.WriteFile` streams, and writes gzip to a path ending in
-`.gz`; reading still loads the whole document. Plan for an optional **split layout**
-(`<capture>/nodes/<class>/<UniqueId>.json`, `geometry/<sha256>.sat`) that diffs and versions
-far better in git than one multi-megabyte file. Single-file stays the default for small scopes.
+`.gz`. The **split layout** once planned here is the package, a ZIP with a part for each class
+([FORMAT.md](FORMAT.md#packages)). It is not split by object: a large project has tens of thousands, which are slow to
+write as files and compress badly on their own.
 
 ## Geometry
 

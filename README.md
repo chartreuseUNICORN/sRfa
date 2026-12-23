@@ -64,22 +64,22 @@ dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24
 ## Use it
 
 **In Revit.** Open a family or project and press **Capture Document**. A family gives
-`<name>.family.json`. A project gives `<name>.project.json.gz`, zipped, or `<name>.project.json` if you choose the
-readable type in the save dialog.
+`<name>.family.json`. A project gives `<name>.project.zip`, a [package](docs/FORMAT.md#packages) with a part for each class, or
+`<name>.project.json` if you choose the readable type in the save dialog.
 
 For a project, a dialog first asks what to read, how much of the shapes to keep, and whether to remove client,
 people, paths and location before the file is written. It starts with every element, full shapes and nothing
 removed. The other scope is project settings and types. A family has no such choice. Revit does not respond while
 it reads, and reading every element stops after a time limit that the dialog names.
 
-**Without sRvt.** A capture is gzip and JSON. [Reading a capture](docs/READING.md) has examples in Python, and
+**Without sRvt.** A capture is JSON, in a ZIP or plain. [Reading a capture](docs/READING.md) has examples in Python, and
 [the JSON Schema](docs/schema/project-capture.v1.schema.json) describes every property.
 
 **Looking through a capture.** The explorer lists the objects of a project capture, searches them, and shows the
 parameters, members, references and serialized shapes of each. It draws nothing, and nothing leaves the computer:
 
 ```powershell
-dotnet run --project source/sRvt.Explorer -c Release -- model.project.json.gz
+dotnet run --project source/sRvt.Explorer -c Release -- model.project.zip
 ```
 
 [EXPLORER.md](docs/EXPLORER.md) has the details, and how to make a single program that needs no .NET.
@@ -91,8 +91,8 @@ dotnet run --project source/sRvt.Cli -- show model.project.json
 dotnet run --project source/sRvt.Cli -- validate model.project.json
 dotnet run --project source/sRvt.Cli -- coverage model.project.json
 dotnet run --project source/sRvt.Cli -- redact model.project.json -o model.redacted.json
-dotnet run --project source/sRvt.Cli -- convert model.project.json.gz -o model.project.json
-dotnet run --project source/sRvt.Cli -- convert model.project.json.gz -o small.project.json.gz --geometry none
+dotnet run --project source/sRvt.Cli -- convert model.project.zip -o model.project.json
+dotnet run --project source/sRvt.Cli -- convert model.project.zip -o small.project.zip --geometry none
 dotnet run --project source/sRvt.Cli -- query model.project.json --class WallType --param WALL_ATTR_WIDTH_PARAM=0.5..1
 dotnet run --project source/sRvt.Cli -- diff before.family.json after.family.json
 dotnet run --project source/sRvt.Cli -- migrate old.famref.json -o new.family.json

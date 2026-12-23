@@ -536,7 +536,24 @@ internal static class CapturePackageManifest
 
     public static void Write(Stream destination, IEnumerable<CapturePart> parts)
     {
-        PackageNames.WriteAscii(destination, $"{{\n\"format\":\"{Format}\",\n\"formatVersion\":{Version},\n\"parts\":[");
+        using var list = new MemoryStream();
+        WriteParts(list, parts);
+        var hash = Hash(list.GetBuffer(), (int)list.Length);
+        PackageNames.WriteAscii(destination, $"{{\n\"format\":\"{Format}\",\n\"formatVersion\":{Version},\n\"parts\":");
+        destination.Write(list.GetBuffer(), 0, (int)list.Length);
+        PackageNames.WriteAscii(destination, $",\n\"partsSha256\":\"{hash}\"\n}}\n");
+    }
+
+    private static string Hash(byte[] bytes, int length)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        sha.AppendData(bytes, 0, length);
+        return PackageNames.Hex(sha.GetHashAndReset(), 32);
+    }
+
+    private static void WriteParts(Stream destination, IEnumerable<CapturePart> parts)
+    {
+        destination.WriteByte((byte)'[');
         var separator = "\n";
         foreach (var part in parts)
         {
@@ -557,7 +574,7 @@ internal static class CapturePackageManifest
             separator = ",\n";
         }
 
-        PackageNames.WriteAscii(destination, "\n]\n}\n");
+        PackageNames.WriteAscii(destination, "\n]");
     }
 
     /// <exception cref="InvalidDataException">It is not a manifest.</exception>
@@ -582,6 +599,12 @@ internal static class CapturePackageManifest
             if (root.GetProperty("format").GetString() != Format) throw new InvalidDataException("The manifest is of another format.");
             var version = root.GetProperty("formatVersion").GetInt32();
             if (version > Version) throw new NotSupportedException($"This package is version {version}, and this library reads only version {Version}.");
+            if (version < Version) throw new InvalidDataException("The manifest has a version that never was.");
+
+            // Damage to a part shows in its hash, and damage here could drop a part or name it wrong without a sign.
+            var list = Encoding.UTF8.GetBytes(root.GetProperty("parts").GetRawText());
+            if (Hash(list, list.Length) != root.GetProperty("partsSha256").GetString())
+                throw new InvalidDataException("The list of parts is not the one that was written.");
 
             var parts = new List<CapturePart>();
             foreach (var element in root.GetProperty("parts").EnumerateArray())
@@ -667,16 +690,21 @@ internal abstract class ReadOnlyStream : Stream
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
 
-/// <summary>Takes everything and keeps nothing. Unlike <see cref="Stream.Null"/> it does not claim a position, which a ZIP would go by.</summary>
+/// <summary>
+/// Takes everything and keeps nothing. Unlike <see cref="Stream.Null"/> it knows how much came, which the ZIP classes of
+/// .NET Framework ask also of a stream that cannot seek.
+/// </summary>
 internal sealed class Nowhere : Stream
 {
+    private long _written;
+
     public override bool CanRead => false;
     public override bool CanSeek => false;
     public override bool CanWrite => true;
     public override long Length => throw new NotSupportedException();
     public override long Position
     {
-        get => throw new NotSupportedException();
+        get => _written;
         set => throw new NotSupportedException();
     }
 
@@ -684,5 +712,5 @@ internal sealed class Nowhere : Stream
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Write(byte[] buffer, int offset, int count) { }
+    public override void Write(byte[] buffer, int offset, int count) => _written += count;
 }

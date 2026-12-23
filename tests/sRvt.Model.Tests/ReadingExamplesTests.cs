@@ -83,7 +83,7 @@ public sealed class ReadingExamplesTests : IDisposable
         var blocks = Regex.Matches(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "READING.md")).Replace("\r\n", "\n"),
             "^```python\n(.*?)^```", RegexOptions.Singleline | RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
         blocks.Should().HaveCount(8);
-        DocumentCaptureFile.Save(capture, Path.Combine(_folder, "model.project.json.gz"));
+        DocumentCaptureFile.Save(capture, Path.Combine(_folder, "model.project.zip"));
         if (edit is not null)
         {
             // As another writer may write it: the same content, laid out otherwise.
@@ -91,9 +91,9 @@ public sealed class ReadingExamplesTests : IDisposable
             DocumentCaptureFile.Save(capture, plain);
             var root = JsonNode.Parse(File.ReadAllText(plain))!.AsObject();
             edit(root);
-            File.Delete(Path.Combine(_folder, "model.project.json.gz"));
+            File.Delete(Path.Combine(_folder, "model.project.zip"));
             File.WriteAllText(plain, root.ToJsonString());
-            File.Move(plain, Path.Combine(_folder, "model.project.json.gz"));
+            File.Move(plain, Path.Combine(_folder, "model.project.zip"));
         }
 
         File.WriteAllText(Path.Combine(_folder, "example.py"), string.Join("\n", blocks));
@@ -137,6 +137,27 @@ public sealed class ReadingExamplesTests : IDisposable
             "duct-5,Round \u00d8,10,in internal units of autodesk.spec.aec:other-1.0.0");
     }
 
+    [PythonFact]
+    public void The_example_opens_only_the_classes_asked_for()
+    {
+        var duct = Duct(ValueNode.FromDouble(10), TypeKey);
+        RunExamples(new DocumentCapture
+        {
+            Geometry = { ["shape-1"] = new GeometryBlob() },
+            Nodes = { ["duct-1"] = duct, [TypeKey] = DuctType, ["loose"] = new Node { Name = "no class" } }
+        });
+        File.WriteAllText(Path.Combine(_folder, "some.py"), """
+            from example import read_package
+            some = read_package("model.project.zip", classes=["Autodesk.Revit.DB.Mechanical.Duct"], shapes=False)
+            print("|", list(some["tables"]), list(some["nodes"]), some["geometry"], some["schemaVersion"])
+            """);
+
+        var (exit, output, error) = Run(Python!, _folder, "-X", "utf8", "some.py");
+
+        exit.Should().Be(0, error);
+        output.Should().EndWith("| ['Autodesk.Revit.DB.Mechanical.Duct'] ['loose'] {} 2\n");
+    }
+
     /// <summary>A classed node in <c>nodes</c>, in the long form, is valid in version 2 and is found as its table's rows are.</summary>
     [PythonFact]
     public void The_examples_find_a_node_written_in_the_long_form_in_nodes()
@@ -154,7 +175,7 @@ public sealed class ReadingExamplesTests : IDisposable
             root["nodes"] = new JsonObject { ["duct-1"] = row };
         });
 
-        var text = File.ReadAllText(Path.Combine(_folder, "model.project.json.gz"));
+        var text = File.ReadAllText(Path.Combine(_folder, "model.project.zip"));
         DocumentCaptureValidator.ValidateText(text).Should().BeEmpty("a classed node in nodes is the long form, which is valid");
         text.Should().Contain("\"nodes\":{\"duct-1\":{");
         output.Should().StartWith("duct-1 length 3.048 m\nduct-2 length 6.096 m\nduct-1 Round \u00d8\nduct-2 Round \u00d8\n");
@@ -187,7 +208,7 @@ public sealed class ReadingExamplesTests : IDisposable
         var versions = Path.Combine(AppContext.BaseDirectory, "TestData", "ProjectCapture", "Versions");
         foreach (var (v1, v2) in new[] { ("v1.capture.json", "v2.capture.json"), ("v1-geometry.capture.json", "v2-geometry.capture.json") })
         {
-            File.Copy(Path.Combine(versions, v2), Path.Combine(_folder, "model.project.json.gz"), overwrite: true);
+            File.Copy(Path.Combine(versions, v2), Path.Combine(_folder, "model.project.zip"), overwrite: true);
             File.Copy(Path.Combine(versions, v1), Path.Combine(_folder, "v1.json"), overwrite: true);
             File.WriteAllText(Path.Combine(_folder, "example.py"), string.Join("\n", blocks) + """
 
