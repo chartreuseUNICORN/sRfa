@@ -127,7 +127,7 @@ internal sealed class ExplorerApi(Workspace workspace, Assembly pages, string? s
     private static object Search(OpenCapture capture, NameValueCollection query) =>
         capture.Search(query["q"] ?? "", query["stubs"] != "0", Number(query, "limit", 300, 1, MostRows));
 
-    /// <summary>The classes, or with <c>key</c> what is near some objects, or with <c>objects=1</c> all objects that match.</summary>
+    /// <summary>The classes, or with <c>key</c> what is near some objects, or with <c>objects=1</c> all objects that match, and with <c>around=1</c> what these are related to.</summary>
     private static object? Graph(OpenCapture capture, NameValueCollection query)
     {
         var filter = new GraphFilter
@@ -138,7 +138,7 @@ internal sealed class ExplorerApi(Workspace workspace, Assembly pages, string? s
         var limit = Number(query, "limit", 300, 1, 2000);
         return Texts("key") is { } keys
             ? GraphQuery.Near(capture.Graph(), keys, Number(query, "steps", 1, 1, 6), Number(query, "hub", 40, 1, int.MaxValue), filter, limit)
-            : query["objects"] == "1" ? GraphQuery.OfObjects(capture.Graph(), filter, limit) : GraphQuery.OfClasses(capture.Graph(), filter, limit);
+            : query["objects"] == "1" ? GraphQuery.OfObjects(capture.Graph(), filter, limit, query["around"] == "1") : GraphQuery.OfClasses(capture.Graph(), filter, limit);
 
         string[]? Texts(string name) => query.GetValues(name);
     }

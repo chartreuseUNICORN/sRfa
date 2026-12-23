@@ -89,11 +89,29 @@ internal static class GraphQuery
     }
 
     /// <summary>The objects that match, those with the most relations first when there is no room for all, and the relations between them.</summary>
-    public static GraphPart OfObjects(ModelGraph graph, GraphFilter filter, int limit)
+    /// <param name="graph">The graph.</param>
+    /// <param name="filter">Which objects and relations to show.</param>
+    /// <param name="limit">The most objects to show.</param>
+    /// <param name="around">Also what they are related to, of any class or name, as far as there is room; that of the most of them first.</param>
+    public static GraphPart OfObjects(ModelGraph graph, GraphFilter filter, int limit, bool around = false)
     {
         var fits = new Fits(graph, filter);
         var all = Enumerable.Range(0, graph.Objects.Count).Where(fits.Object).ToList();
+        if (around)
+            return WithAround(graph, filter, all, limit);
         var shown = all.Count <= limit ? all : all.Select(i => (i, Degree: fits.Around(i).Count())).OrderByDescending(n => n.Degree).ThenBy(n => n.i).Take(limit).Select(n => n.i).ToList();
+        return Part(graph, fits, shown, new HashSet<int>(), all.Count);
+    }
+
+    private static GraphPart WithAround(ModelGraph graph, GraphFilter filter, List<int> all, int limit)
+    {
+        var fits = new Fits(graph, new GraphFilter { Without = filter.Without, Relations = filter.Relations, Computed = filter.Computed, Stubs = filter.Stubs });
+        // A third of the room is for what is around them.
+        var most = Math.Max(1, limit - limit / 3);
+        var shown = all.Count <= most ? all.ToList() : all.Select(i => (i, Degree: fits.Around(i).Count())).OrderByDescending(n => n.Degree).ThenBy(n => n.i).Take(most).Select(n => n.i).ToList();
+        var inside = shown.ToHashSet();
+        shown.AddRange(shown.SelectMany(i => fits.Around(i).Select(e => e.Other(i)).Distinct()).Where(i => !inside.Contains(i))
+            .GroupBy(i => i).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Take(limit - shown.Count).Select(g => g.Key).ToList());
         return Part(graph, fits, shown, new HashSet<int>(), all.Count);
     }
 
