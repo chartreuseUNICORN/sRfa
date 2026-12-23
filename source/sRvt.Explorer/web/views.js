@@ -99,11 +99,16 @@ const KINDS = new Set(['double', 'int', 'bool', 'string', 'enum', 'typeId', 'ref
 /** Whether a value can be searched for: it has a text, and one that fits in an address. */
 const canFind = text => text !== null && text !== '' && text.length <= SEARCHABLE && encodeURIComponent(text.toWellFormed()).length <= SEARCHABLE;
 const REASONS = { denied: 'left out', error: 'Revit gave an error', truncated: 'cut short' };
+/** What an entry of a map is called: an object by its name, when its key is the entry's. */
+const entryName = (key, names) => names?.get(key)?.name || key.replace(/^Definition:/, '');
 const isValue = item => item !== null && typeof item === 'object' && !Array.isArray(item) && KINDS.has(item.kind);
 
-/** The members of a point or a color in a line; null for anything else. */
+/** The members of a point, a color, a box, a parameter binding or a warning in a line; null for anything else. */
 function inline(value) {
   const all = value.members || {};
+  if (all.Min?.members && all.Max?.members) return `${inline(all.Min)} to ${inline(all.Max)}`;
+  if (all.Definition && all.Categories?.items) return plural(all.Categories.items.length, 'category', 'categories');
+  if (all.GetDescriptionText?.asString) return clip(all.GetDescriptionText.asString);
   for (const axes of [['X', 'Y', 'Z'], ['U', 'V'], ['Red', 'Green', 'Blue']])
     if (axes.every(a => all[a] && scalarText(all[a]) !== null)) return `(${axes.map(a => short(all[a].asDouble ?? all[a].asInteger ?? all[a].asString)).join(', ')})`;
   return null;
@@ -208,13 +213,18 @@ function inside(item, focus, at, names, { declared = {}, instead = {}, after = [
     return Object.entries(item).map(([key, one]) => jsonRow(key, one, child(key), names));
   }
   if (item.kind === 'list') return (item.items || []).map((one, i) => valueRow(`[${i}]`, one, atItem(at, i), child(i), names));
-  if (item.kind === 'map') return Object.entries(item.entries || {}).map(([key, one]) => valueRow(key, one, atEntry(at, key), child(key), names));
+  if (item.kind === 'map') return Object.entries(item.entries || {}).map(([key, one]) => {
+    const name = entryName(key, names);
+    return name === key ? valueRow(key, one, atEntry(at, key), child(key), names) : { ...valueRow(name, one, atEntry(at, key), child(key), names), label: name, title: key };
+  });
   const type = Object.hasOwn(declared, item.typeName ?? '') ? declared[item.typeName] : null;
   const rows = new Map((type?.absent ?? []).map(one => [one.name, absentRow(one)]));
   for (const [key, one] of Object.entries(item.members || {})) rows.set(key, valueRow(key, one, atMember(at, key), child(key), names));
   for (const [name, row] of Object.entries(instead)) if (rows.has(name)) rows.set(name, row);
   const members = [...rows.values()].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  return [...byClass(members, type?.groups), ...after.map(row => ({ ...row, section: type ? 'Added by the explorer' : undefined }))];
+  // What an object lists beside its members has a name that no member can have.
+  const shown = byClass(members, type?.groups).map(row => row.name === '#items' ? { ...row, name: 'Items', label: 'Items', hint: 'that it lists beside its members' } : row);
+  return [...shown, ...after.map(row => ({ ...row, section: type ? 'Added by the explorer' : undefined }))];
 }
 
 /** Follow a path of names and numbers from an item. Null when it leads nowhere. */
@@ -261,6 +271,7 @@ async function object({ key }, { mode }) {
     };
   }
 
+  if (key === DOCUMENT) return documentView();
   const { row, node } = answer;
   const count = (node.parameters || []).length;
   return {
@@ -282,11 +293,25 @@ function elsewhere({ node, key }) {
   return { instead: Object.fromEntries(rows.filter(r => leftOut(r.name)).map(r => [r.name, r])), more: count && !node.members?.Parameters ? [rows[0]] : [] };
 }
 
-function memberRows({ row, node, key, usedBy, names, declared }) {
+/** The rows of an object that tie elements to worksets, which know each other only by a number. */
+function worksetRows({ row, node, workset }) {
+  const idIn = value => value?.members?.IntegerValue?.asInteger;
+  const inIt = id => ['member', 'WorksetId.IntegerValue', String(id)];
+  const [own, id] = [row.class === WORKSET ? idIn(node.members?.Id) : undefined, idIn(node.members?.WorksetId)];
+  return {
+    more: own === undefined ? [] : [{ name: 'Elements', text: 'every element in this workset', kind: 'list', focus: { t: 'same', tests: [inIt(own)] } }],
+    instead: workset ? { WorksetId: { ...objectRow(workset, workset.name || String(id), `id ${id}`), name: 'WorksetId', label: workset.name, test: inIt(id) } }
+      : id !== undefined && capture.classes.some(c => c.name === WORKSET) ? { WorksetId: { ...quiet('WorksetId', String(id), 'int'), hint: 'a workset that Revit made itself', test: inIt(id) } } : {}
+  };
+}
+
+function memberRows({ row, node, key, usedBy, names, declared, workset }) {
   const placed = node.geometry?.shapes || [];
   const { instead, more } = elsewhere({ node, key });
+  const worksets = worksetRows({ row, node, workset });
+  Object.assign(instead, worksets.instead);
   const after = [
-    ...more,
+    ...more, ...worksets.more,
     placed.length || node.geometry?.box
       ? { name: 'Shapes', text: number(placed.length), kind: 'geometry', focus: { t: 'shapes', key, path: [] } }
       : quiet('Shapes', 'none recorded', 'geometry'),
@@ -333,7 +358,8 @@ async function value(focus) {
   if (!found) return gone(pathText(focus.path), 'The capture does not hold this value.');
   const names = new Map((answer.uses || []).map(o => [o.key, o]));
   return {
-    title: `${objectLabel(answer.row)}: ${found.at}`, subtitle: describe(found.item), objectKey: focus.key, json: objectJson(focus.key),
+    title: `${objectLabel(answer.row)}: ${found.at.replace(/\['(.+?)'\]/g, (all, key) => key === '#items' ? 'Items' : `['${entryName(key, names)}']`)}`,
+    subtitle: describe(found.item), objectKey: focus.key, json: objectJson(focus.key),
     rows: inside(found.item, focus, found.at, names, { declared: answer.declared })
   };
 }
@@ -453,14 +479,16 @@ async function home(_, { onOpen }) {
 }
 
 const DB = 'Autodesk.Revit.DB.';
+const DOCUMENT = 'Document'; // the key of the document itself, in captures since December 2026
+const WORKSET = DB + 'Workset';
 
-/** Members of Revit's Document that a capture has as objects, and the class of those objects. */
+/** Members of Revit's Document that a capture can have as objects, and the class of those objects. */
 const IN_DOCUMENT = [
   ['ProjectInformation', 'ProjectInfo'], ['GetUnits', 'Units'], ['Phases', 'Phase'], ['ProjectLocations', 'ProjectLocation'],
   ['SiteLocation', 'SiteLocation'], ['Settings.Categories', 'Category']
 ];
 
-/** Those that no capture has yet, and what is in them. */
+/** Those that a capture can lack without saying so, and what is in them. */
 const NOT_IN_DOCUMENT = [
   ['ParameterBindings', 'the categories of each project parameter, and whether it is on instances or types'],
   ['GetDefaultElementTypeId', 'the type that each tool starts with'], ['GetDefaultFamilyTypeId', 'the family type that each category starts with'],
@@ -468,7 +496,10 @@ const NOT_IN_DOCUMENT = [
   ['DisplayUnitSystem', 'metric or imperial'], ['IsWorkshared', 'whether the model has worksets']
 ];
 
-/** The document. A capture has no object for it, so this puts together the objects that belong to it and not to a place in the model. */
+/**
+ * The document: its own members, when the capture has an object for it, and the objects that belong to it and not to a
+ * place in the model. A capture made before December 2026 has only those.
+ */
 async function documentView() {
   const groups = new Map(capture.classes.map(c => [c.name, c]));
   const bases = new Map((capture.hierarchy ?? []).map(c => [c.name, c.base]));
@@ -485,18 +516,27 @@ async function documentView() {
     return only ? { ...objectRow(only, label), name, section, label }
       : { name, text: plural(group.count, 'object'), kind: 'list', section, focus: { t: 'class', name: group.name }, title: group.name };
   };
-  const own = new Set(IN_DOCUMENT.map(([, name]) => DB + name));
+  const own = new Set([...IN_DOCUMENT.map(([, name]) => name), 'Document', 'Workset'].map(name => DB + name));
   const rest = capture.classes.filter(c => c.name && !own.has(c.name));
   const settings = rest.filter(c => /Settings?$/.test(c.name));
   const definitions = rest.filter(c => /ParameterElement$|\.GlobalParameter$/.test(c.name));
   // Without the bases of the classes nothing tells which are elements.
   const others = [...groups.keys()].some(isElement) ? rest.filter(c => !isElement(c.name) && !settings.includes(c) && !definitions.includes(c)) : [];
   const list = (classes, section) => classes.map(c => row(shortClass(c.name), c, section));
+  const answer = groups.has(DB + 'Document') ? await readObject(DOCUMENT) : null;
+  const recorded = answer?.node.members ?? {};
+  const links = IN_DOCUMENT.map(([name, type]) => row(name, groups.get(DB + type), 'Document'));
+  if (groups.has(WORKSET)) links.push(row('GetWorksetTable', groups.get(WORKSET), 'Document'));
+  else if (recorded.IsWorkshared?.asBool === false) links.push({ ...quiet('GetWorksetTable', 'none, as the model is not workshared'), section: 'Document' });
+  const linked = (await Promise.all(links)).filter(r => !Object.hasOwn(recorded, r.name));
+  const members = !answer ? [] : inside({ kind: 'object', typeName: answer.row.class, members: recorded }, { t: 'value', key: DOCUMENT, path: [] }, '',
+    new Map((answer.uses || []).map(o => [o.key, o])), { declared: answer.declared }).filter(r => !linked.some(l => l.name === r.name));
+  const known = [...members, ...linked];
+  const lacking = NOT_IN_DOCUMENT.filter(([name]) => !known.some(r => r.name === name)).map(([name, detail]) => absentRow({ name, reason: detail }));
   return {
-    title: 'Document', subtitle: capture.document,
+    title: 'Document', subtitle: capture.document, ...(answer ? { objectKey: DOCUMENT, json: objectJson(DOCUMENT) } : {}),
     rows: [
-      ...[...await Promise.all(IN_DOCUMENT.map(([name, type]) => row(name, groups.get(DB + type), 'Document'))),
-        ...NOT_IN_DOCUMENT.map(([name, detail]) => ({ ...absentRow({ name, reason: detail }), section: 'Document' }))].sort((a, b) => a.name.localeCompare(b.name)),
+      ...[...known, ...lacking].map(r => ({ ...r, section: 'Document' })).sort((a, b) => a.name.localeCompare(b.name)),
       ...await Promise.all([...list(settings, 'Settings'),
         ...list(definitions, 'Parameter definitions'), ...list(others, 'Other objects that are not elements')])]
   };
@@ -507,20 +547,22 @@ export const fileName = path => (path || '').split(/[\\/]/).pop();
 async function coverage() {
   const { scope, coverage: read } = capture;
   const levels = { full: 'full shapes', summary: 'sizes and positions only', none: 'no shapes' };
+  const extras = [['revitWarnings', 'the warnings of Revit'], ['viewElements', 'the elements in each view'], ['elementOverrides', 'the overrides of elements in views'], ['scheduleCells', 'the cells of schedules']]
+    .filter(([name]) => scope?.[name]).map(([, text]) => `, ${text}`).join('');
   const classes = new Map(capture.classes.map(c => [c.name, c]));
   const counts = c => [[c.present, 'in the document'], [c.captured, 'read in full'], [c.geometryOnly, 'shape only'], [c.stub, 'stub'], [c.outOfScope, 'not in this capture']]
     .filter(([n], i) => n || !i).map(([n, text]) => `${number(n)} ${text}`).join(' · ');
   return {
-    title: 'Coverage', subtitle: 'What the capture was asked to read, what it has of each class, and what a capture like this never holds',
+    title: 'Coverage', subtitle: 'What the capture was asked to read, what it has of each class, and what it does not hold',
     rows: [
-      ...fact('Asked to read', scope ? `${scope.allElements ? 'every element' : 'project settings and types'}, ${levels[scope.geometry] || scope.geometry || 'shapes not stated'}${scope.selection ? ', narrowed to a selection' : ''}${scope.fetched ? '; a slice of another capture' : ''}` : 'not recorded'),
+      ...fact('Asked to read', scope ? `${scope.allElements ? 'every element' : 'project settings and types'}, ${levels[scope.geometry] || scope.geometry || 'shapes not stated'}${extras}${scope.selection ? ', narrowed to a selection' : ''}${scope.fetched ? '; a slice of another capture' : ''}` : 'not recorded'),
       ...(scope && scope.rebuildTested === false ? fact('Shapes', 'not tested by rebuilding them in Revit') : []),
       ...fact('File', `${capture.path} (${megabytes(capture.size)})`), ...fact('Search index', capture.indexPath),
       ...(read ? [] : fact('By class', 'not recorded in this capture')),
       ...(read?.classes || []).map(c => ({
         name: shortClass(c.name), title: c.name, text: counts(c), kind: 'list', section: 'By class', focus: classes.has(c.name) ? { t: 'class', name: c.name } : undefined
       })),
-      ...(read?.notCaptured || []).map(a => ({ name: a.area, text: a.reason, hint: a.members?.join(', '), kind: 'fact', section: 'Never captured' }))]
+      ...(read?.notCaptured || []).map(a => ({ name: a.area, text: a.reason, hint: a.members?.join(', '), kind: 'fact', section: 'Not captured' }))]
   };
 }
 

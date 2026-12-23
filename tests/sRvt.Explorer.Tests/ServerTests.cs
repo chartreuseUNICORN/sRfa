@@ -247,6 +247,24 @@ public sealed class ServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_object_comes_with_its_workset_when_the_capture_has_it()
+    {
+        const string InWorkset = "\"WorksetId\":{\"kind\":\"object\",\"typeName\":\"Autodesk.Revit.DB.WorksetId\",\"members\":{\"IntegerValue\":{\"kind\":\"int\",\"asInteger\":";
+        await OpenText($$$"""
+            {"kind":"project","schemaVersion":1,"nodes":{
+             "Workset:4f1a2b3c-0000-4000-8000-000000000001":{"class":"Autodesk.Revit.DB.Workset","name":"Shell","parameters":[],"members":{
+              "Id":{"kind":"object","typeName":"Autodesk.Revit.DB.WorksetId","members":{"IntegerValue":{"kind":"int","asInteger":3} } } } },
+             "{{{Id(1)}}}":{"class":"N.Wall","name":"a","parameters":[],"members":{ {{{InWorkset}}}3} } } } },
+             "{{{Id(2)}}}":{"class":"N.Wall","name":"b","parameters":[],"members":{ {{{InWorkset}}}4} } } } },
+             "{{{Id(3)}}}":{"class":"N.Wall","name":"c","parameters":[],"members":{}} } }
+            """);
+
+        (await Get("/api/object?key=" + Id(1))).GetProperty("workset").GetProperty("name").GetString().Should().Be("Shell");
+        (await Get("/api/object?key=" + Id(2))).TryGetProperty("workset", out _).Should().BeFalse("Revit made that one itself");
+        (await Get("/api/object?key=" + Id(3))).TryGetProperty("workset", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task An_object_without_a_type_in_the_capture_has_none()
     {
         await OpenText(Model);

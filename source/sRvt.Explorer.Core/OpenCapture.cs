@@ -61,9 +61,11 @@ internal sealed class OpenCapture : IDisposable
 {
     private const string Element = "Autodesk.Revit.DB.Element";
 
-    /// <summary>A member with an argument, for which captures have no entry.</summary>
+    private const string Workset = "Autodesk.Revit.DB.Workset";
+
+    /// <summary>A member that captures made before December 2026 lack without saying so.</summary>
     private static readonly AbsentMember BoundingBox = new("BoundingBox", "recorded only with shapes",
-        "Revit gives it for one view at a time. The capture has only the box of the shapes of an object, and this one has none.");
+        "Revit gives it for one view at a time. This capture has no box for this object, and no shapes to take one from.");
 
     private readonly object _gate = new();
     private readonly CaptureIndex _index;
@@ -76,6 +78,9 @@ internal sealed class OpenCapture : IDisposable
 
     /// <summary>The names of the shared parameters whose definitions are in the capture. Read when first asked for.</summary>
     private readonly Lazy<Dictionary<Guid, string>> _sharedNames;
+
+    /// <summary>The worksets by the number that the elements in them have. Read when first asked for.</summary>
+    private readonly Lazy<Dictionary<long, ObjectRow>> _worksets;
 
     /// <summary>Which class declares which member. Worked out when first asked for.</summary>
     private readonly Lazy<ClassMembers> _classMembers;
@@ -98,6 +103,7 @@ internal sealed class OpenCapture : IDisposable
         Hierarchy = ClassHierarchy.Of(Classes, Envelope.Types);
         // This mode does not keep an exception, so a read that failed is tried again.
         _sharedNames = new Lazy<Dictionary<Guid, string>>(ReadSharedNames, LazyThreadSafetyMode.PublicationOnly);
+        _worksets = new Lazy<Dictionary<long, ObjectRow>>(ReadWorksets, LazyThreadSafetyMode.PublicationOnly);
         _absent = (Envelope.Coverage?.NotCaptured ?? [])
             .SelectMany(a => (a.Members ?? []).Select(m => (Dot: m.LastIndexOf('.'), Member: m, Area: a)))
             .Where(m => m.Dot > 0)
@@ -207,6 +213,10 @@ internal sealed class OpenCapture : IDisposable
             value is { Kind: ValueKinds.Ref, Ref: { } target } && target != key ? Row(target) : null;
     }
 
+    /// <summary>The workset that an object is in. Null when the capture does not hold it, as for one that Revit made itself.</summary>
+    public ObjectRow? WorksetOf(Node node) =>
+        NumberIn(node, "WorksetId") is { } number ? _worksets.Value.GetValueOrDefault(number) : null;
+
     /// <summary>
     /// The names of the shared parameters among these, by <see cref="ParameterEntry.Key"/>. One whose definition the
     /// capture does not hold is left out.
@@ -305,6 +315,22 @@ internal sealed class OpenCapture : IDisposable
 
         return names;
     }
+
+    private Dictionary<long, ObjectRow> ReadWorksets()
+    {
+        var worksets = new Dictionary<long, ObjectRow>();
+        foreach (var row in _rows.Where(r => r is { Class: Workset, Stub: false }))
+        {
+            if (Node(row.Key) is { } node && NumberIn(node, "Id") is { } number)
+                worksets.TryAdd(number, row);
+        }
+
+        return worksets;
+    }
+
+    /// <summary>The number of a <c>WorksetId</c> that an object has as a member.</summary>
+    private static long? NumberIn(Node node, string member) =>
+        node.Members?.GetValueOrDefault(member)?.Members?.GetValueOrDefault("IntegerValue")?.AsInteger;
 
     /// <summary>All objects of a class have the same members, so a few of each are enough; more find more types inside them.</summary>
     private ClassMembers ReadClassMembers()
