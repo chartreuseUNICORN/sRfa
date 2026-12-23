@@ -36,7 +36,7 @@ function marked(text, words) {
 }
 
 /**
- * onPick(objectRow) is called when an instance is chosen, after the panel has closed.
+ * onPick(objectRow, beside) is called when an instance is chosen, after the panel has closed. beside: with Ctrl.
  * onClose() is called each time the panel goes from open to closed, whoever closed it.
  */
 export function createNavigator({ onPick, onClose } = {}) {
@@ -51,6 +51,7 @@ export function createNavigator({ onPick, onClose } = {}) {
   let timer = null;
   let failed = false;
   let enterWaits = false; // Enter was pressed before the answer to what is typed
+  let withCtrl = false;   // and whether Ctrl was too
   const about = new WeakMap(); // row -> { section, object? }
 
   const treeId = `nav-tree-${++ids}`;
@@ -271,7 +272,7 @@ export function createNavigator({ onPick, onClose } = {}) {
     if (sections.length) tree.scrollTop = 0;
     if (enterWaits) {
       enterWaits = false;
-      act();
+      act(active, withCtrl);
     }
   }
 
@@ -320,12 +321,12 @@ export function createNavigator({ onPick, onClose } = {}) {
     select(node);
   }
 
-  function act(node = active) {
+  function act(node = active, beside = false) {
     if (!node) return;
     const { section, object } = about.get(node);
     if (object) {
       close();
-      onPick?.(object);
+      onPick?.(object, beside);
     } else if (node === section.tail) {
       select(node);
       more(section, true);
@@ -334,11 +335,18 @@ export function createNavigator({ onPick, onClose } = {}) {
     }
   }
 
+  function enter(beside) {
+    withCtrl = beside;
+    if (failed) typed(true);
+    else if (search.value.trim() !== query) enterWaits = true;
+    else act(active, beside);
+  }
+
   function clicked(event) {
     const node = event.target.closest('.nav-row');
     if (!node) return;
     enterWaits = false;
-    act(node);
+    act(node, event.ctrlKey);
   }
 
   /** A click on a row leaves the search box focused, so that typing goes on. */
@@ -371,6 +379,8 @@ export function createNavigator({ onPick, onClose } = {}) {
     if (ctrlKey && !altKey && !metaKey) {
       const step = { n: 1, j: 1, p: -1, k: -1, d: halfPage(), u: -halfPage() }[key.toLowerCase()];
       if (step) { move(step); return done(); }
+      if (key === 'Enter') { enter(true); return done(); }
+      if (key.toLowerCase() === 'w') { close(); return done(); }
       return true;
     }
     if (!plain) return true;
@@ -385,9 +395,7 @@ export function createNavigator({ onPick, onClose } = {}) {
       case 'Home': if (search.value !== '') return true; move(-Infinity); return done();
       case 'End': if (search.value !== '') return true; move(Infinity); return done();
       case 'Enter':
-        if (failed) typed(true);
-        else if (search.value.trim() !== query) enterWaits = true;
-        else act();
+        enter(false);
         return done();
       case 'ArrowRight': case 'ArrowLeft': {
         if (!atEnd || event.shiftKey) return true;

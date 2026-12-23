@@ -49,17 +49,41 @@ copies the whole object.
 | `:` and an ElementId or text | Open the panel with that search |
 | `:home` `:m` `:p` `:open` `:help` | Commands. `:open` chooses another file |
 | `?` | Show the keys |
+| `Ctrl+Enter`, `Ctrl`+click | Open the row, a class of the map or a found object in a new panel |
+| `Ctrl+h` `j` `k` `l`, `Ctrl`+arrows | Go to the panel on that side |
+| `Ctrl+1` to `Ctrl+9` | Go to a panel by its number |
+| `Ctrl+Shift+h` `j` `k` `l` | Change places with the panel on that side |
+| `Ctrl+.` `Ctrl+,` | Make the panel larger, smaller. The line between two panels can be dragged |
+| `Ctrl+Shift+Enter` | Show the panel alone, and all again |
+| `Ctrl+w`, `:q` | Close the panel. A browser keeps `Ctrl+w` for its own tab, so use `:q` there |
+| `:vs` `:sp` `:only` | Split side by side, split one above the other, close the other panels |
 
 On Home, the arrows and `h` `j` `k` `l` move over the map; `k` at its top edge goes to the rows above it.
 
 **ElementIds are derived.** A capture does not record them. The number in `Name [123]` comes from the last eight digits
 of the UniqueId, and can be wrong in a workshared model.
 
+## Panels
+
+The page can hold up to nine panels. Each has its own path, mode, cursor and filter; the status bar shows the number and
+the mode of the active one, which has a coloured frame and path.
+
+- A new panel takes half of the active one, along its longer side, to the right or below, and becomes active. It is not
+  made where it would have no room.
+- `Ctrl+Enter` gives it the path so far and the opened row, so `h` goes back there too. `:vs` and `:sp` copy the panel as it is.
+- When a panel closes, the panel or panels it was split from get its place, and the one that was active before is active
+  again. The last one does not close.
+- To one side there can be several panels: the one that was active last is chosen.
+- The browser's Back also undoes opening and closing a panel.
+
 ## What it shows
 
 - **M, members:** what the capture holds of an object, its shapes, and what refers to it. A filled bar names the class that
-  declares the members below it, from the most general class at the top, `Element`, to the object's own class. What could
-  not be read is behind a row that counts it. `Parameters` opens the parameters, which a capture has apart from the members.
+  declares the members below it, from the most general class at the top, `Element`, to the object's own class. A member
+  that the capture does not hold stands in its place, with the reason as its value; the row under the cursor shows the
+  whole reason. The list comes from the members that the capture itself names in `coverage.notCaptured`, so an older
+  capture can lack some. `Parameters` opens the parameters, which a capture has apart from the members, and `BoundingBox`
+  is the box of the object's shapes.
 - **Document,** the first row of Home and a member of every element: what belongs to the project and not to a place in it,
   such as its units, phases, categories, settings and parameter definitions. A capture has no object for the document
   itself, so the explorer puts this together, and lists the known parts of it that no capture has, such as
