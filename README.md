@@ -26,6 +26,7 @@ to the applications that use sRvt.
 | `source/sRvt.Compose` | no | Planning, ordering and reporting for Compose |
 | `source/sRvt.Index` | no | A SQLite index of a project capture, for browsing and queries. Not for use inside Revit |
 | `source/sRvt.Cli` | no | The `srvt` command line |
+| `source/sRvt.Explorer` | no | An application to look through a project capture in the browser. Nothing references it |
 | `source/sRvt.Reflection` | no | Reads an object graph by reflection; contains vendored [LookupEngine](https://github.com/lookup-foundation/LookupEngine) code |
 | `source/sRvt.Capture` | yes | Reads a family document |
 | `source/sRvt.Capture.Project` | yes | Reads a project document, guided by `ScopeManifest.json` |
@@ -46,6 +47,7 @@ dotnet test tests/sRvt.Compare.Tests/sRvt.Compare.Tests.csproj
 dotnet test tests/sRvt.Reflection.Tests/sRvt.Reflection.Tests.csproj
 dotnet test tests/sRvt.Compose.Tests/sRvt.Compose.Tests.csproj
 dotnet test tests/sRvt.Index.Tests/sRvt.Index.Tests.csproj
+dotnet test tests/sRvt.Explorer.Tests/sRvt.Explorer.Tests.csproj
 dotnet test tests/sRvt.NetFramework.Tests/sRvt.NetFramework.Tests.csproj
 ```
 
@@ -72,6 +74,15 @@ it reads, and reading every element stops after a time limit that the dialog nam
 
 **Without sRvt.** A capture is gzip and JSON. [Reading a capture](docs/READING.md) has examples in Python, and
 [the JSON Schema](docs/schema/project-capture.v1.schema.json) describes every property.
+
+**Looking through a capture.** The explorer lists the objects of a project capture, searches them, and shows the
+parameters, members, references and serialized shapes of each. It draws nothing, and nothing leaves the computer:
+
+```powershell
+dotnet run --project source/sRvt.Explorer -c Release -- model.project.json.gz
+```
+
+[EXPLORER.md](docs/EXPLORER.md) has the details, and how to make a single program that needs no .NET.
 
 **From the command line.** Run these from the repository root:
 
@@ -134,6 +145,7 @@ model. Removing them in the dialog or with `srvt redact` covers known fields onl
 - [Reading a capture](docs/READING.md) without sRvt, its [JSON Schema](docs/schema/project-capture.v1.schema.json),
   and the [rules of the format](docs/FORMAT.md)
 - [Index](docs/INDEX.md): queries on a project capture
+- [Explorer](docs/EXPLORER.md): looking through a project capture without Revit
 - [Licensing](docs/LICENSING.md): this project's licence and what Autodesk's terms say
 - [Vision](docs/VISION.md), [project capture plan](docs/PROJECT-CAPTURE-PLAN.md),
   [geometry plan](docs/GEOMETRY-PLAN.md) and [in-Revit development loop](docs/DEVLOOP.md). Some plan documents are older than the current
