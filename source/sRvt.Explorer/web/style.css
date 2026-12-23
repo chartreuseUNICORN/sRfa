@@ -33,8 +33,8 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -10px; }
 .many .panel-close { display: block; flex: none; margin-left: auto; padding: 0 9px; border: 0; background: none; color: var(--soft); }
 .many .panel-close:hover { color: var(--text); }
 .divider { position: absolute; z-index: 5; touch-action: none; }
-.divider.row { width: 9px; margin-left: -4px; cursor: col-resize; }
-.divider.column { height: 9px; margin-top: -4px; cursor: row-resize; }
+.divider.upright { width: 9px; margin-left: -4px; cursor: col-resize; }
+.divider.level { height: 9px; margin-top: -4px; cursor: row-resize; }
 .divider:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 
 /* The path as a stack of chevrons. Older crumbs give way first; the last keeps its text. */
