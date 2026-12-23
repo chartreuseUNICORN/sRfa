@@ -6,7 +6,6 @@ import { beside, grow, isLayout, panels, places, remove, setShare, split, swap }
 
 const MOST = 9; // each has a key
 const [NARROW, LOW] = [220, 130]; // px; a smaller panel shows nothing of use
-const SIDES = { h: 'left', arrowleft: 'left', j: 'down', arrowdown: 'down', k: 'up', arrowup: 'up', l: 'right', arrowright: 'right' };
 
 export class Panels {
   /** options: those of a Container, for every one. onChange(kind) is also called for a change of the panels themselves. */
@@ -125,21 +124,10 @@ export class Panels {
     this.onChange('replace');
   }
 
-  /** True when the key did something with the panels. typing: the focus is in a text field, which needs most keys. */
-  handleKey(event, typing = false) {
-    if (!event.ctrlKey || event.altKey || event.metaKey) return false;
-    const key = event.key.toLowerCase();
-    if (key === 'enter') {
-      if (event.shiftKey) this.zoom();
-      else this.active.openBeside();
-    } else if (key === 'w' && !event.shiftKey) this.close();
-    else if (typing) return false;
-    else if (Object.hasOwn(SIDES, key)) this[event.shiftKey ? 'swap' : 'move'](SIDES[key]);
-    else if (/^[1-9]$/.test(key)) this.go(key);
-    else if (key === '.' || key === ',') this.#arrange(grow(this.layout, this.active.id, key === '.' ? 0.05 : -0.05));
-    else return false;
-    return true;
-  }
+  /** Give the active panel more or, below 0, less of its split. */
+  resize(by) { this.#arrange(grow(this.layout, this.active.id, by)); }
+
+  redraw() { for (const panel of this.all.values()) panel.redraw(); }
 
   // ---- the page ----
 
@@ -151,7 +139,7 @@ export class Panels {
       onBeside: state => this.open(state)
     });
     panel.bar.prepend(el('span', { class: 'panel-id', 'aria-hidden': 'true' }, id));
-    panel.bar.append(el('button', { type: 'button', class: 'panel-close', 'aria-label': `Close panel ${id}`, title: 'Close this panel (Ctrl+w, :q)', onclick: () => this.close(id) }, '×'));
+    panel.bar.append(el('button', { type: 'button', class: 'panel-close', 'aria-label': `Close panel ${id}`, title: 'Close this panel', onclick: () => this.close(id) }, '×'));
     // The focus can also come by Tab or by a click on a row.
     panel.element.addEventListener('focusin', () => { if (this.active !== panel) this.#chosen(id); });
     panel.element.addEventListener('pointerdown', () => { if (this.active !== panel) this.#chosen(id); });
