@@ -91,7 +91,7 @@ internal static class StoredEntities
             XYZ point => context.Encode(new XYZ(toInternal(point.X), toInternal(point.Y), toInternal(point.Z))),
             UV point => context.Encode(new UV(toInternal(point.U), toInternal(point.V))),
             string text => ValueNode.FromString(text),
-            IDictionary map => MapOver(map.Cast<DictionaryEntry>(), e => Key(context, e.Key), e => Encode(e.Value)),
+            IEnumerable map when IsMap(map) => MapOver(EntriesOf(map), e => Key(context, e.Key), e => Encode(e.Value)),
             IEnumerable list => ValueNode.FromList(list.Cast<object?>().Select(i => Guarded(() => Encode(i))).ToList(), ordered: true),
             _ => context.Encode(stored)
         };

@@ -120,4 +120,35 @@ public class ReadyMadeTests
 
         rows.Select(r => r.Items!.Single().AsString).Should().Equal("row 0", null);
     }
+
+    [Fact]
+    public void A_dictionary_of_any_type_gives_its_entries()
+    {
+        System.Collections.IEnumerable[] maps =
+        [
+            new Dictionary<string, int> { ["a"] = 1 },
+            new SortedList<string, int> { ["a"] = 1 },
+            new System.Collections.Hashtable { ["a"] = 1 },
+            new System.Dynamic.ExpandoObject().With("a", 1)
+        ];
+
+        foreach (var map in maps)
+        {
+            ReadyMade.IsMap(map).Should().BeTrue("{0} is one", map.GetType());
+            ReadyMade.EntriesOf(map).Should().Equal([("a", (object?)1)], "{0} has it", map.GetType());
+        }
+
+        ReadyMade.IsMap(new List<int> { 1 }).Should().BeFalse();
+        ReadyMade.IsMap("text").Should().BeFalse();
+    }
+}
+
+file static class Maps
+{
+    /// <summary>An ExpandoObject is a generic dictionary and not an IDictionary.</summary>
+    public static System.Dynamic.ExpandoObject With(this System.Dynamic.ExpandoObject map, string key, object value)
+    {
+        ((IDictionary<string, object?>)map)[key] = value;
+        return map;
+    }
 }

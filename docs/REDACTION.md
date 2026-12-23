@@ -202,7 +202,7 @@ that is not part of the schema is left out of the copy.
 A capture can record these, they can hold a position, a date, a file name or a GUID, and no rule names them. An
 absolute path in one is still removed.
 
-- **Positions in model coordinates, as in the boxes and shapes:** `AnalyticalElement.GetCurve`,
+- **Positions in the coordinates of the model or of a view, as in the boxes and shapes:** `AnalyticalElement.GetCurve`,
   `AnalyticalElement.GetTransform`, `AnnotationSymbol.GetLeaders`, `AssemblyInstance.Location`,
   `BoundaryConditions.GetCurve`, `BoundaryConditions.GetLoops`, `Curve.GetEndPoint`,
   `DatumPlane.GetCurvesInView`, `DatumPlane.GetLeader`,

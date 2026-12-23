@@ -424,8 +424,8 @@ The member `BoundingBox` of an element is `Element.BoundingBox[View]`, an object
 
 - **Unit and axes:** feet, along the axes of the model's own coordinates. The Revit documentation says that it is always
   aligned to them and needs no rotation; what `Transform` holds has not been checked in Revit.
-- **Which view:** for an element that a view owns (`ViewSpecific` is true), the view in `OwnerViewId`. For any other, no
-  view: it is the box in the model, not cut by a view.
+- **Which view:** for an element that a view owns (`ViewSpecific` is true), the view in `OwnerViewId`, or the box in
+  the model if Revit has none for that view. For any other, no view: it is the box in the model, not cut by a view.
 - **`null` means that Revit has no box** for the element.
 - **Absent means "not recorded".** Captures made before December 2026 do not have it. Neither does a node
   without members of its own: a stub, or an element that is there only for its geometry.
@@ -630,8 +630,8 @@ getter (since December 2026). A key is what a reference to the argument is writt
 - **The order of the filters** is `GetOrderedFilters`. A map has no order.
 - **Levels and grids have their views, not the other way round.** Only views that show elements are asked, without
   templates, and only those for which `CanBeVisibleInView` says yes. That is about direction: the datum can still be outside the crop.
-- **`GetCropRegionShapeManager`** of a view has the four offsets of the annotation crop in feet, and `GetCropShape` when the crop is
-  split or not a rectangle. Any other crop is `CropBox`.
+- **`GetCropRegionShapeManager`** of a view has the four offsets of the annotation crop, in feet on paper (times `Scale` of the view for
+  feet in the model), and `GetCropShape` when the crop is split or not a rectangle. Any other crop is `CropBox`.
 
 **`GetBoundarySegments`** of a room, a space or an area is a list of loops, each a list of segments in order. A segment has
 `ElementId` (what bounds it, a reference; for a linked element, the instance of the link), `LinkElementId` (the id of the element
