@@ -61,6 +61,7 @@
         <Compile Include="..\..\source\sRvt.Capture.Project\CoverageCount.cs" Link="Linked\CoverageCount.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\ElementSelection.cs" Link="Linked\ElementSelection.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\ReferenceDrill.cs" Link="Linked\ReferenceDrill.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\LinkReference.cs" Link="Linked\LinkReference.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\ModelInventory.cs" Link="Linked\ModelInventory.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CollectorQuery.cs" Link="Linked\CollectorQuery.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureTimings.cs" Link="Linked\CaptureTimings.cs" />

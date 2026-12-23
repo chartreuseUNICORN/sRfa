@@ -17,7 +17,8 @@ namespace sRvt.Capture.Project;
 /// reference to a stub.
 /// </para>
 /// <para>
-/// <b>Links.</b> A link is never followed (<see cref="IsLink"/>): the reference to it is all that is recorded.
+/// <b>Links.</b> A link is never followed. A reference to one is a text already (<see cref="LinkReference"/>), except
+/// from the link's own parts, and the caller passes those over.
 /// </para>
 /// </remarks>
 internal sealed class ReferenceDrill
@@ -38,11 +39,6 @@ internal sealed class ReferenceDrill
         "FamilyInstance.Space", "FamilyInstance.Room", "FamilyInstance.FromRoom", "FamilyInstance.ToRoom"
     };
 
-    private static readonly HashSet<string> Links = new(StringComparer.Ordinal)
-    {
-        "Autodesk.Revit.DB.RevitLinkInstance", "Autodesk.Revit.DB.RevitLinkType", "Autodesk.Revit.DB.CADLinkType"
-    };
-
     private readonly int _depth;
     private readonly Dictionary<string, int> _levels = new(StringComparer.Ordinal);
     private readonly HashSet<string> _read = new(StringComparer.Ordinal);
@@ -51,9 +47,6 @@ internal sealed class ReferenceDrill
 
     /// <param name="depth">How many levels to add to the elements that are read before the first <see cref="Next"/>.</param>
     public ReferenceDrill(int depth) => _depth = depth;
-
-    /// <summary>Whether a class is one of a linked file, by its full name.</summary>
-    public static bool IsLink(string? className) => className is not null && Links.Contains(className);
 
     /// <summary>Whether the element was read.</summary>
     public bool HasRead(string key) => _read.Contains(key);

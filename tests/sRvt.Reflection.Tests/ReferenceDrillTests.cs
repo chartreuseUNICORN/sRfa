@@ -89,14 +89,6 @@ public class ReferenceDrillTests
         drill.HasRead("asset").Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData("Autodesk.Revit.DB.RevitLinkInstance", true)]
-    [InlineData("Autodesk.Revit.DB.RevitLinkType", true)]
-    [InlineData("Autodesk.Revit.DB.CADLinkType", true)]
-    [InlineData("Autodesk.Revit.DB.Wall", false)]
-    [InlineData(null, false)]
-    public void A_link_is_known_by_its_class(string? name, bool link) => ReferenceDrill.IsLink(name).Should().Be(link);
-
     /// <summary>What <c>ProjectCapture</c> does with a drill, with a dictionary for the document.</summary>
     private static List<string> Added(ReferenceDrill drill, Dictionary<string, Node> model, params string[] starts)
     {

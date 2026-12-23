@@ -26,6 +26,9 @@ internal sealed class CaptureContext
     /// <summary>Follows references to more elements. Null when the manifest asks for none.</summary>
     public ReferenceDrill? Drill { get; set; }
 
+    /// <summary>The full name of the class of the element being read: <see cref="LinkReference.Enters"/> depends on it.</summary>
+    public string? Source { get; set; }
+
     /// <summary>
     /// The stub of each element reached as a value, by UniqueId. The stub and not the element: a capture
     /// of everything reaches most of the document.
@@ -146,7 +149,8 @@ internal sealed class CaptureContext
                         Class = element.GetType().FullName,
                         Category = ProjectCapture.ElementCategory(element),
                         Name = ProjectCapture.SafeName(() => element.Name),
-                        Stub = true
+                        Stub = true,
+                        ElementId = IdValue(element.Id)
                     });
                 }
 
@@ -175,8 +179,44 @@ internal sealed class CaptureContext
     }
 
     /// <summary>
+    /// The text for a link, or null for any other element and for one that the element being read is a part of. The
+    /// link gets a stub all the same: it holds the UniqueId, and a removal finds the name of the file by it.
+    /// </summary>
+    public ValueNode? LinkText(Element element)
+    {
+        var name = element.GetType().FullName;
+        if (!LinkReference.Enters(Source, name))
+            return null;
+
+        NodeKey(element);
+        return TextOf(element);
+    }
+
+    /// <summary>An id of a linked document, as the text for the element it names there.</summary>
+    /// <param name="link">The link instance, in this document.</param>
+    /// <param name="linked">The id in the linked one. Invalid when the reference does not lead into a link.</param>
+    public ValueNode EncodeLinkedId(ElementId link, ElementId linked)
+    {
+        if (linked == ElementId.InvalidElementId)
+            return ValueNode.Null();
+
+        // Null when the link is not loaded.
+        var target = Document.GetElement(link) is RevitLinkInstance instance
+            ? Held.Call(instance, i => i.GetLinkDocument())?.GetElement(linked)
+            : null;
+        return target is null ? ValueNode.FromString(LinkReference.NotLoaded(IdValue(linked))) : TextOf(target);
+    }
+
+    private static ValueNode TextOf(Element element)
+    {
+        var text = LinkReference.Text(IdValue(element.Id), ProjectCapture.SafeName(() => element.Name), element.GetType().FullName);
+        GC.KeepAlive(element);
+        return ValueNode.FromString(text);
+    }
+
+    /// <summary>
     /// An ElementId: invalid → <c>null</c>; a built-in category, parameter or line pattern → its built-in ref;
-    /// an element → a ref to its UniqueId; a category → a ref to its key; anything else → an
+    /// an element → a ref to its UniqueId, or a text for a link (<see cref="LinkText"/>); a category → a ref to its key; anything else → an
     /// <c>ElementId</c> object carrying the raw value, counted in the warnings.
     /// </summary>
     public ValueNode EncodeId(ElementId id)
@@ -207,6 +247,8 @@ internal sealed class CaptureContext
         // Element (measured on Snowdon Towers: "Hidden Faces", "Stick Symbols"). The category is
         // the meaningful target, so a category wins over a plain Element.
         var element = Document.GetElement(id);
+        if (element is not null && LinkText(element) is { } link)
+            return link;
         if (element is not null && element.GetType() != typeof(Element))
             return ValueNode.FromRef(NodeKey(element)!);
 

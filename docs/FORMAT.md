@@ -614,13 +614,20 @@ with different selections differ without a change to the model. The numbers in `
 whole document. The dialog of Capture Document reads the categories only when "Object styles" is chosen, so a
 capture of chosen classes or of a query has a stub for each category it names.
 
+**Links.** In every capture, a reference from an element to a link is a text and not a `ref`: `(354127)Site.rvt : 2 :
+location <Not Shared> <RevitLinkInstance>`, that is the element id, the name and the API class. This is so for linked
+Revit models, CAD files, point clouds and topography. The parts of a link still refer to each other. `LinkedElementId`
+of a `Reference` or a `LinkElementId` names an element in the linked model in the same form, or is `(354127) <link not
+loaded>`. Captures made before December 2026 have a `ref` to the link, and looked `LinkedElementId` up in the wrong
+document. *Tests:* `tests/sRvt.Reflection.Tests/LinkReferenceTests.cs`.
+
 **`drillDepth`.** With 1, the elements that the selected ones name are read in full too: the type, level, host,
 materials and system. With 2, also what those name, and so on. The rule goes upwards only (`ReferenceDrill`):
 
 - A reference that is itself an item of a list is not followed, since it mostly names what belongs to the element,
   such as the ducts of a system. The few lists that say what an element is made from, placed on or shows are.
 - Neighbours of a connector, the base equipment of a system, and the room or space an instance stands in are not followed.
-- A linked model or CAD file is never followed, also not as the host of an element.
+- A link is never followed, also not as the host of an element.
 
 Whatever was not followed is a stub. An added element is in no list of `selection`; it is full, not a stub.
 *Tests:* `tests/sRvt.Reflection.Tests/ReferenceDrillTests.cs`.

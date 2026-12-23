@@ -218,6 +218,9 @@ public static class DocumentCaptureValidator
         else if (node.Stub == true && (node.Members?.Count > 0 || node.Parameters?.Count > 0))
             problems.Add($"{where} is a stub but has members or parameters; a stub carries class, category and name only.");
 
+        if (node.ElementId is not null && node.Stub != true)
+            problems.Add($"{where} has an elementId but is no stub.");
+
         if (node.Members is not null)
         {
             foreach (var member in node.Members)

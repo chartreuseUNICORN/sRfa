@@ -161,7 +161,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         return Str(a.Class, b.Class)
                && Str(a.Category, b.Category)
                && Str(a.Name, b.Name)
-               && a.Stub == b.Stub
+               && a.Stub == b.Stub && a.ElementId == b.ElementId
                && DictEquals(a.Members, b.Members, NodeValueEquals)
                && ListEquals(a.Parameters, b.Parameters, ParameterEquals)
                && NodeGeometryEquals(a.Geometry, b.Geometry);
