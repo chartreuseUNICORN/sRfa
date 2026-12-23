@@ -34,7 +34,8 @@ const KEYS = [
   ['j k, arrows', 'move'], ['l, Enter, click', 'open what is bold'], ['h, Backspace', 'one step back'], ['gg G', 'first, last row'], ['Ctrl+d Ctrl+u', 'half a page down, up'],
   ['/', 'narrow the rows; Enter keeps it, Esc clears it'], ['m', `next mode: ${MODES.map(m => `${m.id} ${m.name.toLowerCase()}`).join(', ')}`], ['gh', 'home, with everything cleared'],
   ['s', 'find objects with the same value'], ['u', 'what refers to this object'], ['y', 'copy as JSON'], ['r', 'read again'], ['Esc', 'close or cancel'],
-  [':?', 'show or hide the panel that finds objects'], [':42 or :text', 'find an ElementId or a name'], [`:home :${MODES.map(m => m.id.toLowerCase()).join(' :')} :open :help`, 'the same by name; :open is for a file'], ['?', 'this help']
+  ['e x + - 0', 'in a graph: expand a dot, hide its class, zoom, fit; / finds'],
+  [':?', 'show or hide the panel that finds objects'], [':42 or :text', 'find an ElementId or a name'], [':graph', 'how everything depends on each other'], [`:home :${MODES.map(m => m.id.toLowerCase()).join(' :')} :open :help`, 'the same by name; :open is for a file'], ['?', 'this help']
 ];
 const help = el('dialog', { class: 'help', 'aria-label': 'Keys', onclose: () => active?.focus() }, el('h2', {}, 'Keys'),
   el('dl', {}, KEYS.flatMap(([keys, text]) => [el('dt', {}, keys), el('dd', {}, text)])),
@@ -124,9 +125,10 @@ function run(text) {
   if (name === 'open') return choose();
   if (name === 'help') return help.showModal();
   if (!active) return say('Open a capture first.');
-  if (name !== 'home' && !chosen) return togglePanel(text);
+  if (name !== 'home' && name !== 'graph' && !chosen) return togglePanel(text);
   navigator.close();
   if (chosen) active.setMode(chosen.id);
+  else if (name === 'graph') active.open({ t: 'graph' }, 'Graph');
   else active.home();
 }
 
@@ -200,7 +202,7 @@ function restore() {
   active.restore({ mode: from.get('mode'), path: isFocus(focus) && focus.t !== 'home' ? [home, { focus, label: labelOf(focus) }] : [home] });
 }
 
-const labelOf = focus => String({ document: 'Document', parameters: 'Parameters', class: shortClass(focus.name) || 'No class', usedby: 'Referred to by', shapes: 'Shapes', shape: 'Shape', coverage: 'Coverage', warnings: 'Warnings', value: focus.path?.at?.(-1), same: 'Same value' }[focus.t] ?? focus.key);
+const labelOf = focus => String({ document: 'Document', parameters: 'Parameters', class: shortClass(focus.name) || 'No class', usedby: 'Referred to by', shapes: 'Shapes', shape: 'Shape', coverage: 'Coverage', warnings: 'Warnings', value: focus.path?.at?.(-1), same: 'Same value', graph: 'Graph' }[focus.t] ?? focus.key);
 
 addEventListener('popstate', () => {
   if (!active) return;

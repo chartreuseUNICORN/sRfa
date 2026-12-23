@@ -134,7 +134,7 @@ export class Container {
     try {
       const isHome = step.focus.t === 'home';
       // The map is kept, so that coming back finds the cell that was left.
-      view = isHome && this.map || await load(step.focus, this.mode, { all: step.all, onOpen: (focus, label) => this.open(focus, label) });
+      view = isHome && this.map || await load(step.focus, this.mode, { all: step.all, onOpen: (focus, label) => this.open(focus, label), onKeep: () => this.onChange('replace') });
       if (ticket === this.reading && isHome) this.map = view;
     } catch (caught) {
       error = caught;

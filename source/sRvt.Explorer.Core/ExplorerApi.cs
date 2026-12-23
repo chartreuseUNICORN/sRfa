@@ -62,6 +62,8 @@ internal sealed class ExplorerApi(Workspace workspace, Assembly pages)
             "/api/search" => Send(workspace.With(capture => Search(capture, query))),
             "/api/object" => Send(workspace.With(capture => Object(capture, query["key"] ?? ""))),
             "/api/usedby" => Send(workspace.With(capture => UsedBy(capture, query["key"] ?? "", Number(query, "limit", 100, 1, 100_000)))),
+            "/api/graph" => Send(workspace.With(capture => Graph(capture, query))),
+            "/api/graph/relations" => Send(workspace.With(capture => new { capture.Graph().Relations, capture.Graph().Containment })),
             // As canonical JSON writes them, so that what is copied or saved here is what any other sRvt tool gives.
             "/api/json/object" => SendText(workspace.With(capture => capture.ObjectJson(query["key"] ?? ""))),
             "/api/json/shape" => SendText(workspace.With(capture => capture.ShapeJson(query["hash"] ?? ""))),
@@ -105,6 +107,22 @@ internal sealed class ExplorerApi(Workspace workspace, Assembly pages)
 
     private static object Search(OpenCapture capture, NameValueCollection query) =>
         capture.Search(query["q"] ?? "", query["stubs"] != "0", Number(query, "limit", 300, 1, MostRows));
+
+    /// <summary>The classes, or with <c>key</c> what is near some objects, or with <c>objects=1</c> all objects that match.</summary>
+    private static object? Graph(OpenCapture capture, NameValueCollection query)
+    {
+        var filter = new GraphFilter
+        {
+            Classes = Texts("class") ?? [], Without = Texts("without") ?? [], Categories = Texts("category") ?? [], Text = query["q"] ?? "",
+            Relations = Texts("relation"), Computed = query["computed"] != "0", Stubs = query["stubs"] == "1"
+        };
+        var limit = Number(query, "limit", 300, 1, 2000);
+        return Texts("key") is { } keys
+            ? GraphQuery.Near(capture.Graph(), keys, Number(query, "steps", 1, 1, 6), Number(query, "hub", 40, 1, int.MaxValue), filter, limit)
+            : query["objects"] == "1" ? GraphQuery.OfObjects(capture.Graph(), filter, limit) : GraphQuery.OfClasses(capture.Graph(), filter, limit);
+
+        string[]? Texts(string name) => query.GetValues(name);
+    }
 
     /// <summary>A condition as the page sends it: a JSON array of <c>parameter</c> or <c>member</c>, its name, and the text or number it equals.</summary>
     private static ValueTest Test(string json)

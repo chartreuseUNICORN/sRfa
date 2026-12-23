@@ -27,6 +27,8 @@ copies the whole object.
 - **The path** is at the top, one crumb for each step. Click a crumb to go back to it. `h` goes back one step.
 - **Home** (`⌂`) shows a map of the classes, nested as the classes derive from each other, and the coverage and
   warnings of the capture. The area grows with the square root of the count, so that small classes can be found.
+- **The graph** (`:graph`, or the row on Home and on each object) shows how things depend on each other, see
+  [below](#the-graph).
 - **The panel** (`:?`) finds an object by name or ElementId, in a tree of classes and their objects that shrinks as you type.
 - **The status bar** has the project, the container (one for now) and the mode.
 
@@ -47,7 +49,7 @@ copies the whole object.
 | `Esc` | Close or cancel |
 | `:?` | Show or hide the panel |
 | `:` and an ElementId or text | Open the panel with that search |
-| `:home` `:m` `:p` `:open` `:help` | Commands. `:open` chooses another file |
+| `:home` `:graph` `:m` `:p` `:open` `:help` | Commands. `:open` chooses another file |
 | `?` | Show the keys |
 
 On Home, the arrows and `h` `j` `k` `l` move over the map; `k` at its top edge goes to the rows above it.
@@ -81,6 +83,35 @@ member. The explorer puts a member at the highest base below which every class i
 names, such as `MEPCurve or Duct`, means that no other class in the capture tells them apart. A member that a class
 declares again over its base, such as `Location` of a family instance, is shown at the base. There are no bars where the
 capture does not record the bases.
+
+## The graph
+
+From Home, each dot is a class and each line is how many of its objects are related to those of another. From an object,
+the dots are the object and what is one step away; up to four can be followed. Click a dot to see its relations in words,
+and which members say so.
+
+| Key | In the graph |
+| --- | --- |
+| arrows, `h` `j` `k` `l` | Choose the next dot |
+| `Enter`, double click | Open the object or the list of the class |
+| `e` | Also show what is around an object. For a class: a graph of its objects |
+| `x` | Hide the class of the dot |
+| `+` `-` `0`, wheel, drag | Zoom, fit, move |
+| `/` | Go to the filter. `Esc` goes back |
+
+- **Relations** are sorted into kinds by the class at the other end or the name of the member, in the tables of
+  `GraphRelations.cs`. An edge goes from the part to the whole. A relation that several members and parameters state is
+  one edge.
+- **The filter** takes words, classes with all that derive from them, kinds of relations, and stubs. Materials, phases,
+  categories, styles and parameters are off at first, because nearly every object leads to the same few.
+- **At most 300 dots** are shown, and the line below says of how many. An object with over 40 relations, such as a level,
+  is shown but not followed further, or everything would be two steps from everything.
+- **Dashed lines are worked out,** not recorded: the space or room an object is in, and the level below an object that
+  names none. A space is tested by its solid where floor and ceiling are flat, and otherwise by its box. A duct or
+  pipe is tested at five points along it, and any other object at the middle of its box. A space that the capture records
+  stands.
+- **Not in the graph:** which elements a view shows. A capture records only the view that a tag, dimension or detail line
+  belongs to, and the crop of a view says nothing of its filters, its range or what is hidden.
 
 ## Files and privacy
 

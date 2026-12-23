@@ -2,6 +2,7 @@
 // Nothing here knows about a path, a cursor or a key; those belong to a Container.
 
 import { get, getText, number, plural, shortCategory, shortClass } from './dom.js';
+import { createGraph } from './graph.js';
 import { createTreemap } from './treemap.js';
 
 const FIRST = 200; // rows of a list from the server at first
@@ -45,7 +46,7 @@ export const MODES = [
 // ---- focus -> view ----
 
 const VIEWS = {
-  home, document: documentView, coverage, warnings, class: classList, object, parameters, value, shapes, shape, usedby, same
+  home, document: documentView, coverage, warnings, class: classList, object, parameters, value, shapes, shape, usedby, same, graph
 };
 
 /** Is this a focus that can be shown? One from an address can be anything. */
@@ -60,9 +61,10 @@ export function isFocus(focus) {
 /**
  * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, onKey? }.
  * all: also what is hidden behind a count row. onOpen: for an element of the view that opens something itself.
+ * onKeep: for one that has written a change of what it shows into the focus.
  */
-export function load(focus, mode, { all = false, onOpen = () => { } } = {}) {
-  return VIEWS[focus.t](focus, { mode: MODES.find(m => m.id === mode) ?? MODES[0], all, onOpen });
+export function load(focus, mode, { all = false, onOpen = () => { }, onKeep = () => { } } = {}) {
+  return VIEWS[focus.t](focus, { mode: MODES.find(m => m.id === mode) ?? MODES[0], all, onOpen, onKeep });
 }
 
 // ---- texts ----
@@ -287,7 +289,8 @@ function memberRows({ row, node, key, usedBy, names, declared }, all) {
     placed.length || node.geometry?.box
       ? { name: 'Shapes', text: number(placed.length), kind: 'geometry', focus: { t: 'shapes', key, path: [] } }
       : quiet('Shapes', 'none recorded', 'geometry'),
-    usedBy
+    usedBy,
+    { name: 'Graph', text: 'what it depends on, and what depends on it', kind: 'list', focus: { t: 'graph', keys: [key] }, label: `Graph of ${objectLabel(row)}` }
   ];
   return { rows: inside({ kind: 'object', typeName: row.class, members: node.members }, { t: 'value', key, path: [] }, '', names, all, between, declared, instead) };
 }
@@ -424,6 +427,17 @@ async function usedby({ key }) {
   return view;
 }
 
+// ---- the graph ----
+
+async function graph(focus, { onOpen, onKeep }) {
+  const [start] = Array.isArray(focus.keys) ? focus.keys : [];
+  const [about, answer] = await Promise.all([get('/api/graph/relations'), typeof start === 'string' ? readObject(start) : null]);
+  if (!about) throw new Error('No capture is open.');
+  // The graph writes what it is narrowed to into the focus, so that the path and the history have it.
+  const made = createGraph({ options: focus, capture, relations: about.relations, onOpen, onKeep });
+  return { title: answer ? `Graph of ${objectLabel(answer.row)}` : 'Graph', objectKey: answer ? start : undefined, rows: [], element: made.element, onKey: made.handleKey };
+}
+
 // ---- the capture as a whole ----
 
 const fact = (name, text, section) => text === null || text === undefined || text === '' ? [] : [{ name, text: String(text), kind: 'fact', section }];
@@ -439,6 +453,7 @@ async function home(_, { onOpen }) {
       ...fact('Revit version', capture.revitVersion),
       ...fact('Captured', capture.capturedUtc && new Date(capture.capturedUtc).toLocaleString()),
       ...fact('Objects', `${number(capture.count)} in ${plural(capture.classes.length, 'class', 'classes')}${stubs ? `, ${number(stubs)} of them stubs` : ''}`),
+      { name: 'Graph', text: 'how the classes and objects depend on each other', kind: 'list', focus: { t: 'graph' } },
       { name: 'Coverage', text: 'what was read, and what was not', kind: 'list', focus: { t: 'coverage' } },
       capture.warnings.length ? { name: 'Warnings', text: number(capture.warnings.length), kind: 'list', focus: { t: 'warnings' } } : quiet('Warnings', 'none', 'list')
     ],
