@@ -35,8 +35,10 @@ try
         "diff" => Diff(Rest(args)),
         "migrate" => Migrate(Rest(args)),
         "redact" => Redact(Rest(args)),
-        "convert" => ConvertCapture(Rest(args)),
+        "convert" => ConvertCapture(Rest(args), "convert"),
+        "upgrade" => ConvertCapture(Rest(args), "upgrade"),
         "coverage" => Coverage(Rest(args)),
+        "fetch" => FetchCommand(Rest(args)),
         "index" => Run(IndexCommands.Index, Rest(args)),
         "query" => Run(IndexCommands.Query, Rest(args)),
         _ => Fail($"unknown command '{args[0]}'.", ExitUsage)
@@ -96,9 +98,12 @@ static void PrintUsage()
           srvt migrate <file> [-o out]  rewrite as canonical schema v1
           srvt redact <file> -o <out> [--only cat,cat]
                                         copy a project capture without known sensitive fields
-          srvt convert <file> -o <out> [--geometry none|summary|full]
-                                        rewrite a project capture zipped or readable
+          srvt convert <file> -o <out> [--layout lines|indented] [--geometry none|summary|full]
+                                        rewrite a project capture, zipped or not, in a layout
+          srvt upgrade <file> -o <out>  rewrite a project capture of an older version as the current one
           srvt coverage <file>          list how much of the document a project capture holds
+          srvt fetch <capture> <key>... -o <out> [options]
+                                        copy nodes with what they depend on as a capture of their own
           srvt index <capture> [-o out] make an index of a project capture, for fast queries
           srvt query <capture or index> [options]
                                         list nodes, or what one holds or refers to
@@ -121,7 +126,7 @@ static void PrintUsage()
         detected from the document, not the file name. show and validate also read
         project captures: a document whose top-level "kind" is set is a capture, one
         without "kind" is a family file. diff and migrate are family-only; redact,
-        convert, coverage, index and query are capture-only.
+        convert, upgrade, coverage, fetch, index and query are capture-only.
 
         REDACTION
           Categories: client, location, organization, path, person, project. All of them
@@ -132,10 +137,16 @@ static void PrintUsage()
           the geometry itself can still identify a project: read the copy before sharing
           it. docs/REDACTION.md lists what is covered.
 
-        CONVERT
-          The name of the output decides: .json.gz is zipped, without indentation; any
-          other name is indented JSON, as text editors and diffs like it. The input can be
-          either. Only white space changes. docs/READING.md says how to read both without srvt.
+        CONVERT AND UPGRADE
+          Both write the current version of the format, schema v2, from a capture of v1 or
+          v2 that validates. A name ending in .gz is zipped. Only the way values are written
+          and the white space change; fields that srvt does not know stay. upgrade is convert
+          without options, for the one-time job. docs/READING.md says how to read both
+          versions without srvt.
+
+          --layout lines (the default) writes each node, shape and table entry on a line of
+          its own, so that grep and diff work per entry. indented writes the same content
+          indented by two spaces. One turns into the other with the same bytes.
 
           --geometry leaves shapes out, and the copy says so in its scope and warnings:
             none     no shapes, placements or boxes
@@ -143,6 +154,21 @@ static void PrintUsage()
             full     everything; the default is what the input holds
           Nothing can be added: a capture with summaries cannot become full. Fields that srvt
           does not know stay, but not inside a shape that is left out; the warnings name those.
+
+        FETCH
+          Writes the nodes named and what they depend on as a valid capture: breadth first,
+          what is not taken becomes a stub (class, category and name), and the shapes and
+          types it uses come along. scope.selection.uniqueIds lists its full nodes, and a
+          warning says what was fetched. A key may be a name such as BuiltInCategory.OST_Walls
+          when the capture has a node of that key.
+            --depth <n>          steps from the starts; 0 takes the starts only (default: all)
+            --direction <d>      uses (default): what they refer to; usedby: what refers to
+                                 them; both
+            --limit <n>          at most n full nodes (default 1000), or none
+            --stop <class>       take nodes of this class as stubs; may be repeated
+            --keys <file>|-      more keys, one per line, from a file or standard input
+            --index <index>      the index of the capture, for usedby and both; the one
+                                 beside it is used when it was made from the capture as it is
 
         COVERAGE
           One line per class of element, types included:
@@ -257,8 +283,14 @@ static int Coverage(string[] args)
         return Fail("coverage works on project captures only; this is not one.", ExitInput);
     if (Unsupported(capture) is { } reason) return Fail(reason, ExitInput);
 
-    Console.WriteLine($"{capture.Source ?? "<unnamed>"}");
+    Console.WriteLine($"{capture.Source ?? "<unnamed>"}{SliceNote(capture)}");
     Console.WriteLine();
+    if (CaptureFetch.IsFetchedSlice(capture))
+    {
+        Console.WriteLine("  The counts below are those of the capture the slice was fetched from, not of the slice.");
+        Console.WriteLine();
+    }
+
     if (capture.Coverage is not { } coverage)
     {
         Console.WriteLine("  coverage is not recorded in this file.");
@@ -305,7 +337,7 @@ static int ShowCapture(DocumentCapture capture)
     capture.Geometry ??= new();
     capture.Warnings ??= new();
 
-    Console.WriteLine($"{capture.Source ?? "<unnamed>"}");
+    Console.WriteLine($"{capture.Source ?? "<unnamed>"}{SliceNote(capture)}");
     Console.WriteLine($"  kind            {capture.Kind}");
     Console.WriteLine($"  schema          v{capture.SchemaVersion.ToString(CultureInfo.InvariantCulture)} (document capture)");
     Console.WriteLine($"  revit version   {capture.RevitVersion ?? "<not recorded>"}");
@@ -332,6 +364,14 @@ static int ShowCapture(DocumentCapture capture)
     }
 
     return ExitOk;
+}
+
+// A fetched slice says so wherever counts are shown, which are of the slice and not of the model (docs/READING.md).
+static string SliceNote(DocumentCapture capture)
+{
+    if (!CaptureFetch.IsFetchedSlice(capture)) return "";
+    int full = capture.Scope?.Selection?.UniqueIds?.Count ?? 0;
+    return $" (a fetched slice: {full.ToString(CultureInfo.InvariantCulture)} full node(s), the rest stubs)";
 }
 
 static string ByClass(DocumentCapture capture)
@@ -369,14 +409,21 @@ static int ValidateCommand(string[] args)
     if (args.Length != 1) return Fail("validate takes exactly one file.", ExitUsage);
 
     List<string> problems;
-    if (File.Exists(args[0]) && DocumentCaptureValidator.TryValidateFile(args[0], out var streamed))
+    List<string> warnings = [];
+    string slice = "";
+    if (File.Exists(args[0]) && DocumentCaptureValidator.TryValidateFile(args[0], out var streamed, out var envelope, out var streamedWarnings))
     {
         // A project capture as srvt writes one, an entry at a time (issue 20).
         problems = streamed;
+        warnings = streamedWarnings;
+        slice = SliceNote(envelope!);
     }
-    else if (CaptureFile.TryRead(args[0], out var capture, out var json))
+    else if (CaptureFile.TryReadText(args[0], out var json))
     {
-        problems = DocumentCaptureValidator.Validate(capture, json);
+        // What the library's file validation gives, so that the command and the library agree on every file.
+        problems = DocumentCaptureValidator.ValidateText(json, out var capture);
+        warnings = DocumentCaptureValidator.Warnings(capture);
+        slice = SliceNote(capture);
     }
     else
     {
@@ -384,13 +431,17 @@ static int ValidateCommand(string[] args)
         problems = Validator.Validate(family);
     }
 
+    // A warning is not a problem: it goes to stderr, and the exit is as the problems make it.
+    foreach (string warning in warnings)
+        Console.Error.WriteLine("warning: " + warning);
+
     if (problems.Count == 0)
     {
-        Console.WriteLine($"{args[0]}: ok");
+        Console.WriteLine($"{args[0]}: ok{slice}");
         return ExitOk;
     }
 
-    Console.WriteLine($"{args[0]}: {problems.Count.ToString(CultureInfo.InvariantCulture)} problem(s)");
+    Console.WriteLine($"{args[0]}: {problems.Count.ToString(CultureInfo.InvariantCulture)} problem(s){slice}");
     foreach (string problem in problems)
         Console.WriteLine("  - " + problem);
 
@@ -542,11 +593,15 @@ static int Redact(string[] args)
     return ExitOk;
 }
 
-static int ConvertCapture(string[] args)
+// convert, and upgrade, which is convert without options.
+static int ConvertCapture(string[] args, string verb)
 {
     string? input = null;
     string? output = null;
     GeometryLevel? geometry = null;
+    CaptureLayout? layout = null;
+    bool options = verb == "convert";
+    string done = verb == "convert" ? "converted" : "upgraded";
 
     for (int i = 0; i < args.Length; i++)
     {
@@ -556,13 +611,25 @@ static int ConvertCapture(string[] args)
             if (output is not null) return Fail("-o is given twice.", ExitUsage);
             output = args[++i];
         }
-        else if (args[i] == "--geometry")
+        else if (options && args[i] == "--geometry")
         {
             if (i + 1 >= args.Length) return Fail("--geometry needs none, summary or full.", ExitUsage);
             if (geometry is not null) return Fail("--geometry is given twice.", ExitUsage);
             string level = args[++i];
             if (!GeometryLevels.IsKnown(level)) return Fail($"--geometry is '{level}'; it is none, summary or full.", ExitUsage);
             geometry = Enum.GetValues<GeometryLevel>().Single(l => GeometryLevels.Name(l) == level);
+        }
+        else if (options && args[i] == "--layout")
+        {
+            if (i + 1 >= args.Length) return Fail("--layout needs lines or indented.", ExitUsage);
+            if (layout is not null) return Fail("--layout is given twice.", ExitUsage);
+            layout = args[++i] switch
+            {
+                "lines" => CaptureLayout.Lines,
+                "indented" => CaptureLayout.Indented,
+                _ => null
+            };
+            if (layout is null) return Fail($"--layout is '{args[i]}'; it is lines or indented.", ExitUsage);
         }
         else if (args[i].StartsWith("-", StringComparison.Ordinal))
         {
@@ -578,34 +645,180 @@ static int ConvertCapture(string[] args)
         }
     }
 
-    if (input is null) return Fail("convert needs an input file.", ExitUsage);
-    if (string.IsNullOrWhiteSpace(output)) return Fail("convert needs -o <out>; it never writes to stdout.", ExitUsage);
-    if (OutputProblem("convert", input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
+    if (input is null) return Fail($"{verb} needs an input file.", ExitUsage);
+    if (string.IsNullOrWhiteSpace(output)) return Fail($"{verb} needs -o <out>; it never writes to stdout.", ExitUsage);
+    if (OutputProblem(verb, input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
+    CaptureLayout chosen = layout ?? CaptureLayout.Lines;
 
     // A project capture as srvt writes one is checked and copied a part at a time (issue 20). Leaving out
     // geometry needs the whole text.
     if (geometry is null && File.Exists(input) && DocumentCaptureValidator.TryValidateFile(input, out var streamed))
     {
-        if (streamed.Count > 0) return Fail(InvalidText(input, streamed.Count, "converted"), ExitInput);
-        Replace(input, output, path => DocumentCaptureFile.SaveFile(input, path));
+        if (streamed.Count > 0) return Fail(InvalidText(input, streamed.Count, done), ExitInput);
+        Replace(input, output, path => DocumentCaptureFile.SaveFile(input, path, chosen));
         Console.Error.WriteLine($"wrote {output}");
         return ExitOk;
     }
 
     if (!CaptureFile.TryRead(input, out var capture, out var json))
-        return Fail("convert works on project captures only; this is not one.", ExitInput);
+        return Fail($"{verb} works on project captures only; this is not one.", ExitInput);
 
     // What does not validate, such as a repeated key, could lose something without a word.
-    if (Invalid(input, capture, json, "converted") is { } invalid) return Fail(invalid, ExitInput);
+    if (Invalid(input, capture, json, done) is { } invalid) return Fail(invalid, ExitInput);
 
     // The text and not the capture read from it, which lacks every field that srvt does not know.
     List<string> added = [];
     if (geometry is { } wanted) json = GeometryReduction.Reduce(json, capture, wanted, out added);
-    Replace(input, output, path => DocumentCaptureFile.SaveText(json, path));
+    Replace(input, output, path => DocumentCaptureFile.SaveText(json, path, chosen));
 
     Console.Error.WriteLine($"wrote {output}");
     foreach (string warning in added) Console.Error.WriteLine(warning);
     return ExitOk;
+}
+
+// fetch: nodes with their dependency chain as a capture of their own (docs/SCHEMA-V2-RELATIONAL.md, "Fetch").
+static int FetchCommand(string[] args)
+{
+    string? input = null;
+    string? output = null;
+    string? keysFrom = null;
+    string? indexPath = null;
+    List<string> starts = [];
+    var options = new FetchOptions { Limit = 1000 };
+    bool depthGiven = false, directionGiven = false, limitGiven = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        string arg = args[i];
+        bool option = arg.StartsWith("-", StringComparison.Ordinal) && arg != "-";
+        if (option && arg is not ("-o" or "--out" or "--depth" or "--direction" or "--limit" or "--stop" or "--keys" or "--index"))
+            return Fail($"unknown option '{arg}'.", ExitUsage);
+        if (option && i + 1 >= args.Length) return Fail($"{arg} needs a value.", ExitUsage);
+
+        switch (option ? arg : null)
+        {
+            case "-o" or "--out":
+                if (output is not null) return Fail("-o is given twice.", ExitUsage);
+                output = args[++i];
+                break;
+            case "--depth":
+                if (depthGiven) return Fail("--depth is given twice.", ExitUsage);
+                depthGiven = true;
+                string depth = args[++i];
+                if (depth != "all")
+                {
+                    if (!int.TryParse(depth, NumberStyles.None, CultureInfo.InvariantCulture, out int steps))
+                        return Fail($"--depth is '{depth}'; it is a number of 0 or more, or all.", ExitUsage);
+                    options.Depth = steps;
+                }
+
+                break;
+            case "--direction":
+                if (directionGiven) return Fail("--direction is given twice.", ExitUsage);
+                directionGiven = true;
+                FetchDirection? direction = args[++i] switch
+                {
+                    "uses" => FetchDirection.Uses,
+                    "usedby" => FetchDirection.UsedBy,
+                    "both" => FetchDirection.Both,
+                    _ => null
+                };
+                if (direction is null) return Fail($"--direction is '{args[i]}'; it is uses, usedby or both.", ExitUsage);
+                options.Direction = direction.Value;
+                break;
+            case "--limit":
+                if (limitGiven) return Fail("--limit is given twice.", ExitUsage);
+                limitGiven = true;
+                string limit = args[++i];
+                if (limit == "none")
+                {
+                    options.Limit = null;
+                }
+                else if (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out int most) || most < 1)
+                {
+                    return Fail($"--limit is '{limit}'; it is a number of 1 or more, or none.", ExitUsage);
+                }
+                else
+                {
+                    options.Limit = most;
+                }
+
+                break;
+            case "--stop":
+                options.StopAt.Add(args[++i]);
+                break;
+            case "--keys":
+                if (keysFrom is not null) return Fail("--keys is given twice.", ExitUsage);
+                keysFrom = args[++i];
+                break;
+            case "--index":
+                if (indexPath is not null) return Fail("--index is given twice.", ExitUsage);
+                indexPath = args[++i];
+                break;
+            default:
+                if (input is null) input = arg;
+                else starts.Add(arg);
+                break;
+        }
+    }
+
+    if (input is null) return Fail("fetch needs a capture.", ExitUsage);
+    if (string.IsNullOrWhiteSpace(output)) return Fail("fetch needs -o <out>; it never writes to stdout.", ExitUsage);
+    if (OutputProblem("fetch", input, output) is { } outputProblem) return Fail(outputProblem, ExitUsage);
+    if (keysFrom is not null)
+    {
+        IEnumerable<string> lines = keysFrom == "-" ? ReadLines(Console.In) : File.ReadLines(keysFrom);
+        starts.AddRange(lines.Select(l => l.Trim()).Where(l => l.Length > 0));
+    }
+
+    if (starts.Count == 0) return Fail("fetch needs a key to start from.", ExitUsage);
+    if (!File.Exists(input)) return Fail($"No such file: {input}", ExitInput);
+
+    using (var hash = System.Security.Cryptography.SHA256.Create())
+    using (var stream = File.OpenRead(input))
+        options.SourceSha256 = Convert.ToHexString(hash.ComputeHash(stream)).ToLowerInvariant();
+
+    using var source = CaptureFileSource.Open(input, Path.GetDirectoryName(Path.GetFullPath(output)));
+    var keys = source.Keys().ToHashSet(StringComparer.Ordinal);
+    if (starts.FirstOrDefault(k => !keys.Contains(k)) is { } unknown)
+        return Fail($"'{unknown}' is not a node of {input}.", ExitInput);
+
+    using var index = options.Direction == FetchDirection.Uses ? null : IndexOf(input, indexPath);
+    Func<string, IEnumerable<string>>? refsTo = index is null
+        ? null
+        : target => index.RefsTo(target, int.MaxValue).Items.Select(r => r.Source.Key).Distinct(StringComparer.Ordinal).ToList();
+
+    using var result = CaptureFetch.Fetch(source, starts, options, refsTo);
+    Replace(input, output, path => result.Save(path));
+
+    int full = result.Envelope.Scope!.Selection!.UniqueIds!.Count;
+    Console.Error.WriteLine($"wrote {output}: {full.ToString(CultureInfo.InvariantCulture)} full node(s), "
+                            + $"{(result.Nodes.Count - full).ToString(CultureInfo.InvariantCulture)} stub(s), "
+                            + $"{result.Envelope.Geometry.Count.ToString(CultureInfo.InvariantCulture)} shape(s)");
+    // The slice's own cut only: a slice of a slice leaves out what its source said of its own fetch.
+    foreach (string warning in result.Envelope.Warnings.Where(w => w.StartsWith(CaptureFetch.CutPrefix + " ", StringComparison.Ordinal)))
+        Console.Error.WriteLine(warning);
+    return ExitOk;
+}
+
+static IEnumerable<string> ReadLines(TextReader reader)
+{
+    while (reader.ReadLine() is { } line) yield return line;
+}
+
+// The index of a capture for the reverse references: the one named, which must fit, or the one beside it if it fits.
+static sRvt.Index.CaptureIndex? IndexOf(string capture, string? named)
+{
+    if (named is not null) return sRvt.Index.CaptureIndex.OpenFor(capture, named);
+    if (!File.Exists(sRvt.Index.CaptureIndex.DefaultPath(capture))) return null;
+    try
+    {
+        return sRvt.Index.CaptureIndex.OpenFor(capture);
+    }
+    catch (sRvt.Index.CaptureIndexException)
+    {
+        return null;
+    }
 }
 
 // Why a command that makes a copy of a capture cannot write it to this path, or null.

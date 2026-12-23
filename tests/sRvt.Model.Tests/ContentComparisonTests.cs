@@ -42,7 +42,7 @@ public class ContentComparisonTests
             var changed = SampleCapture.Populated();
             mutation.Value(changed);
             var ignored = mutation.Key is "ParameterEntry.Display" or "DocumentCapture.ScopeManifestHash" or "DocumentCapture.Scope"
-                          || mutation.Key.StartsWith("CaptureScope.") || mutation.Key.StartsWith("ScopeSelection.");
+                          || mutation.Key.StartsWith("CaptureScope.") || mutation.Key.StartsWith("ScopeSelection.") || mutation.Key.StartsWith("FetchRecord.");
             var content = DocumentCaptureComparer.Content;
             content.Equals(SampleCapture.Populated(), changed).Should().Be(ignored, mutation.Key);
             if (ignored)

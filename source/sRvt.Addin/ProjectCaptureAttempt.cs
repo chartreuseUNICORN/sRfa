@@ -13,9 +13,9 @@ namespace sRvt.Addin;
 /// <para>
 /// The checks are <see cref="sRvt.Capture.Project.ProjectCaptureRun"/>'s, minus the second capture: no root
 /// failures and no validator problems. What was chosen to be removed is removed first, in memory. The
-/// validator reads the result as the writer puts it out, without indentation, because an indented full
-/// capture is several times the size. <see cref="Write"/> writes those bytes, so the file can differ from what
-/// passed only in white space. The capture as it was read is not kept.
+/// validator reads the result as the writer puts it out, version 2 in the line layout, and <see cref="Write"/>
+/// writes it again from those bytes in that layout, so what is saved is what passed. The capture as it was read is
+/// not kept.
 /// </para>
 /// <para>
 /// <b>Memory (issue 20).</b> The checked text is a file in the user's temporary folder, not a string, and the
@@ -80,12 +80,12 @@ internal sealed class ProjectCaptureAttempt : IDisposable
                     DocumentCapture redacted = CaptureRedactor.Redact(capture.ToCapture(), null, choices.Categories, out removed);
                     capture.Dispose();
                     summary = CaptureSummary.Of(redacted);
-                    WriteChecked(checkedPath, stream => CanonicalJson.Write(redacted, stream, indented: false));
+                    WriteChecked(checkedPath, stream => DocumentCaptureFile.Write(redacted, stream, CaptureLayout.Lines));
                 }
                 else
                 {
                     summary = CaptureSummary.Of(capture);
-                    WriteChecked(checkedPath, stream => capture.Write(stream, indented: false));
+                    WriteChecked(checkedPath, stream => capture.Write(stream, CaptureLayout.Lines));
                 }
 
                 capture.Dispose();
@@ -101,8 +101,8 @@ internal sealed class ProjectCaptureAttempt : IDisposable
     }
 
     /// <summary>
-    /// Write the bytes that were checked to <paramref name="path"/>, zipped if it ends in <c>.gz</c> and indented
-    /// if not (<see cref="DocumentCaptureFile.SaveFile"/>), creating the directory if needed.
+    /// Write the bytes that were checked to <paramref name="path"/>, zipped if it ends in <c>.gz</c>
+    /// (<see cref="DocumentCaptureFile.SaveFile(string, string)"/>), creating the directory if needed.
     /// </summary>
     public void Write(string path) =>
         DocumentCaptureFile.SaveFile(_checked ?? throw new InvalidOperationException("There is nothing checked to write."), path);

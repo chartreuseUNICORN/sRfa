@@ -1,7 +1,6 @@
 // Revit-FREE, like every file in this assembly (see FamilyModel.cs).
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text.Json;
 using sRvt.Serialization;
@@ -10,7 +9,7 @@ namespace sRvt;
 
 /// <summary>
 /// The nodes of a capture while it is made: in memory, or each written to a temporary file as it comes, so
-/// that a large capture does not hold its graph. <see cref="SpooledCapture"/> writes them out in key order.
+/// that a large capture does not hold its graph. <see cref="SpooledCapture"/> writes them out a table at a time.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -32,24 +31,27 @@ public sealed class NodeSpool : IDisposable
     private readonly Dictionary<string, Node>? _memory;
     private readonly Dictionary<string, Entry>? _entries;
     private readonly Dictionary<string, string> _classes = new(StringComparer.Ordinal);
-    private readonly string? _directory;
-    private FileStream? _file;
-    private long _length;
-    private byte[] _buffer = new byte[1 << 16];
+    private readonly JsonSpool? _file;
     private bool _disposed;
 
     private NodeSpool(Dictionary<string, Node>? memory, string? directory)
     {
+        Directory = directory;
         if (memory is null)
+        {
             _entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
+            _file = new JsonSpool(directory);
+        }
         else
+        {
             _memory = memory;
-        _directory = directory;
+        }
 
         foreach (var pair in _memory ?? new Dictionary<string, Node>())
         {
             if (pair.Value?.Stub == true) StubCount++;
-            if (CanonicalJsonStreamWriter.HasLoneSurrogate(pair.Key)) HasOddKeys = true;
+            if (CanonicalJsonStreamWriter.HasLoneSurrogate(pair.Key) || CanonicalJsonStreamWriter.HasLoneSurrogate(pair.Value?.Class ?? ""))
+                HasOddKeys = true;
         }
     }
 
@@ -64,6 +66,9 @@ public sealed class NodeSpool : IDisposable
 
     public bool IsOnDisk => _entries is not null;
 
+    /// <summary>The folder given for the file, or null.</summary>
+    internal string? Directory { get; }
+
     public int Count => _memory?.Count ?? _entries!.Count;
 
     /// <summary>How many of the nodes are stubs (<see cref="Node.Stub"/> true).</summary>
@@ -73,6 +78,9 @@ public sealed class NodeSpool : IDisposable
     internal bool HasOddKeys { get; private set; }
 
     public bool Contains(string key) => _memory?.ContainsKey(key) ?? _entries!.ContainsKey(key);
+
+    /// <summary>The keys of the nodes, in no order.</summary>
+    public IEnumerable<string> Keys => (IEnumerable<string>?)_memory?.Keys ?? _entries!.Keys;
 
     /// <exception cref="ArgumentException">A node with the key is there already.</exception>
     public void Add(string key, Node node)
@@ -95,7 +103,7 @@ public sealed class NodeSpool : IDisposable
             node.Geometry = null;
             try
             {
-                (entry.Offset, entry.Length) = Append(Convert(node, typeof(Node), CanonicalJsonStreamWriter.EntryOptions));
+                entry.Text = Append(node, typeof(Node), CanonicalJsonStreamWriter.EntryOptions);
             }
             finally
             {
@@ -103,12 +111,21 @@ public sealed class NodeSpool : IDisposable
             }
 
             if (geometry is not null)
-                (entry.GeometryOffset, entry.GeometryLength) = Append(Convert(geometry, typeof(NodeGeometry), CanonicalJsonStreamWriter.EntryPropertyOptions));
+                entry.Geometry = Append(geometry, typeof(NodeGeometry), CanonicalJsonStreamWriter.EntryPropertyOptions);
             _entries.Add(key, entry);
         }
 
         if (node.Stub == true) StubCount++;
-        if (CanonicalJsonStreamWriter.HasLoneSurrogate(key)) HasOddKeys = true;
+        if (CanonicalJsonStreamWriter.HasLoneSurrogate(key) || CanonicalJsonStreamWriter.HasLoneSurrogate(node.Class ?? "")) HasOddKeys = true;
+    }
+
+    /// <summary>The node of <paramref name="key"/>, whole, or null when there is none. On disk, read back from the file, a new object each time.</summary>
+    public Node? Node(string key)
+    {
+        if (key is null) throw new ArgumentNullException(nameof(key));
+        ThrowIfDisposed();
+        if (_memory is not null) return _memory.TryGetValue(key, out var node) ? node : null;
+        return _entries!.TryGetValue(key, out var entry) ? ReadNode(entry) : null;
     }
 
     /// <summary>Give the node of <paramref name="key"/> its geometry, replacing any it had.</summary>
@@ -126,10 +143,9 @@ public sealed class NodeSpool : IDisposable
         }
 
         if (!_entries!.TryGetValue(key, out var entry)) return false;
-        if (geometry is null)
-            entry.GeometryOffset = -1;
-        else
-            (entry.GeometryOffset, entry.GeometryLength) = Append(Convert(geometry, typeof(NodeGeometry), CanonicalJsonStreamWriter.EntryPropertyOptions));
+        entry.Geometry = geometry is null
+            ? null
+            : Append(geometry, typeof(NodeGeometry), CanonicalJsonStreamWriter.EntryPropertyOptions);
         return true;
     }
 
@@ -180,9 +196,9 @@ public sealed class NodeSpool : IDisposable
     private Node ReadNode(Entry entry) => JsonDependencies.Guard(() =>
     {
         ThrowIfDisposed();
-        var node = Read<Node>(entry.Offset, entry.Length);
-        if (entry.GeometryOffset >= 0)
-            node.Geometry = Read<NodeGeometry>(entry.GeometryOffset, entry.GeometryLength);
+        var node = Read<Node>(entry.Text);
+        if (entry.Geometry is { } geometry)
+            node.Geometry = Read<NodeGeometry>(geometry);
         return node;
     });
 
@@ -198,18 +214,36 @@ public sealed class NodeSpool : IDisposable
         {
             var entry = _entries[key];
             writer.WritePropertyName(key);
-            using var node = Parse(entry.Offset, entry.Length);
-            if (entry.GeometryOffset < 0)
+            using var node = _file!.Parse(entry.Text);
+            if (entry.Geometry is not { } place)
             {
                 CanonicalJsonStreamWriter.WriteSorted(writer, node.RootElement);
                 continue;
             }
 
-            using var geometry = Parse(entry.GeometryOffset, entry.GeometryLength);
+            using var geometry = _file.Parse(place);
             CanonicalJsonStreamWriter.WriteSorted(writer, node.RootElement, GeometryName, geometry.RootElement);
         }
 
         writer.WriteEndObject();
+    }
+
+    /// <summary>
+    /// Every node in <see cref="CaptureWriter.TableOrder"/> as its JSON, and its geometry apart, read back from the file
+    /// when it is reached. On disk only. Nothing may be added meanwhile.
+    /// </summary>
+    internal IEnumerable<NodeEntry> Entries()
+    {
+        ThrowIfDisposed();
+        var order = new List<KeyValuePair<string, string?>>(_entries!.Count);
+        foreach (var pair in _entries) order.Add(new KeyValuePair<string, string?>(pair.Key, pair.Value.Class));
+        order.Sort(CaptureWriter.TableOrder);
+        foreach (var pair in order)
+        {
+            ThrowIfDisposed();
+            var entry = _entries[pair.Key];
+            yield return new NodeEntry(pair.Key, pair.Value, _file!.Parse(entry.Text), entry.Geometry is { } geometry ? _file.Parse(geometry) : null);
+        }
     }
 
     public void Dispose()
@@ -217,7 +251,6 @@ public sealed class NodeSpool : IDisposable
         if (_disposed) return;
         _disposed = true;
         _file?.Dispose();
-        _file = null;
 
         // Nodes in memory may be a capture's by now (ToCapture), so they are left as they are.
         _entries?.Clear();
@@ -237,59 +270,20 @@ public sealed class NodeSpool : IDisposable
         return name;
     }
 
-    private static byte[] Convert(object value, Type type, JsonSerializerOptions options) =>
-        JsonDependencies.Guard(() => JsonSerializer.SerializeToUtf8Bytes(value, type, options));
+    private SpoolPlace Append(object value, Type type, JsonSerializerOptions options) =>
+        JsonDependencies.Guard(() => _file!.Add(value, type, options));
 
-    private (long Offset, int Length) Append(byte[] bytes)
+    private T Read<T>(SpoolPlace place)
     {
-        _file ??= new FileStream(
-            Path.Combine(_directory ?? Path.GetTempPath(), "sRvt-" + Guid.NewGuid().ToString("N") + ".nodes"),
-            FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
-
-        if (_file.Position != _length)
-            _file.Position = _length;
-        var offset = _length;
-        _file.Write(bytes, 0, bytes.Length);
-        _length += bytes.Length;
-        return (offset, bytes.Length);
-    }
-
-    private MemoryStream Bytes(long offset, int length)
-    {
-        if (_buffer.Length < length)
-            _buffer = new byte[Math.Max(length, _buffer.Length * 2)];
-
-        _file!.Position = offset;
-        var read = 0;
-        while (read < length)
-        {
-            var n = _file.Read(_buffer, read, length - read);
-            if (n == 0) throw new EndOfStreamException("The node spool is shorter than it should be.");
-            read += n;
-        }
-
-        return new MemoryStream(_buffer, 0, length, writable: false);
-    }
-
-    private JsonDocument Parse(long offset, int length)
-    {
-        using var bytes = Bytes(offset, length);
-        return JsonDocument.Parse(bytes);
-    }
-
-    private T Read<T>(long offset, int length)
-    {
-        using var bytes = Bytes(offset, length);
+        using var bytes = _file!.Bytes(place);
         return JsonSerializer.Deserialize<T>(bytes, CanonicalJson.Options.DeserializeOptions)
                ?? throw new JsonException("The node spool holds a null.");
     }
 
     private sealed class Entry
     {
-        public long Offset;
-        public int Length;
-        public long GeometryOffset = -1;
-        public int GeometryLength;
+        public SpoolPlace Text;
+        public SpoolPlace? Geometry;
         public string? Class;
         public bool Stub;
     }

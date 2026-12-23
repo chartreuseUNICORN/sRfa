@@ -60,8 +60,15 @@ public static class SchemaVersions
     /// (see <see cref="DocumentKinds"/>); a document with no <c>kind</c> is a family document.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// docs/FORMAT.md says when this changes. Raising it also needs a step from the old version in
     /// <see cref="DocumentCaptureUpgrader.Default"/> and a frozen fixture of the new one.
+    /// </para>
+    /// <para>
+    /// <b>v2 — declared values</b> (docs/SCHEMA-V2-DESIGN.md). The file declares the shape of each member and
+    /// each parameter once, and a value that fits its declaration is written bare. The meaning is version 1's: the
+    /// model is unchanged, the step from v1 only stamps the number, and the encoding is undone as a file is read.
+    /// </para>
     /// </remarks>
-    public const int DocumentCaptureCurrent = 1;
+    public const int DocumentCaptureCurrent = 2;
 }

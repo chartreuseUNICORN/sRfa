@@ -72,6 +72,46 @@ public class StreamingCaptureTests : IDisposable
         return stream.ToArray();
     }
 
+    private static readonly MethodInfo EncodeExpanded = typeof(DocumentCaptureFile).Assembly.GetType("sRvt.Serialization.CaptureCodec", throwOnError: true)!
+        .GetMethod("EncodeExpanded", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>
+    /// What the writers must give: the codec's encoding of the whole capture's canonical text, whatever its kind. Null
+    /// when it has none.
+    /// </summary>
+    private static byte[]? Encoded(DocumentCapture capture, CaptureLayout layout)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(CanonicalJson.Serialize(capture));
+            using var output = new MemoryStream();
+            EncodeExpanded.Invoke(null, [document.RootElement, output, layout]);
+            return output.ToArray();
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static readonly MethodInfo EncodeText = typeof(DocumentCaptureFile).Assembly.GetType("sRvt.Serialization.CaptureCodec", throwOnError: true)!
+        .GetMethod("Encode", BindingFlags.Public | BindingFlags.Static, null, [typeof(string), typeof(CaptureLayout)], null)!;
+
+    /// <summary>What the writers of a text must give: the codec's encoding of the text as one tree. Null when it has none.</summary>
+    private static byte[]? EncodedText(string json, CaptureLayout layout)
+    {
+        try
+        {
+            return Encoding.UTF8.GetBytes((string)EncodeText.Invoke(null, [json, layout])!);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static readonly CaptureLayout[] Layouts = [CaptureLayout.Lines, CaptureLayout.Indented];
+
     /// <summary>
     /// The nodes into a spool on disk, every other one with its geometry set after it was added, as the project
     /// capture does when the geometry pass finds a node's shapes.
@@ -122,11 +162,22 @@ public class StreamingCaptureTests : IDisposable
         using var spooled = Spool(capture);
         spooled.Nodes.IsOnDisk.Should().BeTrue();
 
-        foreach (var indented in new[] { true, false })
+        foreach (var layout in Layouts)
         {
             using var stream = new MemoryStream();
-            spooled.Write(stream, indented);
-            SameBytes(Whole(capture, indented), stream.ToArray());
+            using var whole = new MemoryStream();
+            if (Encoded(capture, layout) is not { } expected)
+            {
+                // A JSON null where a value belongs has no version 2 encoding, whichever way it is written.
+                FluentActions.Invoking(() => spooled.Write(stream, layout)).Should().Throw<System.Text.Json.JsonException>();
+                FluentActions.Invoking(() => DocumentCaptureFile.Write(capture, whole, layout)).Should().Throw<System.Text.Json.JsonException>();
+                continue;
+            }
+
+            spooled.Write(stream, layout);
+            SameBytes(expected, stream.ToArray());
+            DocumentCaptureFile.Write(capture, whole, layout);
+            SameBytes(expected, whole.ToArray());
         }
 
         SameBytes(Whole(capture, false), Whole(spooled.ToCapture(), false));
@@ -140,6 +191,7 @@ public class StreamingCaptureTests : IDisposable
         if (capture.Nodes.Values.Any(n => n is null) || capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent) return;
 
         using var spooled = Spool(capture);
+        if (Encoded(capture, CaptureLayout.Lines) is null) return;
         foreach (var extension in new[] { ".json", ".json.gz" })
         {
             DocumentCaptureFile.Save(capture, PathFor("whole" + extension));
@@ -183,6 +235,96 @@ public class StreamingCaptureTests : IDisposable
         Directory.GetFiles(_root).Should().BeEmpty();
     }
 
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public void A_spool_in_memory_writes_the_bytes_of_one_on_disk(string name)
+    {
+        var capture = Capture(name);
+        if (capture.Nodes.Values.Any(n => n is null) || capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent) return;
+
+        using var disk = SpooledCapture.Of(capture, NodeSpool.OnDisk(_root));
+        using var memory = SpooledCapture.Of(capture);
+        foreach (var layout in Layouts)
+        {
+            if (Encoded(capture, layout) is not { } expected) continue;
+
+            using var fromDisk = new MemoryStream();
+            using var fromMemory = new MemoryStream();
+            disk.Write(fromDisk, layout);
+            memory.Write(fromMemory, layout);
+            SameBytes(expected, fromDisk.ToArray());
+            SameBytes(expected, fromMemory.ToArray());
+        }
+    }
+
+    /// <summary>Notes the temporary files made between its own start and the first bytes, and then fails if told to.</summary>
+    private sealed class WatchingStream(string folder, bool fail) : MemoryStream
+    {
+        private readonly string[] _before = Directory.GetFiles(folder, "sRvt-*.spool");
+
+        public string[]? Files { get; private set; }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Files ??= Directory.GetFiles(folder, "sRvt-*.spool").Except(_before).ToArray();
+            if (fail) throw new IOException("The disk is full.");
+            base.Write(buffer, offset, count);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Writing_a_spool_on_disk_leaves_only_the_nodes_beside_it(bool fail)
+    {
+        using var spooled = SpooledCapture.Of(SampleCapture.Populated(), NodeSpool.OnDisk(_root));
+        var nodes = Directory.GetFiles(_root).Should().ContainSingle().Subject;
+
+        using var stream = new WatchingStream(_root, fail);
+        var write = FluentActions.Invoking(() => spooled.Write(stream, CaptureLayout.Lines));
+        if (fail) write.Should().Throw<IOException>();
+        else write.Should().NotThrow();
+
+        stream.Files.Should().ContainSingle("the shapes wait in the folder that was chosen for the nodes");
+        Directory.GetFiles(_root).Should().Equal(nodes);
+        spooled.Dispose();
+        Directory.GetFiles(_root).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Writing_a_capture_in_memory_leaves_no_temporary_file(bool fail)
+    {
+        using var stream = new WatchingStream(Path.GetTempPath(), fail);
+        var write = FluentActions.Invoking(() => DocumentCaptureFile.Write(SampleCapture.Populated(), stream, CaptureLayout.Lines));
+        if (fail) write.Should().Throw<IOException>();
+        else write.Should().NotThrow();
+
+        // Tests beside this one make files of their own there, which go away as they end.
+        stream.Files.Should().HaveCountGreaterThanOrEqualTo(2);
+        System.Threading.SpinWait.SpinUntil(() => !stream.Files!.Any(File.Exists), TimeSpan.FromSeconds(20)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_value_that_cannot_be_converted_leaves_no_temporary_file()
+    {
+        var capture = SampleCapture.Populated();
+        using var spooled = SpooledCapture.Of(capture, NodeSpool.OnDisk(_root));
+        var nodes = Directory.GetFiles(_root).Should().ContainSingle().Subject;
+
+        // The last shape in key order nests deeper than a reader takes, so those before it are in the file by then.
+        var deep = ValueNode.FromDouble(1);
+        for (var i = 0; i < 70; i++) deep = ValueNode.FromList([deep], ordered: true);
+        spooled.Envelope.Geometry![new string('z', 64)] = new GeometryBlob
+        {
+            Primitives = [new PrimitiveDef { Type = "Autodesk.Revit.DB.Line", Members = new Dictionary<string, ValueNode> { ["deep"] = deep } }]
+        };
+
+        FluentActions.Invoking(() => spooled.Write(new MemoryStream(), CaptureLayout.Lines)).Should().Throw<System.Text.Json.JsonException>();
+        Directory.GetFiles(_root).Should().Equal(nodes);
+    }
+
     [Fact]
     public void A_spool_at_another_version_is_not_written()
     {
@@ -190,7 +332,7 @@ public class StreamingCaptureTests : IDisposable
         capture.SchemaVersion = 99;
         using var spooled = Spool(capture);
 
-        FluentActions.Invoking(() => spooled.Write(new MemoryStream(), indented: false)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => spooled.Write(new MemoryStream(), CaptureLayout.Lines)).Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -200,9 +342,12 @@ public class StreamingCaptureTests : IDisposable
         capture.Nodes["odd\uD800key"] = new Node { Class = "Autodesk.Revit.DB.Element" };
         using var spooled = Spool(capture);
 
-        using var stream = new MemoryStream();
-        spooled.Write(stream, indented: true);
-        SameBytes(Whole(capture, true), stream.ToArray());
+        foreach (var layout in Layouts)
+        {
+            using var stream = new MemoryStream();
+            spooled.Write(stream, layout);
+            SameBytes(Encoded(capture, layout)!, stream.ToArray());
+        }
     }
 
     // ---- layout from a file ----
@@ -215,12 +360,22 @@ public class StreamingCaptureTests : IDisposable
         File.WriteAllBytes(PathFor("source.json"), compact);
         var text = CanonicalJson.ReadText(PathFor("source.json"));
 
+        var expected = EncodedText(text, CaptureLayout.Lines);
         foreach (var extension in new[] { ".json", ".json.gz" })
         {
+            if (expected is null)
+            {
+                FluentActions.Invoking(() => DocumentCaptureFile.SaveText(text, PathFor("text" + extension))).Should().Throw<System.Text.Json.JsonException>();
+                FluentActions.Invoking(() => DocumentCaptureFile.SaveFile(PathFor("source.json"), PathFor("file" + extension))).Should().Throw<System.Text.Json.JsonException>();
+                continue;
+            }
+
             DocumentCaptureFile.SaveText(text, PathFor("text" + extension));
             DocumentCaptureFile.SaveFile(PathFor("source.json"), PathFor("file" + extension));
             SameBytes(Bytes(PathFor("text" + extension)), Bytes(PathFor("file" + extension)));
         }
+
+        if (expected is not null) SameBytes(expected, Bytes(PathFor("file.json")));
     }
 
     // ---- validating a file ----
@@ -302,7 +457,9 @@ public class StreamingCaptureTests : IDisposable
         FluentActions.Invoking(() => TryStreaming(() => throw new OutOfMemoryException()))
             .Should().Throw<TargetInvocationException>().WithInnerException<OutOfMemoryException>();
         TryStreaming(() => throw new IOException()).Should().BeFalse("a file that cannot be read is the fallback's to report");
-        TryStreaming(() => new MemoryStream(Encoding.UTF8.GetBytes("{ not json"))).Should().BeFalse();
+        // Text that is not JSON is refused by the checks of the text, which the whole text meets in the same words.
+        FluentActions.Invoking(() => TryStreaming(() => new MemoryStream(Encoding.UTF8.GetBytes("{ not json"))))
+            .Should().Throw<TargetInvocationException>().WithInnerException<System.Text.Json.JsonException>().WithMessage("The document is not JSON*");
     }
 
     private static void AssertSameProblems(string path)
@@ -311,8 +468,7 @@ public class StreamingCaptureTests : IDisposable
         Type? expectedError = null;
         try
         {
-            var json = CanonicalJson.ReadText(path);
-            expected = DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(json), json);
+            expected = DocumentCaptureValidator.ValidateText(CanonicalJson.ReadText(path));
         }
         catch (Exception ex)
         {

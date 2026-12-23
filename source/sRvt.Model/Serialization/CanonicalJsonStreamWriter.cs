@@ -85,7 +85,7 @@ internal static class CanonicalJsonStreamWriter
 
     private static void WriteWhole<T>(Utf8JsonWriter writer, T value)
     {
-        using var document = JsonSerializer.SerializeToDocument(value, RootOptions);
+        using var document = CaptureLimits.Serializing(() => JsonSerializer.SerializeToDocument(value, RootOptions));
         if (document.RootElement.ValueKind == JsonValueKind.Null)
             throw new JsonException("Serialization produced no JSON node.");
 
@@ -213,7 +213,7 @@ internal static class CanonicalJsonStreamWriter
 
     private static void WriteValue(Utf8JsonWriter writer, object? value, Type declaredType, JsonSerializerOptions options)
     {
-        using var document = JsonSerializer.SerializeToDocument(value, declaredType, options);
+        using var document = CaptureLimits.Serializing(() => JsonSerializer.SerializeToDocument(value, declaredType, options));
         WriteSorted(writer, document.RootElement);
     }
 
@@ -229,25 +229,18 @@ internal static class CanonicalJsonStreamWriter
         switch (element.ValueKind)
         {
             case JsonValueKind.Object:
-                var properties = new List<KeyValuePair<string, JsonElement>>();
-                foreach (var property in element.EnumerateObject())
-                    properties.Add(new KeyValuePair<string, JsonElement>(property.Name, property.Value));
-                if (extraName is not null)
-                    properties.Add(new KeyValuePair<string, JsonElement>(extraName, extraValue));
-                properties.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
-
-                writer.WriteStartObject();
-                for (var i = 0; i < properties.Count; i++)
+                using (var properties = SortedProperties.Of(element, extraName, extraValue))
                 {
-                    var key = properties[i].Key;
-                    if (i > 0 && key == properties[i - 1].Key)
-                        throw new ArgumentException($"An item with the same key has already been added. Key: {key}");
+                    writer.WriteStartObject();
+                    foreach (var property in properties)
+                    {
+                        writer.WritePropertyName(property.Key);
+                        WriteSorted(writer, property.Value);
+                    }
 
-                    writer.WritePropertyName(key);
-                    WriteSorted(writer, properties[i].Value);
+                    writer.WriteEndObject();
                 }
 
-                writer.WriteEndObject();
                 break;
 
             case JsonValueKind.Array when extraName is null:

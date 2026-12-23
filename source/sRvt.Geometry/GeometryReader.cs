@@ -57,6 +57,12 @@ public sealed class GeometryReadOptions
     /// command <c>CaptureProfileCheckRepeatsCommand</c> reads every element both ways and reports any difference.
     /// </remarks>
     public bool RecogniseRepeats { get; set; }
+
+    /// <summary>
+    /// Receives the member that gave a number which was recorded as 0 by the rule of <see cref="UnsetDouble"/>,
+    /// also where it was read from an object made to check a record. Null tells nobody.
+    /// </summary>
+    public Action<string>? DoubleZeroed { get; set; }
 }
 
 /// <summary>What <see cref="GeometryReader.Read(Element)"/> found.</summary>
@@ -152,7 +158,7 @@ public sealed class GeometryReader
     public GeometryReader(GeometryReadOptions? options = null)
     {
         _options = options ?? new GeometryReadOptions();
-        _codec = new PrimitiveCodec(_options.ExceptionMessages);
+        _codec = new PrimitiveCodec(_options.ExceptionMessages, _options.DoubleZeroed);
         _tester = new GeometryRebuilder(_options.ExceptionMessages)
         {
             Known = record => _created.TryGetValue(record, out var known) ? known : null
@@ -223,7 +229,7 @@ public sealed class GeometryReader
 
                 using (Stage(GeometryStages.Placement))
                 {
-                    var recorded = ToDef(placement);
+                    var recorded = ToDef(placement, _options.DoubleZeroed);
                     result.Blobs[read.Value.Key] = read.Value.Blob;
                     shapes.Add(new PlacedShape
                     {
@@ -1131,7 +1137,7 @@ public sealed class GeometryReader
         if (known.TryGetValue(solid, out var value))
             return value;
         using (Stage(stage))
-            value = compute(solid);
+            value = UnsetDouble.ToZero(compute(solid)); // Its sign decides whether a solid is a void.
         known[solid] = value;
         return value;
     }
@@ -1185,17 +1191,19 @@ public sealed class GeometryReader
     // ---------------------------------------------------------------- values
 
     /// <summary>Record a Revit transform.</summary>
-    public static TransformDef ToDef(Transform transform)
+    public static TransformDef ToDef(Transform transform) => ToDef(transform, null);
+
+    private static TransformDef ToDef(Transform transform, Action<string>? zeroed)
     {
         if (transform is null) throw new ArgumentNullException(nameof(transform));
         var recorded = new TransformDef
         {
-            Origin = ToDef(transform.Origin),
-            BasisX = ToDef(transform.BasisX),
-            BasisY = ToDef(transform.BasisY),
-            BasisZ = ToDef(transform.BasisZ),
+            Origin = ToDef(transform.Origin, "placement Origin", zeroed),
+            BasisX = ToDef(transform.BasisX, "placement BasisX", zeroed),
+            BasisY = ToDef(transform.BasisY, "placement BasisY", zeroed),
+            BasisZ = ToDef(transform.BasisZ, "placement BasisZ", zeroed),
             // Scale throws for any other.
-            Scale = transform.IsConformal ? transform.Scale : null
+            Scale = transform.IsConformal ? UnsetDouble.ToZero(transform.Scale, "placement Scale", zeroed) : null
         };
         GC.KeepAlive(transform);
         return recorded;
@@ -1220,13 +1228,19 @@ public sealed class GeometryReader
 
     internal static XYZ ToXyz(PointDef point) => new(point.X, point.Y, point.Z);
 
-    private static PointDef ToDef(XYZ p) => new() { X = p.X + 0.0, Y = p.Y + 0.0, Z = p.Z + 0.0 };
-
-    private static MeshDef Triangles(Face face) => ToDef(Held.Call(face, f => f.Triangulate()));
-
-    private static MeshDef ToDef(Mesh mesh)
+    /// <summary>With no negative zero, and no number that Revit never set.</summary>
+    private static PointDef ToDef(XYZ p, string member, Action<string>? zeroed)
     {
-        var result = new MeshDef { Vertices = mesh.Vertices.Select(ToDef).ToList() };
+        return new PointDef { X = Number(p.X), Y = Number(p.Y), Z = Number(p.Z) };
+
+        double Number(double value) => UnsetDouble.ToZero(value, member, zeroed) + 0.0;
+    }
+
+    private MeshDef Triangles(Face face) => ToDef(Held.Call(face, f => f.Triangulate()));
+
+    private MeshDef ToDef(Mesh mesh)
+    {
+        var result = new MeshDef { Vertices = mesh.Vertices.Select(p => ToDef(p, "mesh Vertices", _options.DoubleZeroed)).ToList() };
         for (var i = 0; i < mesh.NumTriangles; i++)
         {
             var triangle = mesh.get_Triangle(i);

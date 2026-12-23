@@ -3,12 +3,14 @@
 This is the compatibility policy for a **project capture**: a JSON document whose top-level `kind`
 is `"project"`. Family files have no `kind`, carry their own `schemaVersion`, and are not covered here.
 
-- [The JSON Schema](schema/project-capture.v1.schema.json) says what each property is, its unit and what its
-  absence means. *Tests:* `tests/sRvt.Model.Tests/CaptureSchemaTests.cs`.
+- [The JSON Schema](schema/project-capture.v2.schema.json) says what each property is, its unit and what its
+  absence means; [version 1's](schema/project-capture.v1.schema.json) is kept for older files. *Tests:*
+  `tests/sRvt.Model.Tests/CaptureSchemaTests.cs`.
+- [SCHEMA-V2-DESIGN.md](SCHEMA-V2-DESIGN.md) has the rules of version 2's encoding in full, with the reasons.
 - [READING.md](READING.md) shows how to read a capture without sRvt.
 - This document has the rules, and what the sections mean together.
 
-**The current version is 1** (`SchemaVersions.DocumentCaptureCurrent`).
+**The current version is 2** (`SchemaVersions.DocumentCaptureCurrent`).
 `DocumentCaptureFile.Write` writes only the current version: it throws `InvalidOperationException`,
 naming both versions, for a capture at any other. Write captures through it. `CanonicalJson`
 serializes whatever it is given and does not check. *Test:*
@@ -16,24 +18,193 @@ serializes whatever it is given and does not check. *Test:*
 
 Every test named below is in `tests/sRvt.Model.Tests/DocumentCaptureVersioningTests.cs`.
 
+## Versions
+
+| Version | What changed |
+|---|---|
+| 1 | Every value is an object with a `kind`, and every parameter an object. |
+| 2 | The same content. `declarations` gives the shape of each member of each class and the definition of each parameter once, and a value that fits its declaration is written bare: `"Width": 1.5`, not `{"kind": "double", "asDouble": 1.5}`. A parameter that fits its definition is `[id, value]` or `[id, value, display]`. A JSON `null` is the null value. Nodes are in a table per class (see [Tables](#tables-one-per-class)). |
+
+A version 1 reader would misread a version 2 file, so the number changed. The model in memory is the same for
+both: reading version 2 decodes it to version 1's shape first, and the upgrade step from 1 to 2 only stamps the
+number. Declarations are derived from the content each time a file is written; nothing configures them. *Tests:*
+`A_v1_fixture_and_its_v2_twin_load_to_the_same_model`, `Writing_a_v1_fixture_gives_its_v2_twin_and_a_v2_file_itself`,
+`tests/sRvt.Model.Tests/Serialization/DeclaredValuesTests.cs`.
+
+**Everything reads both versions, and writes version 2 only.** `srvt upgrade <capture> -o <out>` rewrites an
+older file. It refuses a file that does not validate and never writes over its input. Fields this library does
+not know stay. *Tests:* `tests/sRvt.Model.Tests/UpgradeCliTests.cs`.
+
+## Tables, one per class
+
+In version 2 the nodes are in `tables`: `tables[class][key]` is a node without its `class`, which is the name of
+its table. A node without a class is in `nodes`, which is there only when such a node is. A row is read as the
+node with `class` set to its table's name, so the model is the same as from version 1, where every node is in
+`nodes`. Tables, and the rows of each, are in key order. `tables` is always written, also as `{}`.
+
+- **A key is in one place only.** A key in two tables, or in a table and in `nodes`, makes the file invalid, and so
+  does a row with a `class` member or a table that is not an object. Every reader refuses such a file, and `srvt
+  validate` names the place.
+- **A node with a class in `nodes` is the long form.** Readers accept it, as version 1 wrote it, and a writer puts
+  it in its table. Text that `CanonicalJson` writes from the model is in this form.
+- **A version 1 file with `tables`** is read as version 1 reads it, which ignores a member it does not know; `srvt
+  upgrade` refuses it.
+
+*Tests:* `tests/sRvt.Model.Tests/Serialization/NodeTablesTests.cs`.
+
 ## Two layouts, one content
 
-A capture is UTF-8 without a byte-order mark, with sorted keys, and ends in one line feed. It comes in two layouts:
+A capture is UTF-8 without a byte-order mark, with sorted keys and LF line ends, and ends in one line feed. Writers
+never write a byte-order mark. Readers read past one, as they always have, and all of them alike: the whole text,
+an entry at a time, `srvt fetch` and `srvt index` take a file with a mark as the same file without it, and give the
+same problems for it (*test:* `A_byte_order_mark_is_read_past_by_every_reader_and_never_written`). Keys,
+order, numbers and escapes are the same in both layouts:
 
-| File | Layout | For |
+| Layout | What it is | For |
 |---|---|---|
-| `<name>.project.json.gz` | gzip, no indentation | keeping and sending; what Revit offers first |
-| `<name>.project.json` | indented | text editors and diffs |
+| lines (the default) | the top level and `declarations` and `coverage` one member per line; each row of each table of `tables`, and each entry of `nodes`, `geometry`, `types`, `declarations.parameters`, `declarations.types`, `coverage.classes`, `coverage.notCaptured` and `warnings` one per line; all else compact | everything: `grep`, `diff` and `git diff` work per node, and any JSON parser reads it |
+| indented | two spaces for each level | text editors |
 
-Keys, order, numbers and escapes are the same in both, and every reader takes both, also a zipped file with
-indentation. `DocumentCaptureFile.Save` and `SaveText` pick the layout by name. `DocumentCaptureFile.Write` always indents, also inside a `.gz`.
-"The same bytes" means the same JSON in the same layout, never the bytes of a `.gz`: .NET versions compress differently.
+The name decides only whether a file is zipped: `<name>.project.json.gz` is gzip around exactly the bytes of
+`<name>.project.json`. Every reader takes either layout, zipped or not, and a version 1 file. Every LF in a file
+is structural, because a string cannot hold a raw one, so a line of a table is one node: strip a trailing `,` and
+parse `{` + line + `}`. The line before the first row, `"<class>":{`, names the table. "The same bytes" means the same JSON in the same layout, never the bytes of a `.gz`:
+.NET versions compress differently.
 
-`srvt convert <capture> -o <out>` goes from one to the other, and back gives the same bytes. It changes only white space:
-fields this library does not know, the order, numbers and escapes stay. It refuses a file that does not validate,
-and every reader refuses text that is not valid UTF-8. It loads the whole capture. With a Release build, a capture of
-299 MB indented (7 MB zipped) took 13 seconds and 2.5 GB of memory from indented to zipped, and 11 seconds and 1.5 GB
-from zipped to indented. *Tests:* `tests/sRvt.Model.Tests/ConvertCliTests.cs`.
+`DocumentCaptureFile.Save`, `SaveText`, `SaveFile`, `Write` and `SpooledCapture.Save` write the lines layout;
+`Save(capture, path, layout)` and `Write(capture, stream, layout)` take either.
+
+`srvt convert <capture> -o <out> [--layout lines|indented]` goes from one to the other, and back gives the same
+bytes. Only the white space and the way values are written change: fields this library does not know, the
+order, numbers and escapes stay. It refuses a file that does not validate, and every reader refuses text that
+is not valid UTF-8. *Tests:* `tests/sRvt.Model.Tests/ConvertCliTests.cs`.
+
+**Memory and time.** A capture is checked and rewritten a part at a time; only `--geometry` loads the whole text.
+With a Release build, for a capture of every element that is 299 MB as version 1 indented (6.8 MB zipped), and
+57 MB as version 2 lines (4.2 MB zipped):
+
+| | Time | Peak working set |
+|---|---|---|
+| `srvt upgrade`, version 1 zipped to version 2 lines | 16 s | 111 MB |
+| `srvt validate`, version 2 lines | 11 s | 106 MB |
+| `srvt validate`, version 1 zipped | 10 s | 109 MB |
+| `srvt convert`, lines to indented (115 MB) and back to zipped | 20 s, 21 s | 107 MB, 135 MB |
+| `srvt convert --geometry summary`, version 1 zipped | 17 s | 2.2 GB |
+| `SpooledCapture.Save`, as Revit writes it, with the nodes spooled to disk | 5 s | 1 to 3 MB more than the capture held before |
+| `srvt fetch`, version 2 lines, one element with no depth limit (382 nodes) | 3.5 s | 141 MB |
+| `srvt fetch --direction both --depth 1` of a level, without an index, with one, and from version 1 zipped | 4.4 s, 1.4 s, 9.8 s | 84 MB, 80 MB, 104 MB |
+
+Writing version 2 needs a writable temporary folder with room for the capture as version 1 without white space, also
+when the destination is a stream. The nodes and shapes are kept there as plain JSON, in files that nobody else can open
+and that are deleted when the write ends, or by the system if the process ends first.
+
+## Limits
+
+Captures can come from anyone, so every reader stops at a piece of text larger than any capture holds, before it
+holds that piece, and refuses the file with a `JsonException` that names the limit and the byte where it was passed
+(`srvt` exits 3). The checks run on the bytes as they arrive, in `CanonicalJson.ReadText`, in the entry-at-a-time
+readers of validation, upgrade and convert, in `srvt fetch` and in `srvt index`, so a file one of them refuses,
+all of them refuse, in the same words. The constants are in `CaptureLimits` (sRvt.Model):
+
+| Limit | Value | Largest in a real capture of every element (299 MB as version 1 indented) |
+|---|---|---|
+| a JSON string, in bytes of its UTF-8 text once its escapes are read (as written, at most six times that) | 16 MiB (`MaxStringBytes`) | 5.3 KB |
+| a number, in bytes as written | 64 (`MaxNumberBytes`) | 24, the longest double this library writes (`-2.2250738585072014E-308`) |
+| a run of white space between two tokens | 4,096 bytes (`MaxWhitespaceBytes`) | 129 in the indented layout at the deepest nesting |
+| the value of an entry of `nodes` or `geometry`, of a row of a table, of any other top-level member, and a map of entries that is not an object; in the lines layout the line is the key and this value | 128 MiB (`MaxEntryBytes`); exactly that is read | 6.2 MB indented, 1.9 MB compact |
+| `declarations` | 16 MiB (`MaxDeclarationsBytes`) | 384 KB indented, 279 KB in lines |
+| one shape in `declarations`, in characters | 4,096 (`MaxShapeLength`) | 85 |
+| shapes in `declarations`, member shapes and parameters together | 262,144 (`MaxDeclaredShapes`) | 4,660 |
+| nesting of objects and arrays | 64 (`MaxDepth`, the default of System.Text.Json); 63 in an entry of `nodes`, in both versions, because version 2 writes such a node one level deeper, in a table, and an upgrade must not make a file that no reader takes | under 20 |
+| members of the top-level object | 4,096 (`MaxTopLevelMembers`) | about a dozen |
+
+Each is 20 or more times the largest seen. So every byte of a file belongs to a piece with a limit: a string, a
+number, a literal (`true`, `false`, `null`) or a run of white space, inside a unit with a limit. Beside the limits,
+every reader refuses, in the same words and at the byte where it is:
+
+- text that is not valid UTF-8, and a file in UTF-16 or UTF-32, with a mark or without one (a zero byte in the first
+  four), as text that is not a capture: a capture is UTF-8;
+- half of a surrogate pair written as an escape (`"\ud800"`), which is valid JSON and not valid Unicode. Writers never
+  write one: they write U+FFFD in its place;
+- `NaN`, `Infinity` and `-Infinity` as bare words, which are not JSON (see "Numbers that are not finite");
+- a name given twice in one object, at any level, and a key given in two places of the maps of entries (`nodes` and
+  every table of `tables` are one set of keys, `geometry` another), so that no reader takes one of the two and
+  another the other. To see a name twice, a reader keeps a 128-bit fingerprint of each name of each open object and of
+  each key of the maps: 20 bytes for each key, in arrays that grow by doubling, and a table of 4 to 16 bytes for each.
+  Measured on a million keys held, 29 to 39 bytes for each, and for a moment up to about 80 as the arrays double:
+  memory in proportion to the number of keys, which every reader of the whole capture holds anyway, in more memory
+  than that. The fingerprints start from a random value for each process, so a file cannot be made to collide them
+  on purpose; a collision would refuse a valid file, never take a bad one;
+- a top-level name that is a known one in another case (`Tables`, `NODES`). Names are read as they are written, but
+  a reader that matches names without regard to case would take it for the known member; the validators report it
+  as a problem, and every other reader refuses the file;
+- text that ends before its value does, or goes on after it.
+
+Writers check their own output with the same checks as they write it, so this library never writes a text that it
+would refuse to read: a string over the limit, an entry over the limit, a value nested too deep, a model that holds
+itself or a double that is not finite stops the write with a `JsonException` that says why, at the byte where it is
+when there is one, and the file is not replaced.
+
+**Which fault is reported.** A file can have more than one fault; the reader reports one, exits 3, and writes
+nothing. A fault of the text, any of those above, wins over a fault in what the text says, such as a number where an
+object belongs, even when the second comes first in the file, as far as the reader has checked: the text is checked
+before it is parsed, so that no parser sees a byte the checks have not taken. A reader that holds the whole text checks
+all of it first; the readers that go an entry at a time check up to 4 MiB ahead of the parser, so a fault of what the
+text says that is further ahead of a fault of the text than that is reported in its place. Between two faults of the
+text the first in the file wins, since the checks go through it in order. Reporting the first fault of any kind
+would mean parsing text that is not checked, or holding the refusal back until each reader's parser comes to it, which
+differs from reader to reader. *Test:* `A_fault_of_the_text_wins_over_an_earlier_fault_of_what_it_says_in_every_reader`.
+
+What the limits do not bound is the whole file. A reader that holds the whole text (`DocumentCaptureFile.Read` and
+`Parse`, `srvt show` and `coverage`, `convert --geometry`) needs memory in proportion to the file; the readers that
+go an entry at a time hold one entry, at most `MaxEntryBytes` of text, and a line reader's buffer grows by doubling
+to at most that. The parser itself (System.Text.Json) cannot bound one token before it buffers it, which is why the
+bytes are counted before they reach it. The checks run on another thread up to 4 MiB ahead of the parser, which
+never sees a byte they have not taken; that is the memory they add. A gzip file is checked as it is decompressed, so a small file that
+decompresses to a huge one costs time, not memory, and one of several gzip members joined together is refused.
+*Tests:* `tests/sRvt.Model.Tests/Serialization/HostileCaptureTests.cs`, `CaptureBoundsTests.cs` (each limit and
+rule, at every place, by every reader), `CaptureFuzzTests.cs` (the fixtures cut at every byte and edited by a fixed
+sequence: every reader reads the file or refuses it with an exception it documents), and in sRvt.Index.Tests
+`An_entry_too_large_for_memory_is_refused_before_it_is_held`, `Every_command_refuses_a_hostile_capture_cleanly_and_writes_nothing`
+and `Damaged_captures_are_indexed_or_refused_as_documented`.
+
+## Numbers that are not finite
+
+JSON has no number for NaN or an infinity. A capture writes one as a string: `"NaN"`, `"Infinity"` or `"-Infinity"`.
+In geometry (points, transforms, summaries) the string stands where the number would. In a value of `members` or a
+parameter, it is a value of kind `double` whose `asString` is that string and which has no `asDouble`, as
+`ValueNode.FromDouble` makes it. A `ValueNode` whose `AsDouble` was set to NaN or an infinity by hand is not written:
+the writer stops with a `JsonException` that names this section, since no number can stand for it. A bare `NaN` in a
+file is refused by every reader at its place. *Tests:* `A_number_that_is_not_finite_is_written_in_its_documented_form_or_not_at_all`,
+`Every_double_of_the_model_has_a_place_in_the_test_of_numbers_that_are_not_finite`.
+
+## A number too small to be one
+
+A capture records a double that is not 0 and smaller in magnitude than `2.2250738585072014E-308` (a subnormal) as `0`,
+and says nothing about it in the file. Revit returns such numbers for some values it never set, another one at each
+read, so a `0` can also mean "not set". This applies where a value is read from Revit. A file that holds a subnormal is
+read, written and compared as it is. *Tests:* `UnsetDoubleTests.cs`,
+`A_subnormal_number_in_a_file_keeps_its_bits_when_read_and_written`.
+
+## What validate checks
+
+`srvt validate` and `DocumentCaptureValidator` check what can be checked from the file alone: the envelope, that
+every ref and shape hash resolves, that each shape hashes to its key, that a value fits its declared shape (a bare
+`2.5` or `2.0` where `int` is declared, `1e400` where `double` is, a fraction for an enum, an array for an object, are
+problems at their place), duplicate keys, and of a shape's `summary` what its B-rep decides: `solidCount` is the
+number of solids, `faceCount` the number of their faces, and `faceSurfaceTypes` adds up to `faceCount` and gives, for
+each type of surface, no more faces than the solids have of that type (a summary that swaps two types with the same
+total is a problem). The rest of a
+summary is Revit's: `edgeCount` counts edges otherwise than a solid's edge list does, and `volume`, `surfaceArea`,
+the box and the centroid are Revit's measures, so none of them is checked. Nor are the counts of a shape that holds
+SAT, whose solids may be in it. The validator that goes an entry at a time and the one that reads the whole text give
+the same problems for every file, or refuse it in the same words. *Tests:* `Both_validators_and_the_readers_agree_on_a_structural_fault`,
+`A_summary_count_that_does_not_fit_the_recorded_solids_is_a_problem`, `What_only_Revit_can_measure_is_not_checked`,
+`A_bare_value_that_does_not_fit_is_a_problem_at_its_place`, `Faces_counted_under_the_wrong_surface_type_are_a_problem`.
+
+Beside problems, `validate` gives warnings, which do not fail it (`srvt validate` prints them to stderr as
+`warning: ...` and still exits 0): today one, for a file of which more than half the nodes are stubs outside
+`scope.selection` and that has no `scope.fetched`, as a slice whose record was deleted would be.
 
 ## When the number changes
 
@@ -48,12 +219,12 @@ warning is data. A new optional field does not need a new number either, as long
 safe and its absence means "not recorded". Geometry came into version 1 this way, and after it the
 type name of an enum value, `types`, `coverage`, `scope`, shapes that are only a summary and the `spec`
 of a parameter. *Tests:*
-`The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_unchanged`,
-`The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_unchanged`,
+`The_frozen_v1_geometry_fixture_reads_validates_and_is_written_back_as_v2`,
+`The_frozen_v1_types_and_coverage_fixture_reads_validates_and_is_written_back_as_v2`,
 `A_file_without_types_and_coverage_has_null_for_both_and_does_not_gain_them`,
-`The_frozen_v1_scope_fixture_reads_validates_and_is_written_back_unchanged`,
+`The_frozen_v1_scope_fixture_reads_validates_and_is_written_back_as_v2`,
 `A_file_without_a_scope_has_null_for_it_and_does_not_gain_one`,
-`The_frozen_v1_spec_fixture_reads_validates_and_is_written_back_unchanged`,
+`The_frozen_v1_spec_fixture_reads_validates_and_is_written_back_as_v2`,
 `A_file_without_specs_has_null_for_them_and_is_the_same_content_as_one_with_them`.
 
 A change to the number comes with an upgrade step in `DocumentCaptureUpgrader.Default` and a frozen
@@ -64,15 +235,15 @@ fixture, `TestData/ProjectCapture/Versions/v<N>.capture.json`, that is never edi
 
 | The file's `schemaVersion` | `DocumentCaptureFile.Read` | `DocumentCaptureFile.Parse` |
 |---|---|---|
-| current | reads it | reads it |
-| older | upgrades it, then reads it | the same |
+| current (2) | decodes it, then reads it | the same |
+| older (1) | upgrades it, then reads it | the same |
 | newer | `NotSupportedException` naming both versions | reads what it can and leaves the version for the validator; the same exception if the shape does not fit |
 | missing, repeated, `null`, not an integer, or below 1 | `JsonException` | the same |
 
 **Every earlier version stays readable.** There is no end date. Upgrading happens in memory, one
 version at a time; the file on disk is not changed. *Tests:*
 `Every_version_up_to_current_has_a_frozen_fixture_that_reads_and_validates`,
-`The_small_v1_fixture_still_reads`, `The_frozen_v1_fixture_keeps_its_data`,
+`The_small_fixture_reads`, `The_frozen_v1_fixture_keeps_its_data`,
 `An_older_capture_is_upgraded_on_read`,
 `Steps_run_in_order_from_the_declared_version_and_stop_at_the_target`,
 `A_missing_step_is_an_error_and_no_step_runs`, `A_current_capture_is_not_touched`,
@@ -106,9 +277,10 @@ refused for its version, so `srvt validate` can report the kind. *Test:*
 
 **Unknown fields are ignored, and they are not preserved.** A field this library does not know, on
 the envelope, a node or a value, is skipped without an error or a warning. Reading a capture and
-writing it again drops it. `srvt convert` works on the JSON and keeps it. *Test:* `Unknown_fields_are_ignored_on_read_and_lost_on_write`.
+writing it again drops it. `srvt convert` and `srvt upgrade` work on the JSON and keep it. In version 2 such a
+field on a value makes the value tagged, so it is kept there too. *Test:* `Unknown_fields_are_ignored_on_read_and_lost_on_write`.
 
-**Unknown data is preserved.** Keys of maps (`nodes`, `members`, `entries`, `geometry`) and the
+**Unknown data is preserved.** Keys of maps (`tables` and their rows, `nodes`, `members`, `entries`, `geometry`) and the
 `kind` string of a value are data. A member or value kind the library has never seen is kept and
 written back, and `validate` does not report it. *Test:*
 `Unknown_members_and_value_kinds_are_preserved`.
@@ -327,8 +499,13 @@ it reads every solid a second time. A brep's `fallback` holds its triangles; the
   rebuild of the faces to fail, and has no triangles to fall back on for such a brep.
 
 The field is additive (see the rules above): a reader of version 1 that does not know it reads the file
-as before. *Tests:* `A_capture_whose_shapes_were_not_tested_validates_and_says_so`,
-`The_scope_says_the_shapes_were_not_tested_only_when_full_shapes_were_not`.
+as before. Version 2 has it in the same place, `scope` being written as in version 1, and the same rules: every
+reader reads it, both validators check it, `srvt upgrade` keeps it, `srvt fetch` copies it into the slice, whose
+shapes are the source's, and a reduction below `full` drops it (see "Geometry left out after the capture").
+*Tests:* `A_capture_whose_shapes_were_not_tested_validates_and_says_so`,
+`The_scope_says_the_shapes_were_not_tested_only_when_full_shapes_were_not`, and for version 2
+`Version_2_writes_untested_shapes_in_scope_and_every_reader_reads_them` and the tests beside it in
+`tests/sRvt.Model.Tests/CaptureScopeTests.cs`.
 
 **A file without `scope` does not record it.** It may have been narrowed or not. All captures made before
 the section was added read the areas of their manifest, not narrowed, with geometry `full` or `none`.
@@ -353,6 +530,7 @@ everything. *Test:* `Everything_counts_as_content_but_the_display_and_what_was_a
 The copy says so, so that nobody takes "left out" for "none":
 
 - `scope.geometry` has the new level, and the first entry of `warnings` gives the old and the new one.
+  `scope.rebuildTested` goes, since it is only with `full`.
 - With `summary`, the file holds what is described above for that level, and may have more stubs: a material that only
   the list of a shape's faces named keeps its stub, though nothing refers to it any more. A summary that Revit
   made does not have those.
@@ -367,6 +545,61 @@ The copy says so, so that nobody takes "left out" for "none":
 
 *Tests:* `tests/sRvt.Model.Tests/GeometryReductionTests.cs`.
 
+### A fetched slice
+
+`srvt fetch <capture> <key>... -o <out>` (`CaptureFetch.Fetch` in sRvt.Model) writes nodes and what they depend on
+as a capture of its own, which validates like any other:
+
+```bash
+srvt fetch model.project.json 60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b -o wall.project.json --depth 1
+srvt fetch model.project.json BuiltInCategory.OST_Walls -o walls.project.json --direction usedby --depth 1
+```
+
+It walks breadth first from the starts, to `--depth` steps (default all), following refs in `members`, parameter
+values, the shapes' face materials and the refs inside the node's shapes (`uses`, the default), refs to them
+(`usedby`, which reads the index beside the capture when that fits it, and the capture otherwise), or both. A
+built-in name is followed only where the capture has a node of that key. Within one step nodes are taken in key
+order, until `--limit` full nodes (default 1,000 on the command line, none in the library). A class named by
+`--stop` is not taken. The result is the same bytes for the same input and options.
+
+**A slice says that it is one.** In the result:
+
+- `scope.selection.uniqueIds` lists the full nodes and nothing else; `scope.allElements` is false or copied. Every
+  other node is a stub: `class`, `category`, `name` and `stub: true`, for each ref of a full node that was not taken.
+  A dependent that the limit cut in `usedby` is left out, since nothing in the slice refers to it.
+- `scope.fetched` records the fetch: `direction`, `depth` and `limit` when there was one, `cutAtDepth` when the limit
+  cut the walk, `sourceSha256`, and `fromSlice: true` when the input was itself a slice. `direction` is required;
+  `validate` reports a `direction` other than `uses`, `usedby` or `both`, a `depth` below 0, a `limit` or
+  `cutAtDepth` below 1, a `sourceSha256` that is not 64 lowercase hexadecimal digits, `fromSlice` that is not true,
+  and a record without `scope.selection.uniqueIds`.
+- The last entry of `warnings` begins `fetched:` and names the starts, the direction, the depth, the limit, the
+  classes stopped at and the SHA-256 of the input file, and ends `from a fetched slice of sha256 ...` when the input
+  was a slice. When the limit cut the walk, one more begins `fetch:` and says at which depth and how many were left.
+- A slice of a slice states its own fetch only: the `fetched:` and `fetch:` warnings of its input are not copied,
+  and `srvt fetch` prints only its own cut.
+- `geometry` holds the shapes the full nodes use, and `types` the names the slice uses. `scope.geometry` is copied
+  (without a `scope` in the source, it is `summary` when a shape is only a summary, else `full`), and so is
+  `scope.rebuildTested`, since the shapes are the source's, tested or not as it says.
+- `coverage`, `scopeManifestHash`, `source` and the time are those of the whole capture, so `coverage` counts the
+  document, not the slice.
+- A node that is already a stub in the source stays one: it is never in `scope.selection.uniqueIds`, and `srvt fetch`
+  counts it among the stubs.
+
+`CaptureFetch.IsFetchedSlice(capture)` says whether a capture is a slice, from `scope.fetched` or, in a file written
+before it, the `fetched:` warning. Deleting the warning leaves the slice a slice. `srvt show`, `coverage`, `validate`,
+`index` and `query` say so when it is one: the counts they show are of the slice, or for `coverage` of the capture it
+came from. A file of which more than half the nodes are stubs outside its selection and that has no `scope.fetched`
+gets a `validate` warning. *Tests:* `tests/sRvt.Model.Tests/SliceCliTests.cs`,
+`A_slice_whose_warning_is_deleted_is_still_a_slice_and_one_without_its_record_is_warned_of`,
+`A_slice_of_a_cut_slice_states_only_its_own_cut_and_that_its_source_was_a_slice`.
+
+**This is not a security boundary.** A file edited by hand can always lie: it can delete `scope.fetched` and add
+full nodes, or claim to be a slice that is not. The record and the warning keep an honest slice from being taken for
+a whole capture; nothing in a file proves where it came from.
+
+An unknown key fails with exit 3 and writes nothing. *Tests:* `tests/sRvt.Model.Tests/Serialization/CaptureFetchTests.cs`,
+`tests/sRvt.Model.Tests/FetchCliTests.cs`.
+
 ## Not in the format
 
 - **The unit or spec of a double in `members`.** The API does not tell it; [READING.md](READING.md#units) has what helps.
@@ -377,4 +610,4 @@ The copy says so, so that nobody takes "left out" for "none":
 
 **Spec keys have two forms.** Captures made before geometry was added key unit formats by the whole spec id
 (`autodesk.spec.aec.electrical:power-2.0.1`), and later ones leave the version off
-(`autodesk.spec.aec.electrical:power`). Both are version 1, so look a spec up with `TypeIds.Pair`, which finds either.
+(`autodesk.spec.aec.electrical:power`). Both are valid in either version, so look a spec up with `TypeIds.Pair`, which finds either.

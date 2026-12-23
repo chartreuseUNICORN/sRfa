@@ -27,6 +27,10 @@ foreach (var node in index.Find(query, limit: 100).Items) { }
 order: nodes by key, and what is in a node as canonical JSON has it. (Keys with characters above U+FFFF, such as
 emoji, come last in the list of nodes; canonical JSON puts them before U+E000.) There is no SQL in the interface.
 
+`srvt fetch --direction usedby` (or `both`) takes the references to a node from the index beside the capture, or the
+one `--index` names, when it was made from the capture as it is; without one it reads every node once. The result
+is the same. See [FORMAT.md](FORMAT.md#a-fetched-slice).
+
 ## When an index is refused
 
 | `IndexProblem` | Meaning | `OpenOrBuild` and `srvt query` |

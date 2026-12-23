@@ -110,6 +110,16 @@ being true. Leave out anything private.
 - **Why:** an ordering bug stayed hidden within one Revit session and appeared only across sessions.
 - **Do:** capture twice in one session, then again after a restart, and compare the bytes.
 
+### Revit returns numbers it never set
+
+- **You see:** two captures of an unchanged model differ in a double such as `1.58E-322`, then `1.14E-311`, and
+  sometimes `0`. Seen for the parameter `SPOT_ELEV_SINGLE_OR_UPPER_VALUE`, with the display text `0` (Revit 2024,
+  December 2026, issue 47: 2 of 40,573,286 lines).
+- **Why:** it looks like memory that Revit did not initialize. That is a conclusion from the values, not confirmed.
+- **Do:** pass every double read from Revit through `UnsetDouble`, which makes a subnormal 0; the walker does it for
+  members. Do not write a warning into the capture: Revit sometimes returns a real 0 for the same value, so the
+  warning would differ between two captures. The report of a dev run counts the replaced numbers by name.
+
 ### Names and display text depend on the language
 
 - **Why:** category names, built-in pattern names and `display` strings come from the user interface.
@@ -146,6 +156,43 @@ being true. Leave out anything private.
   copy one through bytes, not text. `JsonSerializer.Deserialize(Stream)` hands a dictionary to its `Add` an entry
   at a time, and holds only that entry, which is how `sRvt.Model` reads a map without `Span`.
 
+### A new section that holds nodes reads as an empty capture
+
+- **You see:** after nodes moved from `nodes` to `tables` (December 2026), a file read without an error and with
+  `capture.Nodes` empty. Only `The_small_fixture_reads` noticed.
+- **Why:** the reader set `Nodes` only when it had seen a member named `nodes`, so that a file without one keeps
+  null. Every place that asks "did the file have nodes" has to learn each new place nodes can be.
+- **Do:** when nodes can live somewhere new, search for every use of the old member name (`NodesName`,
+  `"nodes"`) in the readers, the validator and the index reader, and add a test that a file with the new form
+  alone reads to the same node count.
+
+### A limit on some pieces of the text is a limit on none
+
+- **You see:** a 200 MB number, or 200 MB of white space, where a capture has a node, crashes every command, though
+  strings and entries had limits (December 2026, second review of schema version 2).
+- **Why:** the checks counted only the pieces someone had thought of. The parser buffers any token whole before it
+  can refuse it, and the scans of "checked" text assumed a whole JSON value, which a file cut short is not.
+- **Do:** make every byte belong to a piece with a limit (string, number, literal, run of white space) inside a unit
+  with a limit, and refuse a cut text in the same check. Test each rule in every place and with every reader, and
+  keep the fuzz test (`CaptureFuzzTests`) green: it found the cut-text crash and a crash on a missing
+  `schemaVersion` that the hand-written cases did not.
+
+### A name in another case is a second reader's member
+
+- **You see:** `Tables` beside `tables` validates, `show` counts 0 nodes, and `index` refuses the file.
+- **Why:** one reader matches names case-insensitively and another does not, so each takes a different member.
+- **Do:** read names as written, and refuse a known name in another case in every reader, reported by both
+  validators in the same words.
+
+### A parser reads in bursts, so one chunk of read-ahead hides nothing
+
+- **You see:** the checks of the text run on another thread one 64 KiB chunk ahead of the parser, and `validate`
+  is no faster than with the checks on the same thread (December 2026). Timed, the parser found the next chunk
+  ready 69 times in 3770.
+- **Why:** System.Text.Json reads a whole value before it looks at any of it, so it takes many chunks back to back
+  and then parses for a long time. Averaged, it is slower than the checks; in each burst it is faster.
+- **Do:** let the checks bank many chunks while the parser works (32 MiB took `validate` from 21% to 7% over no
+  checks on a 123 MB capture), and measure how often the consumer waits before you tune anything else.
 ### Inside Revit, every member call costs several times more
 
 - **You see:** a profile in Revit takes 0.45 ms to create a geometry primitive and 0.13 ms to read one. The same
@@ -169,6 +216,26 @@ being true. Leave out anything private.
 - **Do:** find whether a value reaches the file before you change how it is computed. A shortcut must give the
   same bits; test it against a copy of the old code over random inputs, as `SolidDistanceEquivalenceTests` does.
   A face's bounding box from Revit is in its own parameters (UV), so it cannot rule a face out in model space.
+
+### One long command can block every finalizer of the process
+
+- **You see:** a full capture as the first command of a fresh Revit 2024 spends 80 to 95% of its time in garbage
+  collection. The counter `# GC Handles` climbs from 200,000 to 3.65 million over two captures, and reading the
+  geometry takes 922 s where a healthy run takes 161 s. A later capture in the same session stays at 205,000
+  (December 2026).
+- **Why:** reproduced outside Revit, and the cure confirmed in Revit 2024: with it, the first capture of a fresh
+  session stayed below 217,000 handles, read in 396 s instead of 1,323 s, and waited 3 times for 49 ms in all.
+  Which object blocked the thread is not known. All finalizers run on one thread. To release a COM
+  object of a single-threaded apartment, that thread calls the apartment's thread and waits for it. Revit's main
+  thread is one, and during a command it serves such calls only while it waits in managed code (`Monitor.Wait`,
+  `Thread.Join`, `WaitOne`; not `Thread.Sleep`). In a small .NET Framework program one dropped `Scripting.Dictionary`
+  stopped every finalizer until the main thread waited. In Revit the handles fell back to 201,000 in the middle of a
+  command, about when the capture's check waited for another thread to read a file.
+- **Do:** in a loop over many elements, call `FinalizerWait.IfDue` between elements. It waits only when finalizers
+  are found blocked, and for 50 ms at most. Do not use `GC.WaitForPendingFinalizers`: it has no limit and hangs if a
+  finalizer does. A wait lets COM calls and sent messages of other threads, and window painting, run on the main
+  thread, so do it only where nothing is half done. The timing report has the line `blocked finalizers`; heavy
+  garbage collection can cause waits too, so check that `# GC Handles` falls after one.
 
 ## Reading the API
 
@@ -246,6 +313,14 @@ being true. Leave out anything private.
 - **Why:** the fourth pass of the profile timed `Text(reader.Read(element))`, so serializing each node and
   its shapes was charged to the reader, most likely the bulk of its `other` line of 77 s (December 2026).
 - **Do:** time only the call being measured; put the check's own work on a line of its own.
+
+### `JsonProperty.Name` makes a new string at every read
+
+- **Why:** sorting an object's properties by `Name` made two strings for each comparison. With each value converted
+  twice, writing a version 2 file of 219 MB allocated 15 GB, and Revit spent its time in garbage collections
+  (December 2026).
+- **Do:** compare with `NameEquals` and `ValueEquals`, which make none; read names through `PropertyNames` and sort
+  with `SortedProperties`. Measure with `AppDomain.MonitoringTotalAllocatedMemorySize` on .NET Framework.
 
 ## Working with agents
 

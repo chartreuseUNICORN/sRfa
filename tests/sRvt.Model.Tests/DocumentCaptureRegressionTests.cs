@@ -17,7 +17,7 @@ public class DocumentCaptureRegressionTests
 
     /// <summary>
     /// "nodes" and "Nodes" both bind to <see cref="DocumentCapture.Nodes"/>; one copy is silently
-    /// dropped, and with it the dangling ref it carried.
+    /// dropped, and with it the dangling ref it carried. The validator reports it, and a reader refuses it.
     /// </summary>
     [Fact]
     public void Envelope_properties_differing_only_by_case_are_duplicates()
@@ -27,9 +27,12 @@ public class DocumentCaptureRegressionTests
             "\"nodes\":{\"a\":{\"members\":{\"m\":{\"kind\":\"ref\",\"ref\":\"zzz\"}}}}," +
             "\"Nodes\":{\"b\":{}}}";
 
-        var problems = DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(json), json);
+        var problems = DocumentCaptureValidator.ValidateText(json);
 
-        problems.Should().ContainSingle().Which.Should().Be("duplicate key 'Nodes' in $.");
+        // In the words of the readers that refuse it.
+        problems.Should().ContainSingle().Which.Should().StartWith("The top-level name 'Nodes' is 'nodes' in another case");
+        FluentActions.Invoking(() => DocumentCaptureFile.Parse(json)).Should().Throw<JsonException>()
+            .WithMessage("The top-level name 'Nodes' is 'nodes' in another case*");
     }
 
     [Fact]
@@ -60,11 +63,18 @@ public class DocumentCaptureRegressionTests
     }
 
     [Fact]
-    public void A_kind_repeated_under_case_folding_is_rejected_by_detection()
+    public void A_kind_repeated_under_case_folding_is_refused_in_the_words_of_the_rule_of_top_level_names()
     {
-        var act = () => DocumentCaptureFile.DetectKind("{\"Kind\":\"family\",\"kind\":\"project\"}");
+        // Beside kind written as it is, a project capture's readers refuse it and its validators report it.
+        const string Project = "{\"Kind\":\"family\",\"kind\":\"project\",\"schemaVersion\":1}";
+        DocumentCaptureFile.DetectKind(Project).Should().Be("project");
+        FluentActions.Invoking(() => DocumentCaptureFile.Parse(Project)).Should().Throw<JsonException>()
+            .WithMessage("The top-level name 'Kind' is 'kind' in another case*");
+        DocumentCaptureValidator.ValidateText(Project, out _).Should().Contain(p => p.StartsWith("The top-level name 'Kind' is 'kind' in another case"));
 
-        act.Should().Throw<JsonException>().WithMessage("*kind*more than once*");
+        // Any other document is refused by detection, in the same words.
+        var act = () => DocumentCaptureFile.DetectKind("{\"Kind\":\"project\",\"kind\":\"family\"}");
+        act.Should().Throw<JsonException>().WithMessage("The top-level name 'Kind' is 'kind' in another case*");
     }
 
     // ---- N1: built-in member must be an identifier ----
@@ -158,7 +168,7 @@ public class DocumentCaptureRegressionTests
             typeof(NodeGeometry), typeof(TransformDef), typeof(BoxDef), typeof(BRepDef), typeof(EdgeDef), typeof(FaceDef),
             typeof(LoopDef), typeof(CoEdgeDef), typeof(MeshDef), typeof(PrimitiveDef), typeof(PlacedShape),
             typeof(TypeDef), typeof(CaptureCoverage), typeof(ClassCoverage), typeof(NotCapturedArea),
-            typeof(CaptureScope), typeof(ScopeSelection)
+            typeof(CaptureScope), typeof(ScopeSelection), typeof(FetchRecord)
         });
     }
 }

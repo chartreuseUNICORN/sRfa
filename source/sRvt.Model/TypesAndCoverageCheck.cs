@@ -46,6 +46,24 @@ internal static class TypesAndCoverageCheck
 
         foreach (var problem in scope.Selection?.Problems() ?? Enumerable.Empty<string>())
             problems.Add("scope." + problem);
+
+        if (scope.Fetched is { } fetched)
+        {
+            if (fetched.Direction is not ("uses" or "usedby" or "both"))
+                problems.Add($"scope.fetched.direction is '{fetched.Direction}'; it is 'uses', 'usedby' or 'both'.");
+            if (fetched.Depth < 0)
+                problems.Add($"scope.fetched.depth is {fetched.Depth}; it is 0 or more.");
+            if (fetched.Limit < 1)
+                problems.Add($"scope.fetched.limit is {fetched.Limit}; it is 1 or more.");
+            if (fetched.CutAtDepth < 1)
+                problems.Add($"scope.fetched.cutAtDepth is {fetched.CutAtDepth}; it is 1 or more.");
+            if (fetched.SourceSha256 is { } sha && !FetchRecord.IsSha256(sha))
+                problems.Add("scope.fetched.sourceSha256 is not 64 lowercase hexadecimal digits; it is the SHA-256 of the file fetched from.");
+            if (fetched.FromSlice == false)
+                problems.Add("scope.fetched.fromSlice is false; it is true or absent.");
+            if (scope.Selection?.UniqueIds is null)
+                problems.Add("scope.fetched is there, but scope.selection.uniqueIds is not; a slice lists its full nodes there.");
+        }
     }
 
     /// <summary>

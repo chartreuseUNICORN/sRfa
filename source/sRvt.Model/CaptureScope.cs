@@ -29,6 +29,49 @@ public class CaptureScope
 
     /// <summary>What the elements were narrowed to. Null when they were not.</summary>
     public ScopeSelection? Selection { get; set; }
+
+    /// <summary>
+    /// How the file was fetched from another capture, which makes it a slice: <see cref="Selection"/> lists its full
+    /// nodes and every other node is a stub. Null for a capture of a model (docs/FORMAT.md, "A fetched slice").
+    /// </summary>
+    public FetchRecord? Fetched { get; set; }
+}
+
+/// <summary>
+/// What <c>CaptureFetch.Fetch</c> took, as the slice it writes records it. The starts and the classes stopped at are in
+/// the slice's <c>fetched:</c> warning; this is what a reader decides by.
+/// </summary>
+public class FetchRecord
+{
+    /// <summary><c>uses</c>, <c>usedby</c> or <c>both</c>.</summary>
+    public string? Direction { get; set; }
+
+    /// <summary>The most steps from a start. Null: no limit.</summary>
+    public int? Depth { get; set; }
+
+    /// <summary>The most full nodes. Null: no limit.</summary>
+    public int? Limit { get; set; }
+
+    /// <summary>The step at which the limit cut the walk. Null: it did not.</summary>
+    public int? CutAtDepth { get; set; }
+
+    /// <summary>The SHA-256 of the file fetched from, lowercase hex. Null: not recorded.</summary>
+    public string? SourceSha256 { get; set; }
+
+    /// <summary>True when what was fetched from was itself a fetched slice. Null otherwise.</summary>
+    public bool? FromSlice { get; set; }
+
+    /// <summary>Whether <paramref name="text"/> is a SHA-256 as <see cref="SourceSha256"/> holds one: 64 lowercase hexadecimal digits.</summary>
+    internal static bool IsSha256(string text)
+    {
+        if (text.Length != 64) return false;
+        foreach (var c in text)
+        {
+            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f'))) return false;
+        }
+
+        return true;
+    }
 }
 
 /// <summary>

@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 
 namespace sRvt.Index.Tests;
@@ -219,6 +220,62 @@ public sealed class CliTests : Files
         Run("index", Write("{}", "family.json")).Exit.Should().Be(3);
         Run("index", path, "-o", path).Err.Should().Contain("not overwritten");
         File.ReadAllText(path).Should().Be(FixtureText());
+    }
+
+    private const string V2Wall = "11111111-2222-4333-8444-555555555555-00000001";
+
+    /// <summary>Files that break a limit or a rule of the text, which every command refuses cleanly and alike.</summary>
+    public static TheoryData<string> Hostile() => new(HostileCases.Keys.Order(StringComparer.Ordinal));
+
+    private static readonly Dictionary<string, Func<byte[]>> HostileCases = new()
+    {
+        ["number as nodes"] = () => V2Bytes("\"kind\":\"project\",", "\"kind\":\"project\",\n\"nodes\":" + new string('1', 65) + ","),
+        ["number as tables"] = () => V2Bytes("\"tables\":{", "\"tables\":" + new string('1', 65) + ",\"x\":{"),
+        ["number as geometry"] = () => V2Bytes("\"geometry\":{", "\"geometry\":" + new string('1', 65) + ",\"x\":{"),
+        ["number in a nodes array"] = () => V2Bytes("\"kind\":\"project\",", "\"kind\":\"project\",\n\"nodes\":[" + new string('1', 65) + "],"),
+        ["white space"] = () => V2Bytes("{\n", "{" + new string(' ', 4097)),
+        ["tables twice"] = () => V2Bytes("\"kind\":\"project\",", "\"kind\":\"project\",\n\"tables\":{},"),
+        ["nodes twice"] = () => V2Bytes("\"kind\":\"project\",", "\"kind\":\"project\",\n\"nodes\":{},\n\"nodes\":{},"),
+        ["row twice"] = () => V2Bytes("\"tables\":{\n", "\"tables\":{\n\"Autodesk.Revit.DB.Wall\":{\n\"" + V2Wall + "\":{}\n},\n\"Autodesk.Revit.DB.Wally\":{\n\"" + V2Wall + "\":{}\n},\n"),
+        ["UTF-16"] = () => [.. new UnicodeEncoding(false, true).GetPreamble(), .. new UnicodeEncoding(false, true).GetBytes(FixtureText("Versions/v2.capture.json"))],
+        ["UTF-32"] = () => [.. new UTF32Encoding(false, true).GetPreamble(), .. new UTF32Encoding(false, true).GetBytes(FixtureText("Versions/v2.capture.json"))],
+        ["bare NaN"] = () => V2Bytes("\"surfaceArea\":6", "\"surfaceArea\":NaN"),
+        ["invalid UTF-8"] = () => [.. Encoding.UTF8.GetBytes(FixtureText("Versions/v2.capture.json").Replace("Frozen wall", "Frozen \u0001wall")).Select(b => b == 1 ? (byte)0xFF : b)],
+        ["Tables"] = () => V2Bytes("\"kind\":\"project\",", "\"kind\":\"project\",\n\"Tables\":{},"),
+        ["NODES"] = () => V2Bytes("\"kind\":\"project\",", "\"kind\":\"project\",\n\"NODES\":{},"),
+    };
+
+    private static byte[] V2Bytes(string from, string to)
+    {
+        var text = FixtureText("Versions/v2.capture.json");
+        text.Should().Contain(from);
+        var at = text.IndexOf(from, StringComparison.Ordinal);
+        return Encoding.UTF8.GetBytes(text[..at] + to + text[(at + from.Length)..]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Hostile))]
+    public void Every_command_refuses_a_hostile_capture_cleanly_and_writes_nothing(string name)
+    {
+        var path = In("hostile.json");
+        File.WriteAllBytes(path, HostileCases[name]());
+
+        // A known name in another case is a problem validate reports; every other command refuses the file.
+        var validate = Run("validate", path);
+        validate.Exit.Should().Be(name is "Tables" or "NODES" ? 1 : 3, validate.Out + validate.Err);
+
+        foreach (var args in new string[][]
+                 {
+                     ["show", path], ["coverage", path], ["upgrade", path, "-o", In("out.json")], ["convert", path, "-o", In("out.json")],
+                     ["redact", path, "-o", In("out.json")], ["fetch", path, V2Wall, "-o", In("out.json")], ["index", path], ["query", path, "--class", "Wall"]
+                 })
+        {
+            var (exit, stdout, stderr) = Run(args);
+            exit.Should().Be(3, $"{args[0]}: {stdout}{stderr}");
+            stderr.Should().StartWith("error: ", args[0]).And.NotContain("   at ", args[0]);
+        }
+
+        Names().Should().Equal("hostile.json");
     }
 
     private static (int Exit, string Out, string Err) Run(params string[] args)

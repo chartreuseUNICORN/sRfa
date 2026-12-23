@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -31,7 +30,23 @@ internal sealed class InvariantDoubleConverter : JsonConverter<double?>
             return;
         }
 
-        writer.WriteRawValue(Text(value.Value));
+        writer.WriteRawValue(Number(value.Value));
+    }
+
+    /// <summary>
+    /// <see cref="Text"/> of a finite value; a value that is not finite is refused in words, because JSON has no number
+    /// for it, where <c>WriteRawValue</c> would throw a parser's message about text the caller never wrote.
+    /// </summary>
+    /// <exception cref="JsonException">The value is NaN or an infinity.</exception>
+    internal static string Number(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+        {
+            throw new JsonException(
+                $"A double that is not finite ({Text(value)}) has no JSON number, so it is not written. A capture holds one as the string \"NaN\", \"Infinity\" or \"-Infinity\": in a value, as ValueNode.FromDouble makes it (kind double, asString); in geometry, in its own field (docs/FORMAT.md, \"Numbers that are not finite\").");
+        }
+
+        return Text(value);
     }
 
     private static readonly BigInteger[] PowersOfTen = MakePowersOfTen();
@@ -51,7 +66,8 @@ internal sealed class InvariantDoubleConverter : JsonConverter<double?>
     internal static string Text(double value)
     {
         if (value == 0) return "0";
-        if (double.IsNaN(value) || double.IsInfinity(value)) return value.ToString(CultureInfo.InvariantCulture);
+        if (double.IsNaN(value)) return "NaN";
+        if (double.IsInfinity(value)) return value > 0 ? "Infinity" : "-Infinity";
 
         var bits = BitConverter.DoubleToInt64Bits(value);
         var binary = (int)((bits >> 52) & 0x7FF);
@@ -77,12 +93,22 @@ internal sealed class InvariantDoubleConverter : JsonConverter<double?>
             exponent++;
         }
 
-        return Layout(bits < 0, digits.ToString(CultureInfo.InvariantCulture).TrimEnd('0'), exponent);
+        return Layout(bits < 0, digits, exponent);
     }
 
     /// <summary>The whole part of mantissa * 2^two * 10^ten, and whether the rest is a half or more.</summary>
     private static long Scale(long mantissa, int two, int ten, out bool roundUp)
     {
+        // mantissa * 5^ten * 2^(two + ten). Up to 5^27 a power is below 2^63 and the product below 2^116, and the
+        // power of two is a shift: every number from 1E-11 to 2^53, which is nearly all of them, without a BigInteger.
+        var shift = -(two + ten);
+        if (ten >= 0 && ten < PowersOfFive.Length && shift is > 0 and < 128)
+        {
+            Multiply((ulong)mantissa, PowersOfFive[ten], out var high, out var low);
+            roundUp = ((shift <= 64 ? low >> (shift - 1) : high >> (shift - 65)) & 1) != 0;
+            return (long)(shift < 64 ? (high << (64 - shift)) | (low >> shift) : high >> (shift - 64));
+        }
+
         BigInteger numerator = mantissa;
         var denominator = BigInteger.One;
         if (ten >= 0)
@@ -100,23 +126,75 @@ internal sealed class InvariantDoubleConverter : JsonConverter<double?>
         return (long)whole;
     }
 
-    /// <summary>Places the point where G17 does: an exponent below 1E-04 and from 1E+17.</summary>
-    private static string Layout(bool negative, string digits, int exponent)
+    /// <summary>The 128-bit product of two numbers, from the products of their halves.</summary>
+    private static void Multiply(ulong a, ulong b, out ulong high, out ulong low)
     {
-        var sign = negative ? "-" : "";
-        if (exponent is < -4 or >= 17)
+        ulong aLow = (uint)a, aHigh = a >> 32, bLow = (uint)b, bHigh = b >> 32;
+        var bottom = aLow * bLow;
+        var middle = aHigh * bLow + (bottom >> 32);
+        var other = aLow * bHigh + (uint)middle;
+        low = (other << 32) | (uint)bottom;
+        high = aHigh * bHigh + (middle >> 32) + (other >> 32);
+    }
+
+    /// <summary>The longest text is a sign, 17 digits, a point and an exponent of five characters.</summary>
+    [ThreadStatic] private static char[]? t_text;
+
+    /// <summary>Places the point where G17 does: an exponent below 1E-04 and from 1E+17.</summary>
+    /// <param name="negative">Whether there is a sign.</param>
+    /// <param name="digits">The 17 digits; the zeros at their end are not written, except before the point.</param>
+    /// <param name="exponent">The decimal exponent of the first digit.</param>
+    private static string Layout(bool negative, long digits, int exponent)
+    {
+        var count = 17;
+        while (digits % 10 == 0)
         {
-            return sign + digits.Substring(0, 1) + (digits.Length > 1 ? "." + digits.Substring(1) : "")
-                   + (exponent < 0 ? "E-" : "E+") + Math.Abs(exponent).ToString("00", CultureInfo.InvariantCulture);
+            digits /= 10;
+            count--;
         }
 
-        if (exponent < 0)
-            return sign + "0." + new string('0', -exponent - 1) + digits;
+        // Written from the end, as the digits come.
+        var text = t_text ??= new char[32];
+        var at = text.Length;
+        var scientific = exponent is < -4 or >= 17;
+        if (scientific)
+        {
+            var size = Math.Abs(exponent);
+            for (var n = 0; n < 2 || size > 0; n++, size /= 10) text[--at] = (char)('0' + size % 10);
+            text[--at] = exponent < 0 ? '-' : '+';
+            text[--at] = 'E';
+        }
 
-        var whole = exponent + 1;
-        return digits.Length <= whole
-            ? sign + digits.PadRight(whole, '0')
-            : sign + digits.Substring(0, whole) + "." + digits.Substring(whole);
+        // How many digits are before the point; zero or less when the number starts with zeros.
+        var whole = scientific ? 1 : exponent + 1;
+        for (var n = count; n < whole; n++) text[--at] = '0';
+        for (; count > 0; count--, digits /= 10)
+        {
+            text[--at] = (char)('0' + digits % 10);
+            if (count - 1 == whole && whole > 0) text[--at] = '.';
+        }
+
+        if (whole <= 0)
+        {
+            for (var n = whole; n < 0; n++) text[--at] = '0';
+            text[--at] = '.';
+            text[--at] = '0';
+        }
+
+        if (negative) text[--at] = '-';
+        return new string(text, at, text.Length - at);
+    }
+
+    private static readonly ulong[] PowersOfFive = MakePowersOfFive();
+
+    /// <summary>Up to 5^27, the last below 2^63.</summary>
+    private static ulong[] MakePowersOfFive()
+    {
+        var powers = new ulong[28];
+        powers[0] = 1;
+        for (var i = 1; i < powers.Length; i++)
+            powers[i] = powers[i - 1] * 5;
+        return powers;
     }
 
     /// <summary>Up to 10^340, which brings the smallest subnormal to 17 digits.</summary>
@@ -151,7 +229,7 @@ internal sealed class InvariantNonNullableDoubleConverter : JsonConverter<double
 
     public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
     {
-        writer.WriteRawValue(InvariantDoubleConverter.Text(value));
+        writer.WriteRawValue(InvariantDoubleConverter.Number(value));
     }
 }
 

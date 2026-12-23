@@ -80,7 +80,8 @@ public static class CanonicalJson
 
     private static string SerializeCore<T>(T value)
     {
-        var json = JsonSerializer.SerializeToNode(value, Options.SerializeOptions);
+        // Refused in the words of the stream writers, which refuse the same values (docs/FORMAT.md, "Limits").
+        var json = CaptureLimits.Serializing(() => JsonSerializer.SerializeToNode(value, Options.SerializeOptions));
         if (json is null)
             throw new JsonException("Serialization produced no JSON node.");
 
@@ -234,14 +235,15 @@ public static class CanonicalJson
 
     private static void WriteContent(Stream destination, bool compress, Action<Stream> write)
     {
+        // Every text written is checked as every reader checks it, so none is written that a reader refuses.
         if (!compress)
         {
-            write(destination);
+            write(CaptureLimits.CheckedForWriting(destination));
             return;
         }
 
         using var gzip = new GZipStream(destination, CompressionLevel.Optimal, leaveOpen: true);
-        write(gzip);
+        write(CaptureLimits.CheckedForWriting(gzip));
     }
 
     private static FileStream OpenInPlace(string path) => new(path, FileMode.Create, FileAccess.Write, FileShare.Read);
@@ -301,13 +303,19 @@ public static class CanonicalJson
     /// The file is gzip but truncated, corrupt or made of several members, or is named <c>.gz</c>
     /// and is not gzip. Also when the text is not valid UTF-8.
     /// </exception>
+    /// <exception cref="JsonException">
+    /// The text breaks one of <see cref="CaptureLimits"/>, or holds half of a surrogate pair as an escape. It is
+    /// refused as it is read, before the piece that breaks the limit is held whole.
+    /// </exception>
     public static string ReadText(string path)
     {
         try
         {
-            using var content = OpenRead(path);
+            // The checks refuse a UTF-16 or UTF-32 mark before the reader would take it, and every byte is checked
+            // before it is decoded, so the text is marked as checked for the readers it is handed to.
+            using var content = CaptureLimits.Checked(OpenRead(path));
             using var reader = new StreamReader(content, StrictUtf8, detectEncodingFromByteOrderMarks: true);
-            return reader.ReadToEnd();
+            return CaptureLimits.MarkChecked(reader.ReadToEnd());
         }
         catch (InvalidDataException ex)
         {

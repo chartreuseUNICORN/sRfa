@@ -27,7 +27,8 @@ internal static class CaptureReader
     /// <exception cref="IOException">It cannot be read, or is damaged gzip.</exception>
     public static (DocumentCapture Envelope, string Hash) Read(string path, Action<string, Node, long> onNode)
     {
-        using var content = Open(path);
+        // The limits every reader of sRvt.Model keeps, checked as the bytes arrive, so a file is refused here as there.
+        using var content = CaptureLimits.Checked(Open(path));
         return Guard(path, () => ReadContent(content, onNode));
     }
 
@@ -69,44 +70,85 @@ internal static class CaptureReader
 
         var envelope = new StringBuilder("{");
         var large = new HashSet<string>(StringComparer.Ordinal);
-        while (json.Next(out type, out var name) && type == JsonTokenType.PropertyName)
+        CaptureDeclarations? declarations = null;
+        var seen = new Seen();
+        using var shapes = new ShapeCheck();
+        try
         {
-            // The deserializer ignores case too.
-            var section = name!.ToLowerInvariant();
-            if (section is "nodes" or "geometry" or "types")
-            {
-                if (!large.Add(section))
-                    throw new JsonException($"{section} appears more than once (property names match regardless of case).");
+            ReadMembers();
+        }
+        catch
+        {
+            // A shape comes before what follows it in the file, so its problem is the one to report.
+            shapes.Finish();
+            throw;
+        }
 
-                if (section == "nodes")
-                    ReadNodes(json, onNode);
-                else
-                    json.Skip();
-                continue;
+        shapes.Finish();
+        var text = envelope.Append('}').ToString();
+        return (ValidText(() => ParseEnvelope(text, declarations is not null, seen)), Hex(hash.GetHashAndReset()));
+
+        void ReadMembers()
+        {
+            while (json.Next(out type, out var name) && type == JsonTokenType.PropertyName)
+            {
+                // A name is read as it is written; one that is a known name in another case is refused, as by every reader
+                // of sRvt.Model (docs/FORMAT.md, "Limits").
+                var section = name!;
+                if (DocumentCaptureFile.TopLevelNameProblem(section) is { } problem)
+                    throw new JsonException(problem);
+                if (section is "nodes" or "geometry" or "types" or "declarations" or "tables")
+                {
+                    // The checks of the text refuse a name given twice first; this is what is left if they did not.
+                    if (!large.Add(section))
+                        throw new JsonException($"{section} appears more than once.");
+
+                    if (section == "declarations")
+                    {
+                        // Sorted keys put it first, and a node read without them would mean something else.
+                        if (large.Contains("nodes") || large.Contains("tables"))
+                            throw new JsonException("declarations comes after the nodes; this reader needs it first, as sRvt writes it.");
+                        declarations = CaptureDeclarations.Parse(json.Value());
+                    }
+                    else if (section == "nodes")
+                        ReadNodes(json, declarations, onNode, seen);
+                    else if (section == "tables")
+                        ReadTables(json, declarations ?? CaptureDeclarations.Empty, onNode, seen);
+                    else if (section == "geometry")
+                        ReadGeometry(json, declarations, shapes);
+                    else
+                        json.Skip();
+                    continue;
+                }
+
+                envelope.Append(envelope.Length > 1 ? "," : "").Append(JsonSerializer.Serialize(name)).Append(':').Append(json.Value());
             }
 
-            envelope.Append(envelope.Length > 1 ? "," : "").Append(JsonSerializer.Serialize(name)).Append(':').Append(json.Value());
+            // Anything but white space after the document is an error. This also brings the hash to the end.
+            while (json.Next(out _, out _))
+            {
+            }
         }
-
-        // Anything but white space after the document is an error. This also brings the hash to the end.
-        while (json.Next(out _, out _))
-        {
-        }
-
-        return (ValidText(() => ParseEnvelope(envelope.Append('}').ToString())), Hex(hash.GetHashAndReset()));
     }
 
-    private static void ReadNodes(Tokens json, Action<string, Node, long> onNode)
+    /// <summary>What the version decides once it is known, which in sorted keys is after the nodes.</summary>
+    private sealed class Seen
+    {
+        public bool Rows;
+    }
+
+    private static void ReadNodes(Tokens json, CaptureDeclarations? declarations, Action<string, Node, long> onNode, Seen seen)
     {
         if (!json.Next(out var type, out _) || type != JsonTokenType.StartObject)
-            throw new JsonException("nodes is not an object.");
+            throw new JsonException($"nodes is {KindName(type)}; it must be an object.");
 
         while (json.Next(out type, out var key) && type == JsonTokenType.PropertyName)
         {
             Node node;
             try
             {
-                node = CanonicalJson.Deserialize<Node>(json.Value());
+                // A file with declarations is version 2's encoding; one without is read as it always was.
+                node = declarations is null ? CanonicalJson.Deserialize<Node>(json.Value()) : declarations.ReadNode(key!, json.Value());
             }
             catch (JsonException ex)
             {
@@ -117,21 +159,211 @@ internal static class CaptureReader
         }
     }
 
-    private static DocumentCapture ParseEnvelope(string json)
+    /// <summary>
+    /// Each shape is read as <see cref="DocumentCaptureFile.Read"/> reads it, and then let go: an index holds no
+    /// geometry, but a file whose shapes no reader takes is no capture to index.
+    /// </summary>
+    private static void ReadGeometry(Tokens json, CaptureDeclarations? declarations, ShapeCheck shapes)
+    {
+        if (!json.Next(out var type, out _) || type != JsonTokenType.StartObject)
+            throw new JsonException($"geometry is {KindName(type)}; it must be an object.");
+
+        while (json.Next(out type, out var key) && type == JsonTokenType.PropertyName)
+            shapes.Add(key!, json.Value(), declarations);
+    }
+
+    /// <summary>
+    /// Reads the shapes on the thread pool, several at once and taken in the order of the file, while the nodes after
+    /// them are read; the failure of the first shape in the file that fails is the failure, as if each had been read in
+    /// turn. At most <see cref="Budget"/> characters of shapes wait or are being read at once, or one shape of any size
+    /// when no other does.
+    /// </summary>
+    private sealed class ShapeCheck : IDisposable
+    {
+        private const long Budget = 32L << 20;
+
+        /// <summary>The most shapes read at once.</summary>
+        private static readonly int Workers = Math.Clamp(Environment.ProcessorCount - 1, 1, 8);
+
+        private readonly object _gate = new();
+        private readonly Queue<(long Order, string Key, string Json, CaptureDeclarations? Declarations)> _waiting = new();
+        private long _pendingChars;
+        private int _pending;
+        private int _running;
+        private long _next;
+        private long _failedAt = long.MaxValue;
+        private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _failure;
+
+        public void Add(string key, string json, CaptureDeclarations? declarations)
+        {
+            lock (_gate)
+            {
+                while (_failure is null && _pending > 0 && _pendingChars + json.Length > Budget) Monitor.Wait(_gate);
+                // A shape after one that failed cannot be the first failure; reported by Finish.
+                if (_failure is not null) return;
+                _waiting.Enqueue((_next++, key, json, declarations));
+                _pending++;
+                _pendingChars += json.Length;
+                if (_running >= Workers) return;
+                _running++;
+            }
+
+            Task.Run(Work);
+        }
+
+        private void Work()
+        {
+            while (true)
+            {
+                (long Order, string Key, string Json, CaptureDeclarations? Declarations) shape;
+                lock (_gate)
+                {
+                    // Every shape still waiting comes after every shape taken, so after any that failed.
+                    if (_waiting.Count == 0 || _failure is not null)
+                    {
+                        while (_waiting.Count > 0)
+                        {
+                            _pendingChars -= _waiting.Dequeue().Json.Length;
+                            _pending--;
+                        }
+
+                        _running--;
+                        Monitor.PulseAll(_gate);
+                        return;
+                    }
+
+                    shape = _waiting.Dequeue();
+                }
+
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+                try
+                {
+                    Read(shape.Key, shape.Json, shape.Declarations);
+                }
+                catch (Exception exception)
+                {
+                    failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
+                }
+
+                lock (_gate)
+                {
+                    _pending--;
+                    _pendingChars -= shape.Json.Length;
+                    if (failure is not null && shape.Order < _failedAt)
+                    {
+                        _failedAt = shape.Order;
+                        _failure = failure;
+                    }
+
+                    Monitor.PulseAll(_gate);
+                }
+            }
+        }
+
+        /// <summary>Each shape is read as <see cref="DocumentCaptureFile.Read"/> reads it, and then let go.</summary>
+        private static void Read(string key, string json, CaptureDeclarations? declarations)
+        {
+            try
+            {
+                if (declarations is null)
+                    _ = CanonicalJson.Deserialize<GeometryBlob>(json);
+                else
+                    _ = declarations.ReadShape(key, json);
+            }
+            catch (JsonException ex)
+            {
+                var where = $"geometry['{key}']";
+                throw new JsonException(ex.Message.StartsWith(where, StringComparison.Ordinal) ? ex.Message : $"{where}: {ex.Message}", ex);
+            }
+        }
+
+        /// <summary>Waits for the shapes that wait, and throws the failure of the first that failed.</summary>
+        public void Finish()
+        {
+            lock (_gate)
+            {
+                while (_running > 0) Monitor.Wait(_gate);
+            }
+
+            _failure?.Throw();
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                while (_running > 0) Monitor.Wait(_gate);
+            }
+        }
+    }
+
+    /// <summary>The rows of each table, each a node of the table's class.</summary>
+    private static void ReadTables(Tokens json, CaptureDeclarations declarations, Action<string, Node, long> onNode, Seen seen)
+    {
+        if (!json.Next(out var type, out _) || type != JsonTokenType.StartObject)
+            throw new JsonException($"tables is {KindName(type)}; it must be an object.");
+
+        var tables = new HashSet<string>(StringComparer.Ordinal);
+        while (json.Next(out type, out var table) && type == JsonTokenType.PropertyName)
+        {
+            if (!tables.Add(table!))
+                throw new JsonException($"duplicate key '{table}' in $['tables'].");
+            if (!json.Next(out type, out _) || type != JsonTokenType.StartObject)
+                throw new JsonException($"tables['{table}'] is {KindName(type)}; a table is an object of rows.");
+
+            while (json.Next(out type, out var key) && type == JsonTokenType.PropertyName)
+            {
+                seen.Rows = true;
+                Node node;
+                try
+                {
+                    node = declarations.ReadNode(key!, json.Value(), table);
+                }
+                catch (JsonException ex)
+                {
+                    // A declared value's problem already names its place.
+                    var where = $"tables['{table}']['{key}']";
+                    throw new JsonException(ex.Message.StartsWith(where, StringComparison.Ordinal) ? ex.Message : $"{where}: {ex.Message}", ex);
+                }
+
+                onNode(key!, node, json.BytesRead);
+            }
+        }
+    }
+
+    /// <summary>The words sRvt.Model uses for a value of the wrong JSON type, so that every reader says the same.</summary>
+    private static string KindName(JsonTokenType type) => type switch
+    {
+        JsonTokenType.StartObject => "an object",
+        JsonTokenType.StartArray => "an array",
+        JsonTokenType.String => "a string",
+        JsonTokenType.Number => "a number",
+        JsonTokenType.True or JsonTokenType.False => "a boolean",
+        JsonTokenType.Null => "null",
+        _ => "missing"
+    };
+
+    private static DocumentCapture ParseEnvelope(string json, bool hasDeclarations, Seen seen)
     {
         var kind = DocumentCaptureFile.DetectKind(json)
                    ?? throw new JsonException("The document has no kind, so it is not a project capture.");
         if (kind != DocumentKinds.Project)
             throw new NotSupportedException($"document kind '{kind}' is not supported; expected '{DocumentKinds.Project}'.");
 
-        // An older version would have to be upgraded as a whole before its nodes are read. There is none yet;
-        // the test that indexes every frozen version fails when there is.
+        // Version 1 holds the same content without declarations, so its nodes read as they are. An older version
+        // that needs more than a new number would have to be upgraded as a whole before its nodes are read; the test
+        // that indexes every frozen version fails when there is one.
         var version = DocumentCaptureUpgrader.ReadDeclaredVersion(json);
-        if (version != SchemaVersions.DocumentCaptureCurrent)
+        if (version is < 1 or > SchemaVersions.DocumentCaptureCurrent)
         {
             throw new NotSupportedException(
-                $"This project capture is schema v{version}, and an index can be made only of v{SchemaVersions.DocumentCaptureCurrent}.");
+                $"This project capture is schema v{version}, and an index can be made only of v1 to v{SchemaVersions.DocumentCaptureCurrent}.");
         }
+
+        if (version == 1 && hasDeclarations)
+            throw new JsonException("A version 1 capture has no declarations; this one has, so it is neither version.");
+        if (version == 1 && seen.Rows)
+            throw new JsonException("A version 1 capture has no tables; this one has, so it is neither version.");
 
         return DocumentCaptureFile.Parse(json);
     }
@@ -142,9 +374,10 @@ internal static class CaptureReader
     private sealed class Tokens(Stream content, IncrementalHash hash)
     {
         // .NET has no string or array much above 1 GB. A value is held as text and goes through several more
-        // forms, so it gets less.
+        // forms, so it gets less: the limit of an entry, which the checks of the stream refuse first, and room for
+        // the white space and colon before it.
         private const int LargestToken = 1 << 30;
-        private const int LargestValue = 1 << 27;
+        private const int LargestValue = CaptureLimits.MaxEntryBytes + (1 << 20);
 
         private byte[] _buffer = new byte[1 << 16];
         private int _start;
@@ -153,9 +386,6 @@ internal static class CaptureReader
         private bool _final;
         private JsonReaderState _state;
 
-        // The JSON reader does not look at the bytes of a string, and decoding it would put U+FFFD for wrong ones.
-        private readonly Decoder _utf8 = new UTF8Encoding(false, throwOnInvalidBytes: true).GetDecoder();
-        private readonly char[] _chars = new char[1 << 16];
 
         public long BytesRead { get; private set; }
 
@@ -251,22 +481,6 @@ internal static class CaptureReader
             }
         }
 
-        private void RequireUtf8(ReadOnlySpan<byte> bytes)
-        {
-            try
-            {
-                bool completed;
-                do
-                {
-                    _utf8.Convert(bytes, _chars, _final, out var used, out _, out completed);
-                    bytes = bytes[used..];
-                } while (!completed);
-            }
-            catch (DecoderFallbackException ex)
-            {
-                throw new JsonException("The document is not valid UTF-8.", ex);
-            }
-        }
 
         private void Fill(int largest = LargestToken)
         {
@@ -285,14 +499,14 @@ internal static class CaptureReader
             {
                 if (_end >= largest)
                     throw new NotSupportedException($"One value or node of the document is larger than {largest >> 20} MB, which is too large to index.");
-                Array.Resize(ref _buffer, _buffer.Length * 2);
+                Array.Resize(ref _buffer, (int)Math.Min(_buffer.Length * 2L, largest));
             }
 
             var free = _buffer.Length - _end;
             var read = content.ReadAtLeast(_buffer.AsSpan(_end), free, throwOnEndOfStream: false);
             hash.AppendData(_buffer, _end, read);
             _final = read < free;
-            RequireUtf8(_buffer.AsSpan(_end, read));
+            // UTF-8, like every limit, is checked by the stream (CaptureLimits.Checked) as the bytes arrive.
             _end += read;
             BytesRead += read;
 

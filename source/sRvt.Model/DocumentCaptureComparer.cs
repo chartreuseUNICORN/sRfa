@@ -111,7 +111,17 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (a is null || b is null) return false;
 
         return a.AllElements == b.AllElements && Str(a.Geometry, b.Geometry) && a.RebuildTested == b.RebuildTested
-               && SelectionEquals(a.Selection, b.Selection);
+               && SelectionEquals(a.Selection, b.Selection)
+               && FetchedEquals(a.Fetched, b.Fetched);
+    }
+
+    private static bool FetchedEquals(FetchRecord? a, FetchRecord? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+
+        return Str(a.Direction, b.Direction) && a.Depth == b.Depth && a.Limit == b.Limit && a.CutAtDepth == b.CutAtDepth
+               && Str(a.SourceSha256, b.SourceSha256) && a.FromSlice == b.FromSlice;
     }
 
     private static bool SelectionEquals(ScopeSelection? a, ScopeSelection? b)

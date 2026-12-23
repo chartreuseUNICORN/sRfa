@@ -93,8 +93,18 @@ public static class GeometryReduction
 
         var types = capture.Types is null ? null : TypeUses.Of(WithoutShapes(capture, level)).Needed(capture.Types);
         var added = warnings;
-        return JsonDependencies.Guard(() => GeometryReductionWriter.Write(json, level, types, added));
+        return JsonDependencies.Guard(() => GeometryReductionWriter.Write(Expanded(json), level, types, added));
     }
+
+    /// <summary>
+    /// The text with its values written out in full, as version 1 writes them, so that a shape and a value that names
+    /// one can be told apart without the declarations. Version 2 is decoded; it keeps its number, and the save encodes
+    /// it again.
+    /// </summary>
+    private static string Expanded(string json) =>
+        DocumentCaptureUpgrader.TryReadProjectVersion(json, out var version) && version >= CaptureCodec.Version
+            ? CaptureCodec.DecodeText(json, lenient: false)
+            : json;
 
     /// <summary>As much of the reduced capture as decides which types it uses.</summary>
     private static DocumentCapture WithoutShapes(DocumentCapture capture, GeometryLevel level)

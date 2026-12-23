@@ -1583,7 +1583,8 @@ public class RedactionTests
             "PlacedShape.FaceMaterials", // refs, like ValueNode.Ref
             "CaptureCoverage.Classes", // class names, like Node.Class
             "NotCapturedArea.Members", // names from the API
-            "GeometrySummary.FaceSurfaceTypes", "SatBlob.Format", "SatBlob.Sha256", "SatBlob.Data"
+            "GeometrySummary.FaceSurfaceTypes", "SatBlob.Format", "SatBlob.Sha256", "SatBlob.Data",
+            "FetchRecord.Direction", "FetchRecord.SourceSha256" // a word of three, and the hash a fetch warning gave before
         };
 
         var slots = SampleCapture.ModelTypes.SelectMany(type => type

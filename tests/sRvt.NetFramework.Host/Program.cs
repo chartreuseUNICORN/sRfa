@@ -19,6 +19,7 @@ using System.Reflection;
 //   share      code in sRvt's folder has its own System.Text.Json, and hands sRvt.Model a type of it
 //   jsoncopy   print which System.Text.Json each loaded sRvt.Model uses, as the add-in's report finds it
 //   loaded     list what is loaded
+//   finalizers block the finalizer thread with a COM object, as a fresh Revit does, and let the capture's wait free it
 // Each step that runs code prints its name and "ok" or the exception chain.
 static class Program
 {
@@ -69,6 +70,7 @@ static class Program
                     foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.GlobalAssemblyCache))
                         Console.WriteLine($"loaded {assembly.GetName().Name} {assembly.GetName().Version} {assembly.Location}");
                     break;
+                case "finalizers": BlockedFinalizers.Run(); break;
                 default: throw new ArgumentException(step);
             }
         }
