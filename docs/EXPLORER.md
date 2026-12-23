@@ -14,6 +14,7 @@ It opens `.project.json`, `.project.json.gz` and `.project.zip`. Without a file,
 | --- | --- |
 | `source/sRvt.Explorer.Core` | Reads captures and answers the page (`ExplorerApi`). No interface and no server. Uses `sRvt.Model` and `sRvt.Index` through their public API |
 | `source/sRvt.Explorer.Desktop` | The application, `srvt-explorer.exe` |
+| `source/sRvt.Explorer.Terminal` | The same in a terminal, `srvt-tui.exe` |
 | `source/sRvt.Explorer` | The page (`web`), and a local server to work on it and test it in a browser: `dotnet run --project source/sRvt.Explorer -- <capture> [--port <number>] [--no-browser]` |
 
 Only the explorers reference these.
@@ -105,6 +106,26 @@ member. The explorer puts a member at the highest base below which every class i
 names, such as `MEPCurve or Duct`, means that no other class in the capture tells them apart. A member that a class
 declares again over its base, such as `Location` of a family instance, is shown at the base. There are no bars where the
 capture does not record the bases.
+
+## In a terminal
+
+```powershell
+dotnet run --project source/sRvt.Explorer.Terminal -c Release -- model.project.zip
+```
+
+`srvt-tui` has the same views, modes, panels and keys, on Windows, Linux and macOS. `?` lists the keys. For answers in a
+script, use `srvt query` and `srvt coverage` ([INDEX.md](INDEX.md)).
+
+- **Home** lists the classes as a tree under what they derive from, with how many objects are in each branch, in place of the map.
+- **A value that does not fit** its row is shown whole by `Enter`.
+- **Second keys:** many terminals cannot send `Ctrl+h`, `Ctrl+j` or `Ctrl+Enter`, so `Alt+h` `j` `k` `l`, `Ctrl`+arrows and `o`
+  do the same. `|` and `_` split a panel, `>` and `<` change its size, and `z` shows it alone.
+- `:open <path>` opens another capture and `Ctrl+q` ends the program.
+- `y` asks the terminal to fill the clipboard (OSC 52). Windows Terminal does; some others refuse or have it off.
+- Texts of a capture are drawn without control characters, so none can give the terminal a command.
+
+Its rows are made in `sRvt.Explorer.Core/Browsing`, and those of the page in `web/views.js`. A change to what a view shows
+goes into both.
 
 ## Files and privacy
 

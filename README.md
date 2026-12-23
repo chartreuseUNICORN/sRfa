@@ -28,6 +28,7 @@ to the applications that use sRvt.
 | `source/sRvt.Cli` | no | The `srvt` command line |
 | `source/sRvt.Explorer.Core` | no | What the explorers share: reading a capture for browsing. Only they reference it |
 | `source/sRvt.Explorer.Desktop` | no | A Windows application to look through a project capture |
+| `source/sRvt.Explorer.Terminal` | no | The same in a terminal |
 | `source/sRvt.Explorer` | no | The page of the explorer, and a local server to work on it and test it |
 | `source/sRvt.Reflection` | no | Reads an object graph by reflection; contains vendored [LookupEngine](https://github.com/lookup-foundation/LookupEngine) code |
 | `source/sRvt.Capture` | yes | Reads a family document |

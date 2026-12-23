@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The explorer in a terminal. It shares sRvt.Explorer.Core with the desktop, and draws with escape sequences and no
+         package, as it needs only text, colors and a frame. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <RootNamespace>sRvt.Explorer.Terminal</RootNamespace>
+        <AssemblyName>srvt-tui</AssemblyName>
+        <IsPackable>false</IsPackable>
+        <InvariantGlobalization>true</InvariantGlobalization>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <!-- dotnet publish source/sRvt.Explorer.Terminal -c Release -r win-x64 gives one file that needs no .NET installed. -->
+    <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+        <SelfContained>true</SelfContained>
+        <PublishSingleFile>true</PublishSingleFile>
+        <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+        <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+        <DebugType>embedded</DebugType>
+        <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\sRvt.Explorer.Core\sRvt.Explorer.Core.csproj" />
+        <InternalsVisibleTo Include="sRvt.Explorer.Tests" />
+    </ItemGroup>
+
+</Project>
