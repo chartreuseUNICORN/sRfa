@@ -175,8 +175,8 @@ internal sealed class OpenCapture : IDisposable
     public ObjectRow? TypeOf(string key, Node node)
     {
         // An object that is there only for its geometry has the member and no parameters.
-        var parameter = node.Parameters.Find(p => p is { Kind: ParameterKinds.BuiltIn, Key: "ELEM_TYPE_PARAM" })?.Value;
-        return Target(parameter) ?? Target(node.Members.GetValueOrDefault("GetTypeId"));
+        var parameter = node.Parameters?.Find(p => p is { Kind: ParameterKinds.BuiltIn, Key: "ELEM_TYPE_PARAM" })?.Value;
+        return Target(parameter) ?? Target(node.Members?.GetValueOrDefault("GetTypeId"));
 
         ObjectRow? Target(ValueNode? value) =>
             value is { Kind: ValueKinds.Ref, Ref: { } target } && target != key ? Row(target) : null;
@@ -240,7 +240,7 @@ internal sealed class OpenCapture : IDisposable
         var names = new Dictionary<Guid, string>();
         foreach (var row in _rows.Where(r => r is { Class: "Autodesk.Revit.DB.SharedParameterElement", Stub: false, Name: not (null or "") }))
         {
-            if (Node(row.Key)?.Members.GetValueOrDefault("GuidValue") is { Kind: ValueKinds.String, AsString: { } text }
+            if (Node(row.Key)?.Members?.GetValueOrDefault("GuidValue") is { Kind: ValueKinds.String, AsString: { } text }
                 && Guid.TryParse(text, out var guid))
                 names.TryAdd(guid, row.Name!);
         }

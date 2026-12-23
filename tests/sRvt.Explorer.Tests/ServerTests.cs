@@ -193,6 +193,18 @@ public sealed class ServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_object_that_says_null_for_its_members_and_parameters_can_be_read()
+    {
+        await OpenText($$"""
+            {"kind":"project","schemaVersion":1,"nodes":{"{{Id(1)}}":{"class":"A","name":"a","members":null,"parameters":null},
+             "{{Id(2)}}":{"class":"A","name":"b","parameters":null} } }
+            """);
+
+        foreach (var id in new uint[] { 1, 2 })
+            (await Get("/api/object?key=" + Id(id))).GetProperty("row").GetProperty("class").GetString().Should().Be("A");
+    }
+
+    [Fact]
     public async Task An_object_without_a_type_in_the_capture_has_none()
     {
         await OpenText(Model);

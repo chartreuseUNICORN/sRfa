@@ -24,6 +24,7 @@ export class Container {
     this.prefix = null;
     this.inElement = false; // the keys go to the element of the view, such as the map of classes
     this.reading = 0; // goes up with every load; an answer to an earlier one is dropped
+    this.moves = 0; // goes up when the cursor is moved, so that a slow read does not take it elsewhere
 
     this.crumbs = el('ol', {});
     this.bar = el('nav', { class: 'crumbs', 'aria-label': 'Path' }, this.crumbs);
@@ -157,12 +158,13 @@ export class Container {
     const wanted = this.#saved();
     this.#narrow(wanted);
     this.#draw();
-    this.#takeFocus(!!view.element && !step.filter && wanted === (view.start ?? 0));
+    this.#takeFocus(!!view.element && !step.filter && (step.inElement ?? wanted === (view.start ?? 0)));
     this.onChange('view');
     if (step.filter) this.#readAll();
     else if (wanted >= view.rows.length && view.more) {
-      while (ticket === this.reading && wanted >= view.rows.length && view.more) if (!await this.#page()) return;
-      if (ticket === this.reading) this.#moveTo(wanted);
+      const { moves } = this;
+      while (ticket === this.reading && moves === this.moves && wanted >= view.rows.length && view.more) if (!await this.#page()) return;
+      if (ticket === this.reading && moves === this.moves) this.#moveTo(wanted);
     }
   }
 
@@ -199,13 +201,13 @@ export class Container {
   #takeFocus(toElement) {
     const now = document.activeElement;
     const free = !now || now === document.body || (this.element.contains(now) && (now !== this.input || this.filterLine.hidden));
-    if (toElement) this.inElement = true;
+    if (toElement) this.inElement = this.step.inElement = true;
     this.element.classList.toggle('in-element', this.inElement);
     if (free) this.focus();
   }
 
   #zone(inElement) {
-    this.inElement = inElement;
+    this.inElement = this.step.inElement = inElement;
     this.element.classList.toggle('in-element', inElement);
   }
 
@@ -316,6 +318,7 @@ export class Container {
 
   #moveTo(i) {
     if (!this.view || !this.rows.length) return;
+    this.moves++;
     this.cursor = Math.max(0, Math.min(i, this.rows.length - 1));
     if (this.cursor < this.from - STEP || this.cursor >= this.to + STEP) this.#draw();
     else {
@@ -332,14 +335,17 @@ export class Container {
 
   async #bottom() {
     const { view } = this;
+    const moves = ++this.moves;
     if (view.more) this.onMessage('Reading the rest…');
-    if (await this.#readAll() && view === this.view) this.#moveTo(this.rows.length - 1);
+    if (await this.#readAll() && view === this.view && moves === this.moves) this.#moveTo(this.rows.length - 1);
   }
 
   /** Read one more part of the rows. False when that failed, or when the view is no longer shown. */
   #page() {
-    this.paging ??= this.#readPage(this.view).finally(() => { this.paging = null; });
-    return this.paging;
+    if (this.paging) return this.paging;
+    // A page of an earlier view may end later, and must not end the one of this view.
+    const mine = this.#readPage(this.view).finally(() => { if (this.paging === mine) this.paging = null; });
+    return this.paging = mine;
   }
 
   async #readPage(view) {
@@ -381,6 +387,7 @@ export class Container {
   // ---- the filter ----
 
   #filter(text) {
+    this.moves++;
     this.step.filter = text || undefined;
     if (this.view) {
       this.#narrow(this.rows[this.cursor] ?? 0);

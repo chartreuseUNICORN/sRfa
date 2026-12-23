@@ -14,7 +14,8 @@ prints the address. Ctrl+C stops it.
 ## Finding your way
 
 The page is text, and the keyboard is enough. A row in **bold** opens a view of its own: another object, a list, a
-nested value, a shape. Everything else is shown in full where it stands.
+nested value, a shape. Everything else is shown where it stands. Of a text over 2,000 letters the row has the start; `y`
+copies the whole object.
 
 - **The path** is at the top, one crumb for each step. Click a crumb to go back to it. The browser's Back and Forward
   walk the same steps, and a reload stays where you are.

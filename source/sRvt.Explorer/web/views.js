@@ -7,6 +7,7 @@ import { createTreemap } from './treemap.js';
 const FIRST = 200; // rows of a list from the server at first
 const PAGE = 500; // and in each part after it
 const LONGEST = 2000; // letters of one text in a row
+const SEARCHABLE = 6000; // bytes of a value in an address; the server takes 8 KB
 
 let capture = null;
 const cache = new Map(); // the last few answers, as every step into an object needs the object
@@ -84,15 +85,17 @@ function tidy(key) {
 function scalarText(value) {
   switch (value?.kind) {
     case 'double': return value.asDouble !== undefined ? String(value.asDouble) : value.asString ?? null;
-    case 'int': return String(value.asInteger);
-    case 'bool': return value.asBool ? 'true' : 'false';
+    case 'int': return value.asInteger === undefined ? null : String(value.asInteger);
+    case 'bool': return value.asBool === undefined ? null : value.asBool ? 'true' : 'false';
     case 'string': case 'enum': case 'typeId': return value.asString ?? null;
-    case 'ref': return value.ref;
+    case 'ref': return value.ref ?? null;
     default: return null;
   }
 }
 
 const KINDS = new Set(['double', 'int', 'bool', 'string', 'enum', 'typeId', 'ref', 'object', 'list', 'map', 'geometry', 'null', 'denied', 'error', 'truncated']);
+/** Whether a value can be searched for: it has a text, and one that fits in an address. */
+const canFind = text => text !== null && text !== '' && text.length <= SEARCHABLE && encodeURIComponent(text.toWellFormed()).length <= SEARCHABLE;
 const UNREAD = new Set(['denied', 'error', 'truncated']);
 const REASONS = { denied: 'left out', error: 'Revit gave an error', truncated: 'cut short' };
 const isValue = item => item !== null && typeof item === 'object' && !Array.isArray(item) && KINDS.has(item.kind);
@@ -129,7 +132,7 @@ function valueRow(name, value, at, child, names) {
   const holds = (count, text, empty, hint) => count ? { name, text, hint, kind: value.kind, focus: child } : quiet(name, empty, value.kind);
   const test = row => {
     const text = scalarText(value);
-    return at === null || text === null || text === '' ? row : { ...row, test: ['member', at, text] };
+    return at === null || !canFind(text) ? row : { ...row, test: ['member', at, text] };
   };
   switch (value.kind) {
     case 'object': {
@@ -141,15 +144,16 @@ function valueRow(name, value, at, child, names) {
       const count = Object.keys(value.entries || {}).length;
       return holds(count, plural(count, 'entry', 'entries'), 'empty map');
     }
-    case 'geometry': return shapeRow(name, value.ref);
-    case 'ref': return test(refRow(name, value.ref, names));
+    case 'geometry': return value.ref ? shapeRow(name, value.ref) : quiet(name, 'not recorded', 'geometry');
+    case 'ref': return !value.ref ? quiet(name, 'not recorded', 'ref') : test(refRow(name, value.ref, names));
     case 'null': return quiet(name, 'none');
     case 'denied': case 'error': case 'truncated': {
       const why = value.reason || value.typeName;
       return { name, text: REASONS[value.kind] + (why ? ` (${why}${value.count ? `, had ${number(value.count)}` : ''})` : ''), kind: value.kind };
     }
     default: {
-      const text = scalarText(value) ?? '';
+      const text = scalarText(value);
+      if (text === null) return quiet(name, 'not recorded', value.kind);
       return text === '' ? quiet(name, 'empty text', value.kind) : test({ name, text: clip(text), kind: value.kind });
     }
   }
@@ -266,11 +270,11 @@ function parameterRows({ node, type, names, parameterNames = {} }) {
   const rows = (entries, section) => (entries || []).map(entry => {
     const value = entry.value || { kind: 'null' };
     const raw = scalarText(value);
-    const name = entry.kind === 'builtIn' ? tidy(entry.key) : entry.kind === 'shared' ? parameterNames?.[entry.key] ?? entry.key : entry.key;
+    const name = entry.kind === 'builtIn' ? tidy(entry.key) : entry.kind === 'shared' ? (Object.hasOwn(parameterNames, entry.key) ? parameterNames[entry.key] : entry.key) : entry.key;
     const about = { name, section, key: name === entry.key ? `${entry.kind} parameter` : entry.key };
-    const test = raw === null || raw === '' ? undefined : ['parameter', entry.key, raw];
+    const test = !canFind(raw) ? undefined : ['parameter', entry.key, raw];
     const shown = entry.display !== undefined && entry.display !== null && entry.display !== '' ? clip(entry.display) : null;
-    if (value.kind === 'ref') return { ...refRow(name, value.ref, names, shown), ...about, test };
+    if (value.kind === 'ref' && value.ref) return { ...refRow(name, value.ref, names, shown), ...about, test };
     if (shown === null) return { ...valueRow(name, value, null, undefined, names), ...about, test };
     const isNumber = value.kind === 'double' || value.kind === 'int';
     return { ...about, text: shown, kind: value.kind, test, hint: isNumber && shown !== raw ? raw + (value.kind === 'double' ? ' internal' : '') : null };

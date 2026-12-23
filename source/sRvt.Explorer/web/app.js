@@ -132,7 +132,7 @@ function run(text) {
 
 // ---- keys ----
 
-const isTyping = node => node?.matches?.('input, textarea, select, [contenteditable]');
+const isTyping = node => node?.matches?.('input:not([type=checkbox]), textarea, select, [contenteditable]');
 
 addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing || help.open || ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) {
@@ -228,19 +228,24 @@ addEventListener('drop', event => {
   if (event.dataTransfer.files[0]) open(event.dataTransfer.files[0]);
 });
 
+let upload = null; // what stops the file that is being sent
+
 async function open(chosen) {
+  // One that is still being sent would open on the server after this one.
+  upload?.abort();
+  const mine = upload = new AbortController();
   close();
   const ticket = ++waiting;
   message(`Opening ${chosen.name}`, 'Copying the file.', { busy: true });
   try {
-    const response = await fetch('/api/open?' + new URLSearchParams({ name: chosen.name }), { method: 'POST', body: chosen });
+    const response = await fetch('/api/open?' + new URLSearchParams({ name: chosen.name }), { method: 'POST', body: chosen, signal: mine.signal });
     if (ticket !== waiting) return;
     if (response.status === 409) return message('Another capture is being opened', 'Wait until it is done, then choose this one again.', { bad: true, again: start });
     if (!response.ok) throw new Error(`The explorer answered ${response.status}.`);
     history.replaceState(null, '', '#');
     await wait();
   } catch (error) {
-    if (ticket === waiting || active === null) message(`${chosen.name} could not be opened`, error.message, { bad: true, again: () => open(chosen) });
+    if (upload === mine) message(`${chosen.name} could not be opened`, error.message, { bad: true, again: () => open(chosen) });
   }
 }
 
