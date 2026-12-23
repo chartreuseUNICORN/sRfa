@@ -4,11 +4,13 @@
 import { copyText, el, number } from './dom.js';
 import { hintOf } from './commands.js';
 import { highlighted } from './settings.js';
-import { MODES, forget, isFocus, load } from './views.js';
+import { createViewer } from './viewer.js';
+import { MODES, forget, isFocus, load, shownAs } from './views.js';
 
 const STEP = 200; // rows added to the page at a time
 const HOME = { focus: { t: 'home' }, label: '⌂' };
 const sameFocus = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const badgeTitle = () => `The geometry in 3D (${hintOf('geometry.preview')})`;
 let last = 0; // for ids of elements
 
 /** The shape of the data in a row, for its emphasis. A row that only says that there is no data has none. */
@@ -27,6 +29,7 @@ export class Container {
     this.cursor = 0; // in rows
     this.nodes = new Map(); // index in rows -> its element, for the part that is on the page
     this.name = `c${++last}`;
+    this.viewer = null; // the 3D view, once there was one
     this.inElement = false; // the keys go to the element of the view, such as the map of classes
     this.reading = 0; // goes up with every load; an answer to an earlier one is dropped
     this.moves = 0; // goes up when the cursor is moved, so that a slow read does not take it elsewhere
@@ -35,7 +38,7 @@ export class Container {
     this.bar = el('nav', { class: 'crumbs', 'aria-label': 'Path' }, this.crumbs);
     this.head = el('header', { class: 'head' });
     this.list = el('div', {
-      class: 'rows', role: 'listbox', tabindex: '0', 'aria-label': 'Attributes', onclick: event => this.#click(event), onscroll: () => this.#scrolled(),
+      class: 'rows', role: 'listbox', tabindex: '0', 'aria-label': 'Attributes', onclick: event => this.#click(event), ondblclick: event => { if (this.view?.viewer && event.target.closest('.row')) this.act(); }, onscroll: () => this.#scrolled(),
       // Not while a view is read: that one decides where the keys go.
       onfocus: () => { if (this.view) this.#zone(false); }
     });
@@ -82,6 +85,7 @@ export class Container {
   /** Leaves the page. An answer that is still to come is dropped. */
   close() {
     this.reading++;
+    this.viewer?.dispose();
     this.element.remove();
   }
 
@@ -101,10 +105,12 @@ export class Container {
 
   setMode(id) {
     if (id === this.mode || !MODES.some(m => m.id === id)) return;
+    const { focus } = this.step;
+    const before = this.mode;
     this.mode = id;
     this.onChange('replace');
-    // Only an object looks different in another mode.
-    if (this.step.focus.t === 'object') this.show();
+    if (shownAs(focus, id) !== shownAs(focus, before)) this.show();
+    else this.onChange('view');
   }
 
   nextMode() { this.setMode(MODES[(MODES.findIndex(m => m.id === this.mode) + 1) % MODES.length].id); }
@@ -159,7 +165,7 @@ export class Container {
     try {
       const isHome = step.focus.t === 'home';
       // The map is kept, so that coming back finds the cell that was left.
-      view = isHome && this.map || await load(step.focus, this.mode, { all: step.all, onOpen: (focus, label, beside) => beside ? this.openBeside({ focus, label }) : this.open(focus, label) });
+      view = isHome && this.map || await load(step.focus, this.mode, { all: step.all, onOpen: (focus, label, beside) => beside ? this.openBeside({ focus, label }) : this.open(focus, label), viewer: () => this.viewer ??= createViewer({ onPick: part => this.#choose(part) }) });
       if (ticket === this.reading && isHome) this.map = view;
     } catch (caught) {
       error = caught;
@@ -174,16 +180,18 @@ export class Container {
       this.#drawCrumbs();
       this.onChange('replace');
     }
-    this.head.replaceChildren(el('h1', {}, view.title), view.subtitle ? el('p', {}, view.subtitle) : '', view.note ? el('p', { class: 'note' }, view.note) : '');
+    this.head.replaceChildren(view.preview ? el('button', { type: 'button', class: 'badge', title: badgeTitle(), 'aria-pressed': String(!!view.viewer), onclick: () => this.setMode(view.viewer ? MODES[0].id : 'G') }, '3D') : '', el('h1', {}, view.title), view.subtitle ? el('p', {}, view.subtitle) : '', view.note ? el('p', { class: 'note' }, view.note) : '');
     this.place.replaceChildren(...(view.element ? [view.element] : []));
     this.place.hidden = !view.element;
     this.element.classList.toggle('with-element', !!view.element);
+    this.element.classList.toggle('with-viewer', !!view.viewer);
+    view.onShown?.();
     this.inElement = false;
 
     const wanted = this.#saved();
     this.#narrow(wanted);
     this.#draw();
-    this.#takeFocus(!!view.element && !step.filter && (step.inElement ?? wanted === (view.start ?? 0)));
+    this.#takeFocus(!!view.element && !step.filter && (step.inElement ?? (!view.viewer && wanted === (view.start ?? 0))));
     this.onChange('view');
     if (step.filter) this.#readAll();
     else if (wanted >= view.rows.length && view.more) {
@@ -198,7 +206,7 @@ export class Container {
     this.head.replaceChildren();
     this.place.replaceChildren();
     this.place.hidden = true;
-    this.element.classList.remove('with-element');
+    this.element.classList.remove('with-element', 'with-viewer');
     this.list.removeAttribute('aria-activedescendant');
     this.list.replaceChildren(el('div', { class: 'said', role: 'presentation' }, el('p', { role: 'status' }, text), ...more));
   }
@@ -248,7 +256,7 @@ export class Container {
   /** The row that was left, as an index in view.rows. An object has one for each mode, as those have other rows. */
   #saved() { return this.step.cursors?.[this.#cursorName()] ?? this.view.start ?? 0; }
 
-  #cursorName() { return this.step.focus.t === 'object' ? this.mode : 'all'; }
+  #cursorName() { return shownAs(this.step.focus, this.mode); }
 
   #save() {
     if (!this.rows.length) return;
@@ -330,6 +338,7 @@ export class Container {
   }
 
   #mark() {
+    this.view.onRow?.(this.#current());
     this.list.querySelector('.row.on')?.classList.remove('on');
     this.list.querySelector('[aria-selected=true]')?.setAttribute('aria-selected', 'false');
     const node = this.nodes.get(this.cursor);
@@ -359,7 +368,7 @@ export class Container {
   /** One row down. At the end the keys go on to the element of the view, such as the map of classes. */
   down() {
     if (this.inElement) return;
-    if (!this.filtering && this.cursor >= this.rows.length - 1 && !this.view?.more && this.#enterElement()) return;
+    if (!this.filtering && this.cursor >= this.rows.length - 1 && !this.view?.more && !this.view?.viewer && this.#enterElement()) return;
     this.#moveTo(this.cursor + 1);
   }
 
@@ -388,6 +397,7 @@ export class Container {
   /** Draws the rows again, after a setting changed how they look. */
   redraw() {
     if (!this.view) return;
+    this.head.querySelector('.badge')?.setAttribute('title', badgeTitle());
     this.#draw();
     this.view.map?.layOut();
   }
@@ -482,8 +492,12 @@ export class Container {
     else this.#clearFilter();
   }
 
-  /** Clears the filter. False when there is none. */
+  /** Goes from the 3D view to the rows, or clears the filter. False when there is nothing to leave. */
   cancel() {
+    if (this.inElement && this.view?.viewer) {
+      this.#leaveElement();
+      return true;
+    }
     if (this.filterLine.hidden) return false;
     this.#clearFilter();
     return true;
@@ -519,6 +533,26 @@ export class Container {
     else this.onMessage('No object here.');
   }
 
+  /** To the geometry, and there from the rows to the 3D view and back. */
+  preview() {
+    if (!this.view?.preview) this.onMessage('The capture has no geometry to draw here.');
+    else if (!this.view.viewer) this.setMode('G');
+    else if (this.inElement) this.#leaveElement();
+    else this.#enterElement();
+  }
+
+  /** Puts the cursor on a part that was chosen in the 3D view, or on the first row for none. The keys stay there. */
+  #choose(part) {
+    const i = this.view?.viewer ? this.view.rows.findIndex(row => (row.part ?? null) === part) : -1;
+    if (i < 0) return;
+    if (!this.rows.includes(i)) {
+      this.input.value = '';
+      this.filterLine.hidden = true;
+      this.#filter('');
+    }
+    this.#moveTo(this.rows.indexOf(i));
+  }
+
   async copy() {
     if (!this.view?.json) return this.onMessage('Nothing here to copy as JSON.');
     try {
@@ -541,7 +575,8 @@ export class Container {
     this.onChange('view');
     if (event.target.closest('.same')) this.same();
     else if (this.#current().focus && event.ctrlKey) this.openBeside();
-    else if (this.#current().focus || this.#current().toggle) this.act();
+    // Beside the 3D view a click chooses, and two open.
+    else if (!this.view.viewer && (this.#current().focus || this.#current().toggle)) this.act();
   }
 
   #halfPage() {

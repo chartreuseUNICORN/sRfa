@@ -39,8 +39,15 @@ const readShape = hash => cached('shape ' + hash, () => get('/api/json/shape', {
 
 export const MODES = [
   { id: 'M', name: 'Members', object: memberRows },
-  { id: 'P', name: 'Parameters', object: parameterRows }
+  { id: 'P', name: 'Parameters', object: parameterRows },
+  { id: 'G', name: 'Geometry', view: geometry }
 ];
+
+/** Whether a focus is all of an object or of its shapes, which a mode with a view of its own shows in its way. */
+const isWhole = focus => focus.t === 'object' || ((focus.t === 'shape' || focus.t === 'shapes') && !focus.path.length);
+
+/** A name for how a mode shows a focus: the same one where the mode makes no difference. */
+export const shownAs = (focus, mode) => focus.t === 'object' || (isWhole(focus) && MODES.find(m => m.id === mode)?.view) ? mode : 'all';
 
 // ---- focus -> view ----
 
@@ -58,12 +65,17 @@ export function isFocus(focus) {
 }
 
 /**
- * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, map?, target? }.
+ * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, map?, viewer?, target?, onShown?, onRow?, preview? }.
+ * preview: whether G mode has something to draw. onShown(): called when the view is on the page. onRow(row): when the cursor comes to a row. viewer: its 3D view.
  * all: also what is hidden behind a count row. onOpen(focus, label, beside): for an element of the view that opens something itself; beside: in another panel.
+ * viewer(): gives the 3D view of the panel.
  * class: in a row, the short name of the class of its value.
  */
-export function load(focus, mode, { all = false, onOpen = () => { } } = {}) {
-  return VIEWS[focus.t](focus, { mode: MODES.find(m => m.id === mode) ?? MODES[0], all, onOpen });
+export function load(focus, mode, { all = false, onOpen = () => { }, viewer } = {}) {
+  const shown = MODES.find(m => m.id === mode) ?? MODES[0];
+  if (shown.view && isWhole(focus)) return shown.view(focus, { viewer });
+  // Where that mode has nothing to show, the first one does.
+  return VIEWS[focus.t](focus, { mode: shown.object ? shown : MODES[0], all, onOpen });
 }
 
 // ---- texts ----
@@ -266,6 +278,7 @@ async function object({ key }, { mode }) {
   return {
     title: objectLabel(row), label: objectLabel(row), objectKey: key, json: objectJson(key),
     subtitle: [row.class || 'No class', row.category, key, mode.id === 'P' ? null : plural(count, 'parameter')].filter(Boolean).join(' · '),
+    preview: answer.preview,
     note: row.stub ? 'A stub: the capture did not read this object. It is here because another one refers to it.' : null,
     ...mode.object({ ...answer, key, usedBy, names: new Map((answer.uses || []).map(o => [o.key, o])) })
   };
@@ -312,7 +325,7 @@ function parameterRows({ node, type, names, parameterNames = {} }) {
   return {
     rows: [...own, ...ofType],
     note: own.length || !ofType.length ? undefined : 'This object has no parameters of its own.',
-    empty: 'This object has no parameters in the capture. Press m to see its members.'
+    empty: 'This object has no parameters in the capture. :m shows its members.'
   };
 }
 
@@ -348,7 +361,7 @@ async function shapes(focus) {
   return {
     title: `${objectLabel(answer.row)}: ${top ? 'Shapes' : pathText(focus.path)}`,
     subtitle: top ? 'As the capture stores them. Lengths are in feet and angles in radians.' : describe(found.item),
-    objectKey: focus.key, json: objectJson(focus.key),
+    objectKey: focus.key, json: objectJson(focus.key), preview: answer.preview,
     rows: !top ? inside(found.item, focus, null, names) : [
       ...(found.item.box ? [jsonRow('box', found.item.box, { ...focus, path: ['box'] })] : []),
       ...placed.map((one, i) => ({ ...jsonRow(`shapes[${i}]`, one, { ...focus, path: ['shapes', i] }, names) }))]
@@ -365,7 +378,44 @@ async function shape(focus) {
   return {
     title: `Shape ${focus.hash.slice(0, 12)}…${focus.path.length ? ': ' + pathText(focus.path) : ''}`, rows,
     subtitle: focus.path.length ? describe(found.item) : `${focus.hash} · lengths in feet, angles in radians`,
+    preview: !focus.path.length && !!(blob.solids?.length || blob.meshes?.length || blob.primitives?.length),
     json: () => getText('/api/json/shape', { hash: focus.hash })
+  };
+}
+
+// ---- G mode: the parts of a shape, beside the picture of them ----
+
+const NAMES = { solid: 'Solid', face: 'Face', edge: 'Edge', mesh: 'Mesh', curve: 'Curve' };
+const readPreview = what => cached('preview ' + JSON.stringify(what), () => get('/api/preview', what));
+
+async function geometry(focus, { viewer }) {
+  const { key, hash } = focus;
+  const answer = key ? await readObject(key) : null;
+  const preview = !key || answer?.preview ? await readPreview(key ? { key } : { hash }) : null;
+  const about = key ? { title: answer ? objectLabel(answer.row) : key, label: focus.t === 'object' && answer ? objectLabel(answer.row) : undefined, objectKey: key, json: objectJson(key) }
+    : { title: `Shape ${hash.slice(0, 12)}…`, json: () => getText('/api/json/shape', { hash }) };
+  if (!preview) return { ...about, rows: [], empty: 'The capture has no geometry to draw here. :m shows the members.' };
+
+  const { shapes, parts, size, problems } = preview;
+  const count = kind => parts.filter(part => part.kind === kind).length;
+  const counts = Object.entries(NAMES).map(([kind, name]) => [count(kind), name.toLowerCase()]).filter(([n]) => n)
+    .map(([n, name]) => plural(n, name, name === 'mesh' ? 'meshes' : undefined)).join(', ');
+  const nameOf = part => `${NAMES[part.kind]} ${part.path.at(-1) + 1}`;
+  const shapeOf = part => shapes.length > 1 ? `Shape ${shapes[part.shape].number + 1}` : null;
+  const measure = part => !part.triangles[1] && !part.lines[1] ? 'not drawn' : `${short(+part.size.toPrecision(4))} ${part.kind === 'edge' || part.kind === 'curve' ? 'ft' : 'ft²'}`;
+  // Solids with their faces and edges follow each other, and each has a bar of its own.
+  const rows = parts.map(part => ({
+    name: nameOf(part), text: part.type || NAMES[part.kind], class: part.type || 'object', kind: 'geometry', hint: measure(part), detail: part.problem, part,
+    section: [shapeOf(part), NAMES[part.path.length > 2 ? 'solid' : part.kind] + ` ${part.path[1] + 1}`].filter(Boolean).join(' · '),
+    focus: { t: 'shape', hash: shapes[part.shape].hash, path: part.path }, label: nameOf(part)
+  }));
+  const wrong = problems.reduce((sum, problem) => sum + problem.count, 0);
+  const view = viewer();
+  return {
+    ...about, preview: true, viewer: view, element: view.element, onShown: () => view.show(preview), onRow: row => view.select(row?.part ?? null),
+    subtitle: `${counts} · areas and lengths are those of the drawing`,
+    note: wrong ? `${plural(wrong, 'part')} missing or not exact: ${problems.map(p => p.text + (p.count > 1 ? ` (${number(p.count)} times)` : '')).join(' ')}` : null,
+    rows: [{ name: 'Everything', text: `${size.map(n => short(+n.toPrecision(4))).join(' × ')} ft`, kind: 'geometry', part: null }, ...rows]
   };
 }
 

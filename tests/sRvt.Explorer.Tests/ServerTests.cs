@@ -258,6 +258,26 @@ public sealed class ServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task What_can_be_drawn_says_so_and_comes_as_numbers()
+    {
+        await Open("v2-geometry.capture.json");
+
+        (await Get("/api/object?key=" + Wall)).GetProperty("preview").GetBoolean().Should().BeTrue();
+        (await Get("/api/object?key=" + WallType)).GetProperty("preview").GetBoolean().Should().BeFalse();
+        foreach (var address in new[] { "/api/preview?key=" + Wall, "/api/preview?hash=" + Shape })
+        {
+            var preview = await Get(address);
+            preview.GetProperty("triangles").GetArrayLength().Should().BePositive();
+            preview.GetProperty("shapes")[0].GetProperty("hash").GetString().Should().Be(Shape);
+            preview.GetProperty("parts")[0].GetProperty("path")[0].GetString().Should().Be("solids");
+            preview.GetProperty("normals").GetArrayLength().Should().Be(preview.GetProperty("points").GetArrayLength());
+        }
+
+        (await _http.GetAsync("/api/preview?key=" + WallType)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _http.GetAsync("/api/preview?hash=none")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task A_shape_is_given_in_its_serialized_form()
     {
         await Open("v2-geometry.capture.json");

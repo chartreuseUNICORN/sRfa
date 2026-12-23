@@ -141,6 +141,10 @@ const panel = act => args => panels ? act(panels.active, args) : false;
 const tiled = act => args => panels ? act(panels, args) : false;
 const map = act => args => panels?.active.inElement && panels.active.view?.map ? act(panels.active.view.map, args) : false;
 
+const shown = act => () => panels?.active.view?.viewer ? act(panels.active.view.viewer) : false;
+const STEP = 1 / 24; // of the height of the 3D view, for one press of a key
+const CLOSER = 0.85;
+
 for (const [id, run] of Object.entries({
   'rows.down': panel(p => p.down()), 'rows.up': panel(p => p.up()), 'rows.halfDown': panel(p => p.half(1)), 'rows.halfUp': panel(p => p.half(-1)),
   'rows.first': panel(p => p.first()), 'rows.last': panel(p => p.last()), 'rows.open': panel(p => { p.act(); }), 'rows.same': panel(p => { p.same(); }),
@@ -163,6 +167,11 @@ for (const [id, run] of Object.entries({
   'panels.go': tiled((all, number) => all.go(String(number))), 'panels.larger': tiled(all => all.resize(0.05)), 'panels.smaller': tiled(all => all.resize(-0.05)),
   'panels.zoom': tiled(all => all.zoom()), 'panels.close': tiled(all => all.close()), 'panels.only': tiled(all => all.only()),
   'panels.splitRight': tiled(all => all.open(undefined, 'row')), 'panels.splitDown': tiled(all => all.open(undefined, 'column')),
+
+  'geometry.show': panel(p => p.setMode('G')), 'geometry.preview': panel(p => p.preview()), 'geometry.fit': shown(v => v.fit()), 'geometry.fitChosen': shown(v => v.fitChosen()),
+  'geometry.orbitLeft': shown(v => v.orbit(-STEP, 0)), 'geometry.orbitRight': shown(v => v.orbit(STEP, 0)), 'geometry.orbitUp': shown(v => v.orbit(0, -STEP)), 'geometry.orbitDown': shown(v => v.orbit(0, STEP)),
+  'geometry.panLeft': shown(v => v.pan(-STEP, 0)), 'geometry.panRight': shown(v => v.pan(STEP, 0)), 'geometry.panUp': shown(v => v.pan(0, -STEP)), 'geometry.panDown': shown(v => v.pan(0, STEP)),
+  'geometry.zoomIn': shown(v => v.zoom(CLOSER)), 'geometry.zoomOut': shown(v => v.zoom(1 / CLOSER)),
 
   'command.open': startCommand, 'command.run': runTyped,
   cancel() {
@@ -221,6 +230,7 @@ commands.context('typing', () => isTyping(document.activeElement));
 commands.context('text', () => isTyping(document.activeElement) && document.activeElement.value !== '');
 const inView = () => !help.open && !inFind() && !isTyping(document.activeElement);
 commands.context('view', inView);
+commands.context('geometry', () => inView() && !!panels?.active.inElement && !!panels.active.view?.viewer);
 commands.context('map', () => inView() && !!panels?.active.inElement && !!panels.active.view?.map);
 
 addEventListener('keydown', event => {

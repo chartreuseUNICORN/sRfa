@@ -20,6 +20,8 @@
 
     <ItemGroup>
         <Content Include="..\sRvt.Model.Tests\TestData\ProjectCapture\**\*" LinkBase="TestData\ProjectCapture" CopyToOutputDirectory="PreserveNewest" />
+        <Content Include="..\sRvt.Model.Tests\TestData\Capture\*" LinkBase="TestData\Capture" CopyToOutputDirectory="PreserveNewest" />
+        <Compile Include="..\sRvt.Model.Tests\Geometry\GeometrySamples.cs" Link="Linked\GeometrySamples.cs" />
     </ItemGroup>
 
 </Project>
