@@ -140,6 +140,7 @@ function runTyped() {
 const panel = act => args => panels ? act(panels.active, args) : false;
 const tiled = act => args => panels ? act(panels, args) : false;
 const map = act => args => panels?.active.inElement && panels.active.view?.map ? act(panels.active.view.map, args) : false;
+const graph = act => args => panels?.active.inElement && panels.active.view?.graph ? act(panels.active.view.graph, args) : false;
 
 const shown = act => () => panels?.active.view?.viewer ? act(panels.active.view.viewer) : false;
 const STEP = 1 / 24; // of the height of the 3D view, for one press of a key
@@ -153,6 +154,10 @@ for (const [id, run] of Object.entries({
   'mode.next': panel(p => p.nextMode()), 'mode.members': panel(p => p.setMode('M')), 'mode.parameters': panel(p => p.setMode('P')),
   'map.left': map(m => m.move('left')), 'map.down': map(m => m.move('down')), 'map.up': map(m => m.move('up')), 'map.right': map(m => m.move('right')),
   'map.open': map(m => m.open()),
+  'graph.show': panel(p => p.open({ t: 'graph' }, 'Graph')),
+  'graph.left': graph(g => g.move(-1, 0)), 'graph.down': graph(g => g.move(0, 1)), 'graph.up': graph(g => g.move(0, -1)), 'graph.right': graph(g => g.move(1, 0)),
+  'graph.open': graph(g => g.open()), 'graph.expand': graph(g => g.expand()), 'graph.hide': graph(g => g.hide()), 'graph.find': graph(g => g.find()),
+  'graph.larger': graph(g => g.zoom(1.25)), 'graph.smaller': graph(g => g.zoom(0.8)), 'graph.fit': graph(g => g.fit()),
   'filter.open': panel(p => p.startFilter()), 'filter.keep': panel(p => p.keepFilter()),
 
   'find.toggle': () => togglePanel(), 'find.down': () => navigator.move(1), 'find.up': () => navigator.move(-1),
@@ -232,6 +237,7 @@ const inView = () => !help.open && !inFind() && !isTyping(document.activeElement
 commands.context('view', inView);
 commands.context('geometry', () => inView() && !!panels?.active.inElement && !!panels.active.view?.viewer);
 commands.context('map', () => inView() && !!panels?.active.inElement && !!panels.active.view?.map);
+commands.context('graph', () => inView() && !!panels?.active.inElement && !!panels.active.view?.graph);
 
 addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing) return;
@@ -287,7 +293,7 @@ function restore() {
   panels.restore({ panels: [{ mode: from.get('mode'), path: isFocus(focus) && focus.t !== 'home' ? [home, { focus, label: labelOf(focus) }] : [home] }] });
 }
 
-const labelOf = focus => String({ document: 'Document', parameters: 'Parameters', class: shortClass(focus.name) || 'No class', usedby: 'Referred to by', shapes: 'Shapes', shape: 'Shape', coverage: 'Coverage', warnings: 'Warnings', value: focus.path?.at?.(-1), same: 'Same value' }[focus.t] ?? focus.key);
+const labelOf = focus => String({ document: 'Document', parameters: 'Parameters', class: shortClass(focus.name) || 'No class', usedby: 'Referred to by', shapes: 'Shapes', shape: 'Shape', coverage: 'Coverage', warnings: 'Warnings', value: focus.path?.at?.(-1), same: 'Same value', graph: 'Graph' }[focus.t] ?? focus.key);
 
 addEventListener('popstate', () => {
   if (!panels) return;
@@ -358,6 +364,7 @@ function close() {
   navigator.setCapture(null);
   setCapture(null);
   capture = null;
+  for (const panel of panels?.all.values() ?? []) panel.close();
   panels = null;
   document.title = 'sRvt explorer';
   status();

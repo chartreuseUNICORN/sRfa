@@ -297,6 +297,34 @@ public sealed class CaptureIndex : IDisposable
     /// <remarks>References inside a shape, such as the graphics style of an edge, are not in the index.</remarks>
     public IndexPage<IndexedRef> RefsTo(string target, int limit) => Refs("r.target = $0", "n.key, r.ord", target, limit);
 
+    /// <summary>Every reference from one node of the capture to another, in the order of the file. Not those to a built-in name.</summary>
+    /// <remarks>For a view of the capture as a whole. There can be hundreds of thousands; they share their texts.</remarks>
+    public IReadOnlyList<IndexedLink> Links()
+    {
+        var keys = Query("SELECT id, key FROM node", r => (Id: r.GetInt64(0), Key: r.GetString(1))).ToDictionary(n => n.Id, n => n.Key);
+        var paths = Query("SELECT id, text FROM word WHERE id IN (SELECT path FROM ref)", r => (Id: r.GetInt64(0), Text: r.GetString(1)))
+            .ToDictionary(w => w.Id, w => w.Text);
+        return Query("SELECT r.node, r.path, m.id FROM ref r JOIN node m ON m.key = r.target ORDER BY r.node, r.ord",
+            r => new IndexedLink(keys[r.GetInt64(0)], paths[r.GetInt64(1)], keys[r.GetInt64(2)]));
+    }
+
+    /// <summary>The boxes of all nodes that have one.</summary>
+    public IReadOnlyList<IndexedBox> Boxes() => Query(
+        "SELECT n.key, b.x0, b.y0, b.z0, b.x1, b.y1, b.z1 FROM box b JOIN node n ON n.id = b.node ORDER BY b.node",
+        r => new IndexedBox(r.GetString(0), (r.GetDouble(1), r.GetDouble(2), r.GetDouble(3)), (r.GetDouble(4), r.GetDouble(5), r.GetDouble(6))));
+
+    /// <summary>The number that each node has at one member path, such as <c>Location.Point.X</c>. Nodes without one are left out.</summary>
+    public IReadOnlyDictionary<string, double> Numbers(string path) => Query(
+        "SELECT n.key, v.number FROM value v JOIN node n ON n.id = v.node WHERE v.parameter IS NULL "
+        + "AND v.path = (SELECT id FROM word WHERE text = $0) AND typeof(v.number) IN ('integer', 'real')",
+        r => (Key: r.GetString(0), Number: r.GetDouble(1)), path).ToDictionary(v => v.Key, v => v.Number, StringComparer.Ordinal);
+
+    /// <summary>The type of the object that each node has at one member path, such as <c>Location.Curve</c>. Nodes without one are left out.</summary>
+    public IReadOnlyDictionary<string, string> Types(string path) => Query(
+        "SELECT n.key, t.text FROM value v JOIN node n ON n.id = v.node JOIN word t ON t.id = v.type WHERE v.parameter IS NULL AND v.kind = 'object' "
+        + "AND v.path = (SELECT id FROM word WHERE text = $0)",
+        r => (Key: r.GetString(0), Type: r.GetString(1)), path).ToDictionary(v => v.Key, v => v.Type, StringComparer.Ordinal);
+
     public void Dispose() => _connection.Dispose();
 
     private IndexPage<IndexedRef> Refs(string where, string order, string key, int limit) => Page(

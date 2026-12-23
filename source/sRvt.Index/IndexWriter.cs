@@ -11,7 +11,7 @@ internal sealed class IndexWriter : IDisposable
     private readonly SqliteConnection _connection;
     private readonly SqliteTransaction? _transaction;
     private readonly List<SqliteCommand> _commands = [];
-    private readonly SqliteCommand _meta, _word, _node, _value, _parameter, _ref, _shape;
+    private readonly SqliteCommand _meta, _word, _node, _value, _parameter, _ref, _shape, _box;
     private readonly Dictionary<string, long> _words = new(StringComparer.Ordinal);
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
 
@@ -42,6 +42,7 @@ internal sealed class IndexWriter : IDisposable
         _parameter = Insert("parameter", 7);
         _ref = Insert("ref", 4);
         _shape = Insert("shape", 4);
+        _box = Insert("box", 7);
     }
 
     /// <param name="key">The node's key.</param>
@@ -71,6 +72,9 @@ internal sealed class IndexWriter : IDisposable
             Run(_parameter, _id, _ord, parameter.Kind, parameter.Key, parameter.StorageType, parameter.Spec, parameter.Display);
             AddValue(ValuePath.Parameter(parameter.Kind, parameter.Key), parameter.Value, null);
         }
+
+        if (BoxOf(node) is { } box && box.All(double.IsFinite))
+            Run(_box, [_id, .. box.Cast<object>()]);
 
         var shapes = node.Geometry?.Shapes ?? [];
         for (var i = 0; i < shapes.Count; i++)
@@ -145,6 +149,31 @@ internal sealed class IndexWriter : IDisposable
         ValueKinds.List or ValueKinds.Map when count is null or 0 => ValueState.Empty,
         _ => ValueState.Value
     };
+
+    /// <summary>
+    /// The two corners of the box around a node. That of its shapes comes first: the member, which elements without shapes
+    /// have too, is Revit's own box, and can hold things that are not seen. Null when there is neither.
+    /// </summary>
+    private static double[]? BoxOf(Node node)
+    {
+        if (node.Geometry?.Box is { Min: { } min, Max: { } max })
+            return [min.X, min.Y, min.Z, max.X, max.Y, max.Z];
+        if (node.Members?.GetValueOrDefault("BoundingBox")?.Members is not { } box || Point("Min", box) is not { } from || Point("Max", box) is not { } to)
+            return null;
+
+        // The corners are in the coordinates of the box's own transform. Turned, the box around them is larger.
+        var transform = box.GetValueOrDefault("Transform")?.Members;
+        if (transform is null || Point("Origin", transform) is not { } origin || Point("BasisX", transform) is not { } x
+            || Point("BasisY", transform) is not { } y || Point("BasisZ", transform) is not { } z)
+            return [.. from, .. to];
+        var corners = Enumerable.Range(0, 8).Select(c => Enumerable.Range(0, 3).Select(axis => origin[axis]
+            + x[axis] * ((c & 1) == 0 ? from : to)[0] + y[axis] * ((c & 2) == 0 ? from : to)[1] + z[axis] * ((c & 4) == 0 ? from : to)[2]).ToArray()).ToList();
+        return [.. Enumerable.Range(0, 3).Select(axis => corners.Min(c => c[axis])), .. Enumerable.Range(0, 3).Select(axis => corners.Max(c => c[axis]))];
+
+        static double[]? Point(string name, Dictionary<string, ValueNode> members) =>
+            members.GetValueOrDefault(name)?.Members is { } p && p.GetValueOrDefault("X")?.AsDouble is { } px
+            && p.GetValueOrDefault("Y")?.AsDouble is { } py && p.GetValueOrDefault("Z")?.AsDouble is { } pz ? [px, py, pz] : null;
+    }
 
     private static IEnumerable<KeyValuePair<string, ValueNode>> Sorted(Dictionary<string, ValueNode>? values) =>
         values?.OrderBy(v => v.Key, StringComparer.Ordinal) ?? Enumerable.Empty<KeyValuePair<string, ValueNode>>();

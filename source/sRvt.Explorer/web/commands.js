@@ -7,7 +7,7 @@ const PAUSE = 1000; // ms in which the next key of a sequence must come
 const MODIFIERS = ['Shift', 'Control', 'Alt', 'Meta', 'AltGraph'];
 const NAMES = { ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
 // The parts of the page that can have the keys. A binding that names none of them does not reach into the last three.
-const ZONES = ['view', 'map', 'filter', 'find', 'help', 'command'];
+const ZONES = ['view', 'map', 'graph', 'filter', 'find', 'help', 'command'];
 let infos = [];
 let bindings = [];
 let begun = null; // the keys of a sequence so far, and when the last came: { keys, at }

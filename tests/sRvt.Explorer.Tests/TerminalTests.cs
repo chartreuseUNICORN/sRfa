@@ -246,6 +246,15 @@ public sealed class TerminalTests : IDisposable
     }
 
     [Fact]
+    public void A_command_of_the_desktop_alone_says_so()
+    {
+        Press(":graph");
+        Press(ConsoleKey.Enter);
+
+        Screen().Should().Contain("Only the desktop explorer has this");
+    }
+
+    [Fact]
     public void Typing_q_ends_the_program_also_with_several_panels()
     {
         Press("|");
@@ -260,12 +269,12 @@ public sealed class TerminalTests : IDisposable
 
     /// <summary>A binding to a command that nothing does would be a key that does nothing.</summary>
     [Fact]
-    public void The_terminal_has_every_command_but_those_of_the_map_and_of_folding()
+    public void The_terminal_has_every_command_but_those_that_draw_or_fold()
     {
         var defaults = ExplorerSettings.Defaults.Commands.Select(c => c.Id).ToList();
 
         _app.CommandIds.Should().BeSubsetOf(defaults);
-        defaults.Except(_app.CommandIds).Should().OnlyContain(id => id.StartsWith("map.", StringComparison.Ordinal) || id == "find.fold" || id == "find.unfold" || id == "find.stubs");
+        defaults.Except(_app.CommandIds).Should().OnlyContain(id => id.StartsWith("map.", StringComparison.Ordinal) || id.StartsWith("graph.", StringComparison.Ordinal) || id.StartsWith("geometry.", StringComparison.Ordinal) || id == "find.fold" || id == "find.unfold" || id == "find.stubs");
         ExplorerSettings.Load(SettingsFolder).Keybindings.Where(b => b.When.Contains("terminal")).Select(b => b.Command).Should().BeSubsetOf(_app.CommandIds);
     }
 

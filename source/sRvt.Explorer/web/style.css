@@ -93,6 +93,7 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -10px; }
 .said p { margin: 4px 0; overflow-wrap: anywhere; }
 
 .with-element .rows { flex: none; max-height: 45%; }
+.with-element .rows:not(:has(.row)) { display: none; }
 .place { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px; border-top: 1px solid var(--line); }
 
 .filter { flex: none; display: flex; gap: 2px; padding: 2px 12px; border-top: 1px solid var(--line); }

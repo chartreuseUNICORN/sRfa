@@ -28,6 +28,8 @@ copies the whole object.
 - **The path** is at the top, one crumb for each step. Click a crumb to go back to it. `h` goes back one step.
 - **Home** (`⌂`) shows a map of the classes, nested as the classes derive from each other, and the coverage and
   warnings of the capture. The area grows with the square root of the count, so that small classes can be found.
+- **The graph** (`:graph`, or the row on Home and on each object) shows how things depend on each other, see
+  [below](#the-graph).
 - **The panel** (`:?`) finds an object by name or ElementId, in a tree of classes and their objects that shrinks as you type.
 - **The status bar** has the project, the container (one for now) and the mode.
 
@@ -51,7 +53,7 @@ These are the default keys.
 | `Esc` | Close or cancel |
 | `:?` | Show or hide the panel |
 | `:` and an ElementId or text | Open the panel with that search |
-| `:home` `:m` `:p` `:g` `:open` `:help` | Commands. `:open` chooses another file |
+| `:home` `:graph` `:m` `:p` `:g` `:open` `:help` | Commands. `:open` chooses another file |
 | `:settings` `:keys` `:theme <name>` | Your settings, see [below](#settings) |
 | `?` | Show the keys |
 | `Ctrl+Enter`, `Ctrl`+click | Open the row, a class of the map or a found object in a new panel |
@@ -121,7 +123,7 @@ capture does not record the bases.
 dotnet run --project source/sRvt.Explorer.Terminal -c Release -- model.project.zip
 ```
 
-`srvt-tui` has the same views, modes, panels and keys, on Windows, Linux and macOS. `?` lists the keys. For answers in a
+`srvt-tui` has the same views, panels and keys, on Windows, Linux and macOS, but not the graph and the geometry mode. `?` lists the keys. For answers in a
 script, use `srvt query` and `srvt coverage` ([INDEX.md](INDEX.md)).
 
 - **Home** lists the classes as a tree under what they derive from, with how many objects are in each branch, in place of the map.
@@ -170,6 +172,37 @@ There is no badge where the capture has only sizes and positions.
 `dotnet run --project source/sRvt.Explorer -c Release -- <capture> --check-shapes` draws every shape and compares the
 volume and area with Revit's. Its report holds counts, names of Revit's types and rough steps such as "2 to 10 % less",
 and nothing else of the capture.
+
+## The graph
+
+From Home, each dot is a class and each line is how many of its objects are related to those of another. From an object,
+the dots are the object and what is one step away; up to four can be followed. Click a dot to see its relations in words,
+and which members say so.
+
+| Key | In the graph |
+| --- | --- |
+| arrows, `h` `j` `k` `l` | Choose the next dot |
+| `Enter`, double click | Open the object or the list of the class |
+| `e` | Also show what is around an object. For a class: a graph of its objects |
+| `x` | Hide the class of the dot, with all that derive from it. What the graph starts from stays |
+| `+` `-` `0`, wheel, two fingers, drag | Zoom, fit, move |
+| `Ctrl+Enter`, `Ctrl`+click | Open the object or the list of the class in a new panel |
+| `/` | Go to the filter. `Esc` goes back. A narrow panel hides the filter behind a button |
+
+- **Relations** are sorted into kinds by the class at the other end or the name of the member, in the tables of
+  `GraphRelations.cs`. An edge goes from the part to the whole. A relation that several members and parameters state is
+  one edge. The top level of a wall or a room is only one that it refers to; the level it is on is the one at its base.
+- **The filter** takes words, classes with all that derive from them, kinds of relations, and stubs. Materials, phases,
+  categories, styles and parameters are off at first, because nearly every object leads to the same few.
+- **At most 300 dots** are shown (`graph.most` in the settings), and the line below says of how many. An object with over 40 relations, such as a level,
+  is shown but not followed further, or everything would be two steps from everything.
+- **Dashed lines are worked out,** not recorded: the space or room an object is in, and the level below an object that
+  names none. A space is tested by its solid, and by its box where the capture has no faces that can be tested. A
+  straight duct or pipe is tested at five points along it, and any other object at the middle of its box. Where spaces of
+  two phases overlap, the one of the object's phase counts. A space that the capture records stands. Objects with no one
+  place, such as walls, sketches and dimensions, get none.
+- **Not in the graph:** which elements a view shows. A capture records only the view that a tag, dimension or detail line
+  belongs to, and the crop of a view says nothing of its filters, its range or what is hidden.
 
 ## Settings
 

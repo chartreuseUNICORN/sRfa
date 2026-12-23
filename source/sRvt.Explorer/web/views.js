@@ -2,6 +2,7 @@
 // Nothing here knows about a path, a cursor or a key; those belong to a Container.
 
 import { get, getText, number, plural, shortCategory, shortClass } from './dom.js';
+import { createGraph } from './graph.js';
 import { createTreemap } from './treemap.js';
 
 const FIRST = 200; // rows of a list from the server at first
@@ -52,7 +53,7 @@ export const shownAs = (focus, mode) => focus.t === 'object' || (isWhole(focus) 
 // ---- focus -> view ----
 
 const VIEWS = {
-  home, document: documentView, coverage, warnings, class: classList, object, parameters, value, shapes, shape, usedby, same
+  home, document: documentView, coverage, warnings, class: classList, object, parameters, value, shapes, shape, usedby, same, graph
 };
 
 /** Is this a focus that can be shown? One from an address can be anything. */
@@ -65,17 +66,19 @@ export function isFocus(focus) {
 }
 
 /**
- * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, map?, viewer?, target?, onShown?, onRow?, preview? }.
+ * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, map?, graph?, viewer?, target?, onShown?, onRow?, preview?, cancel?, redraw?, dispose? }.
  * preview: whether G mode has something to draw. onShown(): called when the view is on the page. onRow(row): when the cursor comes to a row. viewer: its 3D view.
  * all: also what is hidden behind a count row. onOpen(focus, label, beside): for an element of the view that opens something itself; beside: in another panel.
  * viewer(): gives the 3D view of the panel.
  * class: in a row, the short name of the class of its value.
+ * onKeep: for an element that has written a change of what it shows into the focus.
+ * cancel(): of the element, false when there was nothing to cancel. redraw(): after a setting changed. dispose(): it is not shown again.
  */
-export function load(focus, mode, { all = false, onOpen = () => { }, viewer } = {}) {
+export function load(focus, mode, { all = false, onOpen = () => { }, onKeep = () => { }, viewer } = {}) {
   const shown = MODES.find(m => m.id === mode) ?? MODES[0];
   if (shown.view && isWhole(focus)) return shown.view(focus, { viewer });
   // Where that mode has nothing to show, the first one does.
-  return VIEWS[focus.t](focus, { mode: shown.object ? shown : MODES[0], all, onOpen });
+  return VIEWS[focus.t](focus, { mode: shown.object ? shown : MODES[0], all, onOpen, onKeep });
 }
 
 // ---- texts ----
@@ -303,7 +306,8 @@ function memberRows({ row, node, key, usedBy, names, declared }) {
     placed.length || node.geometry?.box
       ? { name: 'Shapes', text: number(placed.length), kind: 'geometry', focus: { t: 'shapes', key, path: [] } }
       : quiet('Shapes', 'none recorded', 'geometry'),
-    usedBy
+    usedBy,
+    { name: 'Graph', text: 'what it depends on, and what depends on it', kind: 'list', focus: { t: 'graph', keys: [key] }, label: `Graph of ${objectLabel(row)}` }
   ];
   return { rows: inside({ kind: 'object', typeName: row.class, members: node.members }, { t: 'value', key, path: [] }, '', names, { declared, instead, after }) };
 }
@@ -477,6 +481,21 @@ async function usedby({ key }) {
   return view;
 }
 
+// ---- the graph ----
+
+async function graph(focus, { onOpen, onKeep }) {
+  const [start] = Array.isArray(focus.keys) ? focus.keys : [];
+  const [about, answer] = await Promise.all([get('/api/graph/relations'), typeof start === 'string' ? readObject(start) : null]);
+  if (!about) throw new Error('No capture is open.');
+  // The graph writes what it is narrowed to into the focus, so that the path and the history have it.
+  const made = createGraph({ options: focus, capture, relations: about.relations, onOpen, onKeep });
+  return {
+    title: answer ? `Graph of ${objectLabel(answer.row)}` : 'Graph', objectKey: answer ? start : undefined, rows: [], element: made.element, graph: made, note: capture.hierarchy ? undefined
+      : 'This capture does not record the classes that a class derives from. The graph has no kinds of dots, and finds no systems and no spaces, rooms or levels by position.',
+    target: made.target, cancel: made.cancel, redraw: made.redraw, dispose: made.dispose
+  };
+}
+
 // ---- the capture as a whole ----
 
 const fact = (name, text, section) => text === null || text === undefined || text === '' ? [] : [{ name, text: String(text), kind: 'fact', section }];
@@ -494,10 +513,11 @@ async function home(_, { onOpen }) {
       ...fact('Revit version', capture.revitVersion),
       ...fact('Captured', capture.capturedUtc && new Date(capture.capturedUtc).toLocaleString()),
       ...fact('Objects', `${number(capture.count)} in ${plural(capture.classes.length, 'class', 'classes')}${stubs ? `, ${number(stubs)} of them stubs` : ''}`),
+      { name: 'Graph', text: 'how the classes and objects depend on each other', kind: 'list', focus: { t: 'graph' } },
       { name: 'Coverage', text: 'what was read, and what was not', kind: 'list', focus: { t: 'coverage' } },
       capture.warnings.length ? { name: 'Warnings', text: number(capture.warnings.length), kind: 'list', focus: { t: 'warnings' } } : quiet('Warnings', 'none', 'list')
     ],
-    element: map.element, map,
+    element: map.element, map, redraw: () => map.layOut(),
     target: () => ({ focus: { t: 'class', name: map.chosen() }, label: classLabel(map.chosen()) })
   };
 }

@@ -219,11 +219,15 @@ internal sealed class App
         if (text == "")
             return;
         var (name, rest) = text.Split(' ', 2) is [var word, var more] ? (word, more.Trim()) : (text, null);
-        var command = _settings.Commands.FirstOrDefault(c => _commands.ContainsKey(c.Id)
-            && (c.Id.Equals(name, StringComparison.OrdinalIgnoreCase) || c.Names?.Contains(name, StringComparer.OrdinalIgnoreCase) == true));
+        var command = _settings.Commands.FirstOrDefault(c => c.Id.Equals(name, StringComparison.OrdinalIgnoreCase) || c.Names?.Contains(name, StringComparer.OrdinalIgnoreCase) == true);
         // On the desktop a dialog asks for the file.
         if (command is not null && (rest is null || command.Argument is not null || command.Id == "capture.open"))
-            Run(command.Id, rest);
+        {
+            if (!_commands.ContainsKey(command.Id))
+                Say($"Only the desktop explorer has this: {command.Title}.");
+            else
+                Run(command.Id, rest);
+        }
         else
             Find(text);
     }

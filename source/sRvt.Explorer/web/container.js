@@ -62,11 +62,12 @@ export class Container {
 
   open(focus, label) {
     if (sameFocus(focus, this.step.focus)) return;
-    this.#go([...this.path, { focus, label }]);
+    // A copy, as a graph writes into its own.
+    this.#go([...this.path, { focus: structuredClone(focus), label }]);
   }
 
   /** steps: [{ focus, label }], the last of which is shown. */
-  replacePath(steps) { this.#go(steps.map(s => ({ ...s }))); }
+  replacePath(steps) { this.#go(structuredClone(steps)); }
 
   /** Show what is under the cursor in another container, with the way to it, so that h goes back there too. */
   openBeside(target = this.#target()) {
@@ -86,6 +87,7 @@ export class Container {
   close() {
     this.reading++;
     this.viewer?.dispose();
+    this.view?.dispose?.();
     this.element.remove();
   }
 
@@ -152,6 +154,7 @@ export class Container {
   async show() {
     const ticket = ++this.reading;
     const { step } = this;
+    this.view?.dispose?.();
     this.view = null;
     this.paging = null;
     this.#drawCrumbs();
@@ -165,13 +168,16 @@ export class Container {
     try {
       const isHome = step.focus.t === 'home';
       // The map is kept, so that coming back finds the cell that was left.
-      view = isHome && this.map || await load(step.focus, this.mode, { all: step.all, onOpen: (focus, label, beside) => beside ? this.openBeside({ focus, label }) : this.open(focus, label), viewer: () => this.viewer ??= createViewer({ onPick: part => this.#choose(part) }) });
+      view = isHome && this.map || await load(step.focus, this.mode, {
+        all: step.all, onOpen: (focus, label, beside) => beside ? this.openBeside({ focus, label }) : this.open(focus, label), onKeep: () => this.onChange('replace'),
+        viewer: () => this.viewer ??= createViewer({ onPick: part => this.#choose(part) })
+      });
       if (ticket === this.reading && isHome) this.map = view;
     } catch (caught) {
       error = caught;
     }
     clearTimeout(slow);
-    if (ticket !== this.reading) return;
+    if (ticket !== this.reading) return view?.dispose?.();
     if (error) return this.#failed(error);
 
     this.view = view;
@@ -399,7 +405,7 @@ export class Container {
     if (!this.view) return;
     this.head.querySelector('.badge')?.setAttribute('title', badgeTitle());
     this.#draw();
-    this.view.map?.layOut();
+    this.view.redraw?.();
   }
 
   #top() { this.#moveTo(0); }
@@ -492,12 +498,13 @@ export class Container {
     else this.#clearFilter();
   }
 
-  /** Goes from the 3D view to the rows, or clears the filter. False when there is nothing to leave. */
+  /** Goes from the 3D view to the rows, leaves what the element of the view has begun, or clears the filter. False when there is nothing to leave. */
   cancel() {
     if (this.inElement && this.view?.viewer) {
       this.#leaveElement();
       return true;
     }
+    if (this.inElement && this.view?.cancel?.()) return true;
     if (this.filterLine.hidden) return false;
     this.#clearFilter();
     return true;
@@ -585,6 +592,6 @@ export class Container {
   }
 
   #leaveElement() {
-    if (this.inElement) this.list.focus({ preventScroll: true });
+    if (this.inElement && this.view?.rows.length) this.list.focus({ preventScroll: true });
   }
 }

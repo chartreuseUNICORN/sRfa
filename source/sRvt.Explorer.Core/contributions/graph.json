@@ -1,0 +1,49 @@
+{
+  "commands": [
+    {"id": "graph.show", "title": "How everything depends on each other", "group": "Graph", "names": ["graph"]},
+    {"id": "graph.left", "title": "Next dot on the left", "group": "Graph"},
+    {"id": "graph.down", "title": "Next dot below", "group": "Graph"},
+    {"id": "graph.up", "title": "Next dot above", "group": "Graph"},
+    {"id": "graph.right", "title": "Next dot on the right", "group": "Graph"},
+    {"id": "graph.open", "title": "Open the object or the list of the class", "group": "Graph"},
+    {"id": "graph.expand", "title": "Show what is around the object, or the objects of the class", "group": "Graph"},
+    {"id": "graph.hide", "title": "Hide the class of the dot", "group": "Graph"},
+    {"id": "graph.find", "title": "Go to the filter", "group": "Graph"},
+    {"id": "graph.larger", "title": "Zoom in", "group": "Graph"},
+    {"id": "graph.smaller", "title": "Zoom out", "group": "Graph"},
+    {"id": "graph.fit", "title": "Show all of it", "group": "Graph"}
+  ],
+  "contexts": [
+    {"id": "graph", "description": "The graph has the keys."}
+  ],
+  "keybindings": [
+    {"key": "h", "command": "graph.left", "when": "graph"},
+    {"key": "left", "command": "graph.left", "when": "graph"},
+    {"key": "j", "command": "graph.down", "when": "graph"},
+    {"key": "down", "command": "graph.down", "when": "graph"},
+    {"key": "k", "command": "graph.up", "when": "graph"},
+    {"key": "up", "command": "graph.up", "when": "graph"},
+    {"key": "l", "command": "graph.right", "when": "graph"},
+    {"key": "right", "command": "graph.right", "when": "graph"},
+    {"key": "enter", "command": "graph.open", "when": "graph"},
+    {"key": "e", "command": "graph.expand", "when": "graph"},
+    {"key": "x", "command": "graph.hide", "when": "graph"},
+    {"key": "/", "command": "graph.find", "when": "graph"},
+    {"key": "+", "command": "graph.larger", "when": "graph"},
+    {"key": "=", "command": "graph.larger", "when": "graph"},
+    {"key": "-", "command": "graph.smaller", "when": "graph"},
+    {"key": "0", "command": "graph.fit", "when": "graph"}
+  ],
+  "settings": [
+    {"id": "graph.most", "type": "number", "default": 300, "minimum": 20, "maximum": 2000, "description": "The most dots that a graph shows. It is slower with more."}
+  ],
+  "colors": [
+    {"id": "graph.element", "light": "#257de0", "dark": "#338ced", "description": "Model elements."},
+    {"id": "graph.type", "light": "#f47230", "dark": "#e76624", "description": "Types and families."},
+    {"id": "graph.place", "light": "#00b894", "dark": "#00a888", "description": "Spaces, rooms, levels and grids."},
+    {"id": "graph.system", "light": "#1c2327", "dark": "#e3e8ea", "description": "Systems and groups."},
+    {"id": "graph.view", "light": "#76838a", "dark": "#8d9aa1", "description": "Views and annotations."},
+    {"id": "graph.data", "light": "#76838a", "dark": "#8d9aa1", "description": "Materials, styles and settings."},
+    {"id": "graph.line", "light": "#b4bec4", "dark": "#4c585e", "description": "Lines between the dots."}
+  ]
+}

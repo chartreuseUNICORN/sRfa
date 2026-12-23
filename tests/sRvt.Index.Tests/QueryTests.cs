@@ -52,6 +52,39 @@ public sealed class QueryTests : Files
 
     [Theory]
     [MemberData(nameof(AllFixtures))]
+    public void The_links_and_boxes_of_all_nodes_are_those_of_each(string fixture)
+    {
+        var path = Write(FixtureText(fixture));
+        var capture = DocumentCaptureFile.Read(path);
+        using var index = Indexed(path);
+
+        index.Links().Should().BeEquivalentTo(capture.Nodes.Keys.SelectMany(k => index.RefsFrom(k, All).Items)
+            .Where(r => r.TargetNode is not null).Select(r => new IndexedLink(r.Source.Key, r.Path, r.Target)));
+        index.Boxes().Should().BeEquivalentTo(capture.Nodes.Where(n => n.Value.Geometry?.Box is not null).Select(n => new IndexedBox(n.Key,
+            (n.Value.Geometry!.Box!.Min!.X, n.Value.Geometry.Box.Min.Y, n.Value.Geometry.Box.Min.Z),
+            (n.Value.Geometry.Box.Max!.X, n.Value.Geometry.Box.Max.Y, n.Value.Geometry.Box.Max.Z))));
+    }
+
+    /// <summary>Revit's own box is in a member. Its corners are in the coordinates of its transform, here a quarter turn and a move.</summary>
+    [Fact]
+    public void An_object_without_shapes_has_the_box_of_its_member()
+    {
+        const string Min = """{"kind":"object","typeName":"XYZ","members":{"X":{"kind":"int","asInteger":1},"Y":{"kind":"double","asDouble":2},"Z":{"kind":"double","asDouble":3} } }""";
+        static string Point(double x, double y, double z) => $$"""{"kind":"object","typeName":"XYZ","members":{"X":{"kind":"double","asDouble":{{x}}},"Y":{"kind":"double","asDouble":{{y}}},"Z":{"kind":"double","asDouble":{{z}} } } }""";
+        static string Of(string min, string more) => $$"""{"class":"A","members":{"BoundingBox":{"kind":"object","typeName":"BoundingBoxXYZ","members":{"Min":{{min}},"Max":{{Point(4, 6, 8)}}{{more}} } } } }""";
+        var turned = $$""","Transform":{"kind":"object","typeName":"Transform","members":{"Origin":{{Point(100, 0, 0)}},"BasisX":{{Point(0, 1, 0)}},"BasisY":{{Point(-1, 0, 0)}},"BasisZ":{{Point(0, 0, 1)}} } }""";
+        using var index = Indexed(Write($$"""
+            {"kind":"project","schemaVersion":1,"nodes":{"none":{"class":"A","members":{"BoundingBox":{"kind":"null"} } },
+             "odd":{{Of(Min, "")}},"plain":{{Of(Point(1, 2, 3), "")}},"turned":{{Of(Point(1, 2, 3), turned)}} } }
+            """));
+
+        index.Boxes().Should().BeEquivalentTo([new IndexedBox("plain", (1, 2, 3), (4, 6, 8)), new IndexedBox("turned", (94, 1, 3), (98, 4, 8))]);
+        index.Numbers("BoundingBox.Min.X").Should().BeEquivalentTo(new Dictionary<string, double> { ["odd"] = 1, ["plain"] = 1, ["turned"] = 1 });
+        index.Numbers("Nothing").Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(AllFixtures))]
     public void Nodes_are_found_by_every_value_they_have(string fixture)
     {
         var path = Write(FixtureText(fixture));

@@ -66,7 +66,7 @@ so many values that the paths would take over ten times the size of the capture.
 ## What is in it
 
 Every node; every member and parameter value, also inside objects and collections, by path; every reference
-from node to node; and the hashes of each node's shapes. Not in it, so read the capture for them: the shapes
+from node to node; the box around each node (of its shapes, or else its `BoundingBox` member); and the hashes of each node's shapes. Not in it, so read the capture for them: the shapes
 themselves, references inside a shape (such as the graphics style of an edge), the `types` section, and the
 numbers of enum values.
 

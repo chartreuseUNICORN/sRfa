@@ -67,6 +67,7 @@ internal sealed class OpenCapture : IDisposable
         "Revit gives it for one view at a time. The capture has only the box of the shapes of an object, and this one has none.");
 
     private readonly object _gate = new();
+    private readonly object _graphGate = new();
     private readonly CaptureIndex _index;
     private readonly CaptureFileSource _source;
     private readonly WorkFolder _work;
@@ -80,6 +81,8 @@ internal sealed class OpenCapture : IDisposable
 
     /// <summary>Which class declares which member. Worked out when first asked for.</summary>
     private readonly Lazy<ClassMembers> _classMembers;
+
+    private ModelGraph? _graph;
 
     /// <summary>The members that the capture says it does not hold, by the class that declares them.</summary>
     private readonly ILookup<string, AbsentMember> _absent;
@@ -290,6 +293,44 @@ internal sealed class OpenCapture : IDisposable
             return _index.RefsFrom(key, int.MaxValue).Items.Where(r => r.TargetNode is not null)
                 .Select(r => ObjectRow.Of(r.TargetNode!)).DistinctBy(r => r.Key).ToList();
         }
+    }
+
+    /// <summary>All objects and how they relate. Worked out when first asked for, which takes a moment for a large capture.</summary>
+    public ModelGraph Graph()
+    {
+        lock (_graphGate)
+            return _graph ??= ModelGraph.Of(this);
+    }
+
+    /// <summary>Every object, stubs included, by name.</summary>
+    public IReadOnlyList<ObjectRow> Rows => _rows;
+
+    /// <summary>Every reference between two objects of the capture.</summary>
+    public IReadOnlyList<IndexedLink> Links()
+    {
+        lock (_gate)
+            return _index.Links();
+    }
+
+    /// <summary>The box of every object that has one, in feet.</summary>
+    public IReadOnlyList<IndexedBox> Boxes()
+    {
+        lock (_gate)
+            return _index.Boxes();
+    }
+
+    /// <summary>The number each object has at a member path.</summary>
+    public IReadOnlyDictionary<string, double> Numbers(string path)
+    {
+        lock (_gate)
+            return _index.Numbers(path);
+    }
+
+    /// <summary>The type of what each object has at a member path.</summary>
+    public IReadOnlyDictionary<string, string> Types(string path)
+    {
+        lock (_gate)
+            return _index.Types(path);
     }
 
     /// <summary>What refers to an object or a built-in name, and from where in it.</summary>
