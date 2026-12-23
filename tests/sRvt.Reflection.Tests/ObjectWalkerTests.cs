@@ -539,6 +539,49 @@ public class ObjectWalkerTests
         leftOut.Should().Equal("Shelf.CanMove", "Shelf.Count", "Shelf.GetArea", "Shelf.GetSecret");
     }
 
+    private sealed class Bar(bool? shaped)
+    {
+        public bool IsShaped() => shaped ?? throw new InvalidOperationException();
+        public bool IsFree => shaped == false;
+        public int GetShape() => shaped == true ? 1 : throw new InvalidOperationException();
+        public int GetFree() => shaped == false ? 2 : throw new InvalidOperationException();
+    }
+
+    [Fact]
+    public void A_method_with_a_check_is_read_only_where_the_check_says_it_applies()
+    {
+        var leftOut = new List<string>();
+        ValueNode Read(bool? shaped, string check = "IsShaped") => Walk(new Bar(shaped), new WalkerOptions
+        {
+            KeptMethods = new HashSet<string>(StringComparer.Ordinal) { "Bar.GetShape", "Bar.GetFree" },
+            KeptWhen = new Dictionary<string, string> { ["Bar.GetShape"] = check, ["Bar.GetFree"] = "IsFree" },
+            MethodLeftOut = leftOut.Add
+        });
+
+        var shaped = Read(true);
+        shaped.Members!["GetShape"].AsInteger.Should().Be(1);
+        shaped.Members.Should().NotContainKey("GetFree", "it does not apply, which is not an error");
+        Read(false).Members!["GetFree"].AsInteger.Should().Be(2);
+        Read(null).Members!["GetShape"].Kind.Should().Be(ValueKinds.Error, "nobody knows whether it applies");
+        leftOut.Should().NotContain(m => m.EndsWith("GetShape") || m.EndsWith("GetFree"), "the capture reads them");
+        Read(true, "IsMisspelled").Members!["GetShape"].Kind.Should().Be(ValueKinds.Error, "a check that is not there must show");
+    }
+
+    /// <summary>For a descriptor that reads a collection which must not be cut.</summary>
+    [Fact]
+    public void Ready_made_maps_and_lists_have_an_order_of_their_own_and_every_repeat()
+    {
+        KeyValuePair<string, ValueNode> Entry(string key, int value) => new(key, ValueNode.FromInteger(value));
+
+        var map = ObjectWalker.MapOf([Entry("b", 2), Entry("a", 1), Entry("b", 1)]);
+        map.Entries!.Keys.Should().BeEquivalentTo("a", "b", "b#2");
+        CanonicalJson.Serialize(ObjectWalker.MapOf([Entry("b", 1), Entry("b", 2), Entry("a", 1)])).Should().Be(CanonicalJson.Serialize(map));
+
+        var list = ObjectWalker.UnorderedListOf(new[] { 3, 1, 2 }.Select(i => ValueNode.FromInteger(i)));
+        list.Ordered.Should().BeFalse();
+        list.Items!.Select(i => i.AsInteger).Should().Equal(1, 2, 3);
+    }
+
     /// <summary>GetArea is left out at the derived level and not read at the base level either; SetItems belongs to the derived class.</summary>
     [Fact]
     public void Setters_and_exceptions_count_at_every_level_of_the_object()
@@ -699,6 +742,119 @@ public class ObjectWalkerTests
     {
         public int Size => items.Length;
         public System.Collections.IEnumerator GetEnumerator() => items.GetEnumerator();
+    }
+
+    private enum Shape { Round, Oval }
+
+    private class Named
+    {
+        public string Name { get; set; } = "";
+    }
+
+    /// <summary>Like Revit's DuctSizeSettings: an element that enumerates pairs, with members of its own and of its base.</summary>
+    private sealed class Table(params object?[] items) : Named, System.Collections.IEnumerable
+    {
+        public int Size => items.Length;
+        public System.Collections.IEnumerator GetEnumerator() => items.GetEnumerator();
+    }
+
+    private static ValueNode Node(object root, WalkerOptions? options = null) => new ObjectWalker(options ?? new WalkerOptions
+    {
+        ModelNamespace = "sRvt.Reflection.Tests", KeptMethods = new HashSet<string>(StringComparer.Ordinal)
+    }).WalkObject(root);
+
+    [Fact]
+    public void A_node_that_enumerates_keeps_its_members_and_has_its_items_beside_them()
+    {
+        var node = Node(new Table(3, new Link { Name = "a" }, 1) { Name = "t" });
+
+        node.Kind.Should().Be(ValueKinds.Object);
+        node.Members!.Keys.Should().BeEquivalentTo("Size", "Name", "#items");
+        node.Members["Name"].AsString.Should().Be("t", "members of the base class are read too");
+        var items = node.Members[ObjectWalker.ItemsMember];
+        items.Ordered.Should().NotBe(false);
+        items.Items!.Select(i => i.AsInteger).Should().Equal(3, null, 1);
+        items.Items![1].Members!["Name"].AsString.Should().Be("a");
+    }
+
+    [Fact]
+    public void The_items_of_a_node_of_an_unordered_type_are_sorted()
+    {
+        var node = Node(new Table(3, 1, 2), new WalkerOptions { IsUnorderedCollection = type => type == typeof(Table) });
+
+        node.Members!["#items"].Ordered.Should().BeFalse();
+        node.Members["#items"].Items!.Select(i => i.AsInteger).Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public void A_node_that_enumerates_pairs_has_a_map_by_key_in_any_order()
+    {
+        object round = new KeyValuePair<Shape, Parts>(Shape.Round, new Parts(1, 2));
+        object oval = new KeyValuePair<Shape, Parts>(Shape.Oval, new Parts());
+
+        var map = Node(new Table(round, oval)).Members!["#items"];
+
+        map.Kind.Should().Be(ValueKinds.Map);
+        map.Entries!.Keys.Should().BeEquivalentTo("Round", "Oval");
+        map.Entries["Round"].Items!.Select(i => i.AsInteger).Should().Equal(1, 2);
+        CanonicalJson.Serialize(Node(new Table(oval, round)).Members!["#items"]).Should().Be(CanonicalJson.Serialize(map));
+    }
+
+    /// <summary>A null key has no text, and a list that is only partly pairs is a list.</summary>
+    [Fact]
+    public void Pairs_that_cannot_be_a_map_are_a_list()
+    {
+        Node(new Table(new KeyValuePair<string?, int>(null, 1))).Members!["#items"].Kind.Should().Be(ValueKinds.List);
+        Node(new Table(new KeyValuePair<string, int>("a", 1), 2)).Members!["#items"].Kind.Should().Be(ValueKinds.List);
+    }
+
+    [Fact]
+    public void What_a_node_enumerates_costs_only_itself_when_it_throws_or_is_too_long()
+    {
+        var thrown = Node(new Table(null!) { Name = "t" });
+        thrown.Members!["#items"].Kind.Should().Be(ValueKinds.Error);
+        thrown.Members["Name"].AsString.Should().Be("t");
+
+        var cut = Node(new Table(1, 2, 3), new WalkerOptions { MaxCollectionSize = 2 }).Members!["#items"];
+        cut.Items!.Should().HaveCount(3);
+        cut.Items![2].Kind.Should().Be(ValueKinds.Truncated);
+    }
+
+    [Fact]
+    public void A_node_that_enumerates_only_its_own_properties_has_no_items()
+    {
+        Node(new Section()).Members!.Keys.Should().Equal("Area");
+    }
+
+    [Fact]
+    public void Only_the_node_itself_is_read_that_way()
+    {
+        var node = Node(new Table(new Table(1)) { Name = "t" });
+        node.Members!["#items"].Items![0].Kind.Should().Be(ValueKinds.List, "a collection inside a node stays a list");
+
+        Walk(new Table(1)).Kind.Should().Be(ValueKinds.List, "and so does one that is no node");
+    }
+
+    /// <summary>The document is denied wherever a member gives it, and is a node itself.</summary>
+    [Fact]
+    public void A_node_is_never_a_converters_value()
+    {
+        var options = new WalkerOptions();
+        options.Converters.Add(new LinkConverter());
+
+        var node = Node(new Link { Name = "0", Next = new Link { Name = "1" } }, options);
+
+        node.Members!["Name"].AsString.Should().Be("0");
+        node.Members["Next"].Kind.Should().Be(ValueKinds.Denied);
+    }
+
+    private sealed class LinkConverter : IValueConverter
+    {
+        public bool TryConvert(object value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ValueNode? node)
+        {
+            node = value is Link ? ValueNode.Denied("link") : null;
+            return node is not null;
+        }
     }
 
     private sealed class Beam

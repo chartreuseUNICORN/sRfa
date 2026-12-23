@@ -37,11 +37,12 @@ public class CoverageCountTests
     }
 
     [Fact]
-    public void Categories_and_units_are_not_elements()
+    public void What_belongs_to_the_document_is_not_an_element()
     {
         var coverage = Finish(new Dictionary<string, Node>
         {
             ["c"] = new() { Class = "Autodesk.Revit.DB.Category" }, ["s"] = new() { Class = "Autodesk.Revit.DB.Category", Stub = true },
+            ["Document"] = new() { Class = "Autodesk.Revit.DB.Document" }, ["Workset:1"] = new() { Class = "Autodesk.Revit.DB.Workset" },
             ["Document:Units"] = new() { Class = "Autodesk.Revit.DB.Units" }
         });
 

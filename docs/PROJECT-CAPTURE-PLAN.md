@@ -124,13 +124,14 @@ Evaluated in order; the first that decides wins.
 2. **Descriptors.** Per-type `Disable`, `Resolve` (expand a parametric method into keyed variants)
    and `Extension` (add a computed member, e.g. `Family → GetFamilySymbolIds` as references).
 3. **Determinism overlay.** Members whose value changes without a model edit are excluded and
-   listed in the capture's warnings: `Document.PathName`, `IsModified`, `Element.VersionGuid`,
+   listed in the capture's warnings: `Element.VersionGuid`,
    `GetHashCode`, worksharing ownership/checkout state, timestamps. This list grows from evidence
    (step 2's double-capture test), not from guessing.
 4. **Stored state only.** Properties are read. A method `GetX` is read if the object has a public
    `SetX`, whatever its parameters. Any other method, and so every `Is`, `Has`, `Can`, `As`, `Count`,
    `Lookup` and `Find`, is left out unless a descriptor resolves it or `keptMethods` in
-   `ScopeManifest.json` lists it with a reason. What is left out is named in `coverage.notCaptured`.
+   `ScopeManifest.json` lists it with a reason. An entry can name a check of the API with `when`, for a method
+   that throws where it does not apply. What is left out is named in `coverage.notCaptured`.
    So is a member that needs an argument and that no descriptor reads, unless `capturedElsewhere` lists it.
    **When you add a root, read that list**: the exceptions were reviewed for the current roots only.
    Views, for example, need `View.GetFilters`. Geometry has its own walker without this rule, and

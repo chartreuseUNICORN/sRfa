@@ -61,6 +61,13 @@ public sealed class WalkerOptions
     public ISet<string>? KeptMethods { get; set; }
 
     /// <summary>
+    /// For an entry of <see cref="KeptMethods"/> that throws for some objects, the check that the API offers: the name of a
+    /// property or a parameterless method of the same object that is true when the method applies. Where it is
+    /// false the member is absent, and is not reported as left out, because the object has nothing to give.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? KeptWhen { get; set; }
+
+    /// <summary>
     /// Receives each method that <see cref="KeptMethods"/> leaves out, as <c>Namespace.Type.Member</c>,
     /// once for every object it was left out of.
     /// </summary>

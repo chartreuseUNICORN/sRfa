@@ -217,6 +217,10 @@ public static class CaptureFetch
                 // The shapes are those of the source, tested or not as it says; without this a slice of an untested
                 // capture would claim its shapes were tested (docs/FORMAT.md, "rebuildTested").
                 RebuildTested = envelope.Scope?.RebuildTested,
+                RevitWarnings = envelope.Scope?.RevitWarnings,
+                ViewElements = envelope.Scope?.ViewElements,
+                ElementOverrides = envelope.Scope?.ElementOverrides,
+                ScheduleCells = envelope.Scope?.ScheduleCells,
                 // The full nodes, and only those: a node that is a stub in the source stays one, and is no more
                 // selected here than any other stub.
                 Selection = new ScopeSelection

@@ -26,6 +26,8 @@ internal static class RevitDescriptorResolver
             return new ElementDescriptor(element);
         if (level == typeof(Category) && value is Category category)
             return new CategoryDescriptor(category);
+        if (level == typeof(Document) && value is Document)
+            return new DocumentDescriptor(context);
         if (level == typeof(Units) && value is Units units)
             return new UnitsDescriptor(units, context.SpecProblems);
         if (level == typeof(AssetProperties) && value is AssetProperties properties)
@@ -143,6 +145,28 @@ internal sealed class ElementDescriptor : Descriptor, IDescriptorConfigurator
             // Unknown: leave the getters enabled, so whatever they do is recorded.
             return true;
         }
+    }
+}
+
+/// <summary>
+/// sRvt's own. The members of the node <see cref="DocumentRecord.Key"/> that the walker cannot read by itself.
+/// The title is the name that the capture has as its source, so that every copy of a workshared document gives the same.
+/// </summary>
+internal sealed class DocumentDescriptor : Descriptor, IDescriptorConfigurator
+{
+    private readonly CaptureContext _context;
+
+    public DocumentDescriptor(CaptureContext context)
+    {
+        _context = context;
+    }
+
+    public void Configure(IMemberConfigurator configuration)
+    {
+        configuration.Member(nameof(Document.Title)).Resolve(() => (object)ProjectCapture.StableSource(_context.Document));
+        configuration.Member(nameof(Document.ParameterBindings)).Resolve(() => (object)DocumentRecord.ParameterBindings(_context));
+        // Denied, and so not read, unless the scope manifest asks for it.
+        configuration.Member(nameof(Document.GetWarnings)).Resolve(() => (object)DocumentRecord.Warnings(_context));
     }
 }
 

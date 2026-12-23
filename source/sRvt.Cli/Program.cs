@@ -349,6 +349,7 @@ static int ShowCapture(DocumentCapture capture)
         var selected = scope.Selection?.Given().Select(l => $"{l.Value.Count} {l.Key}").ToList();
         Console.WriteLine($"  scope           {(scope.AllElements ? "all elements" : "the areas of the manifest")}, "
                           + $"geometry {scope.Geometry}{(scope.RebuildTested == false && scope.Geometry == GeometryLevels.Full ? " (shapes not tested by rebuilding)" : "")}"
+                          + $"{string.Concat(scope.AskedFor().Select(a => ", with " + a))}"
                           + $"{(selected is null ? "" : ", selected by " + string.Join(", ", selected))}");
     }
     Console.WriteLine();

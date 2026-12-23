@@ -280,6 +280,19 @@ being true. Leave out anything private.
 - **Do:** when you add a class, read that list of a capture that has one. Give what matters a descriptor. Put it in
   `capturedElsewhere` of `ScopeManifest.json` only if the file has the same data in another form.
 
+### An element can be a collection too
+
+- **You see:** a node without members, and the warning "the root walk produced 'list', not an object".
+- **Why:** `FluidType`, `RebarContainer` and the MEP size settings implement `IEnumerable`, and the walker took each for a
+  list and lost its members (found December 2026).
+- **Do:** read a node with `ObjectWalker.WalkObject`, which gives the members and puts the items under `#items`. `Walk` is
+  for a value inside one.
+
+### A document changes ids that look fixed
+
+- **Why:** the documentation says that `WorksetId` can change when a user synchronizes, and that `Workset.UniqueId` does not.
+- **Do:** make the key of a node from what the API calls stable, and keep the id as a member, for matching inside one file.
+
 ### A new member can bring back what redaction removes
 
 - **Why:** a rule names a class and a member. `BoundingBox` of a base point is its position again, which the rules for

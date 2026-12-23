@@ -31,6 +31,9 @@ public class RedactionTests
             "ClientName", "Author", "OrganizationName", "OrganizationDescription", "Name", "BuildingName", "Number",
             "IssueDate", "Status", "Address"
         }),
+        ("Document", new[] { "Title", "CreationGUID" }),
+        ("Workset", new[] { "Name" }),
+        ("FailureMessage", new[] { "GetDescriptionText" }),
         ("SiteLocation", new[]
         {
             "Elevation", "GeoCoordinateSystemDefinition", "GeoCoordinateSystemId", "GetCoordinateDescription",
@@ -66,7 +69,7 @@ public class RedactionTests
     };
 
     /// <summary>Classes whose nodes are named after what is removed, besides <see cref="FileBackedClasses"/>.</summary>
-    private static readonly string[] PlaceClasses = { "ProjectLocation", "SiteLocation" };
+    private static readonly string[] PlaceClasses = { "ProjectLocation", "SiteLocation", "Document", "Workset" };
 
     private static readonly string[] FileBackedClasses =
     {
@@ -76,7 +79,7 @@ public class RedactionTests
 
     private static readonly string[] ParameterSlots =
     {
-        "CLIENT_NAME", "PROJECT_AUTHOR", "EDITED_BY",
+        "CLIENT_NAME", "PROJECT_AUTHOR", "EDITED_BY", "ELEM_PARTITION_PARAM",
         "PROJECT_REVISION_REVISION_ISSUED_BY", "PROJECT_REVISION_REVISION_ISSUED_TO",
         "REVISION_CLOUD_REVISION_ISSUED_BY", "REVISION_CLOUD_REVISION_ISSUED_TO",
         "SHEET_CURRENT_REVISION_ISSUED_BY", "SHEET_CURRENT_REVISION_ISSUED_TO",

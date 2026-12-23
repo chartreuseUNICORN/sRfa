@@ -36,7 +36,7 @@
       "type": "string"
     },
     "tables": {
-      "description": "The objects of the document that have a class, one table per class: `tables[class][key]` is the object, without its `class`, which is the table's name. The key of an element is its Revit UniqueId; a built-in category has the key BuiltInCategory.<name>, and other objects one that begins with a word and a colon, such as Document:Units. A key is in one table only, and not also in `nodes`. sRvt always writes it, also when empty.",
+      "description": "The objects of the document that have a class, one table per class: `tables[class][key]` is the object, without its `class`, which is the table's name. The key of an element is its Revit UniqueId; a built-in category has the key BuiltInCategory.<name>, the document itself has the key Document, and other objects one that begins with a word and a colon, such as Document:Units or Workset:<its UniqueId>. A key is in one table only, and not also in `nodes`. sRvt always writes it, also when empty.",
       "type": "object",
       "additionalProperties": {
         "type": "object",
@@ -1084,6 +1084,22 @@
         "rebuildTested": {
           "description": "False: no shape was rebuilt from its record to test it, so a brep without `fallback` is untested and may not rebuild; `fallback` is there only where the read itself showed the faces incomplete. Absent: every brep was tested, as in every capture made before this field. Never true. Only with geometry full.",
           "const": false
+        },
+        "revitWarnings": {
+          "description": "True: the warnings of Revit were asked for. They are the member GetWarnings of the node Document. Absent: they were not, which says nothing about whether the model has any. Never false.",
+          "const": true
+        },
+        "viewElements": {
+          "description": "True: the elements that each view shows were asked for. No capture holds them yet, and the warnings say so. Absent: they were not asked for. Never false.",
+          "const": true
+        },
+        "elementOverrides": {
+          "description": "True: the overrides of single elements in views were asked for. No capture holds them yet, and the warnings say so. Absent: they were not asked for. Never false.",
+          "const": true
+        },
+        "scheduleCells": {
+          "description": "True: the cells of schedules were asked for. No capture holds them yet, and the warnings say so. Absent: they were not asked for. Never false.",
+          "const": true
         },
         "selection": {
           "description": "Which elements were read. Absent: the capture was not narrowed.",

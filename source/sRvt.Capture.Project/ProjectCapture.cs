@@ -21,7 +21,8 @@ namespace sRvt.Capture.Project;
 /// <para>
 /// <b>Nodes.</b> Every element a root collector yields is one node keyed by its UniqueId; every
 /// category (and subcategory) is one node keyed by <see cref="CaptureContext.CategoryKey"/>; the
-/// document's <see cref="Units"/> is one node keyed <see cref="UnitsKey"/>. An element or category
+/// document's <see cref="Units"/> is one node keyed <see cref="UnitsKey"/>, the document itself is one node keyed
+/// <see cref="DocumentRecord.Key"/>, and each user workset is one (<see cref="DocumentRecord"/>). An element or category
 /// reached only by reference gets a <b>stub</b> node (class, category, name; no members or
 /// parameters, and <see cref="Node.Stub"/> <c>true</c>) so that every <c>ref</c> resolves without
 /// the capture growing into the whole model. Stubs are counted in the warnings.
@@ -158,6 +159,7 @@ public static class ProjectCapture
         if (selection is not null)
             timings?.Area("selection", Stopwatch.GetTimestamp() - start);
         warnings.AddRange(failures);
+        warnings.AddRange(manifest.UnreadSwitches());
 
         foreach (var root in manifest.Roots)
         {
@@ -171,6 +173,20 @@ public static class ProjectCapture
                 {
                     AddNode(nodes, areas, UnitsKey, area, () => Walked(walker, document.GetUnits(), omitted,
                         typeof(Units).FullName!, null, "Units", warnings, UnitsKey));
+                }
+                else if (root.Source == ScopeSources.Document)
+                {
+                    AddNode(nodes, areas, DocumentRecord.Key, area, () => Walked(walker, document, omitted,
+                        typeof(Document).FullName!, null, StableSource(document), warnings, DocumentRecord.Key));
+                }
+                else if (root.Source == ScopeSources.Worksets)
+                {
+                    foreach (var workset in DocumentRecord.Worksets(document))
+                    {
+                        var key = DocumentRecord.WorksetKey(workset);
+                        AddNode(nodes, areas, key, area, () => Walked(walker, workset, omitted,
+                            typeof(Workset).FullName!, null, SafeName(() => workset.Name), warnings, key));
+                    }
                 }
                 else if (root.Source == ScopeSources.Categories)
                 {
@@ -212,7 +228,7 @@ public static class ProjectCapture
             var count = nodes.Count - before;
             warnings.Add($"root {root}: {count} nodes.");
             // A selection may leave any root of elements without one.
-            if (count == 0 && !root.Optional && (selection is null || root.Source is ScopeSources.Units or ScopeSources.Categories))
+            if (count == 0 && !root.Optional && (selection is null || ScopeSources.IsOutsideSelection(root.Source)))
                 failures.Add($"root {root}: 0 nodes, and the root is not optional.");
         }
 
@@ -498,10 +514,11 @@ public static class ProjectCapture
             MaxCollectionSize = manifest.Budget.MaxCollectionSize,
             TypeResolver = (value, level) => RevitDescriptorResolver.Resolve(value, level, context),
             DeterminismDenyList = new HashSet<string>(manifest.DeterminismDenyList, StringComparer.Ordinal),
+            KeptWhen = manifest.KeptMethods?.Where(k => k.When is not null).ToDictionary(k => k.Member!, k => k.When!, StringComparer.Ordinal),
             KeptMethods = manifest.KeptMethods is null ? null : new HashSet<string>(manifest.KeptMethods.Select(k => k.Member!), StringComparer.Ordinal),
             MethodLeftOut = member => context.MethodsLeftOut.Add(member),
             MemberSkipped = member => context.MembersSkipped.Add(member),
-            DeniedMembers = manifest.DeniedMembers is null ? null : new HashSet<string>(manifest.DeniedMembers.SelectMany(g => g.Members!), StringComparer.Ordinal),
+            DeniedMembers = new HashSet<string>(manifest.DeniedNow(), StringComparer.Ordinal),
             MemberDenied = context.Denied,
             ModelNamespace = "Autodesk",
             NotOpened = context.Closed,
@@ -692,7 +709,7 @@ public static class ProjectCapture
     private static Node Walked(ObjectWalker walker, object root, ISet<string> omitted, string className, string? category,
         string? name, List<string> warnings, string key)
     {
-        var value = walker.Walk(root, omitted);
+        var value = walker.WalkObject(root, omitted);
         if (value.Kind != ValueKinds.Object)
             warnings.Add($"node {key}: the root walk produced '{value.Kind}' ({value.TypeName ?? value.Reason}), not an object; members are empty.");
 

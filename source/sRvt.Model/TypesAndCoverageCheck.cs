@@ -44,6 +44,12 @@ internal static class TypesAndCoverageCheck
         else if (scope.RebuildTested == false && scope.Geometry != GeometryLevels.Full)
             problems.Add($"scope.rebuildTested is false, but scope.geometry is '{scope.Geometry}'; it is only with 'full'.");
 
+        foreach (var asked in scope.Switches())
+        {
+            if (asked.Value == false)
+                problems.Add($"scope.{asked.Key} is false; it is true or absent.");
+        }
+
         foreach (var problem in scope.Selection?.Problems() ?? Enumerable.Empty<string>())
             problems.Add("scope." + problem);
 

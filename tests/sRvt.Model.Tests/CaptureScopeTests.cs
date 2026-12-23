@@ -233,6 +233,40 @@ public class CaptureScopeTests
         tested.Envelope.Scope!.RebuildTested.Should().BeNull();
     }
 
+    // ---- the optional reads ----
+
+    [Fact]
+    public void What_was_asked_for_is_in_the_file_in_its_slices_and_in_no_other_file()
+    {
+        using var folder = new Folder();
+        var path = folder.In("asked.project.json");
+        var capture = SampleCapture.Populated();
+        capture.Scope!.RevitWarnings = true;
+        capture.Scope.ScheduleCells = true;
+        capture.Scope.AskedFor().Should().Equal("revitWarnings", "scheduleCells");
+        DocumentCaptureFile.Save(capture, path);
+
+        File.ReadAllText(path).Should().Contain("\"revitWarnings\":true").And.Contain("\"scheduleCells\":true").And.NotContain("viewElements");
+        DocumentCaptureValidator.ValidateFile(path).Should().BeEmpty();
+        DocumentCaptureComparer.Instance.Equals(DocumentCaptureFile.Read(path), capture).Should().BeTrue();
+        using var source = CaptureFileSource.Open(path, folder.Path);
+        using var slice = CaptureFetch.Fetch(source, [SampleCapture.WallId], new FetchOptions { Depth = 0 });
+        slice.Envelope.Scope!.AskedFor().Should().Equal("revitWarnings", "scheduleCells");
+
+        DocumentCaptureFile.Save(SampleCapture.Populated(), folder.In("plain.project.json"));
+        File.ReadAllText(folder.In("plain.project.json")).Should().NotContain("revitWarnings").And.NotContain("scheduleCells");
+    }
+
+    [Fact]
+    public void An_optional_read_is_true_or_absent()
+    {
+        Problems(c => c.Scope!.RevitWarnings = false).Should().Equal("scope.revitWarnings is false; it is true or absent.");
+        Problems(c => c.Scope!.ViewElements = false).Should().Equal("scope.viewElements is false; it is true or absent.");
+        Problems(c => c.Scope!.ElementOverrides = false).Should().Equal("scope.elementOverrides is false; it is true or absent.");
+        Problems(c => c.Scope!.ScheduleCells = false).Should().Equal("scope.scheduleCells is false; it is true or absent.");
+        Problems(c => c.Scope!.ScheduleCells = true).Should().BeEmpty();
+    }
+
     /// <summary>A folder of its own, deleted after the test.</summary>
     private sealed class Folder : IDisposable
     {

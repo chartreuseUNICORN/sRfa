@@ -1,6 +1,8 @@
 {
   "version": 1,
   "roots": [
+    { "area": "document", "source": "document" },
+    { "area": "document", "source": "worksets", "optional": true },
     { "area": "projectSettings", "class": "ProjectInfo" },
     { "area": "projectSettings", "source": "units" },
     { "area": "projectSettings", "class": "ProjectLocation" },
@@ -25,8 +27,6 @@
   "determinismDenyList": [
     "GetHashCode",
     "ToString",
-    "Document.PathName",
-    "Document.IsModified",
     "Element.VersionGuid",
     "Element.IsModifiable"
   ],
@@ -74,6 +74,112 @@
     { "member": "Element.GetParameters", "reason": "Every parameter of the element is in the node's parameters." },
     { "member": "Element.LookupParameter", "reason": "Every parameter of the element is in the node's parameters." },
     { "member": "Element.Geometry", "reason": "It is the node's geometry.", "onlyWithGeometry": true }
+  ],
+  "deniedMembers": [
+    {
+      "area": "state of the open document",
+      "reason": "It is what one session does with the document at the moment, or what a program may do with it, and is not design data.",
+      "members": [
+        "Document.ActiveView",
+        "Document.CanEnableCloudWorksharing",
+        "Document.CanEnableWorksharing",
+        "Document.CanODBCFileExport",
+        "Document.GetActiveEditMode",
+        "Document.HasAllChangesFromCentral",
+        "Document.IsBackgroundCalculationInProgress",
+        "Document.IsDetached",
+        "Document.IsInEditMode",
+        "Document.IsLinked",
+        "Document.IsModifiable",
+        "Document.IsModified",
+        "Document.IsReadOnly",
+        "Document.IsReadOnlyFile",
+        "Document.IsValidObject",
+        "Document.MassDisplayTemporaryOverride",
+        "Document.ReactionsAreUpToDate"
+      ]
+    },
+    {
+      "area": "where the document is stored",
+      "reason": "It is a path, a server or an id of where one copy of the file is, and changes when the file is moved.",
+      "members": [
+        "Document.CloudModelGUID",
+        "Document.GetCloudModelPath",
+        "Document.GetCloudModelUrn",
+        "Document.GetHubId",
+        "Document.GetProjectId",
+        "Document.GetWorksharingCentralModelPath",
+        "Document.IsCentralModel",
+        "Document.IsLocalModel",
+        "Document.IsModelInCloud",
+        "Document.PathName",
+        "Document.WorksharingCentralGUID",
+        "Document.WorksharingProjectGUID"
+      ]
+    },
+    {
+      "area": "helper objects of the document",
+      "reason": "It is an object with which a program works on the document, and holds no design data of its own.",
+      "members": [
+        "Document.Application",
+        "Document.Create",
+        "Document.FamilyCreate",
+        "Document.FamilyManager",
+        "Document.GetDocumentPreviewSettings",
+        "Document.GetWorksetTable",
+        "Document.OwnerFamily",
+        "Document.PrintManager",
+        "Document.Settings"
+      ]
+    },
+    {
+      "area": "second ways to other nodes",
+      "reason": "It leads to the units, or to elements that are nodes of their own where the scope has them.",
+      "members": [
+        "Document.GetPrintSettingIds",
+        "Document.GetUnits",
+        "Document.GetUnitsElementId",
+        "Document.MullionTypes",
+        "Document.PanelTypes",
+        "Document.ProjectInformation",
+        "Document.ProjectLocations",
+        "Document.SiteLocation"
+      ]
+    },
+    {
+      "area": "what Revit works out from the whole document",
+      "reason": "Revit goes through the document for it, which takes long, and it follows from what the elements say.",
+      "members": [
+        "Document.GetNonDeletableUnusedElements",
+        "Document.GetNumberOfUnusedImportCategories",
+        "Document.GetUnusedAppearances",
+        "Document.GetUnusedFamilies",
+        "Document.GetUnusedImportCategories",
+        "Document.GetUnusedLinkSymbols",
+        "Document.GetUnusedMaterials",
+        "Document.GetUnusedStructures",
+        "Document.GetUnusedSymbols",
+        "Document.GetUnusedThermals",
+        "Document.PlanTopologies"
+      ]
+    },
+    {
+      "area": "warnings of Revit",
+      "reason": "The scope manifest did not ask for them (revitWarnings), so the capture does not say whether there are any.",
+      "members": [
+        "Document.GetWarnings"
+      ]
+    },
+    {
+      "area": "use of the worksets",
+      "reason": "It says who has a workset or what one session loaded, which changes without the design changing.",
+      "members": [
+        "WorksetPreview.IsValidObject",
+        "WorksetPreview.Owner",
+        "Workset.IsEditable",
+        "Workset.IsOpen"
+      ]
+    }
   ],
   "budget": {
     "maxDepth": 10,

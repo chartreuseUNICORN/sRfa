@@ -27,8 +27,36 @@ public class CaptureScope
     /// </summary>
     public bool? RebuildTested { get; set; }
 
+    /// <summary>
+    /// True when Revit's warnings were asked for: they are the member <c>GetWarnings</c> of the node <c>Document</c>.
+    /// Null, absent from the file, when they were not, which says nothing about whether the model has any. Never
+    /// false; so are the three below.
+    /// </summary>
+    public bool? RevitWarnings { get; set; }
+
+    /// <summary>True when the elements that each view shows were asked for. No capture holds them yet, and one that was asked says so in its warnings.</summary>
+    public bool? ViewElements { get; set; }
+
+    /// <summary>True when the overrides of single elements in views were asked for. No capture holds them yet, and one that was asked says so in its warnings.</summary>
+    public bool? ElementOverrides { get; set; }
+
+    /// <summary>True when the cells of schedules were asked for. No capture holds them yet, and one that was asked says so in its warnings.</summary>
+    public bool? ScheduleCells { get; set; }
+
     /// <summary>What the elements were narrowed to. Null when they were not.</summary>
     public ScopeSelection? Selection { get; set; }
+
+    /// <summary>The optional reads that were asked for, by their names in the file, each with its value.</summary>
+    internal IEnumerable<KeyValuePair<string, bool?>> Switches() => new[]
+    {
+        new KeyValuePair<string, bool?>("revitWarnings", RevitWarnings),
+        new KeyValuePair<string, bool?>("viewElements", ViewElements),
+        new KeyValuePair<string, bool?>("elementOverrides", ElementOverrides),
+        new KeyValuePair<string, bool?>("scheduleCells", ScheduleCells)
+    };
+
+    /// <summary>The names of the optional reads that were asked for, as in the file.</summary>
+    public IEnumerable<string> AskedFor() => Switches().Where(s => s.Value == true).Select(s => s.Key);
 
     /// <summary>
     /// How the file was fetched from another capture, which makes it a slice: <see cref="Selection"/> lists its full

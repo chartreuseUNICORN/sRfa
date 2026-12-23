@@ -125,7 +125,7 @@ internal static class CaptureDifference
     /// <summary>Nodes that a selection of elements does not touch.</summary>
     public static readonly HashSet<string> NotElements = new(StringComparer.Ordinal)
     {
-        "Autodesk.Revit.DB.Category", "Autodesk.Revit.DB.Units"
+        "Autodesk.Revit.DB.Category", "Autodesk.Revit.DB.Document", "Autodesk.Revit.DB.Units", "Autodesk.Revit.DB.Workset"
     };
 
     /// <summary>The same for <see cref="DocumentCapture.Geometry"/>.</summary>

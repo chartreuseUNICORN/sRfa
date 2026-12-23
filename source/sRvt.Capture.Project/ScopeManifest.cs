@@ -66,6 +66,36 @@ public sealed class ScopeManifest
     /// </remarks>
     public bool TestRebuild;
 
+    private bool? _revitWarnings, _viewElements, _elementOverrides, _scheduleCells;
+
+    /// <summary>
+    /// Record the warnings Revit has on the document, as <c>GetWarnings</c> of the node <c>Document</c>. True, or
+    /// null for off: false becomes null, which the JSON leaves out, so a manifest without the switch, or with it
+    /// off, has the hash it had before there was one. So it is with the three below.
+    /// </summary>
+    public bool? RevitWarnings { get => _revitWarnings; set => _revitWarnings = value == true ? true : null; }
+
+    /// <summary>Record which elements each view shows. Nothing reads them yet: a capture with it on says so in a warning.</summary>
+    public bool? ViewElements { get => _viewElements; set => _viewElements = value == true ? true : null; }
+
+    /// <summary>Record the graphic overrides of single elements in views. Nothing reads them yet: a capture with it on says so in a warning.</summary>
+    public bool? ElementOverrides { get => _elementOverrides; set => _elementOverrides = value == true ? true : null; }
+
+    /// <summary>Record the cells of schedules. Nothing reads them yet: a capture with it on says so in a warning.</summary>
+    public bool? ScheduleCells { get => _scheduleCells; set => _scheduleCells = value == true ? true : null; }
+
+    /// <summary>What the switches that are on ask for and no capture records, as warnings.</summary>
+    internal IEnumerable<string> UnreadSwitches() =>
+        ToScope().AskedFor().Where(name => name != "revitWarnings").Select(name => $"{name}: asked for in the scope manifest, but nothing reads it yet; the capture does not hold it.");
+
+    /// <summary>The members never read. The switch decides about the warnings, whatever the manifest lists.</summary>
+    internal IEnumerable<string> DeniedNow() =>
+        (DeniedMembers ?? new List<NotCapturedArea>()).SelectMany(g => g.Members!).Where(m => m != RevitWarningsMember)
+        .Concat(RevitWarnings == true ? Array.Empty<string>() : new[] { RevitWarningsMember });
+
+    /// <summary>The entry of <see cref="DeniedMembers"/> that <see cref="RevitWarnings"/> lifts.</summary>
+    internal const string RevitWarningsMember = "Document.GetWarnings";
+
     /// <summary>Narrows every root that collects elements, and the geometry. Null selects everything.</summary>
     public ScopeSelection? Selection { get; set; }
 
@@ -107,6 +137,10 @@ public sealed class ScopeManifest
         Geometry = GeometryLevels.Name(Geometry),
         // Absent means tested, as in every capture before the field. A summary has no faces to test.
         RebuildTested = Geometry == GeometryLevel.Full && !TestRebuild ? false : null,
+        RevitWarnings = RevitWarnings,
+        ViewElements = ViewElements,
+        ElementOverrides = ElementOverrides,
+        ScheduleCells = ScheduleCells,
         Selection = Selection
     };
 
@@ -143,8 +177,8 @@ public sealed class ScopeManifest
 
             if (selectors.Count != 1)
                 problems.Add($"roots[{i}] names {(selectors.Count == 0 ? "none" : string.Join(", ", selectors))} of class, category and source; exactly one is required.");
-            else if (root.Source is not null && root.Source is not (ScopeSources.Units or ScopeSources.Categories or ScopeSources.Elements))
-                problems.Add($"roots[{i}] has source '{root.Source}'; the sources are '{ScopeSources.Units}', '{ScopeSources.Categories}' and '{ScopeSources.Elements}'.");
+            else if (root.Source is not null && !ScopeSources.All.Contains(root.Source))
+                problems.Add($"roots[{i}] has source '{root.Source}'; the sources are '{string.Join("', '", ScopeSources.All)}'.");
             else if (root.Source is not null && root.CategoryParent is not null)
                 problems.Add($"roots[{i}] has categoryParent on a source root, which does not use it.");
         }
@@ -178,6 +212,8 @@ public sealed class ScopeManifest
         problems.AddRange(manifest.Selection?.Problems() ?? Array.Empty<string>());
 
         CheckMembers("keptMethods", manifest.KeptMethods, e => e.Member, e => e.Reason, problems);
+        if (manifest.KeptMethods?.Exists(k => k?.When is { } when && string.IsNullOrWhiteSpace(when)) == true)
+            problems.Add("keptMethods has an entry whose when is empty.");
         CheckMembers("capturedElsewhere", manifest.CapturedElsewhere, e => e.Member, e => e.Reason, problems);
 
         if (problems.Count > 0)
@@ -273,6 +309,13 @@ public sealed class KeptMethod
     /// <summary><c>Type.Member</c> or <c>Full.Type.Member</c>, of the class that declares the method.</summary>
     public string? Member { get; set; }
 
+    /// <summary>
+    /// For a method that throws for some objects: the property or method of the same object, such as
+    /// <c>IsRebarShapeDriven</c>, that says whether it applies (<see cref="sRvt.Reflection.Walker.WalkerOptions.KeptWhen"/>).
+    /// Null reads it always.
+    /// </summary>
+    public string? When { get; set; }
+
     public string? Reason { get; set; }
 }
 
@@ -323,6 +366,17 @@ public static class ScopeSources
     public const string Units = "units";
     public const string Categories = "categories";
 
+    /// <summary>The document itself, as one node.</summary>
+    public const string Document = "document";
+
+    /// <summary>The user worksets, a node each. A document that is not workshared has none.</summary>
+    public const string Worksets = "worksets";
+
     /// <summary>Every element, types included, that no root before this one yielded.</summary>
     public const string Elements = "elements";
+
+    internal static readonly IReadOnlyList<string> All = new[] { Units, Categories, Document, Worksets, Elements };
+
+    /// <summary>Whether a selection of elements leaves the root as it is.</summary>
+    internal static bool IsOutsideSelection(string? source) => source is Units or Categories or Document or Worksets;
 }

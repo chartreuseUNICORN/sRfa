@@ -325,6 +325,18 @@ documentation. Most are in internal units, but not all:
 
 The node `Document:Units` gives the unit the project shows for each spec id.
 
+## The document, its parameters and its worksets
+
+These nodes are not elements ([FORMAT.md](FORMAT.md#the-document-and-its-worksets)):
+
+- **Which categories a parameter belongs to:** `ParameterBindings` of the node `Document`, by the UniqueId of the
+  parameter. The class of the value says whether it is a parameter of instances or of types.
+- **The workset of an element:** take `IntegerValue` of its member `WorksetId`, and look for the node of class
+  `Autodesk.Revit.DB.Workset` whose member `Id` has the same. None means a workset that Revit made itself.
+- **The warnings of Revit:** `GetWarnings` of the node `Document`, if `scope.revitWarnings` is true.
+
+An object that also lists things, such as a `FluidType` with its temperatures, has them in the member `#items`.
+
 ## Shapes
 
 The quickest answer to "where is it" is the member `BoundingBox` of an element: `Min` and `Max` in feet along the axes of
