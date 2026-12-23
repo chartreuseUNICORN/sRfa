@@ -40,6 +40,7 @@
     {"id": "command.run", "title": "Run what is typed", "group": "Application"},
     {"id": "capture.open", "title": "Open a capture", "group": "Application", "names": ["open"]},
     {"id": "capture.reload", "title": "Read again", "group": "Application"},
+    {"id": "app.quit", "title": "End the explorer", "group": "Application", "names": ["q", "quit", "qa"]},
     {"id": "help.toggle", "title": "Show or hide the keys", "group": "Application", "names": ["help"]},
     {"id": "settings.open", "title": "Edit the settings", "group": "Application", "names": ["settings"]},
     {"id": "keybindings.open", "title": "Edit the keys", "group": "Application", "names": ["keys"]},

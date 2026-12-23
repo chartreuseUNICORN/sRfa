@@ -59,7 +59,8 @@ These are the default keys.
 | `Ctrl+Shift+h` `j` `k` `l` | Change places with the panel on that side |
 | `Ctrl+.` `Ctrl+,` | Make the panel larger, smaller. The line between two panels can be dragged |
 | `Ctrl+Shift+Enter` | Show the panel alone, and all again |
-| `Ctrl+w`, `:q` | Close the panel. A browser keeps `Ctrl+w` for its own tab, so use `:q` there |
+| `Ctrl+w`, `:close` | Close the panel. A browser keeps `Ctrl+w` for its own tab, so use `:close` there |
+| `:q` | End the explorer |
 | `:vs` `:sp` `:only` | Split side by side, split one above the other, close the other panels |
 
 On Home, the arrows and `h` `j` `k` `l` move over the map; `k` at its top edge goes to the rows above it.
@@ -128,7 +129,7 @@ script, use `srvt query` and `srvt coverage` ([INDEX.md](INDEX.md)).
   do the same. `x` and then `h` `j` `k` `l` swaps panels where the terminal or a window manager takes `Ctrl+Shift` and `Alt+Shift`.
   `|` and `_` split a panel, `>` and `<` change its size, and `z` shows it alone. They are in
   `contributions/terminal.json`.
-- `:open <path>` opens another capture and `Ctrl+q` ends the program.
+- `:open <path>` opens another capture. `Ctrl+c` ends the program, as `:q` does.
 - `y` asks the terminal to fill the clipboard (OSC 52). Windows Terminal does; some others refuse or have it off.
 - Texts of a capture are drawn without control characters, so none can give the terminal a command.
 

@@ -170,8 +170,8 @@ public sealed class SettingsTests : IDisposable
         string Files(string end) => string.Join('\n', assembly.GetManifestResourceNames().Where(n => n.EndsWith(end, StringComparison.Ordinal)).Select(n => Read(assembly, n)));
         var (scripts, styles) = (Files(".js"), Files(".css"));
 
-        // As a name in quotes, or as a method. A window has its own way to close.
-        ExplorerSettings.Defaults.Commands.Select(c => c.Id).Where(id => id != "app.quit" && !scripts.Contains($"'{id}'", StringComparison.Ordinal) && !scripts.Contains($"  {id}()", StringComparison.Ordinal))
+        // As a name in quotes, or as a method.
+        ExplorerSettings.Defaults.Commands.Select(c => c.Id).Where(id => !scripts.Contains($"'{id}'", StringComparison.Ordinal) && !scripts.Contains($"  {id}()", StringComparison.Ordinal))
             .Should().BeEmpty();
         var given = ExplorerSettings.Defaults.Colors.Select(c => c.Id.Replace('.', '-')).Concat(["font", "font-size", "font-line"]).ToHashSet();
         var set = Regex.Matches(styles + scripts, @"--([a-z][\w-]*)'?\s*[:,]").Select(m => m.Groups[1].Value);

@@ -153,6 +153,10 @@ internal sealed class ExplorerWindow : Form
                 // After this event has ended: the page stands still while one is handled, and a dialog is long.
                 BeginInvoke(Choose);
                 break;
+            case "quit":
+                // Also after this event, as the page would go away within its own message.
+                BeginInvoke(Close);
+                break;
             case "drop" when message.AdditionalObjects is [CoreWebView2File file, ..]:
                 Open(file.Path);
                 break;

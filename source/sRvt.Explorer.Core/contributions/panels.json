@@ -13,7 +13,7 @@
     {"id": "panels.larger", "title": "Make the panel larger", "group": "Panels"},
     {"id": "panels.smaller", "title": "Make the panel smaller", "group": "Panels"},
     {"id": "panels.zoom", "title": "Show only this panel, and all again", "group": "Panels"},
-    {"id": "panels.close", "title": "Close the panel", "group": "Panels", "names": ["q", "close"]},
+    {"id": "panels.close", "title": "Close the panel", "group": "Panels", "names": ["close"]},
     {"id": "panels.only", "title": "Close the other panels", "group": "Panels", "names": ["only"]},
     {"id": "panels.splitRight", "title": "Split side by side", "group": "Panels", "names": ["vs"]},
     {"id": "panels.splitDown", "title": "Split one above the other", "group": "Panels", "names": ["sp"]}

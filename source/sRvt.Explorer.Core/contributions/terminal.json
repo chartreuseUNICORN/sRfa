@@ -1,7 +1,4 @@
 {
-  "commands": [
-    {"id": "app.quit", "title": "End the program", "group": "Application", "names": ["qa", "quit"]}
-  ],
   "keybindings": [
     {"key": "pagedown", "command": "rows.halfDown", "when": "terminal && view"},
     {"key": "pageup", "command": "rows.halfUp", "when": "terminal && view"},
@@ -48,11 +45,6 @@
     {"key": "enter", "command": "cancel", "when": "terminal && help"},
     {"key": "ctrl+w", "command": "cancel", "when": "terminal && command"},
     {"key": "ctrl+w", "command": "cancel", "when": "terminal && help"},
-    {"key": "ctrl+q", "command": "app.quit", "when": "terminal && view"},
-    {"key": "ctrl+q", "command": "app.quit", "when": "terminal && filter"},
-    {"key": "ctrl+q", "command": "app.quit", "when": "terminal && find"},
-    {"key": "ctrl+q", "command": "app.quit", "when": "terminal && help"},
-    {"key": "ctrl+q", "command": "app.quit", "when": "terminal && command"},
     {"key": "ctrl+c", "command": "app.quit", "when": "terminal && view"},
     {"key": "ctrl+c", "command": "app.quit", "when": "terminal && filter"},
     {"key": "ctrl+c", "command": "app.quit", "when": "terminal && find"},

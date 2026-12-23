@@ -245,6 +245,19 @@ public sealed class TerminalTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Typing_q_ends_the_program_also_with_several_panels()
+    {
+        Press("|");
+        Press(ConsoleKey.Q, ConsoleModifiers.Control);
+        _app.HasEnded.Should().BeFalse();
+
+        Press(":q");
+        Press(ConsoleKey.Enter);
+
+        _app.HasEnded.Should().BeTrue();
+    }
+
     /// <summary>A binding to a command that nothing does would be a key that does nothing.</summary>
     [Fact]
     public void The_terminal_has_every_command_but_those_of_the_map_and_of_folding()

@@ -170,6 +170,7 @@ for (const [id, run] of Object.entries({
     else return panels?.active.cancel() ?? false;
   },
   'capture.open': () => choose(), 'capture.reload': () => { if (panels) panels.active.reload(); else if (retry) retry(); else return false; },
+  'app.quit': () => { if (desktop) desktop.postMessage('quit'); else say('Close the tab of the browser.'); },
   'help.toggle': () => help.open ? help.close() : showHelp(),
   'settings.open': () => { edit('settings'); }, 'keybindings.open': () => { edit('keybindings'); },
   'settings.reload': () => { readSettings(true); },
