@@ -15,15 +15,15 @@ public sealed class ClassMembersTests
 
     [Fact]
     public void A_member_is_put_at_the_highest_base_below_which_every_class_has_it() =>
-        Groups("Duct", "Id", "System", "DuctType").Should().Equal("Duct: DuctType", "Curve: System", "Element: Id");
+        Groups("Duct", "Id", "System", "DuctType").Should().Equal("Element: Id", "Curve: System", "Duct: DuctType");
 
     [Fact]
     public void Both_are_given_where_no_other_class_tells_two_bases_apart() =>
-        Groups("Level", "Id", "Elevation").Should().Equal("Level|Datum: Elevation", "Element: Id");
+        Groups("Level", "Id", "Elevation").Should().Equal("Element: Id", "Datum|Level: Elevation");
 
     [Fact]
     public void A_member_that_no_sampled_object_had_belongs_to_the_class_itself() =>
-        Groups("Duct", "Id", "New").Should().Equal("Duct: New", "Element: Id");
+        Groups("Duct", "Id", "New").Should().Equal("Element: Id", "Duct: New");
 
     [Fact]
     public void A_type_that_the_capture_does_not_describe_has_no_groups()

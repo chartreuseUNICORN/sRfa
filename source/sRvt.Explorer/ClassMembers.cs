@@ -4,7 +4,7 @@ using sRvt.Index;
 namespace sRvt.Explorer;
 
 /// <param name="Classes">
-/// The class that declares the members. Several when the capture cannot tell which of them does, the most derived first.
+/// The class that declares the members. Several when the capture cannot tell which of them does, the most general first.
 /// </param>
 /// <param name="Members">By name.</param>
 internal sealed record DeclaredGroup(IReadOnlyList<string> Classes, IReadOnlyList<string> Members);
@@ -40,7 +40,7 @@ internal sealed partial class ClassMembers
         }
     }
 
-    /// <summary>The members of a type by the class that declares them, those of the type itself first.</summary>
+    /// <summary>The members of a type by the class that declares them, from the most general class to the type itself.</summary>
     /// <returns>Nothing when the capture does not say what the type derives from.</returns>
     public IReadOnlyList<DeclaredGroup> Groups(string type, IEnumerable<string> members)
     {
@@ -48,9 +48,9 @@ internal sealed partial class ClassMembers
         if (line.Count == 0)
             return [];
 
-        return members.GroupBy(m => Declares(line, m)).OrderBy(g => g.Key.Highest).ThenBy(g => g.Key.Lowest)
+        return members.GroupBy(m => Declares(line, m)).OrderByDescending(g => g.Key.Highest).ThenByDescending(g => g.Key.Lowest)
             .Select(g => new DeclaredGroup(
-                line.GetRange(g.Key.Lowest, g.Key.Highest - g.Key.Lowest + 1), g.Order(StringComparer.Ordinal).ToList()))
+                line.GetRange(g.Key.Lowest, g.Key.Highest - g.Key.Lowest + 1).AsEnumerable().Reverse().ToList(), g.Order(StringComparer.Ordinal).ToList()))
             .ToList();
     }
 

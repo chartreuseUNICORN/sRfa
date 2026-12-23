@@ -216,8 +216,8 @@ public sealed class ServerTests : IAsyncLifetime
 
         var declared = (await Get("/api/object?key=" + Id(1))).GetProperty("declared");
 
-        Of("A").Should().Equal("A: OnlyA", "Element: Id");
-        Of("Line").Should().Equal("Line|Curve: Length");
+        Of("A").Should().Equal("Element: Id", "A: OnlyA");
+        Of("Line").Should().Equal("Curve|Line: Length");
 
         IEnumerable<string> Of(string type) => declared.GetProperty(type).EnumerateArray().Select(g =>
             string.Join('|', g.GetProperty("classes").EnumerateArray()) + ": " + string.Join(',', g.GetProperty("members").EnumerateArray()));
