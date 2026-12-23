@@ -596,7 +596,7 @@ or says that it is not recorded.
 ## Settings that Revit gives for one thing at a time
 
 Some getters take an argument: a category, a view, a plane. The capture asks for each and records a `map` under the name of the
-getter (since December 2026). A key is what a reference to the argument is written as: a UniqueId, `Category:OST_Walls`,
+getter (since December 2026). A key is what a reference to the argument is written as: a UniqueId, `BuiltInCategory.OST_Walls`,
 `Workset:<UniqueId>`, or `Id:<number>` for an id that names nothing. For a link it is the UniqueId of the link, although a
 reference to one is a text. A key that is an enum has its name.
 
@@ -660,7 +660,7 @@ element in the linked model as a text, or null; see "Links" below) and `GetCurve
 Example: a view that hides one category, and a grid with its own end in one view.
 
 ```json
-"GetCategoryHidden": { "Category:OST_Furniture": true }
+"GetCategoryHidden": { "BuiltInCategory.OST_Furniture": true }
 "GetDatumExtentTypeInView": { "<UniqueId of the view>": { "End0": "ViewSpecific" } }
 ```
 

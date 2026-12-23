@@ -220,7 +220,7 @@ public static class ProjectCapture
                     }
                 }
             }
-            catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
+            catch (Exception exception) when (!CaptureLimit.EndsCapture(exception, cancellation))
             {
                 var failure = $"root {root}: failed with {exception.GetType().FullName}; {nodes.Count - before} nodes captured before the failure.";
                 warnings.Add(failure);
@@ -248,7 +248,7 @@ public static class ProjectCapture
                 AddGeometry(nodes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, manifest.TestRebuild,
                     warnings, timings, finalizers, cancellation);
             }
-            catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
+            catch (Exception exception) when (!CaptureLimit.EndsCapture(exception, cancellation))
             {
                 var failure = $"geometry: failed with {exception.GetType().FullName}; the elements after the failure have none.";
                 warnings.Add(failure);
@@ -339,7 +339,7 @@ public static class ProjectCapture
 
             return count.Finish(nodes.Outlines(), key => areas.TryGetValue(key, out var area) && area == GeometryArea, notCaptured, leftOut, warnings);
         }
-        catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
+        catch (Exception exception) when (!CaptureLimit.EndsCapture(exception, cancellation))
         {
             warnings.Add($"coverage: failed with {exception.GetType().FullName}; it is not recorded.");
             // The section would have listed them.
@@ -405,7 +405,7 @@ public static class ProjectCapture
 
                 AddElement(nodes, areas, walker, context, manifest, element, area, omitted, warnings, timings);
             }
-            catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
+            catch (Exception exception) when (!CaptureLimit.EndsCapture(exception, cancellation))
             {
                 if (++failed > NamedFailures)
                     continue;
@@ -869,7 +869,7 @@ public static class ProjectCapture
             warnings.Add("units: " + problem);
 
         if (context.UnresolvedIds > 0)
-            warnings.Add($"element ids: {context.UnresolvedIds} positive ids resolved to neither an element nor a category; written as ElementId objects with their raw value.");
+            warnings.Add($"element ids: {context.UnresolvedIds} ids resolved to neither an element nor a category, or belong to no link; written as ElementId objects with their raw value.");
         if (context.UnnamedNegativeIds > 0)
             warnings.Add($"element ids: {context.UnnamedNegativeIds} negative ids are neither a BuiltInCategory nor a BuiltInParameter; written as ElementId objects with their raw value.");
 
