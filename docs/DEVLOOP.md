@@ -161,6 +161,13 @@ faces, reused tests, solids that needed triangles), the slowest classes, and the
 are named only by class, so the report can go into a public issue. A capture that hits the time limit prints the
 stages it got through.
 
+### Timing how a capture is saved
+
+`sRvt.Addin.Dev.PackageCheckCommand` (`package-check`) captures every element by the steps of the button, with its
+dialogs answered, saves a package, validates it, and times each step. `PackageFileCheckCommand` (`package-file`) times
+the saving alone, from the last file of `wide-capture`, in about a minute. Both write
+`%LOCALAPPDATA%\sRvt\package\package-check.txt`. Close the gate first, as for `wide-capture`.
+
 ### Profiling a capture
 
 `sRvt.Addin.Dev.WideCaptureCommand` (`wide-capture`) captures without the rebuild test, as the button does by default;
