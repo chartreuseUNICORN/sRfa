@@ -280,7 +280,7 @@ internal sealed class OpenCapture : IDisposable
     public Preview? ObjectPreview(string key) => Node(key)?.Geometry is { } geometry ? Preview.Of(geometry, Shape) : null;
 
     /// <summary>What to draw of a shape. Null when there is none, or nothing to draw.</summary>
-    public Preview? ShapePreview(string hash) => Shape(hash) is { } shape ? Preview.Of(shape) : null;
+    public Preview? ShapePreview(string hash) => Shape(hash) is { } shape ? Preview.Of(shape, hash) : null;
 
     /// <summary>The objects of the capture that an object refers to, once each.</summary>
     public IReadOnlyList<ObjectRow> Uses(string key)

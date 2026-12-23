@@ -268,6 +268,8 @@ public sealed class ServerTests : IAsyncLifetime
         {
             var preview = await Get(address);
             preview.GetProperty("triangles").GetArrayLength().Should().BePositive();
+            preview.GetProperty("shapes")[0].GetProperty("hash").GetString().Should().Be(Shape);
+            preview.GetProperty("parts")[0].GetProperty("path")[0].GetString().Should().Be("solids");
             preview.GetProperty("normals").GetArrayLength().Should().Be(preview.GetProperty("points").GetArrayLength());
         }
 

@@ -166,22 +166,6 @@ public sealed class ShapeMesherTests
         ShapeMesher.Mesh(new GeometryBlob { Solids = { shell }, Summary = new GeometrySummary { Volume = 3, SurfaceArea = 30 } }).IsOff.Should().BeTrue();
     }
 
-    /// <summary>An arc that is one straight piece at first, beside a line that makes the shape large.</summary>
-    [Fact]
-    public void A_shape_without_the_measured_size_is_drawn_more_closely()
-    {
-        const double Half = 0.14;
-        var (a, b, c) = (P(Math.Sin(-Half), Math.Cos(Half), 0), P(Math.Sin(Half), Math.Cos(Half), 0), P(0, Math.Cos(Half) - 0.005, 0));
-        var solid = Solid([Arc(O, 1, Math.PI / 2 - Half, Math.PI / 2 + Half), Line(a, c), Line(c, b), Line(O, P(60, 0, 0))], Face(Plane(O, X, Y, Z), Loop(Use(0), Use(1), Use(2))));
-        var area = (2 * Half - Math.Sin(2 * Half)) / 2 + Math.Sin(Half) * 0.005;
-
-        Mesh(solid).Area().Should().BeLessThan(area / 2);
-        var mesh = ShapeMesher.Mesh(new GeometryBlob { Solids = { solid }, Summary = new GeometrySummary { SurfaceArea = area } });
-
-        mesh.IsOff.Should().BeFalse();
-        mesh.Area().Should().BeApproximately(area, area * 0.1);
-    }
-
     /// <summary>The rims have no point in common, so the side of the cylinder has to be cut open.</summary>
     [Fact]
     public void A_cylinder_between_two_whole_circles_is_closed()

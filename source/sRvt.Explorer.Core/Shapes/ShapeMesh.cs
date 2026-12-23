@@ -14,6 +14,9 @@ internal sealed class ShapeMesh
     /// <summary>The edges of the shape and its free curves, each a chain of points.</summary>
     public required IReadOnlyList<IReadOnlyList<Vec>> Lines { get; init; }
 
+    /// <summary>Each solid and then its faces and edges, then the meshes and the free curves.</summary>
+    public required IReadOnlyList<ShapePart> Parts { get; init; }
+
     /// <summary>What is missing or only roughly right, and how often.</summary>
     public required IReadOnlyDictionary<string, int> Problems { get; init; }
 
@@ -45,6 +48,15 @@ internal sealed class ShapeMesh
     }
 }
 
+/// <summary>Something of a shape that can be pointed at: which triangles and lines it has.</summary>
+/// <param name="Kind">solid, face, edge, mesh or curve.</param>
+/// <param name="Path">Where it is in the JSON of the shape, as names and numbers.</param>
+/// <param name="Type">Revit's type of its surface or curve, without the namespace.</param>
+/// <param name="FirstTriangle">Counted in triangles, not in corners.</param>
+/// <param name="FirstLine">Counted in chains of points.</param>
+/// <param name="Problem">Why it is missing or not exact.</param>
+internal sealed record ShapePart(string Kind, IReadOnlyList<object> Path, string? Type, int FirstTriangle, int Triangles, int FirstLine, int Lines, string? Problem);
+
 /// <summary>Collects a <see cref="ShapeMesh"/>.</summary>
 internal sealed class MeshBuilder
 {
@@ -53,6 +65,7 @@ internal sealed class MeshBuilder
     private readonly List<IReadOnlyList<Vec>> _lines = [];
     private readonly SortedDictionary<string, int> _problems = new(StringComparer.Ordinal);
 
+    private readonly List<ShapePart> _parts = [];
     private int _rough;
 
     public int Count => _vertices.Count;
@@ -77,6 +90,15 @@ internal sealed class MeshBuilder
 
     public int Rough => _rough;
 
+    /// <summary>Records what a part adds. It stands before the parts that are recorded while it is drawn.</summary>
+    public void Part(string kind, IReadOnlyList<object> path, string? type, Action draw)
+    {
+        var (at, triangles, lines, before) = (_parts.Count, _triangles.Count / 3, _lines.Count, new Dictionary<string, int>(_problems));
+        draw();
+        _parts.Insert(at, new ShapePart(kind, path, type, triangles, _triangles.Count / 3 - triangles, lines, _lines.Count - lines,
+            _problems.FirstOrDefault(p => p.Value > before.GetValueOrDefault(p.Key)).Key));
+    }
+
     public void Append(MeshBuilder other)
     {
         var first = _vertices.Count;
@@ -100,7 +122,7 @@ internal sealed class MeshBuilder
 
     public ShapeMesh Build(bool isOff = false) => new()
     {
-        Vertices = _vertices, Normals = _normals, Triangles = _triangles, Lines = _lines, Problems = _problems,
+        Vertices = _vertices, Normals = _normals, Triangles = _triangles, Lines = _lines, Problems = _problems, Parts = _parts,
         Rough = _rough, IsOff = isOff
     };
 }

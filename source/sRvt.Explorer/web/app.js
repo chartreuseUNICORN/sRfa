@@ -5,7 +5,6 @@ import * as commands from './commands.js';
 import { createNavigator } from './navigator.js';
 import { Panels } from './panels.js';
 import * as settings from './settings.js';
-import { createViewer } from './viewer.js';
 import { MODES, fileName, isFocus, objectLabel, setCapture } from './views.js';
 
 const main = document.getElementById('main');
@@ -33,11 +32,6 @@ function togglePanel(query = '') {
   else if (capture) navigator.open(query);
   else say('Open a capture first.');
 }
-
-// ---- the 3D popup ----
-
-const viewer = createViewer({ onClose: () => panels?.active.focus() });
-document.body.append(viewer.element);
 
 // ---- help ----
 
@@ -135,7 +129,6 @@ function runTyped() {
   const wanted = commands.parse(text);
   if (!wanted) return togglePanel(text);
   if (!wanted.id.startsWith('find.')) navigator.close();
-  if (/^(path|mode|rows|map|panels)\./.test(wanted.id)) viewer.close();
   if (!commands.run(wanted.id, wanted.args)) say(panels ? 'Nothing to do here.' : 'Open a capture first.');
 }
 
@@ -146,7 +139,7 @@ const panel = act => args => panels ? act(panels.active, args) : false;
 const tiled = act => args => panels ? act(panels, args) : false;
 const map = act => args => panels?.active.inElement && panels.active.view?.map ? act(panels.active.view.map, args) : false;
 
-const shown = act => () => viewer.isOpen() ? act(viewer) : false;
+const shown = act => () => panels?.active.view?.viewer ? act(panels.active.view.viewer) : false;
 const STEP = 1 / 24; // of the height of the 3D view, for one press of a key
 const CLOSER = 0.85;
 
@@ -173,7 +166,7 @@ for (const [id, run] of Object.entries({
   'panels.zoom': tiled(all => all.zoom()), 'panels.close': tiled(all => all.close()), 'panels.only': tiled(all => all.only()),
   'panels.splitRight': tiled(all => all.open(undefined, 'row')), 'panels.splitDown': tiled(all => all.open(undefined, 'column')),
 
-  'geometry.preview': panel(p => p.preview()), 'geometry.close': shown(v => v.close()), 'geometry.fit': shown(v => v.fit()),
+  'geometry.show': panel(p => p.setMode('G')), 'geometry.preview': panel(p => p.preview()), 'geometry.fit': shown(v => v.fit()), 'geometry.fitChosen': shown(v => v.fitChosen()),
   'geometry.orbitLeft': shown(v => v.orbit(-STEP, 0)), 'geometry.orbitRight': shown(v => v.orbit(STEP, 0)), 'geometry.orbitUp': shown(v => v.orbit(0, -STEP)), 'geometry.orbitDown': shown(v => v.orbit(0, STEP)),
   'geometry.panLeft': shown(v => v.pan(-STEP, 0)), 'geometry.panRight': shown(v => v.pan(STEP, 0)), 'geometry.panUp': shown(v => v.pan(0, -STEP)), 'geometry.panDown': shown(v => v.pan(0, STEP)),
   'geometry.zoomIn': shown(v => v.zoom(CLOSER)), 'geometry.zoomOut': shown(v => v.zoom(1 / CLOSER)),
@@ -182,9 +175,7 @@ for (const [id, run] of Object.entries({
   cancel() {
     if (help.open) help.close();
     else if (!commandLine.hidden) endCommand();
-    else if (inViewer()) viewer.close();
     else if (navigator.isOpen()) navigator.close();
-    else if (viewer.isOpen()) viewer.close();
     else return panels?.active.cancel() ?? false;
   },
   'capture.open': () => choose(), 'capture.reload': () => { if (panels) panels.active.reload(); else if (retry) retry(); else return false; },
@@ -226,18 +217,17 @@ document.addEventListener('themechange', () => { drawHints(); status(); panels?.
 // ---- keys ----
 
 const isTyping = node => !!node?.matches?.('input:not([type=checkbox]), textarea, select, [contenteditable]');
-const inViewer = () => viewer.isOpen() && viewer.element.contains(document.activeElement);
 const inFind = () => navigator.isOpen() && navigator.element.contains(document.activeElement);
 
 commands.context('help', () => help.open);
 commands.context('command', () => document.activeElement === command);
 commands.context('find', inFind);
-commands.context('geometry', () => !help.open && inViewer());
 commands.context('filter', () => !!panels?.active.filtering);
 commands.context('typing', () => isTyping(document.activeElement));
 commands.context('text', () => isTyping(document.activeElement) && document.activeElement.value !== '');
-const inView = () => !help.open && !inFind() && !inViewer() && !isTyping(document.activeElement);
+const inView = () => !help.open && !inFind() && !isTyping(document.activeElement);
 commands.context('view', inView);
+commands.context('geometry', () => inView() && !!panels?.active.inElement && !!panels.active.view?.viewer);
 commands.context('map', () => inView() && !!panels?.active.inElement && !!panels.active.view?.map);
 
 addEventListener('keydown', event => {
@@ -300,7 +290,6 @@ addEventListener('popstate', () => {
   if (!panels) return;
   if (help.open) help.close();
   navigator.close();
-  viewer.close();
   restore();
 });
 addEventListener('pagehide', save);
@@ -366,7 +355,6 @@ async function open(chosen) {
 function close() {
   save();
   navigator.close();
-  viewer.close();
   navigator.setCapture(null);
   setCapture(null);
   capture = null;
@@ -395,7 +383,7 @@ async function wait() {
   setCapture(capture);
   navigator.setCapture(capture);
   document.title = `${fileName(capture.path)} – sRvt explorer`;
-  panels = new Panels({ onChange: changed, onMessage: say, onPreview: viewer.open });
+  panels = new Panels({ onChange: changed, onMessage: say });
   main.replaceChildren(panels.element);
   restore();
 }

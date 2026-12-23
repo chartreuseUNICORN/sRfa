@@ -11,29 +11,17 @@ internal static class ShapeMesher
     /// <summary>Whether there is anything to draw. A summary has only measures.</summary>
     public static bool CanDraw(GeometryBlob shape) => shape.Solids?.Count > 0 || shape.Meshes?.Count > 0 || shape.Primitives?.Count > 0;
 
-    /// <summary>
-    /// A shape without the size that Revit measured is drawn again more closely, as small curved parts of a large shape can
-    /// need that. The result is kept if it has the size.
-    /// </summary>
     public static ShapeMesh Mesh(GeometryBlob shape)
     {
-        var first = Mesh(shape, 1);
-        if (!first.IsOff || !shape.Solids.Exists(s => s.Fallback is null && s.Edges.Exists(e => e.Curve is { } c && Recorded.Of(c).Type != "Line"))) return first;
-        // A closer drawing has about as many times more triangles, which must not keep anyone waiting.
-        for (var closer = 4; closer <= 16 && first.Triangles.Count / 3 * closer <= MostTriangles; closer *= 4)
-        {
-            if (Mesh(shape, closer) is { IsOff: false } right && right.Rough <= first.Rough) return right;
-        }
-
-        return first;
-    }
-
-    private static ShapeMesh Mesh(GeometryBlob shape, int closer)
-    {
         var mesh = new MeshBuilder();
-        foreach (var solid in shape.Solids ?? []) Add(mesh, solid, new Fineness(Precision).Closer(closer));
-        foreach (var triangles in shape.Meshes ?? []) Add(mesh, triangles, outlined: true);
-        foreach (var primitive in shape.Primitives ?? [])
+        foreach (var (solid, i) in (shape.Solids ?? []).Select((s, i) => (s, i)))
+            mesh.Part("solid", ["solids", i], solid.Fallback is null ? null : "Revit's triangles", () => Add(mesh, solid, i));
+        foreach (var (triangles, i) in (shape.Meshes ?? []).Select((m, i) => (m, i)))
+            mesh.Part("mesh", ["meshes", i], null, () => Add(mesh, triangles, outlined: true));
+        foreach (var (primitive, i) in (shape.Primitives ?? []).Select((p, i) => (p, i)))
+            mesh.Part("curve", ["primitives", i], Recorded.Of(primitive).Type, () => Free(primitive));
+
+        void Free(PrimitiveDef primitive)
         {
             if (Recorded.Of(primitive) is { Type: "Point" } point) Try(mesh, () => Cross(mesh, point.NeedPoint("Coord"), SizeOf(shape) * 0.02));
             else Try(mesh, () => mesh.Line(CurveForm.Of(Recorded.Of(primitive)).Sample(new Fineness(SizeOf(shape) * Precision))));
@@ -61,16 +49,13 @@ internal static class ShapeMesher
     /// <summary>How far triangles may be from the shape, as a part of its size.</summary>
     private const double Precision = 0.001;
 
-    /// <summary>In a shape that is drawn again only for its size.</summary>
-    private const int MostTriangles = 150_000;
-
     private static double SizeOf(GeometryBlob shape) =>
         shape.Summary is { BoundingBoxMin: { } low, BoundingBoxMax: { } high } && To(low).DistanceTo(To(high)) is > 0 and var size && double.IsFinite(size) ? size : 10;
 
     private static Vec To(PointDef point) => new(point.X, point.Y, point.Z);
 
-    /// <param name="wanted">Its distance is a part of the size of the solid.</param>
-    private static void Add(MeshBuilder mesh, BRepDef solid, Fineness wanted)
+    /// <param name="index">Among the solids of the shape.</param>
+    private static void Add(MeshBuilder mesh, BRepDef solid, int index)
     {
         if (solid.Fallback is { } fallback)
         {
@@ -88,7 +73,7 @@ internal static class ShapeMesher
         var ends = forms.Values.SelectMany(f => new[] { f.At(f.Start), f.At((f.Start + f.End) / 2), f.At(f.End) }).Where(p => p.IsFinite).ToList();
         if (ends.Count == 0 && solid.Faces.TrueForAll(f => f.Mesh is null)) return;
         var size = ends.Count == 0 ? 1 : new Vec(ends.Max(p => p.X) - ends.Min(p => p.X), ends.Max(p => p.Y) - ends.Min(p => p.Y), ends.Max(p => p.Z) - ends.Min(p => p.Z)).Length;
-        var fineness = wanted with { Distance = Math.Max(size * wanted.Distance, Fineness.Least) };
+        var fineness = new Fineness(Math.Max(size * Precision, 1e-5));
 
         // Each edge is cut up once, for both of its faces.
         var edges = new Dictionary<int, List<Vec>>();
@@ -116,14 +101,21 @@ internal static class ShapeMesher
             // Its edges are then cut up more closely, and all faces that have one of them are drawn again.
             var curved = Used(waiting.Where(i => faces[i].Rough > 0)).Where(id => edges[id].Count > 2).ToHashSet();
             if (closer > 16 || curved.Count == 0) break;
-            var close = fineness.Closer(closer);
-            close = close with { Distance = Math.Max(close.Distance, Fineness.Least) };
+            // The distance goes with the square of the turn.
+            var close = new Fineness(Math.Max(fineness.Distance / (closer * closer), 1e-5)) { Turn = fineness.Turn / closer };
             foreach (var id in curved) edges[id] = forms[id].Sample(close);
             waiting = Enumerable.Range(0, faces.Length).Where(i => Used([i]).Any(curved.Contains)).ToList();
         }
 
-        foreach (var points in edges.Values) mesh.Line(points);
-        foreach (var part in faces) mesh.Append(part);
+        foreach (var (part, i) in faces.Select((p, i) => (p, i)))
+            mesh.Part("face", ["solids", index, "faces", i], solid.Faces[i].Surface is { } surface ? Recorded.Of(surface).Type : "Revit's triangles", () => mesh.Append(part));
+        foreach (var (edge, i) in solid.Edges.Select((e, i) => (e, i)))
+        {
+            mesh.Part("edge", ["solids", index, "edges", i], edge.Curve is { } curve ? Recorded.Of(curve).Type : null, () =>
+            {
+                if (edges.TryGetValue(edge.Id, out var points)) mesh.Line(points);
+            });
+        }
 
         IEnumerable<int> Used(IEnumerable<int> of) => of.SelectMany(i => solid.Faces[i].Loops).SelectMany(l => l.CoEdges).Select(c => c.EdgeId).Where(edges.ContainsKey);
     }

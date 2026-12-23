@@ -20,6 +20,9 @@ internal abstract class SurfaceForm
     /// <summary>Values of V at which the surface is one point for every U, such as the tip of a cone.</summary>
     public IReadOnlyList<double> Poles { get; protected init; } = [];
 
+    /// <summary>Whether it is made of straight lines along V, as a cylinder is.</summary>
+    public virtual bool IsStraight => false;
+
     public abstract Vec At(Uv at);
 
     /// <summary>The parameters of the point of the surface nearest to a point.</summary>
@@ -151,6 +154,8 @@ internal abstract class SurfaceForm
             Period = new Uv(Math.Tau, 0);
             if (halfAngle is not null) Poles = [0];
         }
+
+        public override bool IsStraight => true;
 
         public override Vec At(Uv at)
         {

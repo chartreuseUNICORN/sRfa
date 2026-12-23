@@ -23,6 +23,37 @@ public sealed class PreviewTests
         Volume(preview).Should().BeApproximately(16, 1e-3);
     }
 
+    /// <summary>The page highlights a part by these numbers, and opens it by its path.</summary>
+    [Fact]
+    public void Every_solid_face_and_edge_knows_its_triangles_and_lines_in_the_picture()
+    {
+        var two = new GeometryBlob { Solids = { Cube(), CubeWithHole() } };
+        var empty = new GeometryBlob { Summary = new GeometrySummary() };
+
+        var preview = Preview.Of(new NodeGeometry { Shapes = { Place(O, "empty"), Place(P(9, 0, 0)), Place(O) } }, hash => hash == "empty" ? empty : two)!;
+
+        // One that cannot be drawn keeps its number.
+        preview.Shapes.Should().Equal(new PreviewShape("box", 1), new PreviewShape("box", 2));
+        var solids = preview.Parts.Where(p => p.Kind == "solid").ToList();
+        solids.Select(p => (p.Shape, p.Path[1])).Should().Equal((0, 0), (0, 1), (1, 0), (1, 1));
+        solids.Sum(p => p.Triangles[1]).Should().Be(preview.Triangles.Length / 3);
+        solids.Sum(p => p.Lines[1]).Should().Be(preview.Lines.Length / 6);
+        solids[2].Size.Should().BeApproximately(24, 1e-9);
+        foreach (var solid in solids)
+        {
+            var own = preview.Parts.Where(p => p.Shape == solid.Shape && p.Path.Count == 4 && p.Path[1].Equals(solid.Path[1])).ToList();
+            var (faces, edges) = (own.Where(p => p.Kind == "face").ToList(), own.Where(p => p.Kind == "edge").ToList());
+            faces.Sum(f => f.Size).Should().BeApproximately(solid.Size, 1e-9);
+            faces.SelectMany(f => Enumerable.Range(f.Triangles[0], f.Triangles[1])).Should().Equal(Enumerable.Range(solid.Triangles[0], solid.Triangles[1]));
+            edges.SelectMany(e => Enumerable.Range(e.Lines[0], e.Lines[1])).Should().Equal(Enumerable.Range(solid.Lines[0], solid.Lines[1]));
+            faces.Should().OnlyContain(f => f.Type == "Plane" && f.Problem == null);
+        }
+
+        var first = preview.Parts.First(p => p.Kind == "edge");
+        first.Path.Should().Equal("solids", 0, "edges", 0);
+        (first.Type, first.Size).Should().Be(("Line", 2.0));
+    }
+
     /// <summary>Revit places a flipped instance with a mirroring transform, which turns triangles inside out.</summary>
     [Fact]
     public void A_mirrored_and_turned_shape_still_faces_out()

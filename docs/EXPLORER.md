@@ -45,12 +45,12 @@ These are the default keys.
 | `s` | List every object with the value of this row |
 | `u` | What refers to this object |
 | `y` | Copy the object or shape as JSON |
-| `v` | Preview the geometry in 3D, where the `3D` badge is shown |
+| `v` | Show the geometry, where the `3D` badge is, and go between its parts and the 3D view |
 | `r` | Read again, also after a failure |
 | `Esc` | Close or cancel |
 | `:?` | Show or hide the panel |
 | `:` and an ElementId or text | Open the panel with that search |
-| `:home` `:m` `:p` `:open` `:help` | Commands. `:open` chooses another file |
+| `:home` `:m` `:p` `:g` `:open` `:help` | Commands. `:open` chooses another file |
 | `:settings` `:keys` `:theme <name>` | Your settings, see [below](#settings) |
 | `?` | Show the keys |
 | `Ctrl+Enter`, `Ctrl`+click | Open the row, a class of the map or a found object in a new panel |
@@ -103,7 +103,7 @@ the mode of the active one, which has a coloured frame and path.
   counts them in a row that shows them.
 
 - **Geometry in 3D:** a `3D` badge beside the title of an object or shape says that the capture has something to draw.
-  It opens a popup with the shape alone: no materials, colors or neighbours. See below.
+  It opens G mode, which has the shape alone: no materials, colors or neighbours. See below.
 
 It does not compare captures, change them, or open family captures.
 
@@ -113,24 +113,30 @@ names, such as `MEPCurve or Duct`, means that no other class in the capture tell
 declares again over its base, such as `Location` of a family instance, is shown at the base. There are no bars where the
 capture does not record the bases.
 
-## The 3D popup
+## Geometry mode
 
-`v`, `:preview` or a click on the badge opens it. These are the default keys while it has the focus.
+**G** shows an object, or a shape, as its parts beside a 3D view: each solid with its faces and edges, meshes and free
+curves. `v`, `:g`, `m` or a click on the `3D` badge goes there. In a narrow panel the view is above the list.
+
+- **Choosing goes both ways.** The part under the cursor of the list stands out in the 3D view, faintly also through what
+  is before it. A click in the 3D view puts the cursor on that face or edge; a click beside the shape, on `Everything`.
+- `Enter` or a double click opens the part as the capture stores it, and `/` narrows the list, for example to `Cylindrical`.
+- Areas and lengths in the list are those of the drawing, not of Revit.
 
 | Pointer or key | What it does |
 | --- | --- |
-| Drag, arrows, `h` `j` `k` `l` | Orbit. Z stays up |
-| `Shift` with those, or drag with another button | Pan |
+| `v` | From the list to the 3D view, and back; `Esc` goes back too |
+| `f`, `F` | See all of the shape, see the chosen part |
 | Wheel, `+` `-` | Zoom |
-| `f` | See all of it |
-| `Esc`, `v`, `Ctrl+w` | Close |
+| Drag; arrows or `h` `j` `k` `l` in the 3D view | Orbit. Z stays up |
+| `Shift` with those, or drag with another button | Pan |
 
 `Shift` and a drag with the wheel button orbits, as in Revit.
 
 A capture has the exact faces of a solid and seldom its triangles, so the explorer makes them (`ShapeMesher`), without
 Revit. It draws planes, cylinders, cones, revolved, ruled and NURBS surfaces. It uses the capture's own triangles where
 those are all that Revit has, or where the capture says that the exact form does not rebuild. A face that it cannot draw
-exactly is drawn from edge to edge, and a line under the picture says how many parts are missing or not exact. The same
+exactly is drawn from edge to edge, and a line above the list says how many parts are missing or not exact. The same
 line says when the volume or area of the picture is more than 2 % from what Revit measured; of an open shell, the area.
 There is no badge where the capture has only sizes and positions.
 
@@ -179,7 +185,7 @@ an editor the names and descriptions. The explorer reads the files again when yo
 
 `?` shows the id of every command; an id can also be typed after a colon. The last binding that fits a key wins, and the
 bindings of the user come last. `when` joins contexts with `&&`, each with an optional `!`: `view` (the active panel), `map`,
-`filter`, `find`, `geometry` (the 3D popup), `command`, `help`, `typing`, `text` (the field is not empty) and `terminal`.
+`filter`, `find`, `geometry` (the 3D view), `command`, `help`, `typing`, `text` (the field is not empty) and `terminal`.
 
 ### Adding to them
 

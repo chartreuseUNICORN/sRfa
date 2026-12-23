@@ -257,7 +257,7 @@ internal sealed class FaceMesher
         var way = to.At - from.At;
         var points = new Across(_surface, from.At, way).Sample(_fineness);
         // Points on a cut that is straight would only make small triangles beside it.
-        if (!_surface.IsPole(from.At.V) && !_surface.IsPole(to.At.V) && points.TrueForAll(p => OffLine(p, from.Point, to.Point) < _fineness.Distance)) return [];
+        if (_surface.IsStraight && !_surface.IsPole(from.At.V) && !_surface.IsPole(to.At.V) && points.TrueForAll(p => OffLine(p, from.Point, to.Point) < _fineness.Distance)) return [];
         // They are not spaced evenly, so each is found again on the surface.
         var last = from;
         return [.. points.Skip(1).Take(points.Count - 2).Select(p =>

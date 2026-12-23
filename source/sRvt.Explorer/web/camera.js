@@ -19,6 +19,29 @@ export class Camera {
     this.distance = this.radius / Math.sin(Math.atan(Math.tan(FIELD / 2) * narrow)) * 1.05;
   }
 
+  /** See all of a part of the scene, from where it is seen now. */
+  look(low, high, aspect = 1) {
+    this.target = low.map((l, i) => (l + high[i]) / 2);
+    const size = Math.max(Math.hypot(...high.map((h, i) => h - low[i])) / 2, this.radius * 0.02);
+    this.distance = size / Math.sin(Math.atan(Math.tan(FIELD / 2) * Math.min(1, aspect))) * 1.4;
+  }
+
+  /** The line of sight through a place of the view, from the middle and up, in parts of its height. way goes 1 foot into depth. */
+  ray(x, y) {
+    const { right, up, back } = this.axes;
+    const height = 2 * Math.tan(FIELD / 2);
+    return { from: this.target.map((t, i) => t + back[i] * this.distance), way: back.map((b, i) => (right[i] * x + up[i] * y) * height - b) };
+  }
+
+  /** Where a point is in the view, in the same parts, with its depth in feet. */
+  place(point) {
+    const { right, up, back } = this.axes;
+    const from = point.map((p, i) => p - this.target[i]);
+    const depth = this.distance - dot(from, back);
+    const height = 2 * depth * Math.tan(FIELD / 2);
+    return [dot(from, right) / height, dot(from, up) / height, depth];
+  }
+
   /** Turn the scene as if it were dragged: x to the right and y down, in parts of the height of the view. */
   orbit(x, y) {
     this.turn = (this.turn - x * Math.PI) % (2 * Math.PI);
