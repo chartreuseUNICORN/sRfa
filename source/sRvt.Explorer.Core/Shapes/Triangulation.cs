@@ -1,7 +1,7 @@
 namespace sRvt.Explorer.Shapes;
 
-/// <summary>Triangles between points in the plane: those of a polygon with holes, which can then be split and evened out.</summary>
-/// <remarks>The sides of the polygon stay whole, so that the faces on both sides of an edge keep meeting there.</remarks>
+/// <summary>Triangles between points in the plane: those inside closed loops, which can then be split and evened out.</summary>
+/// <remarks>The sides of the loops stay whole, so that the faces on both sides of an edge keep meeting there.</remarks>
 internal sealed class Triangulation
 {
     private readonly List<Uv> _points;
@@ -17,7 +17,7 @@ internal sealed class Triangulation
     /// <summary>All turn to the left.</summary>
     public IReadOnlyList<(int A, int B, int C)> Triangles => _triangles;
 
-    /// <summary>True when the polygon crosses itself, so that the triangles cover it only roughly.</summary>
+    /// <summary>True when the loops cross, so that the triangles cover the inside only roughly.</summary>
     public bool Rough { get; private set; }
 
     /// <summary>Twice the area inside a polygon; negative when it runs to the right.</summary>
@@ -40,104 +40,348 @@ internal sealed class Triangulation
         return inside;
     }
 
-    /// <param name="outer">Runs to the left. The points are numbered from the first of these to the last of the last hole.</param>
-    /// <param name="holes">Run to the right.</param>
-    public static Triangulation Of(IReadOnlyList<Uv> outer, IReadOnlyList<IReadOnlyList<Uv>> holes)
+    /// <summary>The triangles inside closed loops of points, which may touch themselves and each other.</summary>
+    /// <param name="loops">Around the inside to the left, and around a hole in it to the right. The points are numbered from the first of the first loop.</param>
+    /// <param name="deep">How far a loop may cross another before the triangles count as rough.</param>
+    /// <remarks>
+    /// All points become a Delaunay triangulation, the sides of the loops are forced into it, and those triangles stay that
+    /// the loops go round. It is worked out on a grid of whole numbers, where no rounding can put a point on the wrong side.
+    /// Where loops cross there is a new point, after those that were given.
+    /// </remarks>
+    public static Triangulation Of(IReadOnlyList<IReadOnlyList<Uv>> loops, double deep)
     {
-        var result = new Triangulation(outer.Concat(holes.SelectMany(h => h)));
-        var ring = Enumerable.Range(0, outer.Count).ToList();
-        var from = outer.Count;
-        var left = new List<List<int>>();
-        foreach (var hole in holes)
-        {
-            left.Add(Enumerable.Range(from, hole.Count).ToList());
-            from += hole.Count;
-        }
-
-        // From the right, so that a hole behind another one finds that already joined.
-        left = [.. left.OrderByDescending(h => h.Max(i => result._points[i].U))];
-        for (var i = 0; i < left.Count; i++) result.Join(ring, left[i], left.Skip(i + 1).ToList());
-        result.Clip(ring);
-        result.Even();
+        var result = new Triangulation(loops.SelectMany(l => l));
+        new Grid(result, deep).Fill(loops.Select(l => l.Count));
         return result;
     }
 
-    private double Turn(int a, int b, int c) => (_points[b] - _points[a]).Cross(_points[c] - _points[a]);
-
-    /// <summary>Cuts from the ring to a hole, so that both become one ring that runs along the cut twice.</summary>
-    private void Join(List<int> ring, List<int> hole, List<List<int>> others)
+    private sealed class Grid
     {
-        var start = Enumerable.Range(0, hole.Count).MaxBy(i => _points[hole[i]].U);
-        var from = hole[start];
-        var walls = Sides(ring).Concat(Sides(hole)).Concat(others.SelectMany(Sides)).ToList();
-        var candidates = Enumerable.Range(0, ring.Count).OrderBy(i => (_points[ring[i]] - _points[from]) is var d ? d.Dot(d) : 0);
-        var at = -1;
-        foreach (var i in candidates)
+        private const long Size = 1L << 28; // with this, the products below fit
+
+        private readonly Triangulation _of;
+        private readonly double _step, _deep;
+        private readonly Uv _low;
+        private readonly int _given;
+        private readonly List<(long X, long Y)> _at = [];
+        private readonly Dictionary<(long, long), int> _known = [];
+
+        /// <summary>For each point, a triangle that has it.</summary>
+        private readonly List<int> _around = [];
+
+        /// <summary>Sides that have to stay, from the lower number to the higher: how often loops run that way, less how often the other way.</summary>
+        private readonly Dictionary<(int, int), int> _walls = [];
+        private int _last, _left;
+
+        public Grid(Triangulation of, double deep)
         {
-            int before = ring[(i + ring.Count - 1) % ring.Count], corner = ring[i], after = ring[(i + 1) % ring.Count];
-            var opens = Turn(before, corner, after) >= 0
-                ? Turn(corner, after, from) >= 0 && Turn(before, corner, from) >= 0
-                : Turn(corner, after, from) > 0 || Turn(before, corner, from) > 0;
-            if (!opens || walls.Any(w => Crosses(from, corner, w.A, w.B))) continue;
-            at = i;
-            break;
+            (_of, _given) = (of, of._points.Count);
+            _low = new Uv(of._points.Min(p => p.U), of._points.Min(p => p.V));
+            _step = Math.Max(Math.Max(of._points.Max(p => p.U) - _low.U, of._points.Max(p => p.V) - _low.V), 1e-9) / Size;
+            _deep = deep / _step;
+            _left = 100 * _given + 1000;
         }
 
-        if (at < 0) (at, Rough) = (candidates.First(), true);
-        ring.InsertRange(at + 1, [.. hole.Skip(start), .. hole.Take(start), from, ring[at]]);
-    }
-
-    private static IEnumerable<(int A, int B)> Sides(List<int> ring) => ring.Select((a, i) => (a, ring[(i + 1) % ring.Count]));
-
-    private bool Crosses(int a, int b, int c, int d)
-    {
-        if (a == c || a == d || b == c || b == d) return false;
-        return Math.Sign(Turn(a, b, c)) * Math.Sign(Turn(a, b, d)) <= 0 && Math.Sign(Turn(c, d, a)) * Math.Sign(Turn(c, d, b)) <= 0;
-    }
-
-    /// <summary>Ear clipping: takes off one corner after another whose triangle holds no other corner.</summary>
-    private void Clip(List<int> ring)
-    {
-        var at = 0;
-        var missed = 0;
-        while (ring.Count > 3)
+        public void Fill(IEnumerable<int> counts)
         {
-            at %= ring.Count;
-            int a = ring[(at + ring.Count - 1) % ring.Count], b = ring[at], c = ring[(at + 1) % ring.Count];
-            var forced = missed > ring.Count;
-            if (forced || (Turn(a, b, c) > 0 && ring.TrueForAll(p => p == a || p == b || p == c || !Covers(a, b, c, p))))
+            foreach (var p in _of._points) _at.Add(Near(p));
+            _around.AddRange(Enumerable.Repeat(-1, _given));
+            // A frame around everything, so that every point is in a triangle.
+            foreach (var (x, y) in new[] { (-Size, -Size), (2 * Size, -Size), (2 * Size, 2 * Size), (-Size, 2 * Size) })
             {
-                if (forced) at = Best(ring);
-                (a, b, c) = (ring[(at + ring.Count - 1) % ring.Count], ring[at], ring[(at + 1) % ring.Count]);
-                Add(a, b, c);
-                ring.RemoveAt(at);
-                missed = 0;
-                // Going on past the next corner gives fewer slivers than taking every ear from one place.
-                at++;
-                continue;
+                _at.Add((x, y));
+                _around.Add(-1);
+                _of._points.Add(new Uv(_low.U + x * _step, _low.V + y * _step));
             }
 
-            at++;
-            missed++;
+            Put(-1, _given, _given + 1, _given + 2);
+            Put(-1, _given, _given + 2, _given + 3);
+            var same = new int[_given];
+            for (var i = 0; i < _given; i++)
+            {
+                if (_known.TryGetValue(_at[i], out same[i])) continue;
+                same[i] = _known[_at[i]] = i;
+                Insert(i);
+            }
+
+            var first = 0;
+            foreach (var count in counts)
+            {
+                for (var i = 0; i < count; i++) Force(same[first + i], same[first + (i + 1) % count], 1);
+                first += count;
+            }
+
+            Keep();
         }
 
-        if (ring.Count == 3) Add(ring[0], ring[1], ring[2]);
-    }
+        private (long, long) Near(Uv p) => ((long)Math.Round((p.U - _low.U) / _step), (long)Math.Round((p.V - _low.V) / _step));
 
-    /// <summary>With no ear left, the flattest corner costs least. A straight one is no fault.</summary>
-    private int Best(List<int> ring)
-    {
-        double Size(int i) => Turn(ring[(i + ring.Count - 1) % ring.Count], ring[i], ring[(i + 1) % ring.Count]);
-        var best = Enumerable.Range(0, ring.Count).MinBy(i => Math.Abs(Size(i)));
-        if (Math.Abs(Size(best)) > 1e-9 * Math.Abs(Area(ring.Select(i => _points[i]).ToList()))) Rough = true;
-        return best;
-    }
+        /// <summary>Positive when c is to the left of the way from a to b.</summary>
+        private long Turn(int a, int b, int c)
+        {
+            var (p, q, r) = (_at[a], _at[b], _at[c]);
+            return (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X);
+        }
 
-    private bool Covers(int a, int b, int c, int p)
-    {
-        var at = _points[p];
-        if (at == _points[a] || at == _points[b] || at == _points[c]) return false;
-        return Turn(a, b, p) >= 0 && Turn(b, c, p) >= 0 && Turn(c, a, p) >= 0;
+        private bool InCircle(int a, int b, int c, int d)
+        {
+            var o = _at[d];
+            var ((px, py), (qx, qy), (rx, ry)) = (From(a), From(b), From(c));
+            return (Int128)(px * px + py * py) * (qx * ry - qy * rx) + (Int128)(qx * qx + qy * qy) * (rx * py - ry * px) + (Int128)(rx * rx + ry * ry) * (px * qy - py * qx) > 0;
+
+            (long, long) From(int i) => (_at[i].X - o.X, _at[i].Y - o.Y);
+        }
+
+        /// <param name="triangle">-1 for a new one.</param>
+        private void Put(int triangle, int a, int b, int c)
+        {
+            if (triangle < 0)
+            {
+                triangle = _of._triangles.Count;
+                _of._triangles.Add(default);
+            }
+
+            _of.Set(triangle, a, b, c);
+            _around[a] = _around[b] = _around[c] = triangle;
+        }
+
+        private void Insert(int p)
+        {
+            var at = Find(p);
+            var (a, b, c) = _of._triangles[at];
+            _last = at;
+            var on = Turn(a, b, p) == 0 ? (a, b, c) : Turn(b, c, p) == 0 ? (b, c, a) : Turn(c, a, p) == 0 ? (c, a, b) : (-1, -1, -1);
+            if (on.Item1 < 0)
+            {
+                Put(at, a, b, p);
+                Put(-1, b, c, p);
+                Put(-1, c, a, p);
+                Even([(a, b), (b, c), (c, a)]);
+                return;
+            }
+
+            (a, b, c) = on;
+            var other = _of._sides[(b, a)];
+            var d = _of.Opposite(other, a, b);
+            var ways = Ways(a, b);
+            if (ways != 0) Wall(a, b, -ways);
+            _of._sides.Remove((a, b));
+            _of._sides.Remove((b, a));
+            Put(at, a, p, c);
+            Put(-1, p, b, c);
+            Put(other, b, p, d);
+            Put(-1, p, a, d);
+            if (ways != 0)
+            {
+                Wall(a, p, ways);
+                Wall(p, b, ways);
+            }
+
+            Even([(b, c), (c, a), (a, d), (d, b)]);
+        }
+
+        /// <summary>The triangle that has a point in it or on a side, found by going towards it.</summary>
+        private int Find(int p)
+        {
+            var at = _last;
+            for (var step = 0; step <= _of._triangles.Count; step++)
+            {
+                var (a, b, c) = _of._triangles[at];
+                var sides = new[] { (a, b), (b, c), (c, a) };
+                var moved = false;
+                // Not always the same side first, as that could go in a circle.
+                for (var i = 0; i < 3 && !moved; i++)
+                {
+                    var (from, to) = sides[(i + step) % 3];
+                    if (Turn(from, to, p) < 0) (at, moved) = (_of._sides[(to, from)], true);
+                }
+
+                if (!moved) return at;
+            }
+
+            return _of._triangles.FindIndex(t => Turn(t.A, t.B, p) >= 0 && Turn(t.B, t.C, p) >= 0 && Turn(t.C, t.A, p) >= 0);
+        }
+
+        private int Ways(int a, int b) => a < b ? _walls.GetValueOrDefault((a, b)) : -_walls.GetValueOrDefault((b, a));
+
+        private void Wall(int a, int b, int ways)
+        {
+            var sum = Ways(a, b) + ways;
+            if (sum == 0) _walls.Remove((Math.Min(a, b), Math.Max(a, b)));
+            else _walls[(Math.Min(a, b), Math.Max(a, b))] = a < b ? sum : -sum;
+        }
+
+        private void Even(IEnumerable<(int, int)> sides)
+        {
+            var waiting = new Stack<(int A, int B)>(sides);
+            while (waiting.TryPop(out var side))
+            {
+                var (a, b) = side;
+                if (Ways(a, b) != 0 || !_of._sides.TryGetValue((a, b), out var one) || !_of._sides.TryGetValue((b, a), out var other)) continue;
+                var (c, d) = (_of.Opposite(one, a, b), _of.Opposite(other, a, b));
+                if (!InCircle(a, b, c, d)) continue;
+                Exchange(a, b, c, d);
+                foreach (var next in new[] { (a, d), (d, b), (b, c), (c, a) }) waiting.Push(next);
+            }
+        }
+
+        /// <summary>Puts the side c to d in place of a to b.</summary>
+        private void Exchange(int a, int b, int c, int d)
+        {
+            var (one, other) = (_of._sides[(a, b)], _of._sides[(b, a)]);
+            _of._sides.Remove((a, b));
+            _of._sides.Remove((b, a));
+            Put(one, c, d, b);
+            Put(other, d, c, a);
+        }
+
+        /// <summary>Makes the line between two points a side, or several where it meets other points or walls.</summary>
+        private void Force(int from, int to, int ways)
+        {
+            var waiting = new Stack<(int A, int B, int Ways)>([(from, to, ways)]);
+            while (waiting.TryPop(out var next))
+            {
+                var (a, b, n) = next;
+                if (a == b) continue;
+                // Each crossing moves lines by up to a step of the grid, which could make new ones for ever.
+                if (_left-- < 0)
+                {
+                    _of.Rough = true;
+                    return;
+                }
+
+                if (_of._sides.ContainsKey((a, b)))
+                {
+                    Wall(a, b, n);
+                    continue;
+                }
+
+                var (crossed, stop) = Between(a, b);
+                if (stop >= 0)
+                {
+                    waiting.Push((stop, b, n));
+                    waiting.Push((a, stop, n));
+                    continue;
+                }
+
+                var wall = crossed.FindIndex(s => Ways(s.A, s.B) != 0);
+                if (wall >= 0)
+                {
+                    var (c, d) = crossed[wall];
+                    var has = Ways(c, d);
+                    Wall(c, d, -has);
+                    var p = Meet(a, b, c, d);
+                    foreach (var part in new[] { (c, p, has), (p, d, has), (p, b, n), (a, p, n) }) waiting.Push(part);
+                    continue;
+                }
+
+                Open(a, b, crossed);
+                Wall(a, b, n);
+            }
+        }
+
+        /// <summary>The sides that the line crosses, or else the first point that is on it.</summary>
+        private (List<(int A, int B)> Crossed, int Stop) Between(int a, int b)
+        {
+            var crossed = new List<(int, int)>();
+            var (right, left) = (-1, -1);
+            for (var at = _around[a]; right < 0;)
+            {
+                var (x, y, z) = _of._triangles[at];
+                var (one, two) = x == a ? (y, z) : y == a ? (z, x) : (x, y);
+                var (r, l) = (Turn(a, b, one), Turn(a, b, two));
+                if (r == 0 && Ahead(one)) return (crossed, one);
+                if (r < 0 && l > 0) (right, left) = (one, two);
+                else at = _of._sides[(a, two)];
+            }
+
+            while (true)
+            {
+                crossed.Add((right, left));
+                var next = _of.Opposite(_of._sides[(left, right)], right, left);
+                if (next == b) return (crossed, -1);
+                var side = Turn(a, b, next);
+                if (side == 0) return (crossed, next);
+                if (side > 0) left = next;
+                else right = next;
+            }
+
+            bool Ahead(int p) => (Int128)(_at[p].X - _at[a].X) * (_at[b].X - _at[a].X) + (Int128)(_at[p].Y - _at[a].Y) * (_at[b].Y - _at[a].Y) > 0;
+        }
+
+        /// <summary>The point where two lines cross, which is new unless it is as good as one that is there.</summary>
+        private int Meet(int a, int b, int c, int d)
+        {
+            double ca = Turn(a, b, c), da = Turn(a, b, d), ac = Turn(c, d, a), bc = Turn(c, d, b);
+            var depth = Math.Min(Math.Min(Math.Abs(ca), Math.Abs(da)) / Length(a, b), Math.Min(Math.Abs(ac), Math.Abs(bc)) / Length(c, d));
+            if (depth > _deep) _of.Rough = true;
+            var part = ca / (ca - da);
+            var at = ((long)Math.Round(_at[c].X + (_at[d].X - _at[c].X) * part), (long)Math.Round(_at[c].Y + (_at[d].Y - _at[c].Y) * part));
+            if (_known.TryGetValue(at, out var known)) return known;
+            var p = _at.Count;
+            _at.Add(at);
+            _around.Add(-1);
+            _of._points.Add(new Uv(_low.U + at.Item1 * _step, _low.V + at.Item2 * _step));
+            _known[at] = p;
+            Insert(p);
+            return p;
+
+            double Length(int from, int to) => Math.Max(1, Math.Sqrt(Math.Pow(_at[to].X - _at[from].X, 2) + Math.Pow(_at[to].Y - _at[from].Y, 2)));
+        }
+
+        /// <summary>Exchanges sides that a line crosses until none does.</summary>
+        private void Open(int a, int b, List<(int, int)> crossed)
+        {
+            var waiting = new Queue<(int A, int B)>(crossed);
+            var made = new List<(int, int)>();
+            while (waiting.TryDequeue(out var side))
+            {
+                var (x, y) = side;
+                var (c, d) = (_of.Opposite(_of._sides[(x, y)], x, y), _of.Opposite(_of._sides[(y, x)], x, y));
+                if (Turn(c, d, y) <= 0 || Turn(d, c, x) <= 0)
+                {
+                    waiting.Enqueue(side);
+                    continue;
+                }
+
+                Exchange(x, y, c, d);
+                if (c != a && c != b && d != a && d != b && Turn(a, b, c) > 0 != Turn(a, b, d) > 0) waiting.Enqueue((c, d));
+                else if (!(c == a && d == b) && !(c == b && d == a)) made.Add((c, d));
+            }
+
+            Wall(a, b, 1);
+            Even(made);
+            Wall(a, b, -1);
+        }
+
+        /// <summary>Leaves the triangles that the loops go round, and takes the frame away.</summary>
+        private void Keep()
+        {
+            var all = _of._triangles.ToList();
+            var inside = new int?[all.Count];
+            var waiting = new Stack<int>([_around[_given]]);
+            inside[_around[_given]] = 0;
+            while (waiting.TryPop(out var at))
+            {
+                var (a, b, c) = all[at];
+                foreach (var (from, to) in new[] { (a, b), (b, c), (c, a) })
+                {
+                    if (!_of._sides.TryGetValue((to, from), out var next) || inside[next] is not null) continue;
+                    inside[next] = inside[at] - Ways(from, to);
+                    waiting.Push(next);
+                }
+            }
+
+            _of._triangles.Clear();
+            _of._sides.Clear();
+            _of._points.RemoveRange(_given, 4);
+            for (var i = 0; i < all.Count; i++)
+            {
+                if (inside[i] > 0) _of.Add(Number(all[i].A), Number(all[i].B), Number(all[i].C));
+            }
+
+            int Number(int point) => point < _given ? point : point - 4;
+        }
     }
 
     private void Add(int a, int b, int c)
@@ -162,6 +406,8 @@ internal sealed class Triangulation
 
     /// <summary>The sides that have a triangle on both sides, once each.</summary>
     public List<(int A, int B)> Inner() => [.. _sides.Keys.Where(s => s.Item1 < s.Item2 && _sides.ContainsKey((s.Item2, s.Item1)))];
+
+    private double Turn(int a, int b, int c) => (_points[b] - _points[a]).Cross(_points[c] - _points[a]);
 
     /// <summary>Exchanges the diagonals of pairs of triangles until the smallest angles are as large as they can be (Delaunay).</summary>
     public void Even()

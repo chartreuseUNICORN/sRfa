@@ -131,10 +131,12 @@ A capture has the exact faces of a solid and seldom its triangles, so the explor
 Revit. It draws planes, cylinders, cones, revolved, ruled and NURBS surfaces. It uses the capture's own triangles where
 those are all that Revit has, or where the capture says that the exact form does not rebuild. A face that it cannot draw
 exactly is drawn flat across its edges, and a line under the picture says how many parts are missing or not exact.
+The same line says when the volume or area of the picture is more than 2 % from what Revit measured.
 There is no badge where the capture has only sizes and positions.
 
 `dotnet run --project source/sRvt.Explorer -c Release -- <capture> --check-shapes` draws every shape and compares the
-volume and area with Revit's. Its report holds counts and names of Revit's types, and nothing else of the capture.
+volume and area with Revit's. Its report holds counts, names of Revit's types and rough steps such as "2 to 10 % less",
+and nothing else of the capture.
 
 ## Settings
 

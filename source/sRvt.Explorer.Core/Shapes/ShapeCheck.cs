@@ -7,9 +7,6 @@ namespace sRvt.Explorer.Shapes;
 /// <remarks>The report has counts and the names of Revit's types only, so that it can be passed on when the capture cannot.</remarks>
 internal static class ShapeCheck
 {
-    /// <summary>As a part of what Revit measured. Sides of 32-gons take 0.6 % off a cylinder.</summary>
-    private const double Allowed = 0.02;
-
     private sealed class Tally
     {
         public int Shapes, Right, WithProblems, Off;
@@ -21,6 +18,7 @@ internal static class ShapeCheck
         var (all, triangles, longest) = (new Tally(), 0L, 0.0);
         var byType = new SortedDictionary<string, Tally>(StringComparer.Ordinal);
         var problems = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var off = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var (summaries, failed) = (0, 0);
         foreach (var hash in hashes)
         {
@@ -48,25 +46,40 @@ internal static class ShapeCheck
             triangles += mesh.Triangles.Count / 3;
             foreach (var (text, count) in mesh.Problems) problems[text] = problems.GetValueOrDefault(text) + count;
             // Meshes and curves have no part in what Revit measures of a shape.
-            if (shape.Solids.Count == 0 || shape.Meshes.Count > 0 || shape.Summary is not { } summary) continue;
-            var off = Far(Math.Abs(mesh.Volume()), Math.Abs(summary.Volume)) || Far(mesh.Area(), summary.SurfaceArea);
+            if (shape.Solids.Count == 0 || shape.Meshes.Count > 0 || shape.Summary is not { Volume: not 0 } summary) continue;
             foreach (var tally in summary.FaceSurfaceTypes.Keys.Select(t => byType.TryGetValue(t, out var known) ? known : byType[t] = new Tally()).Append(all))
             {
                 tally.Shapes++;
-                if (mesh.Problems.Count > 0) tally.WithProblems++;
-                else if (off) tally.Off++;
+                if (mesh.IsOff) tally.Off++;
+                else if (mesh.Problems.Count > 0) tally.WithProblems++;
                 else tally.Right++;
             }
+
+            if (!mesh.IsOff) continue;
+            // What the solids that are off have in common.
+            var faces = shape.Solids.SelectMany(s => s.Faces).ToList();
+            var kind = $"{string.Join(", ", summary.FaceSurfaceTypes.Keys.Order(StringComparer.Ordinal))}; volume {Part(Math.Abs(mesh.Volume()), Math.Abs(summary.Volume))}, area {Part(mesh.Area(), summary.SurfaceArea)}"
+                + $"{(mesh.Problems.Count > 1 ? "; with another problem" : "")}{(shape.Solids.Count > 1 ? "; several solids" : "")}{(shape.Solids.Exists(s => s.Fallback is not null) ? "; Revit's triangles" : "")}"
+                + $"{(shape.Solids.Exists(s => s.Kind != BRepKinds.Solid) ? "; open" : "")}{(faces.Exists(f => f.Loops.Count > 1) ? "; faces with several loops" : "")}";
+            off[kind] = off.GetValueOrDefault(kind) + 1;
         }
 
         var report = new StringBuilder();
         report.AppendLine(CultureInfo.InvariantCulture, $"{hashes.Count} shapes: {summaries} with nothing to draw, {failed} failed, {triangles} triangles, {longest:F0} ms for the slowest");
-        report.AppendLine("Solids by the surfaces in them: right (volume and area within 2 % of Revit's), off, with a part missing or not exact");
+        report.AppendLine("Solids by the surfaces in them: right (volume and area within 2 % of Revit's), off, right but with a part not exact");
         foreach (var (name, tally) in byType.Prepend(new KeyValuePair<string, Tally>("All", all)))
             report.AppendLine(CultureInfo.InvariantCulture, $"  {name,-22} {tally.Right,8} {tally.Off,8} {tally.WithProblems,8}   of {tally.Shapes}");
+        report.AppendLine("Problems:");
         foreach (var (text, count) in problems) report.AppendLine(CultureInfo.InvariantCulture, $"  {count} times: {text}");
+        report.AppendLine("Solids that are off:");
+        foreach (var (text, count) in off.OrderByDescending(o => o.Value).Take(40)) report.AppendLine(CultureInfo.InvariantCulture, $"  {count} times: {text}");
         return report.ToString();
     }
 
-    private static bool Far(double drawn, double measured) => Math.Abs(drawn - measured) > Allowed * measured + 1e-4;
+    /// <summary>In steps, so that the report has no measure of the model.</summary>
+    private static string Part(double drawn, double measured) => (measured > 0 ? drawn / measured : 1) switch
+    {
+        < 0.5 => "less than half", < 0.9 => "10 to 50 % less", < 0.98 => "2 to 10 % less", <= 1.02 => "right",
+        <= 1.1 => "2 to 10 % more", <= 2 => "10 to 100 % more", _ => "more than twice"
+    };
 }

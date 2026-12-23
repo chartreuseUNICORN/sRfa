@@ -17,6 +17,12 @@ internal sealed class ShapeMesh
     /// <summary>What is missing or only roughly right, and how often.</summary>
     public required IReadOnlyDictionary<string, int> Problems { get; init; }
 
+    /// <summary>How many faces have a boundary that crosses itself.</summary>
+    public required int Rough { get; init; }
+
+    /// <summary>Whether the volume or area is not what Revit measured.</summary>
+    public required bool IsOff { get; init; }
+
     public bool IsEmpty => Triangles.Count == 0 && Lines.Count == 0;
 
     /// <summary>By the triangles. Only a closed shape has one that means anything.</summary>
@@ -47,6 +53,8 @@ internal sealed class MeshBuilder
     private readonly List<IReadOnlyList<Vec>> _lines = [];
     private readonly SortedDictionary<string, int> _problems = new(StringComparer.Ordinal);
 
+    private int _rough;
+
     public int Count => _vertices.Count;
 
     public void Vertex(Vec point, Vec normal)
@@ -61,6 +69,12 @@ internal sealed class MeshBuilder
 
     public void Problem(string text) => _problems[text] = _problems.GetValueOrDefault(text) + 1;
 
+    public void RoughFace(string text)
+    {
+        _rough++;
+        Problem(text);
+    }
+
     /// <summary>Takes back what a face added before it failed.</summary>
     public (int, int) Mark() => (_vertices.Count, _triangles.Count);
 
@@ -71,5 +85,9 @@ internal sealed class MeshBuilder
         _triangles.RemoveRange(mark.Triangles, _triangles.Count - mark.Triangles);
     }
 
-    public ShapeMesh Build() => new() { Vertices = _vertices, Normals = _normals, Triangles = _triangles, Lines = _lines, Problems = _problems };
+    public ShapeMesh Build(bool isOff = false) => new()
+    {
+        Vertices = _vertices, Normals = _normals, Triangles = _triangles, Lines = _lines, Problems = _problems,
+        Rough = _rough, IsOff = isOff
+    };
 }

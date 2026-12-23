@@ -15,6 +15,9 @@ internal sealed class FaceMesher
     /// <summary>What the parameters are multiplied by, so that distances in them are about those on the surface.</summary>
     private Uv _scale;
 
+    /// <summary>Whether a surface that goes round had to be cut open through a hole, where loops then cross as they should.</summary>
+    private bool _cutsHoles;
+
     /// <summary>Whether the face looks to the side from which U to V turns to the left. Only asked of a face that ends in one of two tips.</summary>
     private readonly bool _outward;
 
@@ -74,18 +77,16 @@ internal sealed class FaceMesher
             else turning.Add((ring, turns.U));
         }
 
-        if (turning.Count > 0) rings.Insert(0, Band(turning, rings));
-        SetScale(rings[0]);
-        if (turning.Count == 0) rings = [.. rings.OrderByDescending(r => Math.Abs(Area(r)))];
-        for (var i = 1; i < rings.Count; i++) rings[i] = MoveInto(rings[0], rings[i]);
+        var bands = Bands(turning).Select(b => Band(b, rings)).ToList();
+        SetScale(bands.Count > 0 ? bands[0] : rings.MaxBy(r => new Uv(r.Max(c => c.At.U) - r.Min(c => c.At.U), r.Max(c => c.At.V) - r.Min(c => c.At.V)) is var s ? s.Dot(s) : 0)!);
 
-        // Seen in the parameters the face can lie to the right of its boundary; it is then turned over, and back at the end.
+        // The largest is outside any other. Seen in the parameters the face can lie to the right of it.
+        rings = [.. bands, .. rings.OrderByDescending(r => Math.Abs(Area(r)))];
         var over = Area(rings[0]) < 0;
-        if (over) rings[0].Reverse();
-        foreach (var hole in rings.Skip(1).Where(r => Area(r) > 0)) hole.Reverse();
-
-        var cut = Triangulation.Of(Flat(rings[0]), rings.Skip(1).Select(Flat).ToList());
+        Nest(rings, bands.Count);
+        var cut = Triangulation.Of(rings.Select(Flat).ToList(), _fineness.Distance);
         var points = rings.SelectMany(r => r).Select(c => c.Point).ToList();
+        for (var i = points.Count; i < cut.Points.Count; i++) points.Add(_surface.At(Back(cut.Points[i])));
         if (_surface is not SurfaceForm.Flat) Refine(cut, points);
 
         var first = mesh.Count;
@@ -101,7 +102,7 @@ internal sealed class FaceMesher
         }
 
         if (!drawn) throw new NotDrawnException("A face has no size.");
-        return !cut.Rough;
+        return !cut.Rough || _cutsHoles;
     }
 
     // ---- the boundary in the parameters of the surface ----
@@ -161,6 +162,17 @@ internal sealed class FaceMesher
         return Enumerable.Range(1, parts).Select(i => pole with { At = pole.At with { U = pole.At.U + way * i / parts } });
     }
 
+    /// <summary>Loops that go round the surface, those together that have a part of the face between them.</summary>
+    private IEnumerable<List<(List<Corner> Ring, int Turns)>> Bands(List<(List<Corner> Ring, int Turns)> turning)
+    {
+        if (turning.Count < 3 || _surface.Period.V > 0) return turning.Count == 0 ? [] : [turning];
+        var sorted = turning.OrderBy(t => t.Ring.Average(c => c.At.V)).ToList();
+        // With an odd number, the one at the end is around a tip.
+        var alone = sorted.Count % 2 == 0 ? [] : _surface.Poles.Any(p => p < sorted[0].Ring.Min(c => c.At.V)) ? sorted.Take(1).ToList() : sorted.TakeLast(1).ToList();
+        var pairs = sorted.Except(alone).Chunk(2).Select(p => p.ToList());
+        return alone.Count == 0 ? pairs : pairs.Append(alone);
+    }
+
     /// <summary>Loops that go round the surface, as one ring: along one, across, back along the other and across again.</summary>
     private List<Corner> Band(List<(List<Corner> Ring, int Turns)> turning, List<List<Corner>> holes)
     {
@@ -186,7 +198,8 @@ internal sealed class FaceMesher
             else backward = other;
         }
 
-        var start = Enumerable.Range(0, forward!.Count).FirstOrDefault(i => !holes.Exists(h => Hits(h, forward[i].At.U)));
+        var start = Enumerable.Range(0, forward!.Count).FirstOrDefault(i => !holes.Exists(h => Hits(h, forward[i].At.U)), -1);
+        if (start < 0) (start, _cutsHoles) = (0, true);
         var one = Along(forward, start, 1);
         var target = one[^1].At;
         var facing = Enumerable.Range(0, backward!.Count).MinBy(i => Math.Abs(Nearest(backward[i].At.U - target.U, period)));
@@ -239,21 +252,42 @@ internal sealed class FaceMesher
         public override Vec At(double t) => surface.At(from + way * t);
     }
 
-    /// <summary>A hole on a surface that goes round can be found a turn away from where the outline is.</summary>
-    private List<Corner> MoveInto(List<Corner> outer, List<Corner> hole)
+    /// <summary>
+    /// Turns the rings so that the face is to the left of each. A face can be in several parts, with holes in them and
+    /// further parts in those. On a surface that goes round, a ring can be found a turn away from the one that it is in.
+    /// </summary>
+    /// <param name="rings">The largest first.</param>
+    /// <param name="bands">How many at the start are not in any other.</param>
+    private void Nest(List<List<Corner>> rings, int bands)
     {
-        var outline = outer.Select(c => c.At).ToList();
-        for (var ring = 0; ring <= 2; ring++)
+        for (var i = 0; i < bands; i++) if (Area(rings[i]) < 0) rings[i].Reverse();
+        var count = rings.Count;
+        for (var i = bands; i < count; i++)
         {
-            foreach (var (i, j) in from i in Enumerable.Range(-ring, 2 * ring + 1) from j in Enumerable.Range(-ring, 2 * ring + 1) where Math.Max(Math.Abs(i), Math.Abs(j)) == ring select (i, j))
-            {
-                if ((i != 0 && _surface.Period.U == 0) || (j != 0 && _surface.Period.V == 0)) continue;
-                var shift = new Uv(i * _surface.Period.U, j * _surface.Period.V);
-                if (Triangulation.Holds(outline, hole[0].At + shift)) return [.. hole.Select(c => c with { At = c.At + shift })];
-            }
+            var before = rings.Take(i).ToList();
+            rings[i] = Shifts(2).Select(s => Moved(rings[i], s)).FirstOrDefault(r => before.Exists(b => Holds(b, r))) ?? rings[i];
+            var hole = before.Count(b => Holds(b, rings[i])) % 2 == 1;
+            if (Area(rings[i]) > 0 == hole) rings[i].Reverse();
+            // One that the cut goes through is on both sides of it.
+            if (_cutsHoles && hole) rings.AddRange(Shifts(1).Skip(1).Select(s => Moved(rings[i], s)));
         }
 
-        return hole;
+        IEnumerable<Uv> Shifts(int most) =>
+            from ring in Enumerable.Range(0, most + 1)
+            from i in Enumerable.Range(-ring, 2 * ring + 1)
+            from j in Enumerable.Range(-ring, 2 * ring + 1)
+            where Math.Max(Math.Abs(i), Math.Abs(j)) == ring && (i == 0 || _surface.Period.U > 0) && (j == 0 || _surface.Period.V > 0)
+            select new Uv(i * _surface.Period.U, j * _surface.Period.V);
+
+        static List<Corner> Moved(List<Corner> ring, Uv by) => by == default ? ring : [.. ring.Select(c => c with { At = c.At + by })];
+
+        // Most of it, as they can touch.
+        static bool Holds(List<Corner> outer, List<Corner> inner)
+        {
+            var outline = outer.Select(c => c.At).ToList();
+            var tests = inner.Select((c, i) => (c.At + inner[(i + 1) % inner.Count].At) * 0.5).ToList();
+            return 2 * tests.Count(t => Triangulation.Holds(outline, t)) > tests.Count;
+        }
     }
 
     // ---- between flat and curved ----

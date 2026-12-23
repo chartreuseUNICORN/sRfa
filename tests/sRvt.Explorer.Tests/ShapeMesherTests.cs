@@ -37,6 +37,99 @@ public sealed class ShapeMesherTests
         mesh.Area().Should().BeApproximately(4 * 4 + 4 * 2 + 2 * 3, 1e-9);
     }
 
+    /// <summary>Revit keeps the parts of one plane together as one face, in any order, and they can touch in a corner.</summary>
+    [Fact]
+    public void A_face_can_be_in_several_parts_that_touch_and_have_parts_in_their_holes()
+    {
+        var edges = new List<PrimitiveDef>();
+        var loops = new List<LoopDef>();
+        void Square(double x, double y, double side, bool hole)
+        {
+            PointDef[] corners = [P(x, y, 0), P(x + side, y, 0), P(x + side, y + side, 0), P(x, y + side, 0)];
+            if (hole) Array.Reverse(corners);
+            loops.Add(Loop([.. corners.Select((c, i) => { edges.Add(Line(c, corners[(i + 1) % 4])); return Use(edges.Count - 1); })]));
+        }
+
+        Square(12, 0, 1, false); // apart from the others
+        Square(0, 0, 10, false);
+        Square(2, 2, 4, true);
+        Square(3, 3, 1, false); // in that hole
+        Square(6, 6, 2, true); // touches the other hole in a corner
+        Square(8, 0, 2, true); // has two sides in common with the outline
+
+        var mesh = Mesh(Solid([.. edges], Face(Plane(O, X, Y, Z), [.. loops])));
+
+        mesh.Problems.Should().BeEmpty();
+        mesh.Area().Should().BeApproximately(1 + 100 - 16 + 1 - 4 - 4, 1e-6);
+        mesh.Volume().Should().BeApproximately(0, 1e-9);
+    }
+
+    /// <summary>With the 32 sides that a circle has otherwise, two that are not divided at the same places cross.</summary>
+    [Fact]
+    public void A_wall_thinner_than_the_drawing_is_close_is_drawn_more_closely()
+    {
+        PointDef Turned(double angle) => P(Math.Cos(angle), Math.Sin(angle), 0);
+        var mesh = Mesh(Solid([Circle(O, 1), Circle(O, 0.998, Turned(0.1), Turned(0.1 + Math.PI / 2))], Face(Plane(O, X, Y, Z), Loop(Use(0)), Loop(Use(1, true)))));
+
+        mesh.Problems.Should().BeEmpty();
+        mesh.Area().Should().BeApproximately(Math.PI * (1 - 0.998 * 0.998), 0.0003);
+    }
+
+    /// <summary>Two rings of one cylinder, with nothing between them.</summary>
+    [Fact]
+    public void A_cylinder_can_be_in_two_parts()
+    {
+        var mesh = Mesh(Solid([.. new[] { 0, 1, 2, 3 }.Select(z => Circle(P(0, 0, z), 2))], Face(Cylinder(2), Loop(Use(2)), Loop(Use(1, true)), Loop(Use(0)), Loop(Use(3, true)))));
+
+        mesh.Problems.Should().BeEmpty();
+        mesh.Area().Should().BeApproximately(2 * Math.Tau * 2, 0.2);
+    }
+
+    /// <summary>Three windows, one above the other, that leave no straight way from rim to rim.</summary>
+    [Fact]
+    public void A_cylinder_can_have_windows_at_every_angle()
+    {
+        const double Wide = 2.5;
+        PointDef At(double angle, double z) => P(2 * Math.Cos(angle), 2 * Math.Sin(angle), z);
+        var edges = new List<PrimitiveDef> { Circle(O, 2), Circle(P(0, 0, 8), 2) };
+        var loops = new List<LoopDef> { Loop(Use(0)), Loop(Use(1, true)) };
+        for (var i = 0; i < 3; i++)
+        {
+            var (from, z, first) = (i * Math.Tau / 3, 1 + 2 * i, edges.Count);
+            edges.AddRange([Arc(P(0, 0, z), 2, from, from + Wide), Line(At(from + Wide, z), At(from + Wide, z + 1)), Arc(P(0, 0, z + 1), 2, from, from + Wide), Line(At(from, z), At(from, z + 1))]);
+            loops.Add(Loop(Use(first + 3), Use(first + 2), Use(first + 1, true), Use(first, true)));
+        }
+
+        var mesh = Mesh(Solid([.. edges], Face(Cylinder(2), [.. loops])));
+
+        mesh.Problems.Should().BeEmpty();
+        var area = 2 * (Math.Tau * 8 - 3 * Wide);
+        mesh.Area().Should().BeApproximately(area, area * 0.01);
+    }
+
+    [Fact]
+    public void A_boundary_that_crosses_itself_is_said()
+    {
+        PointDef[] corners = [P(0, 0, 0), P(2, 2, 0), P(2, 0, 0), P(0, 3, 0)];
+        var mesh = Mesh(Solid([.. corners.Select((c, i) => Line(c, corners[(i + 1) % 4]))], Face(Plane(O, X, Y, Z), Loop(Use(0), Use(1), Use(2), Use(3)))));
+
+        mesh.Rough.Should().Be(1);
+        mesh.Problems.Should().ContainSingle().Which.Key.Should().Contain("crosses itself");
+    }
+
+    [Theory]
+    [InlineData(8, 24, 0)]
+    [InlineData(8.1, 24.2, 0)]
+    [InlineData(9, 24, 1)]
+    [InlineData(8, 30, 1)]
+    public void A_drawing_without_the_size_that_Revit_measured_is_said(double volume, double area, int problems)
+    {
+        var mesh = ShapeMesher.Mesh(new GeometryBlob { Solids = { Cube() }, Summary = new GeometrySummary { Volume = volume, SurfaceArea = area } });
+
+        mesh.IsOff.Should().Be(problems > 0);
+        mesh.Problems.Should().HaveCount(problems);
+    }
+
     /// <summary>The rims have no point in common, so the side of the cylinder has to be cut open.</summary>
     [Fact]
     public void A_cylinder_between_two_whole_circles_is_closed()
@@ -264,13 +357,14 @@ public sealed class ShapeMesherTests
     private static void ShouldBeClosed(ShapeMesh mesh, int problems = 0)
     {
         mesh.Problems.Should().HaveCount(problems);
+        var away = 0;
         var sides = new Dictionary<((double, double, double), (double, double, double)), int>();
         for (var i = 0; i < mesh.Triangles.Count; i += 3)
         {
             var corners = mesh.Triangles.Skip(i).Take(3).ToArray();
             var points = corners.Select(c => mesh.Vertices[c]).ToArray();
             var normal = (points[1] - points[0]).Cross(points[2] - points[0]).Unit();
-            corners.Should().OnlyContain(c => mesh.Normals[c].Dot(normal) > 0.5);
+            if (!corners.All(c => mesh.Normals[c].Dot(normal) > 0.5)) away++;
             for (var j = 0; j < 3; j++)
             {
                 var (a, b) = (Key(points[j]), Key(points[(j + 1) % 3]));
@@ -279,6 +373,7 @@ public sealed class ShapeMesherTests
             }
         }
 
+        away.Should().Be(0);
         sides.Where(s => s.Value != 0).Should().BeEmpty();
 
         static (double, double, double) Key(Vec p) => (Math.Round(p.X, 5) + 0.0, Math.Round(p.Y, 5) + 0.0, Math.Round(p.Z, 5) + 0.0);

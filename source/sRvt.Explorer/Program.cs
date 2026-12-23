@@ -16,7 +16,7 @@ internal static class Program
         Nothing leaves this computer. Press Ctrl+C to stop.
 
         --check-shapes draws every shape without showing it, and prints how many have the volume and area that Revit
-        measured. It prints counts and names of Revit's types, and nothing else of the capture.
+        measured. It prints counts, names of Revit's types and how far off in rough steps, and nothing else.
         """;
 
     public static async Task<int> Main(string[] args)

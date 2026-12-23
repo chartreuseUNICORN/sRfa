@@ -11,14 +11,48 @@ internal static class ShapeMesher
     /// <summary>Whether there is anything to draw. A summary has only measures.</summary>
     public static bool CanDraw(GeometryBlob shape) => shape.Solids?.Count > 0 || shape.Meshes?.Count > 0 || shape.Primitives?.Count > 0;
 
+    /// <summary>
+    /// Where edges cross, or the size is not what Revit measured, the shape has parts that are thinner than the drawing is
+    /// close to it, such as the wall of a pipe. It is then drawn again more closely, and that is kept if it is better.
+    /// </summary>
     public static ShapeMesh Mesh(GeometryBlob shape)
     {
+        var best = Mesh(shape, 1);
+        for (var closer = 4; closer <= 16 && (best.Rough > 0 || best.IsOff); closer *= 4)
+        {
+            var next = Mesh(shape, closer);
+            if ((next.Rough, next.IsOff ? 1 : 0).CompareTo((best.Rough, best.IsOff ? 1 : 0)) < 0) best = next;
+        }
+
+        return best;
+    }
+
+    private static ShapeMesh Mesh(GeometryBlob shape, int closer)
+    {
         var mesh = new MeshBuilder();
-        foreach (var solid in shape.Solids ?? []) Add(mesh, solid);
+        foreach (var solid in shape.Solids ?? []) Add(mesh, solid, closer);
         foreach (var triangles in shape.Meshes ?? []) Add(mesh, triangles, outlined: true);
         foreach (var primitive in shape.Primitives ?? [])
-            Try(mesh, () => mesh.Line(CurveForm.Of(Recorded.Of(primitive)).Sample(new Fineness(SizeOf(shape) * Precision))));
-        return mesh.Build();
+        {
+            if (Recorded.Of(primitive) is { Type: "Point" } point) Try(mesh, () => Cross(mesh, point.NeedPoint("Coord"), SizeOf(shape) * 0.02));
+            else Try(mesh, () => mesh.Line(CurveForm.Of(Recorded.Of(primitive)).Sample(new Fineness(SizeOf(shape) * Precision))));
+        }
+
+        var made = mesh.Build();
+        // Revit measures the solids only.
+        if (shape.Solids is not { Count: > 0 } || shape.Meshes is { Count: > 0 } || shape.Summary is not { } summary) return made;
+        if (!Far(Math.Abs(made.Volume()), Math.Abs(summary.Volume)) && !Far(made.Area(), summary.SurfaceArea)) return made;
+        mesh.Problem("The volume or area of the drawing is more than 2 % from what Revit measured.");
+        return mesh.Build(isOff: true);
+    }
+
+    /// <summary>Sides of 32-gons take 0.6 % off a cylinder. A measure of 0 is one that the capture does not have.</summary>
+    private static bool Far(double drawn, double measured) => measured > 0 && Math.Abs(drawn - measured) > 0.02 * measured + 1e-4;
+
+    /// <summary>A point, as three short lines.</summary>
+    private static void Cross(MeshBuilder mesh, Vec at, double size)
+    {
+        foreach (var way in new[] { new Vec(size, 0, 0), new Vec(0, size, 0), new Vec(0, 0, size) }) mesh.Line([at - way, at + way]);
     }
 
     /// <summary>How far triangles may be from the shape, as a part of its size.</summary>
@@ -29,7 +63,7 @@ internal static class ShapeMesher
 
     private static Vec To(PointDef point) => new(point.X, point.Y, point.Z);
 
-    private static void Add(MeshBuilder mesh, BRepDef solid)
+    private static void Add(MeshBuilder mesh, BRepDef solid, int closer)
     {
         if (solid.Fallback is { } fallback)
         {
@@ -47,7 +81,9 @@ internal static class ShapeMesher
         var ends = forms.Values.SelectMany(f => new[] { f.At(f.Start), f.At((f.Start + f.End) / 2), f.At(f.End) }).Where(p => p.IsFinite).ToList();
         if (ends.Count == 0 && solid.Faces.TrueForAll(f => f.Mesh is null)) return;
         var size = ends.Count == 0 ? 1 : new Vec(ends.Max(p => p.X) - ends.Min(p => p.X), ends.Max(p => p.Y) - ends.Min(p => p.Y), ends.Max(p => p.Z) - ends.Min(p => p.Z)).Length;
-        var fineness = new Fineness(Math.Max(size * Precision, 1e-5));
+        var fineness = new Fineness(Math.Max(size * Precision / (closer * closer), 1e-5));
+        // The distance goes with the square of the turn.
+        fineness = fineness with { Turn = fineness.Turn / closer };
 
         // Each edge is cut up once, for both of its faces.
         var edges = new Dictionary<int, List<Vec>>();
@@ -81,14 +117,15 @@ internal static class ShapeMesher
             if (face.Surface is not { } surface) throw new NotDrawnException("The capture has a face without a surface.");
             var along = Recorded.Of(surface).Flag("OrientationMatchesParametricOrientation") ?? true;
             if (!FaceMesher.Add(mesh, SurfaceForm.Of(surface), loops, along == face.OrientationMatchesSurface, fineness))
-                mesh.Problem("A face is drawn roughly, because its boundary crosses itself.");
+                mesh.RoughFace($"A face is drawn roughly, because its boundary crosses itself ({Recorded.Of(surface).Type}).");
         }
         catch (NotDrawnException problem)
         {
             // Flat across its boundary is nearer to the truth than a hole.
             mesh.Reset(mark);
             FaceMesher.Add(mesh, [Across(loops)], loops, true, fineness with { Distance = double.PositiveInfinity });
-            mesh.Problem($"A face is drawn flat. {problem.Message}");
+            var type = face.Surface is { } of ? Recorded.Of(of).Type : "";
+            mesh.Problem($"A face is drawn flat. {problem.Message}{(problem.Message.Contains(type, StringComparison.Ordinal) ? "" : $" ({type})")}");
         }
     }
 
