@@ -150,7 +150,7 @@ create in a clock reading. Only `capture-profile` (and `capture-profile-repeats`
 
 In a profile the report also has a section `time in geometry by stage`, after `time by area`. Each stage has its own time: when
 one stage runs inside another, its time counts only for the inner one. So the stages add up, and `other` is the
-rest of the geometry area. The loop over the collector has a stage of its own, `capture: collector and selection`, and
+rest of the geometry area. The loop over the collector has a stage of its own, `capture: collector, selection and waits`, and
 each element read has `element (rest)`, so `other` is only what lies outside both. `Solid.Volume (once per solid)` and
 `Solid.SurfaceArea (once per solid)` are Revit computing them: each is asked once per solid of a shape and kept for
 the read, the summary and the rebuild test. The summary is split into `summary: bounding box`,

@@ -229,25 +229,18 @@ internal static class CanonicalJsonStreamWriter
         switch (element.ValueKind)
         {
             case JsonValueKind.Object:
-                var properties = new List<KeyValuePair<string, JsonElement>>();
-                foreach (var property in element.EnumerateObject())
-                    properties.Add(new KeyValuePair<string, JsonElement>(property.Name, property.Value));
-                if (extraName is not null)
-                    properties.Add(new KeyValuePair<string, JsonElement>(extraName, extraValue));
-                properties.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
-
-                writer.WriteStartObject();
-                for (var i = 0; i < properties.Count; i++)
+                using (var properties = SortedProperties.Of(element, extraName, extraValue))
                 {
-                    var key = properties[i].Key;
-                    if (i > 0 && key == properties[i - 1].Key)
-                        throw new ArgumentException($"An item with the same key has already been added. Key: {key}");
+                    writer.WriteStartObject();
+                    foreach (var property in properties)
+                    {
+                        writer.WritePropertyName(property.Key);
+                        WriteSorted(writer, property.Value);
+                    }
 
-                    writer.WritePropertyName(key);
-                    WriteSorted(writer, properties[i].Value);
+                    writer.WriteEndObject();
                 }
 
-                writer.WriteEndObject();
                 break;
 
             case JsonValueKind.Array when extraName is null:

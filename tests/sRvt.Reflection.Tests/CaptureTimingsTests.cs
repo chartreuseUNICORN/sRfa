@@ -82,6 +82,18 @@ public class CaptureTimingsTests
     }
 
     [Fact]
+    public void Numbers_recorded_as_0_are_counted_by_member_and_listed_to_the_same_length()
+    {
+        var timings = new CaptureTimings();
+        foreach (var member in new[] { "C", "B", "A", "B" })
+            timings.DoubleZeroed(member);
+
+        timings.Lines(1, 2).Should().Equal(
+            "--- time by area ---", "--- slowest classes (first 1) ---", "--- slowest members (first 2) ---",
+            "--- numbers Revit had not set, recorded as 0 (first 2 of 3 members) ---", "         2 x  B", "         1 x  A");
+    }
+
+    [Fact]
     public void A_capture_that_stops_says_how_much_is_left_and_where_the_time_went()
     {
         var timings = new CaptureTimings { Elements = 5, GeometryElements = 3 };

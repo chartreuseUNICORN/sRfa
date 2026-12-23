@@ -235,6 +235,96 @@ public class StreamingCaptureTests : IDisposable
         Directory.GetFiles(_root).Should().BeEmpty();
     }
 
+    [Theory]
+    [MemberData(nameof(Captures))]
+    public void A_spool_in_memory_writes_the_bytes_of_one_on_disk(string name)
+    {
+        var capture = Capture(name);
+        if (capture.Nodes.Values.Any(n => n is null) || capture.SchemaVersion != SchemaVersions.DocumentCaptureCurrent) return;
+
+        using var disk = SpooledCapture.Of(capture, NodeSpool.OnDisk(_root));
+        using var memory = SpooledCapture.Of(capture);
+        foreach (var layout in Layouts)
+        {
+            if (Encoded(capture, layout) is not { } expected) continue;
+
+            using var fromDisk = new MemoryStream();
+            using var fromMemory = new MemoryStream();
+            disk.Write(fromDisk, layout);
+            memory.Write(fromMemory, layout);
+            SameBytes(expected, fromDisk.ToArray());
+            SameBytes(expected, fromMemory.ToArray());
+        }
+    }
+
+    /// <summary>Notes the temporary files made between its own start and the first bytes, and then fails if told to.</summary>
+    private sealed class WatchingStream(string folder, bool fail) : MemoryStream
+    {
+        private readonly string[] _before = Directory.GetFiles(folder, "sRvt-*.spool");
+
+        public string[]? Files { get; private set; }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Files ??= Directory.GetFiles(folder, "sRvt-*.spool").Except(_before).ToArray();
+            if (fail) throw new IOException("The disk is full.");
+            base.Write(buffer, offset, count);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Writing_a_spool_on_disk_leaves_only_the_nodes_beside_it(bool fail)
+    {
+        using var spooled = SpooledCapture.Of(SampleCapture.Populated(), NodeSpool.OnDisk(_root));
+        var nodes = Directory.GetFiles(_root).Should().ContainSingle().Subject;
+
+        using var stream = new WatchingStream(_root, fail);
+        var write = FluentActions.Invoking(() => spooled.Write(stream, CaptureLayout.Lines));
+        if (fail) write.Should().Throw<IOException>();
+        else write.Should().NotThrow();
+
+        stream.Files.Should().ContainSingle("the shapes wait in the folder that was chosen for the nodes");
+        Directory.GetFiles(_root).Should().Equal(nodes);
+        spooled.Dispose();
+        Directory.GetFiles(_root).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Writing_a_capture_in_memory_leaves_no_temporary_file(bool fail)
+    {
+        using var stream = new WatchingStream(Path.GetTempPath(), fail);
+        var write = FluentActions.Invoking(() => DocumentCaptureFile.Write(SampleCapture.Populated(), stream, CaptureLayout.Lines));
+        if (fail) write.Should().Throw<IOException>();
+        else write.Should().NotThrow();
+
+        // Tests beside this one make files of their own there, which go away as they end.
+        stream.Files.Should().HaveCountGreaterThanOrEqualTo(2);
+        System.Threading.SpinWait.SpinUntil(() => !stream.Files!.Any(File.Exists), TimeSpan.FromSeconds(20)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_value_that_cannot_be_converted_leaves_no_temporary_file()
+    {
+        var capture = SampleCapture.Populated();
+        using var spooled = SpooledCapture.Of(capture, NodeSpool.OnDisk(_root));
+        var nodes = Directory.GetFiles(_root).Should().ContainSingle().Subject;
+
+        // The last shape in key order nests deeper than a reader takes, so those before it are in the file by then.
+        var deep = ValueNode.FromDouble(1);
+        for (var i = 0; i < 70; i++) deep = ValueNode.FromList([deep], ordered: true);
+        spooled.Envelope.Geometry![new string('z', 64)] = new GeometryBlob
+        {
+            Primitives = [new PrimitiveDef { Type = "Autodesk.Revit.DB.Line", Members = new Dictionary<string, ValueNode> { ["deep"] = deep } }]
+        };
+
+        FluentActions.Invoking(() => spooled.Write(new MemoryStream(), CaptureLayout.Lines)).Should().Throw<System.Text.Json.JsonException>();
+        Directory.GetFiles(_root).Should().Equal(nodes);
+    }
+
     [Fact]
     public void A_spool_at_another_version_is_not_written()
     {

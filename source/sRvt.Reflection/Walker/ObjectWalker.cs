@@ -88,7 +88,8 @@ namespace sRvt.Reflection.Walker;
 /// (<see cref="WalkerOptions.IsUnorderedMember"/>, <see cref="WalkerOptions.IsUnorderedCollection"/>,
 /// any <c>ISet&lt;T&gt;</c>) are sorted ordinally by each item's canonical JSON. Map entries are
 /// totally ordered by (key text, key type, canonical value) before colliding keys are suffixed.
-/// Numbers and dates are formatted with the invariant culture; <c>-0.0</c> is written as 0.
+/// Numbers and dates are formatted with the invariant culture; <c>-0.0</c> is written as 0, and so
+/// is a double that was never set (<see cref="UnsetDouble"/>), whether the walker or a converter encoded it.
 /// No enumeration reads more than <see cref="WalkerOptions.MaxCollectionSize"/> + 1 items.
 /// There is no per-member timeout.
 /// </para>
@@ -178,7 +179,10 @@ public sealed class ObjectWalker
                 foreach (var converter in options.Converters)
                 {
                     if (converter.TryConvert(value, out var converted))
+                    {
+                        ZeroUnset(converted, value);
                         return converted;
+                    }
                 }
             }
             catch (Exception exception) when (!IsStop(exception))
@@ -187,7 +191,10 @@ public sealed class ObjectWalker
             }
 
             if (TryEncodeScalar(value, out var scalar))
+            {
+                ZeroUnset(scalar, value);
                 return scalar;
+            }
 
             var type = value.GetType();
             if (value is Delegate || value is Pointer || value is IntPtr || value is UIntPtr)
@@ -236,6 +243,42 @@ public sealed class ObjectWalker
                 if (tracked)
                     _path.Remove(value);
             }
+        }
+
+        /// <summary>Applies <see cref="UnsetDouble"/> to every number of a value just read.</summary>
+        private void ZeroUnset(ValueNode node, object source)
+        {
+            if (node.AsDouble is { } number)
+                node.AsDouble = ZeroUnset(number, source);
+
+            if (node.Members is { } members)
+            {
+                foreach (var member in members.Values)
+                    ZeroUnset(member, source);
+            }
+
+            if (node.Entries is { } entries)
+            {
+                foreach (var entry in entries.Values)
+                    ZeroUnset(entry, source);
+            }
+
+            if (node.Items is { } items)
+            {
+                foreach (var item in items)
+                    ZeroUnset(item, source);
+            }
+        }
+
+        private double ZeroUnset(double number, object source)
+        {
+            if (!UnsetDouble.Is(number))
+                return number;
+
+            options.DoubleZeroed?.Invoke(_member is { } member
+                ? TypeNames.Format(member.Level) + "." + member.Name
+                : TypeNames.Format(source.GetType()));
+            return 0.0;
         }
 
         private bool IsOfModel(Type type) =>
@@ -373,7 +416,7 @@ public sealed class ObjectWalker
 
             // Keys with a scalar text form make a map. Any other key type cannot be named
             // deterministically, so the dictionary becomes an unordered list of key/value pairs.
-            var texts = entries.Select(e => KeyText(e.Key)).ToList();
+            var texts = entries.Select(e => KeyText(e.Key is double number ? ZeroUnset(number, dictionary) : e.Key)).ToList();
             if (texts.TrueForAll(t => t is not null))
             {
                 return BuildMap(entries.Select((e, i) => new MapEntry(

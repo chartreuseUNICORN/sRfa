@@ -20,12 +20,14 @@ internal sealed class PrimitiveCodec
     private readonly ObjectBinder _binder;
 
     /// <param name="exceptionMessages">See <see cref="GeometryReadOptions.ExceptionMessages"/>.</param>
-    public PrimitiveCodec(bool exceptionMessages = true)
+    /// <param name="doubleZeroed">See <see cref="GeometryReadOptions.DoubleZeroed"/>.</param>
+    public PrimitiveCodec(bool exceptionMessages = true, Action<string>? doubleZeroed = null)
     {
         var options = new WalkerOptions
         {
             // Splines have as many points as they have; a cut-off list could not be rebuilt.
             MaxCollectionSize = 1_000_000,
+            DoubleZeroed = doubleZeroed,
             TypeResolver = (value, level) => level == typeof(Curve) ? new CurveEnds((Curve)value!) : null!,
             DeterminismDenyList = new HashSet<string>(GeometryCatalog.Denied, StringComparer.Ordinal)
         };

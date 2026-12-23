@@ -465,6 +465,36 @@ public sealed class CaptureBoundsTests : IDisposable
         CanonicalJson.Serialize(DocumentCaptureFile.Read(path)).Should().Be(CanonicalJson.Serialize(capture));
     }
 
+    /// <summary>A capture records none (<c>UnsetDouble</c>), but a file that has one keeps it.</summary>
+    [Theory]
+    [InlineData(0x0000000000000001)]
+    [InlineData(0x000FFFFFFFFFFFFF)]
+    [InlineData(unchecked((long)0x8000000000000001))]
+    public void A_subnormal_number_in_a_file_keeps_its_bits_when_read_and_written(long bits)
+    {
+        var value = BitConverter.Int64BitsToDouble(bits);
+        var capture = SampleCapture.Populated();
+        var wall = capture.Nodes[SampleCapture.WallId];
+        wall.Members["Width"] = ValueNode.FromDouble(value);
+        wall.Parameters[0].Value = ValueNode.FromDouble(value);
+        capture.Geometry[SampleCapture.GeometryHash].Summary!.Centroid!.X = value;
+        var (first, second, older) = (PathFor("first.project.json"), PathFor("second.project.json"), PathFor("older.json"));
+
+        DocumentCaptureFile.Save(capture, first);
+        var read = DocumentCaptureFile.Read(first);
+        DocumentCaptureFile.Save(read, second);
+        File.WriteAllText(older, CanonicalJson.Serialize(capture));
+
+        foreach (var found in new[] { read, DocumentCaptureFile.Read(second), DocumentCaptureFile.Read(older) })
+        {
+            var node = found.Nodes[SampleCapture.WallId];
+            new[] { node.Members["Width"].AsDouble!.Value, node.Parameters[0].Value!.AsDouble!.Value, found.Geometry[SampleCapture.GeometryHash].Summary!.Centroid!.X }
+                .Select(BitConverter.DoubleToInt64Bits).Should().Equal(bits, bits, bits);
+        }
+
+        File.ReadAllBytes(second).Should().Equal(File.ReadAllBytes(first));
+    }
+
     // ---- 8a. the limit of an entry counts its value, in the line layout as anywhere ----
 
     [Fact]

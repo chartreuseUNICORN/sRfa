@@ -110,6 +110,16 @@ being true. Leave out anything private.
 - **Why:** an ordering bug stayed hidden within one Revit session and appeared only across sessions.
 - **Do:** capture twice in one session, then again after a restart, and compare the bytes.
 
+### Revit returns numbers it never set
+
+- **You see:** two captures of an unchanged model differ in a double such as `1.58E-322`, then `1.14E-311`, and
+  sometimes `0`. Seen for the parameter `SPOT_ELEV_SINGLE_OR_UPPER_VALUE`, with the display text `0` (Revit 2024,
+  December 2026, issue 47: 2 of 40,573,286 lines).
+- **Why:** it looks like memory that Revit did not initialize. That is a conclusion from the values, not confirmed.
+- **Do:** pass every double read from Revit through `UnsetDouble`, which makes a subnormal 0; the walker does it for
+  members. Do not write a warning into the capture: Revit sometimes returns a real 0 for the same value, so the
+  warning would differ between two captures. The report of a dev run counts the replaced numbers by name.
+
 ### Names and display text depend on the language
 
 - **Why:** category names, built-in pattern names and `display` strings come from the user interface.
@@ -207,6 +217,26 @@ being true. Leave out anything private.
   same bits; test it against a copy of the old code over random inputs, as `SolidDistanceEquivalenceTests` does.
   A face's bounding box from Revit is in its own parameters (UV), so it cannot rule a face out in model space.
 
+### One long command can block every finalizer of the process
+
+- **You see:** a full capture as the first command of a fresh Revit 2024 spends 80 to 95% of its time in garbage
+  collection. The counter `# GC Handles` climbs from 200,000 to 3.65 million over two captures, and reading the
+  geometry takes 922 s where a healthy run takes 161 s. A later capture in the same session stays at 205,000
+  (December 2026).
+- **Why:** reproduced outside Revit, and the cure confirmed in Revit 2024: with it, the first capture of a fresh
+  session stayed below 217,000 handles, read in 396 s instead of 1,323 s, and waited 3 times for 49 ms in all.
+  Which object blocked the thread is not known. All finalizers run on one thread. To release a COM
+  object of a single-threaded apartment, that thread calls the apartment's thread and waits for it. Revit's main
+  thread is one, and during a command it serves such calls only while it waits in managed code (`Monitor.Wait`,
+  `Thread.Join`, `WaitOne`; not `Thread.Sleep`). In a small .NET Framework program one dropped `Scripting.Dictionary`
+  stopped every finalizer until the main thread waited. In Revit the handles fell back to 201,000 in the middle of a
+  command, about when the capture's check waited for another thread to read a file.
+- **Do:** in a loop over many elements, call `FinalizerWait.IfDue` between elements. It waits only when finalizers
+  are found blocked, and for 50 ms at most. Do not use `GC.WaitForPendingFinalizers`: it has no limit and hangs if a
+  finalizer does. A wait lets COM calls and sent messages of other threads, and window painting, run on the main
+  thread, so do it only where nothing is half done. The timing report has the line `blocked finalizers`; heavy
+  garbage collection can cause waits too, so check that `# GC Handles` falls after one.
+
 ## Reading the API
 
 ### "There is no constructor" does not mean "it cannot be created"
@@ -283,6 +313,14 @@ being true. Leave out anything private.
 - **Why:** the fourth pass of the profile timed `Text(reader.Read(element))`, so serializing each node and
   its shapes was charged to the reader, most likely the bulk of its `other` line of 77 s (December 2026).
 - **Do:** time only the call being measured; put the check's own work on a line of its own.
+
+### `JsonProperty.Name` makes a new string at every read
+
+- **Why:** sorting an object's properties by `Name` made two strings for each comparison. With each value converted
+  twice, writing a version 2 file of 219 MB allocated 15 GB, and Revit spent its time in garbage collections
+  (December 2026).
+- **Do:** compare with `NameEquals` and `ValueEquals`, which make none; read names through `PropertyNames` and sort
+  with `SortedProperties`. Measure with `AppDomain.MonitoringTotalAllocatedMemorySize` on .NET Framework.
 
 ## Working with agents
 

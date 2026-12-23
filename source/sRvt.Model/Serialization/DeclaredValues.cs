@@ -38,9 +38,9 @@ internal static class Shapes
 
     /// <summary>The head of a list, set or map shape, or null for any other.</summary>
     public static string? ContainerHead(string shape) =>
-        shape.StartsWith(ListHead, StringComparison.Ordinal) ? ListHead
-        : shape.StartsWith(SetHead, StringComparison.Ordinal) ? SetHead
-        : shape.StartsWith(MapHead, StringComparison.Ordinal) ? MapHead
+        StartsAt(shape, 0, ListHead) ? ListHead
+        : StartsAt(shape, 0, SetHead) ? SetHead
+        : StartsAt(shape, 0, MapHead) ? MapHead
         : null;
 
     public static bool IsTerminal(string shape) => shape is Double or Int or Bool or String or TypeId or Ref or Geometry;
@@ -72,8 +72,9 @@ internal static class Shapes
     private static bool IsAt(string shape, int at, string word) =>
         shape.Length - at == word.Length && string.CompareOrdinal(shape, at, word, 0, word.Length) == 0;
 
-    private static bool StartsAt(string shape, int at, string head) =>
-        shape.Length - at >= head.Length && string.CompareOrdinal(shape, at, head, 0, head.Length) == 0;
+    /// <remarks>The first character decides nearly always, and on .NET Framework the rest is a call out of managed code.</remarks>
+    public static bool StartsAt(string shape, int at, string head) =>
+        shape.Length - at >= head.Length && shape[at] == head[0] && string.CompareOrdinal(shape, at, head, 0, head.Length) == 0;
 
     /// <summary>The join of the evidence at one place: null is no evidence, <see cref="Any"/> is mixed.</summary>
     public static string? Join(string? a, string? b)
@@ -88,7 +89,7 @@ internal static class Shapes
 
     /// <summary>Whether a value of shape <paramref name="have"/> can be bare where <paramref name="declared"/> is: a container by its head.</summary>
     public static bool Fits(string have, string declared) =>
-        ContainerHead(declared) is { } head ? have.StartsWith(head, StringComparison.Ordinal) : have == declared;
+        ContainerHead(declared) is { } head ? StartsAt(have, 0, head) : have == declared;
 
     /// <summary>A joined shape as it is declared: an item with no evidence becomes <c>any</c>.</summary>
     public static string Finish(string shape) =>
@@ -102,13 +103,11 @@ internal static class Shapes
     }
 
     /// <summary>
-    /// The shape <paramref name="value"/> has if it may be written bare, ignoring its children's own form, or null
-    /// when it is always tagged (null, error, denied, truncated, legacy, non-finite, unknown, anything not exact).
-    /// A container's item is the join of its items' shapes, <see cref="NoItem"/> when they give none.
+    /// The shape a value has if it may be written bare, ignoring its children's own form, or null when it is always
+    /// tagged (null, error, denied, truncated, legacy, non-finite, unknown, anything not exact). Of a container only
+    /// the head, without its item, which is all that <see cref="Fits"/> looks at.
     /// </summary>
-    public static string? Of(JsonElement value) => Of(value, ValueFields.Of(value));
-
-    public static string? Of(JsonElement value, ValueFields fields)
+    public static string? Outer(in ValueFields fields)
     {
         if (fields.Kind is not { } kind || fields.Odd) return null;
         switch (kind)
@@ -132,17 +131,9 @@ internal static class Shapes
                 return ObjectHead + objectType;
             case "list" when fields.Count == 3 && fields.Items.ValueKind == JsonValueKind.Array
                                                && fields.Ordered.ValueKind is JsonValueKind.True or JsonValueKind.False:
-            {
-                string? item = null;
-                foreach (var child in fields.Items.EnumerateArray()) item = Join(item, Of(child));
-                return (fields.Ordered.ValueKind == JsonValueKind.True ? ListHead : SetHead) + (item ?? NoItem);
-            }
+                return fields.Ordered.ValueKind == JsonValueKind.True ? ListHead : SetHead;
             case "map" when fields.Count == 2 && fields.Entries.ValueKind == JsonValueKind.Object:
-            {
-                string? item = null;
-                foreach (var child in fields.Entries.EnumerateObject()) item = Join(item, Of(child.Value));
-                return MapHead + (item ?? NoItem);
-            }
+                return MapHead;
             default:
                 return null;
         }
@@ -162,17 +153,17 @@ internal struct ValueFields
         var fields = new ValueFields();
         if (value.ValueKind != JsonValueKind.Object) return fields;
 
-        var kindSeen = false;
+        var kind = default(JsonElement);
+        var names = PropertyNames.Current;
+        var name = "";
         foreach (var property in value.EnumerateObject())
         {
             fields.Count++;
-            switch (property.Name)
+            name = names.Of(property, name);
+            switch (name)
             {
                 case "kind":
-                    if (kindSeen) fields.Odd = true;
-                    kindSeen = true;
-                    fields.Kind = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
-                    if (fields.Kind is null) fields.Odd = true;
+                    Set(ref kind, property.Value, ref fields.Odd);
                     break;
                 case "asDouble": Set(ref fields.AsDouble, property.Value, ref fields.Odd); break;
                 case "asInteger": Set(ref fields.AsInteger, property.Value, ref fields.Odd); break;
@@ -188,7 +179,27 @@ internal struct ValueFields
             }
         }
 
+        fields.Kind = fields.KindText(kind);
+        if (fields.Kind is null && kind.ValueKind != JsonValueKind.Undefined) fields.Odd = true;
         return fields;
+    }
+
+    /// <summary>The text of <paramref name="kind"/>, or null; a new string only when it is not the kind the other fields suggest.</summary>
+    private readonly string? KindText(JsonElement kind)
+    {
+        if (kind.ValueKind != JsonValueKind.String) return null;
+
+        const JsonValueKind none = JsonValueKind.Undefined;
+        var likely = AsDouble.ValueKind != none ? ValueKinds.Double
+            : AsString.ValueKind != none ? TypeName.ValueKind != none ? ValueKinds.Enum : ValueKinds.String
+            : AsInteger.ValueKind != none ? ValueKinds.Int
+            : AsBool.ValueKind != none ? ValueKinds.Bool
+            : Ref.ValueKind != none ? ValueKinds.Ref
+            : Members.ValueKind != none ? ValueKinds.Object
+            : Items.ValueKind != none ? ValueKinds.List
+            : Entries.ValueKind != none ? ValueKinds.Map
+            : ValueKinds.Null;
+        return kind.ValueEquals(likely) ? likely : kind.GetString();
     }
 
     private static void Set(ref JsonElement field, JsonElement value, ref bool odd)
@@ -212,7 +223,7 @@ internal static class Json
         if (element.ValueKind != JsonValueKind.Object) return found;
         foreach (var property in element.EnumerateObject())
         {
-            if (property.Name == name) found = property.Value;
+            if (property.NameEquals(name)) found = property.Value;
         }
 
         return found;
@@ -223,25 +234,10 @@ internal static class Json
         if (element.ValueKind != JsonValueKind.Object) return false;
         foreach (var property in element.EnumerateObject())
         {
-            if (property.Name == name) return true;
+            if (property.NameEquals(name)) return true;
         }
 
         return false;
-    }
-
-    /// <summary>The properties in ordinal key order; a repeated key throws as <see cref="CanonicalJsonStreamWriter.WriteSorted(Utf8JsonWriter, JsonElement)"/> does.</summary>
-    public static List<JsonProperty> Sorted(JsonElement element)
-    {
-        var properties = new List<JsonProperty>();
-        foreach (var property in element.EnumerateObject()) properties.Add(property);
-        properties.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
-        for (var i = 1; i < properties.Count; i++)
-        {
-            if (properties[i].Name == properties[i - 1].Name)
-                throw new ArgumentException($"An item with the same key has already been added. Key: {properties[i].Name}");
-        }
-
-        return properties;
     }
 
     /// <summary>The raw text of <paramref name="element"/> for a message: its first 80 characters, and an ellipsis for the rest.</summary>
@@ -610,50 +606,55 @@ internal sealed class DeclarationsBuilder
         if (type is not null && !_places.TryGetValue(type, out place))
             _places[type] = place = new Dictionary<string, string?>(StringComparer.Ordinal);
 
+        var names = PropertyNames.Current;
+        var name = "";
         foreach (var member in members.EnumerateObject())
         {
-            if (place is not null)
-            {
-                place.TryGetValue(member.Name, out var joined);
-                place[member.Name] = Shapes.Join(joined, Shapes.Of(member.Value));
-            }
+            name = names.Of(member, name);
+            var shape = Observe(member.Value);
+            if (place is null) continue;
 
-            ObserveChildren(member.Value);
+            place.TryGetValue(name, out var known);
+            var joined = Shapes.Join(known, shape);
+            if (joined != known) place[name] = joined;
         }
     }
 
-    /// <summary>Every object below <paramref name="value"/>, bare or tagged, has its members in its own type's context.</summary>
-    private void ObserveChildren(JsonElement value)
+    /// <summary>
+    /// The shape of <paramref name="value"/>, as <see cref="Shapes.Outer"/> with the join of the items' shapes for a
+    /// container. Every object at or below it, bare or tagged, has its members observed in its own type's context.
+    /// </summary>
+    private string? Observe(JsonElement value)
     {
-        if (value.ValueKind != JsonValueKind.Object) return;
-
-        var members = Json.Get(value, "members");
-        if (members.ValueKind == JsonValueKind.Object)
+        var fields = ValueFields.Of(value);
+        var shape = Shapes.Outer(fields);
+        if (fields.Members.ValueKind == JsonValueKind.Object)
         {
-            var type = Json.Get(value, "kind") is { ValueKind: JsonValueKind.String } kind && kind.GetString() == "object"
-                ? Json.Text(Json.Get(value, "typeName"))
-                : null;
-            if (type is not null)
+            if (fields.Kind == "object" && Json.Text(fields.TypeName) is { } type)
             {
-                ObserveMembers(type, members);
+                ObserveMembers(type, fields.Members);
             }
             else
             {
-                foreach (var member in members.EnumerateObject()) ObserveChildren(member.Value);
+                foreach (var member in fields.Members.EnumerateObject()) Observe(member.Value);
             }
         }
 
-        var items = Json.Get(value, "items");
-        if (items.ValueKind == JsonValueKind.Array)
+        if (fields.Items.ValueKind == JsonValueKind.Array)
         {
-            foreach (var item in items.EnumerateArray()) ObserveChildren(item);
+            string? item = null;
+            foreach (var child in fields.Items.EnumerateArray()) item = Shapes.Join(item, Observe(child));
+            if (shape is Shapes.ListHead or Shapes.SetHead) shape += item ?? Shapes.NoItem;
         }
 
-        var entries = Json.Get(value, "entries");
-        if (entries.ValueKind == JsonValueKind.Object)
+        if (fields.Entries.ValueKind == JsonValueKind.Object)
         {
-            foreach (var entry in entries.EnumerateObject()) ObserveChildren(entry.Value);
+            string? item = null;
+            foreach (var entry in fields.Entries.EnumerateObject()) item = Shapes.Join(item, Observe(entry.Value));
+            if (shape == Shapes.MapHead) shape += item ?? Shapes.NoItem;
         }
+
+        return shape;
     }
 
     private void ObserveParameter(JsonElement parameter)
@@ -661,7 +662,7 @@ internal sealed class DeclarationsBuilder
         if (parameter.ValueKind != JsonValueKind.Object) return;
 
         var value = Json.Get(parameter, "value");
-        ObserveChildren(value);
+        var shape = Observe(value);
 
         if (Json.Text(Json.Get(parameter, "kind")) is not { } kind || Json.Text(Json.Get(parameter, "key")) is not { } key)
             return;
@@ -675,7 +676,7 @@ internal sealed class DeclarationsBuilder
         evidence.StorageType.Add(Json.Get(parameter, "storageType"));
         evidence.Spec.Add(Json.Get(parameter, "spec"));
         if (value.ValueKind != JsonValueKind.Undefined)
-            evidence.Value = Shapes.Join(evidence.Value, Shapes.Of(value));
+            evidence.Value = Shapes.Join(evidence.Value, shape);
     }
 
     private sealed class ParameterEvidence(string kind, string key)
@@ -793,24 +794,12 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
         }
 
         var type = Json.Text(Json.Get(node, "class"));
-        var properties = new List<KeyValuePair<string, JsonElement>>();
-        foreach (var property in node.EnumerateObject())
-        {
-            if (asRow && property.Name == "class") continue;
-            properties.Add(new KeyValuePair<string, JsonElement>(property.Name, property.Value));
-        }
-
-        if (extraName is not null) properties.Add(new KeyValuePair<string, JsonElement>(extraName, extraValue));
-        properties.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
-
+        using var properties = SortedProperties.Of(node, extraName, extraValue, except: asRow ? "class" : null);
         writer.WriteStartObject();
-        for (var i = 0; i < properties.Count; i++)
+        foreach (var property in properties)
         {
-            var name = properties[i].Key;
-            var value = properties[i].Value;
-            if (i > 0 && name == properties[i - 1].Key)
-                throw new ArgumentException($"An item with the same key has already been added. Key: {name}");
-
+            var name = property.Key;
+            var value = property.Value;
             writer.WritePropertyName(name);
             if (name == "members" && value.ValueKind == JsonValueKind.Object)
             {
@@ -841,16 +830,17 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
         }
 
         writer.WriteStartObject();
-        foreach (var property in Json.Sorted(shape))
+        using var properties = SortedProperties.Of(shape);
+        foreach (var property in properties)
         {
-            writer.WritePropertyName(property.Name);
-            if (property.Name == "solids" && property.Value.ValueKind == JsonValueKind.Array)
+            writer.WritePropertyName(property.Key);
+            if (property.Key == "solids" && property.Value.ValueKind == JsonValueKind.Array)
             {
                 writer.WriteStartArray();
                 foreach (var solid in property.Value.EnumerateArray()) Solid(writer, solid);
                 writer.WriteEndArray();
             }
-            else if (property.Name == "primitives" && property.Value.ValueKind == JsonValueKind.Array)
+            else if (property.Key == "primitives" && property.Value.ValueKind == JsonValueKind.Array)
             {
                 writer.WriteStartArray();
                 foreach (var primitive in property.Value.EnumerateArray()) Primitive(writer, primitive);
@@ -874,12 +864,13 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
         }
 
         writer.WriteStartObject();
-        foreach (var property in Json.Sorted(solid))
+        using var properties = SortedProperties.Of(solid);
+        foreach (var property in properties)
         {
-            writer.WritePropertyName(property.Name);
-            if (property.Name is "edges" or "faces" && property.Value.ValueKind == JsonValueKind.Array)
+            writer.WritePropertyName(property.Key);
+            if (property.Key is "edges" or "faces" && property.Value.ValueKind == JsonValueKind.Array)
             {
-                var inner = property.Name == "edges" ? "curve" : "surface";
+                var inner = property.Key == "edges" ? "curve" : "surface";
                 writer.WriteStartArray();
                 foreach (var item in property.Value.EnumerateArray()) Holder(writer, item, inner);
                 writer.WriteEndArray();
@@ -903,10 +894,11 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
         }
 
         writer.WriteStartObject();
-        foreach (var property in Json.Sorted(holder))
+        using var properties = SortedProperties.Of(holder);
+        foreach (var property in properties)
         {
-            writer.WritePropertyName(property.Name);
-            if (property.Name == inner)
+            writer.WritePropertyName(property.Key);
+            if (property.Key == inner)
                 Primitive(writer, property.Value);
             else
                 CanonicalJsonStreamWriter.WriteSorted(writer, property.Value);
@@ -925,10 +917,11 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
 
         var type = Json.Text(Json.Get(primitive, "type"));
         writer.WriteStartObject();
-        foreach (var property in Json.Sorted(primitive))
+        using var properties = SortedProperties.Of(primitive);
+        foreach (var property in properties)
         {
-            writer.WritePropertyName(property.Name);
-            if (property.Name == "members")
+            writer.WritePropertyName(property.Key);
+            if (property.Key == "members")
                 Members(writer, type, property.Value);
             else
                 CanonicalJsonStreamWriter.WriteSorted(writer, property.Value);
@@ -940,10 +933,11 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
     private void Members(Utf8JsonWriter writer, string? type, JsonElement members)
     {
         writer.WriteStartObject();
-        foreach (var member in Json.Sorted(members))
+        using var sorted = SortedProperties.Of(members);
+        foreach (var member in sorted)
         {
-            writer.WritePropertyName(member.Name);
-            Value(writer, member.Value, Declarations.MemberShape(type, member.Name));
+            writer.WritePropertyName(member.Key);
+            Value(writer, member.Value, Declarations.MemberShape(type, member.Key));
         }
 
         writer.WriteEndObject();
@@ -957,10 +951,13 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
         JsonElement kind = default, key = default, storageType = default, spec = default, value = default, display = default;
         var compact = true;
         var count = 0;
+        var names = PropertyNames.Current;
+        var name = "";
         foreach (var property in parameter.EnumerateObject())
         {
             count++;
-            switch (property.Name)
+            name = names.Of(property, name);
+            switch (name)
             {
                 case "kind": kind = property.Value; break;
                 case "key": key = property.Value; break;
@@ -997,10 +994,11 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
         }
 
         writer.WriteStartObject();
-        foreach (var property in Json.Sorted(parameter))
+        using var properties = SortedProperties.Of(parameter);
+        foreach (var property in properties)
         {
-            writer.WritePropertyName(property.Name);
-            if (property.Name == "value")
+            writer.WritePropertyName(property.Key);
+            if (property.Key == "value")
                 Value(writer, property.Value, null);
             else
                 CanonicalJsonStreamWriter.WriteSorted(writer, property.Value);
@@ -1046,7 +1044,7 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
             return;
         }
 
-        if (shape is not null && shape != Shapes.Any && Shapes.Of(value, fields) is { } have && Shapes.Fits(have, shape)
+        if (shape is not null && shape != Shapes.Any && Shapes.Outer(fields) is { } have && Shapes.Fits(have, shape)
             && Bare(writer, fields, shape))
         {
             return;
@@ -1067,13 +1065,13 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
             case Shapes.Ref or Shapes.Geometry: fields.Ref.WriteTo(writer); return true;
         }
 
-        if (shape.StartsWith(Shapes.EnumHead, StringComparison.Ordinal))
+        if (Shapes.StartsAt(shape, 0, Shapes.EnumHead))
         {
             fields.AsString.WriteTo(writer);
             return true;
         }
 
-        if (shape.StartsWith(Shapes.ObjectHead, StringComparison.Ordinal))
+        if (Shapes.StartsAt(shape, 0, Shapes.ObjectHead))
         {
             if (Json.Has(fields.Members, "kind")) return false;
             Members(writer, shape.Substring(Shapes.ObjectHead.Length), fields.Members);
@@ -1085,14 +1083,7 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
         if (head == Shapes.MapHead)
         {
             if (Json.Has(fields.Entries, "kind")) return false;
-            writer.WriteStartObject();
-            foreach (var entry in Json.Sorted(fields.Entries))
-            {
-                writer.WritePropertyName(entry.Name);
-                Value(writer, entry.Value, item);
-            }
-
-            writer.WriteEndObject();
+            Entries(writer, fields.Entries, item);
             return true;
         }
 
@@ -1102,15 +1093,29 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
         return true;
     }
 
+    private void Entries(Utf8JsonWriter writer, JsonElement entries, string? item)
+    {
+        writer.WriteStartObject();
+        using var sorted = SortedProperties.Of(entries);
+        foreach (var entry in sorted)
+        {
+            writer.WritePropertyName(entry.Key);
+            Value(writer, entry.Value, item);
+        }
+
+        writer.WriteEndObject();
+    }
+
     /// <summary>The version 1 object, its children encoded in turn: members by its type, items and entries undeclared.</summary>
     private void Tagged(Utf8JsonWriter writer, JsonElement value, ValueFields fields)
     {
         var type = fields.Kind == "object" ? Json.Text(fields.TypeName) : null;
         writer.WriteStartObject();
-        foreach (var property in Json.Sorted(value))
+        using var properties = SortedProperties.Of(value);
+        foreach (var property in properties)
         {
-            writer.WritePropertyName(property.Name);
-            switch (property.Name)
+            writer.WritePropertyName(property.Key);
+            switch (property.Key)
             {
                 case "members" when property.Value.ValueKind == JsonValueKind.Object:
                     Members(writer, type, property.Value);
@@ -1121,14 +1126,7 @@ internal sealed class DeclaredValueEncoder(Declarations declarations)
                     writer.WriteEndArray();
                     break;
                 case "entries" when property.Value.ValueKind == JsonValueKind.Object:
-                    writer.WriteStartObject();
-                    foreach (var entry in Json.Sorted(property.Value))
-                    {
-                        writer.WritePropertyName(entry.Name);
-                        Value(writer, entry.Value, null);
-                    }
-
-                    writer.WriteEndObject();
+                    Entries(writer, property.Value, null);
                     break;
                 default:
                     CanonicalJsonStreamWriter.WriteSorted(writer, property.Value);
@@ -1548,7 +1546,7 @@ internal sealed class DeclaredValueDecoder(Declarations declarations, List<strin
                 return true;
         }
 
-        if (shape.StartsWith(Shapes.EnumHead, StringComparison.Ordinal))
+        if (Shapes.StartsAt(shape, 0, Shapes.EnumHead))
         {
             if (json != JsonValueKind.String) return false;
             writer.WriteStartObject();
@@ -1560,7 +1558,7 @@ internal sealed class DeclaredValueDecoder(Declarations declarations, List<strin
             return true;
         }
 
-        if (shape.StartsWith(Shapes.ObjectHead, StringComparison.Ordinal))
+        if (Shapes.StartsAt(shape, 0, Shapes.ObjectHead))
         {
             if (json != JsonValueKind.Object) return false;
             var type = shape.Substring(Shapes.ObjectHead.Length);

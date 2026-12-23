@@ -46,6 +46,10 @@ namespace sRvt.Capture.Project;
 /// <b>Determinism.</b> Nothing in the envelope depends on time except <see cref="DocumentCapture.CapturedUtc"/>,
 /// which the caller supplies. Warnings carry counts and member names, never timings.
 /// </para>
+/// <para>
+/// <b>Finalizers.</b> Between elements a capture may wait briefly so that blocked finalizers can run
+/// (<see cref="FinalizerWait"/>). COM calls and sent messages of other threads, and window painting, can run on this one during such a wait.
+/// </para>
 /// </remarks>
 public static class ProjectCapture
 {
@@ -129,7 +133,7 @@ public static class ProjectCapture
         if (manifest is null) throw new ArgumentNullException(nameof(manifest));
         if (nodes.Count > 0) throw new ArgumentException("The spool must be empty.", nameof(nodes));
 
-        var context = new CaptureContext(document);
+        var context = new CaptureContext(document) { DoubleZeroed = timings is null ? null : timings.DoubleZeroed };
         var options = BuildOptions(manifest, context);
         options.Cancellation = cancellation;
         if (timings is not null)
@@ -138,6 +142,10 @@ public static class ProjectCapture
             timings.Elements = Count(document, manifest.Geometry != GeometryLevel.None, out var withGeometry);
             timings.GeometryElements = withGeometry;
         }
+
+        var finalizers = new FinalizerWait();
+        if (timings is not null)
+            timings.Finalizers = finalizers;
 
         var walker = new ObjectWalker(options);
         var omitted = new SortedSet<string>(StringComparer.Ordinal);
@@ -176,13 +184,14 @@ public static class ProjectCapture
                 }
                 else if (root.Source == ScopeSources.Elements)
                 {
-                    AddElements(nodes, areas, walker, context, manifest, selection, area, omitted, warnings, failures, timings, cancellation);
+                    AddElements(nodes, areas, walker, context, manifest, selection, area, omitted, warnings, failures, timings, finalizers, cancellation);
                 }
                 else
                 {
                     foreach (var element in Collect(document, root))
                     {
                         cancellation.ThrowIfCancellationRequested();
+                        finalizers.IfDue();
                         if (IsSelected(selection, element))
                             AddElement(nodes, areas, walker, context, element, area, omitted, warnings, timings);
                     }
@@ -214,7 +223,7 @@ public static class ProjectCapture
             try
             {
                 AddGeometry(nodes, shapes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, manifest.TestRebuild,
-                    warnings, timings, cancellation);
+                    warnings, timings, finalizers, cancellation);
             }
             catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
             {
@@ -233,7 +242,7 @@ public static class ProjectCapture
         AddStubs(nodes, areas, context, warnings);
         var uses = TypeUses.Empty();
         AddPolicyWarnings(manifest, omitted, nodes, uses, context, warnings);
-        var coverage = ReadCoverage(document, manifest, nodes, areas, context, warnings, cancellation);
+        var coverage = ReadCoverage(document, manifest, nodes, areas, context, warnings, finalizers, cancellation);
         if (failures.Count > 0)
             warnings.Add($"root failures: {failures.Count}; the capture is incomplete.");
 
@@ -264,7 +273,8 @@ public static class ProjectCapture
     /// the rest of the capture is complete without it.
     /// </summary>
     private static CaptureCoverage? ReadCoverage(Document document, ScopeManifest manifest, NodeSpool nodes,
-        Dictionary<string, string> areas, CaptureContext context, List<string> warnings, CancellationToken cancellation)
+        Dictionary<string, string> areas, CaptureContext context, List<string> warnings, FinalizerWait finalizers,
+        CancellationToken cancellation)
     {
         var leftOut = context.MethodsLeftOut;
         var notCaptured = CoverageCount.Areas(manifest, context.MembersDenied, context.NotOpened.Keys);
@@ -274,6 +284,7 @@ public static class ProjectCapture
             foreach (var element in Everything(document))
             {
                 cancellation.ThrowIfCancellationRequested();
+                finalizers.IfDue();
                 count.Add(() => element.UniqueId, () => element.GetType().FullName);
                 GC.KeepAlive(element);
             }
@@ -323,13 +334,14 @@ public static class ProjectCapture
     /// </summary>
     private static void AddElements(NodeSpool nodes, Dictionary<string, string> areas, ObjectWalker walker,
         CaptureContext context, ScopeManifest manifest, ElementSelection? selection, string area, ISet<string> omitted,
-        List<string> warnings, List<string> failures, CaptureTimings? timings, CancellationToken cancellation)
+        List<string> warnings, List<string> failures, CaptureTimings? timings, FinalizerWait finalizers, CancellationToken cancellation)
     {
         var excluded = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var failed = 0;
         foreach (var element in Everything(context.Document))
         {
             cancellation.ThrowIfCancellationRequested();
+            finalizers.IfDue();
             try
             {
                 if (nodes.Contains(element.UniqueId) || !IsSelected(selection, element))
@@ -491,6 +503,7 @@ public static class ProjectCapture
             MemberDenied = context.Denied,
             ModelNamespace = "Autodesk",
             NotOpened = context.Closed,
+            DoubleZeroed = context.DoubleZeroed,
             IsUnorderedMember = (type, member) => unorderedMembers.Contains(type.Name + "." + member),
             IsUnorderedCollection = type => unorderedTypes.Contains(type.Name),
             NodeKey = context.NodeKey
@@ -593,11 +606,11 @@ public static class ProjectCapture
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
     private static void AddGeometry(NodeSpool nodes, Dictionary<string, GeometryBlob> shapes,
         Dictionary<string, string> areas, CaptureContext context, ElementSelection? selection, bool summary, bool testRebuild,
-        List<string> warnings, CaptureTimings? timings, CancellationToken cancellation)
+        List<string> warnings, CaptureTimings? timings, FinalizerWait finalizers, CancellationToken cancellation)
     {
         // One reader for all of them: it tests each distinct shape once, if asked to. A summary has nothing to rebuild.
         var stages = timings?.GeometryToTime;
-        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = testRebuild && !summary }) { Stages = stages };
+        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = testRebuild && !summary, DoubleZeroed = context.DoubleZeroed }) { Stages = stages };
         var geometry = new GeometryNodes(nodes, shapes, warnings);
         // Around the loop, so that going through the collector and the selection, which every element costs, has a stage.
         using var loop = GeometryStages.Enter(stages, CollectorStage);
@@ -605,6 +618,8 @@ public static class ProjectCapture
         foreach (var element in collector)
         {
             cancellation.ThrowIfCancellationRequested();
+            // The reader keeps no Revit object from one element to the next: it forgets each shape's when it is done.
+            finalizers.IfDue();
             timings?.GeometryRead();
             if (!SafeSelected(element))
                 continue;
@@ -639,8 +654,8 @@ public static class ProjectCapture
     /// <summary>The stage of the geometry that is the capture's own: its table, new nodes and summaries.</summary>
     internal const string TableStage = "capture: table, nodes and summaries";
 
-    /// <summary>The stage of the geometry's loop beside the elements: the collector, the selection, the element's class.</summary>
-    internal const string CollectorStage = "capture: collector and selection";
+    /// <summary>The stage of the geometry's loop beside the elements: the collector, the selection, the element's class, the waits for finalizers.</summary>
+    internal const string CollectorStage = "capture: collector, selection and waits";
 
     private static GeometryReading ReadGeometry(GeometryReader reader, Element element, CaptureContext context, bool summary, GeometryStages? stages)
     {
@@ -741,14 +756,7 @@ public static class ProjectCapture
             if (nodes.Contains(pair.Key))
                 continue;
 
-            var category = pair.Value;
-            nodes.Add(pair.Key, new Node
-            {
-                Class = typeof(Category).FullName,
-                Category = CaptureContext.BuiltInCategoryName(category.Id),
-                Name = SafeName(() => category.Name),
-                Stub = true
-            });
+            nodes.Add(pair.Key, pair.Value);
             areas[pair.Key] = StubArea;
             categoryStubs++;
         }

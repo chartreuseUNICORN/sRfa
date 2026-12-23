@@ -95,6 +95,12 @@ public sealed class WalkerOptions
     public Action<string, string>? NotOpened { get; set; }
 
     /// <summary>
+    /// Receives the member, as <c>Namespace.Type.Member</c>, for each number under it that was recorded as 0 by the
+    /// rule of <see cref="UnsetDouble"/>, or the type of the root when no member gave the number.
+    /// </summary>
+    public Action<string>? DoubleZeroed { get; set; }
+
+    /// <summary>
     /// Receives each member that was read, the level that declares it, and how long the call itself took,
     /// in <see cref="System.Diagnostics.Stopwatch"/> ticks. What the walk does with the value is not in it.
     /// </summary>

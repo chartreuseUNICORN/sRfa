@@ -40,7 +40,10 @@ internal sealed class JsonLayout : Stream
     private readonly byte[] _output = new byte[1 << 16];
     private int _used;
 
+    /// <summary>The open containers are the first <see cref="_depth"/>; those after them are used again.</summary>
     private readonly List<Frame> _frames = new();
+
+    private int _depth;
     private bool _inString;
     private bool _escape;
     private bool _capturing;
@@ -128,11 +131,11 @@ internal sealed class JsonLayout : Stream
             if (b is (byte)'}' or (byte)']')
             {
                 Emit(b);
-                _frames.RemoveAt(_frames.Count - 1);
+                _depth--;
                 return;
             }
 
-            NewLine(_frames.Count);
+            NewLine(_depth);
         }
 
         switch (b)
@@ -159,9 +162,9 @@ internal sealed class JsonLayout : Stream
                 break;
 
             case (byte)'}' or (byte)']':
-                if (Breaks(Top!)) NewLine(_frames.Count - 1);
+                if (Breaks(Top!)) NewLine(_depth - 1);
                 Emit(b);
-                _frames.RemoveAt(_frames.Count - 1);
+                _depth--;
                 break;
 
             case (byte)',':
@@ -169,7 +172,7 @@ internal sealed class JsonLayout : Stream
                 if (Top is { } current)
                 {
                     if (current.IsObject) current.ExpectKey = true;
-                    if (Breaks(current)) NewLine(_frames.Count);
+                    if (Breaks(current)) NewLine(_depth);
                 }
 
                 break;
@@ -185,14 +188,19 @@ internal sealed class JsonLayout : Stream
         }
     }
 
-    private Frame? Top => _frames.Count == 0 ? null : _frames[_frames.Count - 1];
+    private Frame? Top => _depth == 0 ? null : _frames[_depth - 1];
 
     private bool Breaks(Frame frame) => _indented || frame.Mode != Mode.Compact;
 
     private void Open(bool isObject)
     {
-        var frame = new Frame { IsObject = isObject, ExpectKey = isObject };
-        if (Top is not { } parent)
+        var parent = Top;
+        if (_depth == _frames.Count) _frames.Add(new Frame());
+        var frame = _frames[_depth++];
+        frame.IsObject = frame.ExpectKey = isObject;
+        frame.Path = "";
+        frame.Key = null;
+        if (parent is null)
         {
             frame.Mode = Mode.Path;
         }
@@ -207,8 +215,6 @@ internal sealed class JsonLayout : Stream
         {
             frame.Mode = Mode.Compact;
         }
-
-        _frames.Add(frame);
     }
 
     private string KeyText()

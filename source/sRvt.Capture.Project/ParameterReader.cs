@@ -97,7 +97,7 @@ internal static class ParameterReader
         {
             value = storage switch
             {
-                StorageType.Double => ValueNode.FromDouble(parameter.AsDouble()),
+                StorageType.Double => ReadDouble(),
                 StorageType.Integer => ValueNode.FromInteger(parameter.AsInteger()),
                 StorageType.String => parameter.AsString() is { } text ? ValueNode.FromString(text) : ValueNode.Null(),
                 StorageType.ElementId => context.EncodeId(parameter.AsElementId()),
@@ -109,6 +109,7 @@ internal static class ParameterReader
             value = ValueNode.Error(exception.GetType().FullName ?? exception.GetType().Name);
         }
 
+        // The display of an unset double was "0", as for a real 0 (measured on Revit 2024, issue 47).
         // No display for an id: AsValueString gives the raw id number (or a name the ref already
         // resolves), which changes when the document renumbers and says nothing the ref does not.
         string? display = null;
@@ -137,5 +138,13 @@ internal static class ParameterReader
             Value = value,
             Display = display
         };
+
+        ValueNode ReadDouble()
+        {
+            var number = parameter.AsDouble();
+            if (UnsetDouble.Is(number))
+                number = UnsetDouble.ToZero(number, $"parameter {kind} {key}", context.DoubleZeroed);
+            return ValueNode.FromDouble(number);
+        }
     }
 }
