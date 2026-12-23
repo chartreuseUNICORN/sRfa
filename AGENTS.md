@@ -34,7 +34,7 @@ to replace the add-in in the user's Revit. Someone may be testing in it.
   you could not check as "unverified".
 - **Avoid `is SomeRevitType` branches.** Use the generic walker, a descriptor, or a data file.
 - **Write Revit enum names with `EnumNames.Canonical`**, never `ToString`.
-- **A new property of a project capture** also goes into `docs/schema/project-capture.v1.schema.json`, with what
+- **A new property of a project capture** also goes into `docs/schema/project-capture.v2.schema.json`, with what
   it means, its unit and what its absence means. A test compares the two. Rules go in [docs/FORMAT.md](docs/FORMAT.md),
   and not in both.
 - **Do not add packages** to `sRvt.Model`, `sRvt.Compare` or `sRvt.Reflection`.

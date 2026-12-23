@@ -2,7 +2,7 @@
 
 _Implements steps 5–7 of [PROJECT-CAPTURE-PLAN.md](PROJECT-CAPTURE-PLAN.md) (instances, Layer 1,
 Layer 2) and chain C4 of [RECONSTRUCTION-PLAN.md](RECONSTRUCTION-PLAN.md), ahead of step 4, because
-[issue #13](https://github.com/chartreuseUNICORN/sRfa/issues/13) needs recorded geometry. Written
+[issue #13](https://github.com/chartreuseUNICORN/sRvt/issues/13) needs recorded geometry. Written
 2026-12-18. Where this file and those two differ, this file wins for geometry._
 
 ## What a consumer gets
