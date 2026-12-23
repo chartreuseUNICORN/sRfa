@@ -20,14 +20,17 @@ namespace sRvt.Capture.Project;
 /// <para>
 /// <b>How.</b> A small object, the marker, is dropped. Once a collection that happened by itself has found it, its
 /// finalizer should run at once. If it has not, this waits for it: a blocking wait on such a thread serves COM calls.
-/// The wait ends when the marker is finalized, or after <see cref="Limit"/>. While finalizers run there is no wait.
+/// The wait ends when the marker is finalized, or after <see cref="Limit"/>. While finalizers run there is no wait,
+/// but heavy collection by many threads can delay them too, and then this waits without need. So a wait in the
+/// report does not prove a blocked COM object, and one that reached the limit can still have helped.
 /// It never starts a collection. <c>GC.WaitForPendingFinalizers</c> has no limit, and never returns if a finalizer does not.
 /// </para>
 /// <para>
 /// <b>What can run during a wait.</b> COM calls to this thread from any other, and messages sent to its windows by
-/// other threads (<c>SendMessage</c>, not <c>PostMessage</c>). Measured outside Revit: posted messages, input, timers and
-/// painting stay in the queue. So no click, no idling and no external event is expected, but another
-/// add-in's COM server or window procedure can run. That is why <see cref="IfDue"/> is called only between elements,
+/// other threads (<c>SendMessage</c>, not <c>PostMessage</c>), and the painting of a visible window that needs it.
+/// Measured outside Revit: posted messages, input and timers stay in the queue. So no click, no idling and no external
+/// event is expected, but another add-in's COM server or window procedure, and the paint code of any window, can run.
+/// That is why <see cref="IfDue"/> is called only between elements,
 /// where the capture has nothing half done. <see cref="Limit"/> bounds the wait, not a call that is served during it.
 /// </para>
 /// </remarks>

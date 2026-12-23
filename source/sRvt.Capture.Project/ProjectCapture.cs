@@ -48,7 +48,7 @@ namespace sRvt.Capture.Project;
 /// </para>
 /// <para>
 /// <b>Finalizers.</b> Between elements a capture may wait briefly so that blocked finalizers can run
-/// (<see cref="FinalizerWait"/>). COM calls and sent messages of other threads can run on this one during such a wait.
+/// (<see cref="FinalizerWait"/>). COM calls and sent messages of other threads, and window painting, can run on this one during such a wait.
 /// </para>
 /// </remarks>
 public static class ProjectCapture

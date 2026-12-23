@@ -231,8 +231,9 @@ being true. Leave out anything private.
   command, about when the capture's check waited for another thread to read a file.
 - **Do:** in a loop over many elements, call `FinalizerWait.IfDue` between elements. It waits only when finalizers
   are found blocked, and for 50 ms at most. Do not use `GC.WaitForPendingFinalizers`: it has no limit and hangs if a
-  finalizer does. A wait lets COM calls and sent messages of other threads run on the main thread, so do it only
-  where nothing is half done. The timing report has the line `blocked finalizers`.
+  finalizer does. A wait lets COM calls and sent messages of other threads, and window painting, run on the main
+  thread, so do it only where nothing is half done. The timing report has the line `blocked finalizers`; heavy
+  garbage collection can cause waits too, so check that `# GC Handles` falls after one.
 
 ## Reading the API
 
