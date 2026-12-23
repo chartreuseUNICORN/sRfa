@@ -187,7 +187,7 @@ export class Panels {
     this.element.querySelectorAll(':scope > .divider').forEach(node => node.remove());
     if (this.zoomed) return;
     for (const { way, share, place, steps } of dividers) {
-      const node = el('div', { class: `divider ${way}`, onpointerdown: event => this.#drag(event, node, way, place, steps) });
+      const node = el('div', { class: `divider ${way === 'row' ? 'upright' : 'level'}`, onpointerdown: event => this.#drag(event, node, way, place, steps) });
       put(node, way === 'row' ? { x: place.x + place.w * share, y: place.y, w: 0, h: place.h } : { x: place.x, y: place.y + place.h * share, w: place.w, h: 0 });
       // The width across comes from the style sheet.
       node.style[way === 'row' ? 'width' : 'height'] = '';
