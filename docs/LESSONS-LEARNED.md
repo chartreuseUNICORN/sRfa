@@ -207,17 +207,22 @@ being true. Leave out anything private.
   same bits; test it against a copy of the old code over random inputs, as `SolidDistanceEquivalenceTests` does.
   A face's bounding box from Revit is in its own parameters (UV), so it cannot rule a face out in model space.
 
-### API objects released during one long command are not freed
+### One long command can block every finalizer of the process
 
 - **You see:** a full capture as the first command of a fresh Revit 2024 spends 80 to 95% of its time in garbage
-  collection. The counter `# GC Handles` climbs from 200,000 to over 1.2 million, and reading the geometry takes
-  922 s where a healthy run takes 161 s (December 2026).
-- **Why:** suspected, not yet confirmed in Revit. `RevitAPI.xml` says that Revit does not let the garbage
-  collector's thread finalize API objects. It frees released ones when a command returns to it, and a command that
-  uses many may call `Application.PurgeReleasedAPIObjects` itself.
-- **Do:** in a loop over many elements, purge every so often with `ReleasedObjectPurge`, and only between elements.
-  Keep nothing across the call that came from another API object which may be released, such as a face without its
-  solid or a category without its map: keep what you read from it. The timing report gives the purges and their time.
+  collection. The counter `# GC Handles` climbs from 200,000 to 3.65 million over two captures, and reading the
+  geometry takes 922 s where a healthy run takes 161 s. A later capture in the same session stays at 205,000
+  (December 2026).
+- **Why:** reproduced outside Revit; not yet confirmed in Revit. All finalizers run on one thread. To release a COM
+  object of a single-threaded apartment, that thread calls the apartment's thread and waits for it. Revit's main
+  thread is one, and during a command it serves such calls only while it waits in managed code (`Monitor.Wait`,
+  `Thread.Join`, `WaitOne`; not `Thread.Sleep`). In a small .NET Framework program one dropped `Scripting.Dictionary`
+  stopped every finalizer until the main thread waited. In Revit the handles fell back to 201,000 in the middle of a
+  command, about when the capture's check waited for another thread to read a file.
+- **Do:** in a loop over many elements, call `FinalizerWait.IfDue` between elements. It waits only when finalizers
+  are found blocked, and for 50 ms at most. Do not use `GC.WaitForPendingFinalizers`: it has no limit and hangs if a
+  finalizer does. A wait lets COM calls and sent messages of other threads run on the main thread, so do it only
+  where nothing is half done. The timing report has the line `blocked finalizers`.
 
 ## Reading the API
 

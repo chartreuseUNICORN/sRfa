@@ -47,9 +47,8 @@ namespace sRvt.Capture.Project;
 /// which the caller supplies. Warnings carry counts and member names, never timings.
 /// </para>
 /// <para>
-/// <b>Released objects.</b> Between elements a capture has Revit free the API objects that were released
-/// (<see cref="ReleasedObjectPurge"/>), also those of the caller. So a caller must not keep a part of an API
-/// object, such as a face, over a capture without the object it came from.
+/// <b>Finalizers.</b> Between elements a capture may wait briefly so that blocked finalizers can run
+/// (<see cref="FinalizerWait"/>). COM calls and sent messages of other threads can run on this one during such a wait.
 /// </para>
 /// </remarks>
 public static class ProjectCapture
@@ -144,9 +143,9 @@ public static class ProjectCapture
             timings.GeometryElements = withGeometry;
         }
 
-        var purge = new ReleasedObjectPurge(document.Application.PurgeReleasedAPIObjects);
+        var finalizers = new FinalizerWait();
         if (timings is not null)
-            timings.Purge = purge;
+            timings.Finalizers = finalizers;
 
         var walker = new ObjectWalker(options);
         var omitted = new SortedSet<string>(StringComparer.Ordinal);
@@ -185,14 +184,14 @@ public static class ProjectCapture
                 }
                 else if (root.Source == ScopeSources.Elements)
                 {
-                    AddElements(nodes, areas, walker, context, manifest, selection, area, omitted, warnings, failures, timings, purge, cancellation);
+                    AddElements(nodes, areas, walker, context, manifest, selection, area, omitted, warnings, failures, timings, finalizers, cancellation);
                 }
                 else
                 {
                     foreach (var element in Collect(document, root))
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        purge.IfDue();
+                        finalizers.IfDue();
                         if (IsSelected(selection, element))
                             AddElement(nodes, areas, walker, context, element, area, omitted, warnings, timings);
                     }
@@ -224,7 +223,7 @@ public static class ProjectCapture
             try
             {
                 AddGeometry(nodes, shapes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, manifest.TestRebuild,
-                    warnings, timings, purge, cancellation);
+                    warnings, timings, finalizers, cancellation);
             }
             catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
             {
@@ -243,7 +242,7 @@ public static class ProjectCapture
         AddStubs(nodes, areas, context, warnings);
         var uses = TypeUses.Empty();
         AddPolicyWarnings(manifest, omitted, nodes, uses, context, warnings);
-        var coverage = ReadCoverage(document, manifest, nodes, areas, context, warnings, purge, cancellation);
+        var coverage = ReadCoverage(document, manifest, nodes, areas, context, warnings, finalizers, cancellation);
         if (failures.Count > 0)
             warnings.Add($"root failures: {failures.Count}; the capture is incomplete.");
 
@@ -274,7 +273,7 @@ public static class ProjectCapture
     /// the rest of the capture is complete without it.
     /// </summary>
     private static CaptureCoverage? ReadCoverage(Document document, ScopeManifest manifest, NodeSpool nodes,
-        Dictionary<string, string> areas, CaptureContext context, List<string> warnings, ReleasedObjectPurge purge,
+        Dictionary<string, string> areas, CaptureContext context, List<string> warnings, FinalizerWait finalizers,
         CancellationToken cancellation)
     {
         var leftOut = context.MethodsLeftOut;
@@ -285,7 +284,7 @@ public static class ProjectCapture
             foreach (var element in Everything(document))
             {
                 cancellation.ThrowIfCancellationRequested();
-                purge.IfDue();
+                finalizers.IfDue();
                 count.Add(() => element.UniqueId, () => element.GetType().FullName);
                 GC.KeepAlive(element);
             }
@@ -335,14 +334,14 @@ public static class ProjectCapture
     /// </summary>
     private static void AddElements(NodeSpool nodes, Dictionary<string, string> areas, ObjectWalker walker,
         CaptureContext context, ScopeManifest manifest, ElementSelection? selection, string area, ISet<string> omitted,
-        List<string> warnings, List<string> failures, CaptureTimings? timings, ReleasedObjectPurge purge, CancellationToken cancellation)
+        List<string> warnings, List<string> failures, CaptureTimings? timings, FinalizerWait finalizers, CancellationToken cancellation)
     {
         var excluded = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var failed = 0;
         foreach (var element in Everything(context.Document))
         {
             cancellation.ThrowIfCancellationRequested();
-            purge.IfDue();
+            finalizers.IfDue();
             try
             {
                 if (nodes.Contains(element.UniqueId) || !IsSelected(selection, element))
@@ -606,7 +605,7 @@ public static class ProjectCapture
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
     private static void AddGeometry(NodeSpool nodes, Dictionary<string, GeometryBlob> shapes,
         Dictionary<string, string> areas, CaptureContext context, ElementSelection? selection, bool summary, bool testRebuild,
-        List<string> warnings, CaptureTimings? timings, ReleasedObjectPurge purge, CancellationToken cancellation)
+        List<string> warnings, CaptureTimings? timings, FinalizerWait finalizers, CancellationToken cancellation)
     {
         // One reader for all of them: it tests each distinct shape once, if asked to. A summary has nothing to rebuild.
         var stages = timings?.GeometryToTime;
@@ -619,7 +618,7 @@ public static class ProjectCapture
         {
             cancellation.ThrowIfCancellationRequested();
             // The reader keeps no Revit object from one element to the next: it forgets each shape's when it is done.
-            purge.IfDue();
+            finalizers.IfDue();
             timings?.GeometryRead();
             if (!SafeSelected(element))
                 continue;
@@ -654,8 +653,8 @@ public static class ProjectCapture
     /// <summary>The stage of the geometry that is the capture's own: its table, new nodes and summaries.</summary>
     internal const string TableStage = "capture: table, nodes and summaries";
 
-    /// <summary>The stage of the geometry's loop beside the elements: the collector, the selection, the element's class, the purges.</summary>
-    internal const string CollectorStage = "capture: collector, selection and purges";
+    /// <summary>The stage of the geometry's loop beside the elements: the collector, the selection, the element's class, the waits for finalizers.</summary>
+    internal const string CollectorStage = "capture: collector, selection and waits";
 
     private static GeometryReading ReadGeometry(GeometryReader reader, Element element, CaptureContext context, bool summary, GeometryStages? stages)
     {

@@ -19,6 +19,7 @@
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Model\Serialization\AssemblyPin.cs" Link="AssemblyPin.cs" />
         <Compile Include="..\..\source\sRvt.Addin\JsonCopy.cs" Link="JsonCopy.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\FinalizerWait.cs" Link="FinalizerWait.cs" />
         <ProjectReference Include="..\..\source\sRvt.Model\sRvt.Model.csproj" />
     </ItemGroup>
 

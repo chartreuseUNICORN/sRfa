@@ -38,8 +38,8 @@ public sealed class CaptureTimings
     /// <summary>All elements of the document that are not types, when their geometry is read.</summary>
     internal int GeometryElements { get; set; }
 
-    /// <summary>The purges of the capture. Null when there was none to measure.</summary>
-    internal ReleasedObjectPurge? Purge { get; set; }
+    /// <summary>The waits of the capture for blocked finalizers. Null when there was none to measure.</summary>
+    internal FinalizerWait? Finalizers { get; set; }
 
     internal void ElementRead() => _read++;
 
@@ -73,7 +73,7 @@ public sealed class CaptureTimings
     /// <summary>The time of all elements given to <see cref="Class"/>, in <see cref="Stopwatch"/> ticks.</summary>
     public long ClassTicks => _classes.Values.Sum(e => e.Ticks);
 
-    /// <summary>Lines of text: every area, the purges, the stages of the geometry, then the <paramref name="slowest"/> classes and members.</summary>
+    /// <summary>Lines of text: every area, the waits for finalizers, the stages of the geometry, then the <paramref name="slowest"/> classes and members.</summary>
     public IEnumerable<string> Lines(int slowest) => Lines(slowest, slowest);
 
     /// <summary>As <see cref="Lines(int)"/>, with as many classes and members as given.</summary>
@@ -81,7 +81,7 @@ public sealed class CaptureTimings
     {
         yield return "--- time by area ---";
         foreach (var line in Lines(_areas, a => a, int.MaxValue)) yield return line;
-        if (Purge is not null) yield return Purge.Line();
+        if (Finalizers is not null) yield return Finalizers.Line();
         if (!Geometry.IsEmpty)
         {
             yield return "--- time in geometry by stage (own time; a stage inside another is not in it) ---";

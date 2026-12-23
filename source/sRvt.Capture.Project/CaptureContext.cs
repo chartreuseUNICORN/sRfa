@@ -31,7 +31,7 @@ internal sealed class CaptureContext
 
     /// <summary>
     /// The stub of each category reached as a value, by key. The stub and not the category: that came from an
-    /// element or a map that may be released by the next <see cref="ReleasedObjectPurge"/>.
+    /// element or a map that is released, and may be finalized, before the capture ends.
     /// </summary>
     public Dictionary<string, Node> ReachedCategories { get; } = new(StringComparer.Ordinal);
 
