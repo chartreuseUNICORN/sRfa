@@ -10,6 +10,8 @@ import { MODES, fileName, isFocus, objectLabel, setCapture } from './views.js';
 const main = document.getElementById('main');
 const file = document.getElementById('file');
 const bar = document.getElementById('status');
+// The desktop window, when the page is in it. It knows where a file is, so it opens the file there and nothing is copied.
+const desktop = window.chrome?.webview;
 let capture = null;
 let panels = null; // while a capture is open
 let waiting = 0; // goes up with every wait for a capture; an earlier one stops
@@ -204,7 +206,7 @@ async function readSettings(always = false) {
 // Coming back from the editor.
 addEventListener('focus', () => readSettings());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) readSettings(); });
-document.addEventListener('themechange', () => { drawHints(); status(); panels?.redraw(); });
+document.addEventListener('themechange', () => { drawHints(); status(); panels?.redraw(); desktop?.postMessage(settings.type()); });
 
 // ---- keys ----
 
@@ -293,9 +295,6 @@ function message(title, text, { bad = false, again = null, busy = false } = {}) 
     busy ? null : el('button', { type: 'button', onclick: choose }, 'Choose a capture'),
     again ? el('button', { type: 'button', onclick: again }, `Try again (${commands.hintOf('capture.reload')})`) : null));
 }
-
-// The desktop window, when the page is in it. It knows where a file is, so it opens the file there and nothing is copied.
-const desktop = window.chrome?.webview;
 
 function choose() {
   if (desktop) desktop.postMessage('choose');

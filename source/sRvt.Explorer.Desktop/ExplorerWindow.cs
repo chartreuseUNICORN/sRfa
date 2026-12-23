@@ -18,7 +18,7 @@ internal sealed class ExplorerWindow : Form
 
     private readonly Workspace _workspace;
     private readonly ExplorerApi _api;
-    private readonly Theme _theme;
+    private bool _dark;
     private readonly WebView2 _view = new() { Dock = DockStyle.Fill };
 
     /// <param name="workspace">Disposed by the caller, after the window.</param>
@@ -34,8 +34,9 @@ internal sealed class ExplorerWindow : Form
             Icon = new Icon(icon);
 
         // The colors of the page, so that nothing flashes before it is there.
-        _theme = ExplorerSettings.Load().ThemeFor(IsDark);
-        BackColor = _view.DefaultBackgroundColor = ColorTranslator.FromHtml(_theme.Colors["bg"][..Math.Min(7, _theme.Colors["bg"].Length)]);
+        var theme = ExplorerSettings.Load().ThemeFor(IsDark);
+        _dark = theme.Type == "dark";
+        BackColor = _view.DefaultBackgroundColor = ColorTranslator.FromHtml(theme.Colors["bg"][..Math.Min(7, theme.Colors["bg"].Length)]);
         Controls.Add(_view);
     }
 
@@ -48,7 +49,12 @@ internal sealed class ExplorerWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        var dark = _theme.Type == "dark" ? 1 : 0;
+        SetTitleBar();
+    }
+
+    private void SetTitleBar()
+    {
+        var dark = _dark ? 1 : 0;
         // A Windows that does not know it leaves the title bar light.
         _ = DwmSetWindowAttribute(Handle, UseImmersiveDarkMode, ref dark, sizeof(int));
     }
@@ -152,6 +158,10 @@ internal sealed class ExplorerWindow : Form
             case "choose":
                 // After this event has ended: the page stands still while one is handled, and a dialog is long.
                 BeginInvoke(Choose);
+                break;
+            case "dark" or "light":
+                _dark = message.TryGetWebMessageAsString() == "dark";
+                SetTitleBar();
                 break;
             case "quit":
                 // Also after this event, as the page would go away within its own message.

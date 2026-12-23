@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -67,20 +68,36 @@ internal static class SettingsEditor
     /// <returns>False when the system has no program for it.</returns>
     public static bool Show(string path)
     {
-        try
+        // Windows would ask which program to use, and say that it opened the file.
+        if (!OperatingSystem.IsWindows() || HasProgram(Path.GetExtension(path)))
         {
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
-            return true;
+            try
+            {
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+                return true;
+            }
+            catch (Exception ex) when (ex is Win32Exception or PlatformNotSupportedException)
+            {
+                if (!OperatingSystem.IsWindows())
+                    return false;
+            }
         }
-        catch (Exception ex) when (ex is Win32Exception or PlatformNotSupportedException)
-        {
-            if (!OperatingSystem.IsWindows())
-                return false;
-            // No program is set for .json files.
-            Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { path } })?.Dispose();
-            return true;
-        }
+
+        Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { path } })?.Dispose();
+        return true;
     }
+
+    private static bool HasProgram(string extension)
+    {
+        const int ignoreUnknown = 0x400; // or the dialog that asks counts as a program
+        const int friendlyAppName = 4; // apps of the Store have no path
+        var length = 0;
+        // Without room for the name it gives S_FALSE and the length.
+        return AssocQueryString(ignoreUnknown, friendlyAppName, extension, null, null, ref length) >= 0 && length > 1;
+    }
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, EntryPoint = "AssocQueryStringW")]
+    private static extern int AssocQueryString(int flags, int what, string association, string? extra, char[]? text, ref int length);
 
     private static JsonObject Schema()
     {

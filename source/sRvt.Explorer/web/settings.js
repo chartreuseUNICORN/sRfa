@@ -17,6 +17,9 @@ export const value = id => settings?.values[id];
 export const problems = () => settings?.problems ?? [];
 export const themes = () => settings?.themes.map(theme => theme.name) ?? [];
 
+/** light or dark, for the title bar of the desktop window. */
+export const type = () => root.style.colorScheme;
+
 /** Read the settings again. True when they changed; "themechange" on the document then tells who draws by itself. */
 export async function load() {
   const answer = await get('/api/settings');
