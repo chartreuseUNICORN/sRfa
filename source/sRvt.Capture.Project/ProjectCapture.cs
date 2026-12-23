@@ -104,8 +104,8 @@ public static class ProjectCapture
     }
 
     /// <summary>
-    /// As the overload that returns a <see cref="DocumentCapture"/>, with the nodes put into <paramref name="nodes"/> as
-    /// they are read. With a spool on disk the capture does not hold its nodes, only their keys; the shapes are held.
+    /// As the overload that returns a <see cref="DocumentCapture"/>, with the nodes and shapes put into <paramref name="nodes"/> as
+    /// they are read. With a spool on disk the capture does not hold them, only their keys.
     /// </summary>
     /// <param name="document">The document to read.</param>
     /// <param name="manifest">What to read.</param>
@@ -136,7 +136,7 @@ public static class ProjectCapture
     {
         if (document is null) throw new ArgumentNullException(nameof(document));
         if (manifest is null) throw new ArgumentNullException(nameof(manifest));
-        if (nodes.Count > 0) throw new ArgumentException("The spool must be empty.", nameof(nodes));
+        if (nodes.Count > 0 || nodes.ShapeCount > 0) throw new ArgumentException("The spool must be empty.", nameof(nodes));
 
         var context = new CaptureContext(document)
         {
@@ -240,13 +240,12 @@ public static class ProjectCapture
         }
 
         Drill();
-        var shapes = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
         if (manifest.Geometry != GeometryLevel.None)
         {
             using var geometryTime = timings?.Measure(CaptureTimings.GeometryArea);
             try
             {
-                AddGeometry(nodes, shapes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, manifest.TestRebuild,
+                AddGeometry(nodes, areas, context, selection, manifest.Geometry == GeometryLevel.Summary, manifest.TestRebuild,
                     warnings, timings, finalizers, cancellation);
             }
             catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
@@ -284,15 +283,21 @@ public static class ProjectCapture
             CapturedUtc = DateTime.SpecifyKind(capturedUtc, DateTimeKind.Utc),
             ScopeManifestHash = manifest.ComputeHash(),
             Nodes = new Dictionary<string, Node>(StringComparer.Ordinal),
-            Geometry = shapes,
+            Geometry = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal),
             Coverage = coverage,
             Scope = manifest.ToScope(),
             Warnings = warnings
         };
 
-        // The nodes were added to the uses as the policy warnings read them; the shapes are final only now.
-        foreach (var shape in shapes.Values)
-            uses.AddShape(shape);
+        // The nodes were added to the uses as the policy warnings read them; the shapes are final only now. One at
+        // a time, as they may be on disk. Not as they are recorded: a later shape can take the place of one with its key,
+        // and the key covers the name of an enum value but not the enum, which the types name.
+        foreach (var key in nodes.ShapeKeys)
+        {
+            if (nodes.Shape(key) is { } shape)
+                uses.AddShape(shape);
+        }
+
         capture.Types = TypeTable.Build(uses, ResolveType, warnings);
         return new SpooledCapture(capture, nodes);
 
@@ -660,14 +665,13 @@ public static class ProjectCapture
         Walked(walker, element, omitted, element.GetType().FullName!, ElementCategory(element), SafeName(() => element.Name), warnings, key);
 
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
-    private static void AddGeometry(NodeSpool nodes, Dictionary<string, GeometryBlob> shapes,
-        Dictionary<string, string> areas, CaptureContext context, ElementSelection? selection, bool summary, bool testRebuild,
-        List<string> warnings, CaptureTimings? timings, FinalizerWait finalizers, CancellationToken cancellation)
+    private static void AddGeometry(NodeSpool nodes, Dictionary<string, string> areas, CaptureContext context,
+        ElementSelection? selection, bool summary, bool testRebuild, List<string> warnings, CaptureTimings? timings, FinalizerWait finalizers, CancellationToken cancellation)
     {
         // One reader for all of them: it tests each distinct shape once, if asked to. A summary has nothing to rebuild.
         var stages = timings?.GeometryToTime;
         var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = testRebuild && !summary, DoubleZeroed = context.DoubleZeroed }) { Stages = stages };
-        var geometry = new GeometryNodes(nodes, shapes, warnings);
+        var geometry = new GeometryNodes(nodes, warnings);
         // Around the loop, so that going through the collector and the selection, which every element costs, has a stage.
         using var loop = GeometryStages.Enter(stages, CollectorStage);
         using var collector = new FilteredElementCollector(context.Document).WhereElementIsNotElementType();
@@ -682,9 +686,11 @@ public static class ProjectCapture
 
             string? key = null;
             var start = stages is null ? 0 : Stopwatch.GetTimestamp();
-            bool added;
+            bool added, recorded;
             using (GeometryStages.Enter(stages, TableStage))
-                added = geometry.Add(() => key = element.UniqueId, () => ReadGeometry(reader, element, context, summary, stages), () => GeometryNode(element, context));
+                added = geometry.Add(() => key = element.UniqueId, () => ReadGeometry(reader, element, context, summary, stages), () => GeometryNode(element, context), out recorded);
+            if (recorded)
+                reader.Recorded();
             if (added)
                 areas[key!] = GeometryArea;
             stages?.Element(element.GetType().FullName!, Stopwatch.GetTimestamp() - start);

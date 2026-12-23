@@ -71,7 +71,10 @@ public sealed class ElementGeometry
     /// <summary>Null when the element has no geometry at this level of detail.</summary>
     public NodeGeometry? Node { get; internal set; }
 
-    /// <summary>The shapes <see cref="Node"/> refers to, by key.</summary>
+    /// <summary>
+    /// The shapes <see cref="Node"/> refers to, by key, without those the caller has already: the ones of an earlier
+    /// element for which it called <see cref="GeometryReader.Recorded"/>. A caller that never does gets them all.
+    /// </summary>
     public Dictionary<string, GeometryBlob> Blobs { get; } = new(StringComparer.Ordinal);
 
     /// <summary>What could not be read or will not rebuild exactly. The element is not named; the caller knows it.</summary>
@@ -89,8 +92,8 @@ public sealed class ElementGeometry
 /// as triangles, as is a whole solid without readable edges, and a problem text says so.
 /// </para>
 /// <para>
-/// Keep one reader for a whole capture: it remembers the shapes it has tested. Needs no transaction.
-/// Not thread-safe.
+/// Keep one reader for a whole capture: it remembers the shapes it has tested, and holds each until it is told
+/// that the caller has it (<see cref="Recorded"/>). Needs no transaction. Not thread-safe.
 /// </para>
 /// </remarks>
 public sealed class GeometryReader
@@ -101,7 +104,7 @@ public sealed class GeometryReader
     private readonly GeometryReadOptions _options;
     private readonly PrimitiveCodec _codec;
     private readonly GeometryRebuilder _tester;
-    private readonly Dictionary<string, (GeometryBlob Blob, List<string> Problems, List<SolidTest> Tests)> _tested = new(StringComparer.Ordinal);
+    private readonly TestedShapes<SolidTest> _tested = new();
 
     /// <summary>The records of <see cref="_tested"/> before their tests, kept only for <see cref="Reused"/>.</summary>
     private readonly Dictionary<string, string> _texts = new(StringComparer.Ordinal);
@@ -175,6 +178,8 @@ public sealed class GeometryReader
     {
         if (element is null) throw new ArgumentNullException(nameof(element));
 
+        _tested.Start();
+
         // What the stages inside do not cover: the options, an exception, letting go of what was held.
         using var rest = Stage(GeometryStages.ElementRest);
         var result = new ElementGeometry();
@@ -221,7 +226,7 @@ public sealed class GeometryReader
                     own = Own(container);
                 }
 
-                (string Key, GeometryBlob Blob, List<string?>? Materials)? read;
+                (string Key, GeometryBlob? Blob, List<string?>? Materials)? read;
                 using (Stage(GeometryStages.Shape))
                     read = ReadObjects(own, part.Ours ? id => UniqueId(document, id) : LeaveOut, result.Problems);
                 if (read is null)
@@ -230,7 +235,7 @@ public sealed class GeometryReader
                 using (Stage(GeometryStages.Placement))
                 {
                     var recorded = ToDef(placement, _options.DoubleZeroed);
-                    result.Blobs[read.Value.Key] = read.Value.Blob;
+                    _tested.Give(read.Value.Key, result.Blobs);
                     shapes.Add(new PlacedShape
                     {
                         Shape = read.Value.Key,
@@ -278,6 +283,14 @@ public sealed class GeometryReader
         }
     }
 
+    /// <summary>
+    /// The caller has stored what the last <see cref="Read(Element)"/> gave. The reader lets go of those shapes, and
+    /// leaves them out of <see cref="ElementGeometry.Blobs"/> of later elements that have them too. What it found when it
+    /// tested them stays, so everything else about those elements is as it would be. Not to be called for an element
+    /// that was not stored, as the next one with its shapes must then be given them.
+    /// </summary>
+    public void Recorded() => _tested.Recorded();
+
     /// <summary>All of it as one shape, nested instances flattened with their transforms, in the element's coordinates.</summary>
     /// <param name="geometry">Geometry of any origin.</param>
     /// <param name="problems">Receives what could not be read or will not rebuild exactly.</param>
@@ -291,7 +304,7 @@ public sealed class GeometryReader
         var placed = Parts(geometry, null, problems, alive)
             .Select(p => p.Transform.IsIdentity ? p.Container : Moved(p.Container, p.Transform))
             .ToList();
-        var blob = ReadObjects(placed.SelectMany(Own).ToList(), null, problems)?.Blob;
+        var blob = ReadObjects(placed.SelectMany(Own).ToList(), null, problems, needsBlob: true)?.Blob;
         GC.KeepAlive(placed);
         GC.KeepAlive(alive);
         return blob ?? new GeometryBlob { Summary = new GeometrySummary() };
@@ -389,13 +402,14 @@ public sealed class GeometryReader
 
     // ---------------------------------------------------------------- one shape
 
-    private (string Key, GeometryBlob Blob, List<string?>? Materials)? ReadObjects(
-        List<GeometryObject> objects, Func<ElementId, string?>? materialRef, ICollection<string> problems)
+    /// <summary>One shape. Its blob is null when the caller has it (<see cref="Recorded"/>), unless it needs it again: then the shape is tested again.</summary>
+    private (string Key, GeometryBlob? Blob, List<string?>? Materials)? ReadObjects(
+        List<GeometryObject> objects, Func<ElementId, string?>? materialRef, ICollection<string> problems, bool needsBlob = false)
     {
         ForgetShape();
         try
         {
-            return ReadShape(objects, materialRef, problems);
+            return ReadShape(objects, materialRef, problems, needsBlob);
         }
         finally
         {
@@ -413,15 +427,15 @@ public sealed class GeometryReader
         _unbuildable.Clear();
     }
 
-    private (string Key, GeometryBlob Blob, List<string?>? Materials)? ReadShape(
-        List<GeometryObject> objects, Func<ElementId, string?>? materialRef, ICollection<string> problems)
+    private (string Key, GeometryBlob? Blob, List<string?>? Materials)? ReadShape(
+        List<GeometryObject> objects, Func<ElementId, string?>? materialRef, ICollection<string> problems, bool needsBlob)
     {
         string? fingerprint = null;
         if (_options.RecogniseRepeats && Reused is null && objects.Count > 0 && objects.TrueForAll(o => o is Solid))
         {
             using (Stage(GeometryStages.Fingerprint))
                 fingerprint = Fingerprint(objects);
-            if (fingerprint is not null && _repeats.TryGetValue(fingerprint, out var repeat) && Stands(_tested[repeat.Key]))
+            if (fingerprint is not null && _repeats.TryGetValue(fingerprint, out var repeat) && Reusable(_tested[repeat.Key]))
                 return Repeated(repeat);
         }
 
@@ -504,7 +518,8 @@ public sealed class GeometryReader
 
         // A shape whose earlier test stands gets that shape's record, summary included, so it needs none of
         // its own. The summary is not hashed, so the key does not wait for it.
-        var reuse = _tested.TryGetValue(key, out var tested) && Stands(tested);
+        var tested = _tested.Find(key);
+        var reuse = tested is not null && Reusable(tested);
         if (!reuse || Reused is not null)
         {
             using (Stage(GeometryStages.Summary))
@@ -527,22 +542,25 @@ public sealed class GeometryReader
                 _texts[key] = text;
             var found = new List<string>();
             var tests = blob.Solids.Select((s, i) => Test(s, solids[order.Solids[i]], order.Faces[i], found)).ToList();
-            _tested[key] = tested = (blob, found, tests);
+            tested = _tested.Add(key, blob, found, tests, proven: tests.TrueForAll(t => t.Unproven is null));
         }
 
         if (fingerprint is not null && !failed)
             _repeats[fingerprint] = new Repeat(key, order, solidProblems);
 
-        foreach (var problem in tested.Problems)
+        foreach (var problem in tested!.Problems)
             problems.Add(problem);
         GC.KeepAlive(objects);
         return (key, tested.Blob, faceMaterials);
+
+        // Whether an earlier test stands for this shape, and what it left is enough.
+        bool Reusable(TestedShapes<SolidTest>.Tested earlier) => earlier.Stands && !(needsBlob && earlier.Blob is null);
 
         string? Material(ElementId id) => id is null || id == ElementId.InvalidElementId ? null : materialRef?.Invoke(id);
 
         // What the steps above give for a part like an earlier one, in the same order: materials and
         // problems of each solid, then the tested shape.
-        (string, GeometryBlob, List<string?>?) Repeated(Repeat earlier)
+        (string, GeometryBlob?, List<string?>?) Repeated(Repeat earlier)
         {
             var materials = new List<List<string?>>();
             for (var i = 0; i < objects.Count; i++)
@@ -571,10 +589,6 @@ public sealed class GeometryReader
             return (earlier.Key, tested.Blob, faceMaterials);
         }
     }
-
-    /// <summary>Whether the test of a shape stands for another with its key: see <see cref="ReadShape"/>.</summary>
-    private static bool Stands((GeometryBlob Blob, List<string> Problems, List<SolidTest> Tests) tested) =>
-        tested.Blob.Solids.TrueForAll(s => s.Fallback is null) && tested.Tests.TrueForAll(t => t.Unproven is null);
 
     /// <summary>See <see cref="GeometryReadOptions.RecogniseRepeats"/>. Null when a call throws.</summary>
     private static string? Fingerprint(List<GeometryObject> solids)

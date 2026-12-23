@@ -800,7 +800,7 @@ static int FetchCommand(string[] args)
     int full = result.Envelope.Scope!.Selection!.UniqueIds!.Count;
     Console.Error.WriteLine($"wrote {output}: {full.ToString(CultureInfo.InvariantCulture)} full node(s), "
                             + $"{(result.Nodes.Count - full).ToString(CultureInfo.InvariantCulture)} stub(s), "
-                            + $"{result.Envelope.Geometry.Count.ToString(CultureInfo.InvariantCulture)} shape(s)");
+                            + $"{result.ShapeCount.ToString(CultureInfo.InvariantCulture)} shape(s)");
     // The slice's own cut only: a slice of a slice leaves out what its source said of its own fetch.
     foreach (string warning in result.Envelope.Warnings.Where(w => w.StartsWith(CaptureFetch.CutPrefix + " ", StringComparison.Ordinal)))
         Console.Error.WriteLine(warning);

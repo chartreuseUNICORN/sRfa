@@ -8,7 +8,7 @@ using sRvt.Serialization;
 namespace sRvt;
 
 /// <summary>
-/// The nodes of a capture while it is made: in memory, or each written to a temporary file as it comes, so
+/// The nodes and shapes of a capture while it is made: in memory, or each written to a temporary file as it comes, so
 /// that a large capture does not hold its graph. <see cref="SpooledCapture"/> writes them out a table at a time.
 /// </summary>
 /// <remarks>
@@ -22,6 +22,13 @@ namespace sRvt;
 /// <b>A node does not change once added</b>, except for its geometry, which may come later
 /// (<see cref="TrySetGeometry"/>). On disk, a change to a node object after <see cref="Add"/> is not seen.
 /// </para>
+/// <para>
+/// <b>Shapes</b> (<see cref="DocumentCapture.Geometry"/>) go to the same place as the nodes, on disk to the same file.
+/// They are put in two steps, <see cref="PrepareShapes"/>, so that a caller can record an element whole or not at all.
+/// </para>
+/// <para>
+/// A temporary file that cannot be made, written or read back throws a <see cref="SpoolFileException"/> from any member.
+/// </para>
 /// </remarks>
 public sealed class NodeSpool : IDisposable
 {
@@ -29,25 +36,27 @@ public sealed class NodeSpool : IDisposable
     private const string GeometryName = "geometry";
 
     private readonly Dictionary<string, Node>? _memory;
+    private readonly Dictionary<string, GeometryBlob>? _shapes;
     private readonly Dictionary<string, Entry>? _entries;
+    private readonly Dictionary<string, SpoolPlace>? _shapePlaces;
     private readonly Dictionary<string, string> _classes = new(StringComparer.Ordinal);
     private readonly JsonSpool? _file;
     private bool _disposed;
 
-    private NodeSpool(Dictionary<string, Node>? memory, string? directory)
+    private NodeSpool(string? directory)
     {
         Directory = directory;
-        if (memory is null)
-        {
-            _entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
-            _file = new JsonSpool(directory);
-        }
-        else
-        {
-            _memory = memory;
-        }
+        _entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        _shapePlaces = new Dictionary<string, SpoolPlace>(StringComparer.Ordinal);
+        _file = new JsonSpool(directory);
+    }
 
-        foreach (var pair in _memory ?? new Dictionary<string, Node>())
+    private NodeSpool(Dictionary<string, Node> nodes, Dictionary<string, GeometryBlob> shapes)
+    {
+        _memory = nodes;
+        _shapes = shapes;
+        HasOddKeys = CaptureWriter.HasOddKeys(shapes.Keys);
+        foreach (var pair in nodes)
         {
             if (pair.Value?.Stub == true) StubCount++;
             if (CanonicalJsonStreamWriter.HasLoneSurrogate(pair.Key) || CanonicalJsonStreamWriter.HasLoneSurrogate(pair.Value?.Class ?? ""))
@@ -55,14 +64,15 @@ public sealed class NodeSpool : IDisposable
         }
     }
 
-    /// <summary>A spool that holds the nodes as they are. <see cref="SpooledCapture.ToCapture"/> then costs nothing.</summary>
-    /// <param name="nodes">The map to hold them in, which may have nodes already. Null for a new one.</param>
-    public static NodeSpool InMemory(Dictionary<string, Node>? nodes = null) =>
-        new(nodes ?? new Dictionary<string, Node>(StringComparer.Ordinal), null);
+    /// <summary>A spool that holds the nodes and shapes as they are. <see cref="SpooledCapture.ToCapture"/> then costs nothing.</summary>
+    /// <param name="nodes">The map to hold the nodes in, which may have some already. Null for a new one.</param>
+    /// <param name="shapes">The same for the shapes.</param>
+    public static NodeSpool InMemory(Dictionary<string, Node>? nodes = null, Dictionary<string, GeometryBlob>? shapes = null) =>
+        new(nodes ?? new Dictionary<string, Node>(StringComparer.Ordinal), shapes ?? new Dictionary<string, GeometryBlob>(StringComparer.Ordinal));
 
-    /// <summary>A spool that writes each node to a temporary file.</summary>
+    /// <summary>A spool that writes each node and shape to a temporary file.</summary>
     /// <param name="directory">Where the file goes. Null for the user's temporary folder.</param>
-    public static NodeSpool OnDisk(string? directory = null) => new(null, directory);
+    public static NodeSpool OnDisk(string? directory = null) => new(directory);
 
     public bool IsOnDisk => _entries is not null;
 
@@ -74,7 +84,7 @@ public sealed class NodeSpool : IDisposable
     /// <summary>How many of the nodes are stubs (<see cref="Node.Stub"/> true).</summary>
     public int StubCount { get; private set; }
 
-    /// <summary>Whether a key cannot be sorted as it is written, which <see cref="SpooledCapture"/> then works around.</summary>
+    /// <summary>Whether a key of a node or shape, or a class, cannot be sorted as it is written, which <see cref="SpooledCapture"/> then works around.</summary>
     internal bool HasOddKeys { get; private set; }
 
     public bool Contains(string key) => _memory?.ContainsKey(key) ?? _entries!.ContainsKey(key);
@@ -148,6 +158,88 @@ public sealed class NodeSpool : IDisposable
             : Append(geometry, typeof(NodeGeometry), CanonicalJsonStreamWriter.EntryPropertyOptions);
         return true;
     }
+
+    // ---- shapes ----
+
+    public int ShapeCount => _shapes?.Count ?? _shapePlaces!.Count;
+
+    /// <summary>The keys of the shapes, in no order.</summary>
+    public IEnumerable<string> ShapeKeys => (IEnumerable<string>?)_shapes?.Keys ?? _shapePlaces!.Keys;
+
+    public bool ContainsShape(string key) => _shapes?.ContainsKey(key) ?? _shapePlaces!.ContainsKey(key);
+
+    /// <summary>The shape of <paramref name="key"/>, or null when there is none. On disk, read back from the file, a new object each time.</summary>
+    public GeometryBlob? Shape(string key)
+    {
+        if (key is null) throw new ArgumentNullException(nameof(key));
+        ThrowIfDisposed();
+        if (_shapes is not null) return _shapes.TryGetValue(key, out var shape) ? shape : null;
+        return _shapePlaces!.TryGetValue(key, out var place) ? ReadShape(place) : null;
+    }
+
+    /// <summary>
+    /// The first of two steps to put shapes in: everything that can fail. On disk they are converted and written to the
+    /// file here, but the spool does not have them yet.
+    /// </summary>
+    /// <returns>
+    /// The second step, which cannot fail: the spool has the shapes from then on, each in place of one it had under the
+    /// same key. On disk the text of the one replaced stays in the file, unused. Not to be called when the shapes are
+    /// not to be kept after all.
+    /// </returns>
+    /// <exception cref="JsonException">A shape has no JSON, as it nests too deep.</exception>
+    /// <exception cref="SpoolFileException">The file could not be written.</exception>
+    public Action PrepareShapes(IEnumerable<KeyValuePair<string, GeometryBlob>> shapes)
+    {
+        if (shapes is null) throw new ArgumentNullException(nameof(shapes));
+        ThrowIfDisposed();
+        return _shapes is not null
+            ? Prepared(_shapes, shapes, shape => shape)
+            : Prepared(_shapePlaces!, shapes, shape => Append(shape, typeof(GeometryBlob), CanonicalJsonStreamWriter.EntryOptions));
+    }
+
+    private Action Prepared<T>(Dictionary<string, T> kept, IEnumerable<KeyValuePair<string, GeometryBlob>> shapes, Func<GeometryBlob, T> convert)
+    {
+        var ready = shapes.Select(pair => new KeyValuePair<string, T>(pair.Key, convert(pair.Value))).ToList();
+        return () =>
+        {
+            foreach (var pair in ready)
+            {
+                kept[pair.Key] = pair.Value;
+                if (CanonicalJsonStreamWriter.HasLoneSurrogate(pair.Key)) HasOddKeys = true;
+            }
+        };
+    }
+
+    /// <summary>Every shape. On disk, each is read back from the file.</summary>
+    internal Dictionary<string, GeometryBlob> ShapesToDictionary()
+    {
+        ThrowIfDisposed();
+        return _shapes ?? _shapePlaces!.ToDictionary(pair => pair.Key, pair => ReadShape(pair.Value)!, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Every shape in ordinal key order as its JSON, read back from the file when it is reached. On disk only. The caller
+    /// disposes each document. Nothing may be added meanwhile.
+    /// </summary>
+    internal IEnumerable<ShapeEntry> ShapeEntries()
+    {
+        var keys = new List<string>(_shapePlaces!.Keys);
+        keys.Sort(string.CompareOrdinal);
+        foreach (var key in keys)
+        {
+            ThrowIfDisposed();
+            yield return new ShapeEntry(key, _file!.Parse(_shapePlaces[key]));
+        }
+    }
+
+    /// <summary>Null for a null, which a capture read from a file can have.</summary>
+    private GeometryBlob? ReadShape(SpoolPlace place) => JsonDependencies.Guard(() =>
+    {
+        using var bytes = _file!.Bytes(place);
+        return JsonSerializer.Deserialize<GeometryBlob>(bytes, CanonicalJson.Options.DeserializeOptions);
+    });
+
+    // ---- reading the nodes ----
 
     /// <summary>
     /// Every node in the order added, with its class and <see cref="Node.Stub"/> only when the spool is on
@@ -252,8 +344,9 @@ public sealed class NodeSpool : IDisposable
         _disposed = true;
         _file?.Dispose();
 
-        // Nodes in memory may be a capture's by now (ToCapture), so they are left as they are.
+        // Nodes and shapes in memory may be a capture's by now (ToCapture), so they are left as they are.
         _entries?.Clear();
+        _shapePlaces?.Clear();
     }
 
     private void ThrowIfDisposed()
