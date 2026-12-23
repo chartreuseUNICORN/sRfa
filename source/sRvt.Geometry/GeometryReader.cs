@@ -1137,7 +1137,7 @@ public sealed class GeometryReader
         if (known.TryGetValue(solid, out var value))
             return value;
         using (Stage(stage))
-            value = compute(solid);
+            value = UnsetDouble.ToZero(compute(solid)); // Its sign decides whether a solid is a void.
         known[solid] = value;
         return value;
     }
