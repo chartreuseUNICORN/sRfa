@@ -35,7 +35,7 @@ internal sealed class ReferenceDrill
     /// </summary>
     private static readonly HashSet<string> NotDefining = new(StringComparer.Ordinal)
     {
-        "AllRefs", "BaseEquipment", "BaseEquipmentConnector", "FindAssociatedPlanViewId",
+        "AllRefs", "BaseEquipment", "BaseEquipmentConnector", "FindAssociatedPlanViewId", "GetBoundarySegments",
         "FamilyInstance.Space", "FamilyInstance.Room", "FamilyInstance.FromRoom", "FamilyInstance.ToRoom"
     };
 

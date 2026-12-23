@@ -705,7 +705,7 @@ materials and system. With 2, also what those name, and so on. The rule goes upw
 
 - A reference that is itself an item of a list is not followed, since it mostly names what belongs to the element,
   such as the ducts of a system. The few lists that say what an element is made from, placed on or shows are.
-- Neighbours of a connector, the base equipment of a system, and the room or space an instance stands in are not followed.
+- Neighbours of a connector, the base equipment of a system, what bounds a room, a space or an area, and the room or space an instance stands in are not followed.
 - A link is never followed, also not as the host of an element.
 
 Whatever was not followed is a stub. An added element is in no list of `selection`; it is full, not a stub.

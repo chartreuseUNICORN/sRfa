@@ -40,6 +40,14 @@ public class ReferenceDrillTests
         ReferenceDrill.DefiningReferences(Of("Architecture.RoomTag", ("Room", Ref("room")))).Should().Equal("room");
     }
 
+    [Fact]
+    public void The_walls_around_a_room_do_not_define_it()
+    {
+        var room = Of("Architecture.Room", ("Level", Ref("level")), ("GetBoundarySegments", List(List(Object("ElementId", Ref("wall"))))));
+
+        ReferenceDrill.DefiningReferences(room).Should().Equal("level");
+    }
+
     [Theory]
     [InlineData(1, "type")]
     [InlineData(2, "type,family")]
