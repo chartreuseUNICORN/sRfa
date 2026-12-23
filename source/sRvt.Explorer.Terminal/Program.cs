@@ -5,7 +5,7 @@ internal static class Program
     private const string Usage = """
         srvt-tui [<capture>]
 
-        Looks through a project capture in the terminal. Press ? for the keys.
+        Looks through a project capture in the terminal. Press ? for the keys. It has the settings of srvt-explorer.
         For answers in a script, use srvt query and srvt coverage.
         """;
 
@@ -39,7 +39,7 @@ internal static class Program
         if (args.Length == 1)
             workspace.TryOpen(args[0], workspace.NewWorkFolder());
         using var screen = new Screen();
-        var app = new App(workspace, screen.Copy);
+        var app = new App(workspace, screen.Copy, isDark: Look.IsDark());
         var drawn = (Width: 0, Height: 0);
         var wasBusy = true;
         while (!app.HasEnded)
@@ -54,7 +54,7 @@ internal static class Program
 
             var size = (Width: Console.WindowWidth, Height: Console.WindowHeight);
             var busy = app.IsBusy;
-            if (pressed || busy || wasBusy || size != drawn)
+            if (pressed || app.Refresh() || busy || wasBusy || size != drawn)
                 screen.Show(app.Draw(size.Width, size.Height));
             (drawn, wasBusy) = (size, busy);
             Thread.Sleep(busy ? 100 : 10);

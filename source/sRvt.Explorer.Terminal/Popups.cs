@@ -13,7 +13,9 @@ internal sealed class TextPopup(string title, string text)
 
     public void MovePage(int by) => Move(by * _page);
 
-    public void Draw(Canvas canvas)
+    public void MoveToEnd() => _top = int.MaxValue / 2;
+
+    public void Draw(Canvas canvas, Look look)
     {
         var width = Math.Min(canvas.Width - 4, 92);
         if (width < 8 || canvas.Height < 6)
@@ -23,12 +25,12 @@ internal sealed class TextPopup(string title, string text)
         _page = height - 2;
         _top = Math.Clamp(_top, 0, Math.Max(0, lines.Count - _page));
         var area = new Area((canvas.Width - width) / 2, (canvas.Height - 1 - height) / 2, width, height);
-        Frame(canvas, area, title, lines.Count > _page ? "j k move, Esc closes" : "Esc closes");
+        Frame(canvas, look, area, title, lines.Count > _page ? "more below, Esc closes" : "Esc closes");
         for (var i = 0; i < _page && _top + i < lines.Count; i++)
-            canvas.Write(area.X + 2, area.Y + 1 + i, lines[_top + i], Theme.Plain, area.Right - 2);
+            canvas.Write(area.X + 2, area.Y + 1 + i, lines[_top + i], look.Plain, area.Right - 2);
     }
 
-    public static void Frame(Canvas canvas, Area area, string title, string hint)
+    public static void Frame(Canvas canvas, Look look, Area area, string title, string hint)
     {
         canvas.Clear(area);
         var (right, bottom) = (area.Right - 1, area.Bottom - 1);
@@ -36,13 +38,13 @@ internal sealed class TextPopup(string title, string text)
         {
             var (start, end) = y == area.Y ? ("╭", "╮") : y == bottom ? ("╰", "╯") : ("│", "│");
             if (y == area.Y || y == bottom)
-                canvas.Fill(area.X, y, right, Theme.ActiveFrame, "─");
-            canvas.Write(area.X, y, start, Theme.ActiveFrame, area.Right);
-            canvas.Write(right, y, end, Theme.ActiveFrame, area.Right);
+                canvas.Fill(area.X, y, right, look.ActiveFrame, "─");
+            canvas.Write(area.X, y, start, look.ActiveFrame, area.Right);
+            canvas.Write(right, y, end, look.ActiveFrame, area.Right);
         }
 
-        canvas.Write(area.X + 2, area.Y, $" {title} ", Theme.ActivePath, right - 1);
-        canvas.Write(area.X + 2, bottom, $" {hint} ", Theme.Frame, right - 1);
+        canvas.Write(area.X + 2, area.Y, $" {title} ", look.ActivePath, right - 1);
+        canvas.Write(area.X + 2, bottom, $" {hint} ", look.Frame, right - 1);
     }
 
     private static IEnumerable<string> Wrap(string line, int width)
@@ -73,6 +75,7 @@ internal sealed class Finder
     private const int MostRows = 300;
 
     private readonly OpenCapture _capture;
+    private readonly string _hint;
 
     /// <summary>A class, or an object of the class above it.</summary>
     private List<(string? Class, ObjectRow? Row)> _lines = [];
@@ -81,9 +84,10 @@ internal sealed class Finder
     private int _cursor;
     private int _top;
 
-    public Finder(OpenCapture capture, string query)
+    /// <param name="hint">What the keys do.</param>
+    public Finder(OpenCapture capture, string query, string hint)
     {
-        (_capture, Query) = (capture, query);
+        (_capture, Query, _hint) = (capture, query, hint);
         Search();
     }
 
@@ -95,6 +99,13 @@ internal sealed class Finder
     {
         Query = query;
         Search();
+    }
+
+    /// <summary>About a page further, to the nearest object.</summary>
+    public void MoveFar(int by)
+    {
+        for (var i = 0; i < Math.Abs(by); i++)
+            Move(Math.Sign(by));
     }
 
     /// <summary>To the next object in a direction, past the names of classes.</summary>
@@ -109,16 +120,16 @@ internal sealed class Finder
         }
     }
 
-    public void Draw(Canvas canvas)
+    public void Draw(Canvas canvas, Look look)
     {
         var width = Math.Min(canvas.Width - 4, 92);
         var height = Math.Min(canvas.Height - 3, 30);
         if (width < 20 || height < 6)
             return;
         var area = new Area((canvas.Width - width) / 2, 1, width, height);
-        TextPopup.Frame(canvas, area, "Find", "Enter opens, Ctrl+Enter or Tab in a new panel, Esc closes");
-        canvas.Write(area.X + 2, area.Y + 1, $"› {Query}█", Theme.Opens, area.Right - 2);
-        canvas.Write(area.X + 2, area.Y + 2, _total == 0 ? "Nothing matches." : _total == 1 ? "1 object" : $"{_total:N0} objects{(_total > MostRows ? $", the best {MostRows} shown" : "")}", Theme.Soft, area.Right - 2);
+        TextPopup.Frame(canvas, look, area, "Find", _hint);
+        canvas.Write(area.X + 2, area.Y + 1, $"› {Query}█", look.Bold, area.Right - 2);
+        canvas.Write(area.X + 2, area.Y + 2, _total == 0 ? "Nothing matches." : _total == 1 ? "1 object" : $"{_total:N0} objects{(_total > MostRows ? $", the best {MostRows} shown" : "")}", look.Soft, area.Right - 2);
 
         var (y, room) = (area.Y + 3, height - 4);
         // The line before the cursor can be its class.
@@ -128,15 +139,16 @@ internal sealed class Finder
             var (name, row) = _lines[_top + i];
             if (row is null)
             {
-                canvas.Write(area.X + 2, y + i, name!, Theme.Soft, area.Right - 2);
+                canvas.Write(area.X + 2, y + i, name!, look.Soft, area.Right - 2);
                 continue;
             }
 
-            var style = _top + i == _cursor ? Theme.Cursor : Theme.Plain;
+            var chosen = _top + i == _cursor;
+            var style = chosen ? look.Cursor : look.Plain;
             canvas.Fill(area.X + 1, y + i, area.Right - 1, style);
             var x = canvas.Write(area.X + 4, y + i, CaptureViews.LabelOf(row), style, area.Right - 2);
             if (row.Stub)
-                canvas.Write(x + 2, y + i, "stub", _top + i == _cursor ? style : Theme.Soft, area.Right - 2);
+                canvas.Write(x + 2, y + i, "stub", look.Soft with { Back = style.Back }, area.Right - 2);
         }
     }
 

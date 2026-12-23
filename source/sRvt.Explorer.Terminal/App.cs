@@ -4,9 +4,9 @@ using sRvt.Explorer.Browsing;
 namespace sRvt.Explorer.Terminal;
 
 /// <summary>The program without the terminal: takes keys, and draws on a canvas.</summary>
-internal sealed class App(Workspace workspace, Action<string> copy)
+internal sealed class App
 {
-    /// <summary>Where the keys go.</summary>
+    /// <summary>Where the keys go when no popup has them.</summary>
     private enum Typing
     {
         Nothing,
@@ -14,23 +14,45 @@ internal sealed class App(Workspace workspace, Action<string> copy)
         Command
     }
 
-    /// <summary>How long the first of two keys waits for the second.</summary>
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(1);
+    private readonly Workspace _workspace;
+    private readonly Action<string> _copy;
+    private readonly string? _settingsFolder;
+    private readonly bool _isDark;
+
+    /// <summary>What each command does. It gives false when it does not apply now.</summary>
+    private readonly Dictionary<string, Func<string?, bool>> _commands;
 
     private readonly Dictionary<int, PanelView> _views = [];
+    private ExplorerSettings _settings = null!;
+    private Keymap _keymap = null!;
+    private Look _look = null!;
+    private string _settingsStamp = "";
+    private DateTime _settingsRead;
+    private string? _theme; // over that of the settings, until the program ends
     private Panels? _panels;
     private Finder? _finder;
     private TextPopup? _popup;
     private Typing _typing;
     private string _text = "";
-    private (string Key, DateTime At)? _first;
     private string _said = "";
     private Area _area = new(0, 0, 80, 24);
+
+    /// <param name="settingsFolder">Null for that of the user.</param>
+    /// <param name="isDark">Whether the theme for <c>auto</c> is the dark one.</param>
+    public App(Workspace workspace, Action<string> copy, string? settingsFolder = null, bool isDark = true)
+    {
+        (_workspace, _copy, _settingsFolder, _isDark) = (workspace, copy, settingsFolder ?? ExplorerSettings.DefaultFolder, isDark);
+        _commands = Commands();
+        ReadSettings();
+    }
+
+    /// <summary>The ids of the commands that the terminal has.</summary>
+    public IReadOnlyCollection<string> CommandIds => _commands.Keys;
 
     public bool HasEnded { get; private set; }
 
     /// <summary>Whether the screen changes without a key.</summary>
-    public bool IsBusy => workspace.Status.State == "opening";
+    public bool IsBusy => _workspace.Status.State == "opening";
 
     /// <summary>What the panels show, for a test.</summary>
     public Panels? Panels => _panels;
@@ -39,200 +61,214 @@ internal sealed class App(Workspace workspace, Action<string> copy)
 
     public void Press(ConsoleKeyInfo key)
     {
-        var name = Keys.Name(key);
         _said = "";
-        var first = _first is { } pressed && DateTime.UtcNow - pressed.At < Wait ? pressed.Key : "";
-        _first = null;
-
-        if (Keys.Find(name) == Command.Quit)
-            HasEnded = true;
-        else if (_popup is not null)
-            PressPopup(name);
-        else if (_finder is not null)
-            PressFinder(_finder, key, name);
-        else if (_typing != Typing.Nothing)
-            PressText(key, name);
-        else if (Keys.Find(first + name) is { } command)
-            Do(command);
-        else if (Keys.Find(name) is { } alone)
-            Do(alone);
-        else if (Keys.IsStart(name))
-            _first = (name, DateTime.UtcNow);
-        else if (_panels is not null && name.Length > 1 && (name.StartsWith("ctrl+", StringComparison.Ordinal) || name.StartsWith("alt+", StringComparison.Ordinal)) && name[^1] is >= '1' and <= '9')
-            _panels.Go(name[^1] - '0');
-    }
-
-    private void PressPopup(string name)
-    {
-        switch (Keys.Find(name))
-        {
-            case Command.Down: _popup!.Move(1); break;
-            case Command.Up: _popup!.Move(-1); break;
-            case Command.HalfPageDown: _popup!.MovePage(1); break;
-            case Command.HalfPageUp: _popup!.MovePage(-1); break;
-            case Command.Copy: break;
-            default: _popup = null; break;
-        }
-    }
-
-    private void PressFinder(Finder finder, ConsoleKeyInfo key, string name)
-    {
-        switch (name)
-        {
-            case "esc" or "ctrl+w": _finder = null; break;
-            case "down" or "ctrl+n": finder.Move(1); break;
-            case "up" or "ctrl+p": finder.Move(-1); break;
-            case "enter" or "ctrl+enter" or "tab":
-                if (finder.Chosen is not { } row)
-                    break;
-                if (name == "enter" || Split(null))
-                    _panels!.Active.GoTo(row);
-                _finder = null;
-                break;
-            default:
-                if (Edit(finder.Query, key, name) is { } query)
-                    finder.Type(query);
-                break;
-        }
-    }
-
-    private void PressText(ConsoleKeyInfo key, string name)
-    {
-        var panel = _panels?.Active;
-        switch (name)
-        {
-            case "esc":
-                if (_typing == Typing.Filter)
-                    panel!.Filter("");
-                _typing = Typing.Nothing;
-                return;
-            case "enter":
-                var (typing, text) = (_typing, _text.Trim());
-                _typing = Typing.Nothing;
-                if (typing == Typing.Command)
-                    Run(text);
-                return;
-            case "backspace" when _text == "":
-                _typing = Typing.Nothing;
-                return;
-            case "down" or "up" when _typing == Typing.Filter:
-                panel!.Move(panel.Cursor + (name == "down" ? 1 : -1));
-                return;
-        }
-
-        if (Edit(_text, key, name) is not { } edited)
+        if (Keymap.NameOf(key) is { } name && _keymap.Press(name, Contexts(), (id, args) => Run(id, args?.ToString())))
             return;
-        _text = edited;
-        if (_typing == Typing.Filter)
-            panel!.Filter(_text);
-        // As on the desktop: this is a command as soon as it is typed.
-        else if (_text == "?")
+        if (_popup is not null)
+            return;
+        if (_finder is not null)
         {
-            _typing = Typing.Nothing;
-            Find("");
+            if (Edit(_finder.Query, key) is { } query)
+                _finder.Type(query);
         }
+        else if (_typing != Typing.Nothing && Edit(_text, key) is { } edited)
+        {
+            _text = edited;
+            if (_typing == Typing.Filter)
+                _panels!.Active.Filter(_text);
+            // As on the desktop: this is a command as soon as it is typed.
+            else if (_text == "?")
+            {
+                _typing = Typing.Nothing;
+                Run("find.toggle", null);
+            }
+        }
+    }
+
+    /// <summary>The names in a <c>when</c> that hold now.</summary>
+    private HashSet<string> Contexts()
+    {
+        var zone = _popup is not null ? "help" : _typing == Typing.Command ? "command" : _finder is not null ? "find" : _typing == Typing.Filter ? "filter" : "view";
+        var contexts = new HashSet<string>(StringComparer.Ordinal) { "terminal", zone };
+        if (zone is "command" or "find" or "filter")
+        {
+            contexts.Add("typing");
+            if ((zone == "find" ? _finder!.Query : _text) != "")
+                contexts.Add("text");
+        }
+
+        return contexts;
     }
 
     /// <summary>A text after a key. Null when the key does nothing to it.</summary>
-    private static string? Edit(string text, ConsoleKeyInfo key, string name) => name switch
+    private static string? Edit(string text, ConsoleKeyInfo key)
     {
-        "backspace" => text == "" ? null : text[..^(text.Length > 1 && char.IsSurrogatePair(text, text.Length - 2) ? 2 : 1)],
-        "ctrl+u" => "",
-        _ => char.IsControl(key.KeyChar) || (key.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt)) is ConsoleModifiers.Control or ConsoleModifiers.Alt
-            ? null : text + key.KeyChar
-    };
+        if (key.Key == ConsoleKey.Backspace)
+            return text == "" ? null : text[..^(text.Length > 1 && char.IsSurrogatePair(text, text.Length - 2) ? 2 : 1)];
+        var held = key.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt);
+        // Both together type a sign on many keyboards.
+        return char.IsControl(key.KeyChar) || held is ConsoleModifiers.Control or ConsoleModifiers.Alt ? null : text + key.KeyChar;
+    }
 
     // ---- commands ----
 
-    private void Do(Command command)
+    private bool Run(string id, string? argument) => _commands.TryGetValue(id, out var run) && run(argument);
+
+    private Dictionary<string, Func<string?, bool>> Commands()
     {
-        switch (command)
+        var commands = new Dictionary<string, Func<string?, bool>>(StringComparer.Ordinal)
         {
-            case Command.Help: _popup = new TextPopup("Keys", HelpText()); return;
-            case Command.CommandLine: (_typing, _text) = (Typing.Command, ""); return;
+            ["command.open"] = _ => Did(() => (_typing, _text) = (Typing.Command, "")),
+            ["command.run"] = _ => Did(RunTyped),
+            ["cancel"] = _ => Cancel(),
+            ["help.toggle"] = _ => Did(() => _popup = _popup is null ? new TextPopup("Keys", HelpText()) : null),
+            ["app.quit"] = _ => Did(() => HasEnded = true),
+            ["capture.open"] = path => Did(() => OpenFile(path ?? "")),
+            ["settings.open"] = _ => Did(() => EditFile(ExplorerSettings.SettingsFile)),
+            ["keybindings.open"] = _ => Did(() => EditFile(ExplorerSettings.KeybindingsFile)),
+            ["settings.reload"] = _ => Did(ReadSettings),
+            ["theme.use"] = name => Did(() => UseTheme(name ?? "")),
+            ["find.toggle"] = _ => Did(() => Find(null)),
+            ["filter.keep"] = _ => Did(() => _typing = Typing.Nothing),
+            ["filter.open"] = _ => WithPanel(p => (_typing, _text) = (Typing.Filter, p.Current.Filter)),
+            ["rows.down"] = _ => Move(p => p.Move(1), p => p.Move(p.Cursor + 1)),
+            ["rows.up"] = _ => Move(p => p.Move(-1), p => p.Move(p.Cursor - 1)),
+            ["rows.halfDown"] = _ => Move(p => p.MovePage(1), p => p.Move(p.Cursor + Half())),
+            ["rows.halfUp"] = _ => Move(p => p.MovePage(-1), p => p.Move(p.Cursor - Half())),
+            ["rows.first"] = _ => Move(p => p.Move(-int.MaxValue / 2), p => p.Move(0)),
+            ["rows.last"] = _ => Move(p => p.MoveToEnd(), p => p.Move(int.MaxValue)),
+            ["rows.open"] = _ => WithPanel(Open),
+            ["rows.same"] = _ => WithPanel(Same),
+            ["rows.usedBy"] = _ => WithPanel(UsedBy),
+            ["rows.copy"] = _ => WithPanel(Copy),
+            ["path.back"] = _ => WithPanel(p => p.Back()),
+            ["path.home"] = _ => WithPanel(p => p.GoHome()),
+            ["mode.next"] = _ => WithPanel(p => p.SetMode(p.Mode == Mode.Members ? Mode.Parameters : Mode.Members)),
+            ["mode.members"] = _ => WithPanel(p => p.SetMode(Mode.Members)),
+            ["mode.parameters"] = _ => WithPanel(p => p.SetMode(Mode.Parameters)),
+            ["capture.reload"] = _ => WithPanel(p => p.Show()),
+            ["panels.openBeside"] = _ => _finder is null ? WithPanel(OpenBeside) : Did(() => OpenFound(beside: true)),
+            ["panels.splitRight"] = _ => WithPanel(_ => Split(true)),
+            ["panels.splitDown"] = _ => WithPanel(_ => Split(false)),
+            ["panels.larger"] = _ => WithPanel(_ => _panels!.Grow(0.05)),
+            ["panels.smaller"] = _ => WithPanel(_ => _panels!.Grow(-0.05)),
+            ["panels.zoom"] = _ => WithPanel(_ => _panels!.Alone()),
+            ["panels.only"] = _ => WithPanel(_ => _panels!.Only()),
+            ["panels.close"] = _ => WithPanel(_ => ClosePanel()),
+            ["panels.go"] = number => WithPanel(_ => _panels!.Go(int.TryParse(number, out var wanted) ? wanted : 0)),
+            ["find.open"] = _ => WithFinder(_ => OpenFound(beside: false)),
+            ["find.down"] = _ => WithFinder(f => f.Move(1)),
+            ["find.up"] = _ => WithFinder(f => f.Move(-1)),
+            ["find.halfDown"] = _ => WithFinder(f => f.MoveFar(10)),
+            ["find.halfUp"] = _ => WithFinder(f => f.MoveFar(-10)),
+            ["find.pageDown"] = _ => WithFinder(f => f.MoveFar(20)),
+            ["find.pageUp"] = _ => WithFinder(f => f.MoveFar(-20)),
+            ["find.first"] = _ => WithFinder(f => f.MoveFar(-1000)),
+            ["find.last"] = _ => WithFinder(f => f.MoveFar(1000))
+        };
+        foreach (var side in Enum.GetValues<Side>())
+        {
+            commands[$"panels.go{side}"] = _ => WithPanel(_ => _panels!.Go(side));
+            commands[$"panels.swap{side}"] = _ => WithPanel(_ => _panels!.Swap(side));
         }
 
-        if (_panels is null)
-        {
-            Say("Open a capture first: type :open and its path.");
-            return;
-        }
+        return commands;
 
-        var panel = _panels.Active;
-        var half = Math.Max(1, ViewOf(_panels.ActiveNumber).Height / 2);
-        switch (command)
+        int Half() => Math.Max(1, ViewOf(_panels!.ActiveNumber).Height / 2);
+        bool Move(Action<TextPopup> popup, Action<Panel> panel) => _popup is null ? WithPanel(panel) : Did(() => popup(_popup));
+        bool WithFinder(Action<Finder> act) => _finder is not null && Did(() => act(_finder));
+
+        bool WithPanel(Action<Panel> act) => Did(() =>
         {
-            case Command.Down: panel.Move(panel.Cursor + 1); break;
-            case Command.Up: panel.Move(panel.Cursor - 1); break;
-            case Command.HalfPageDown: panel.Move(panel.Cursor + half); break;
-            case Command.HalfPageUp: panel.Move(panel.Cursor - half); break;
-            case Command.First: panel.Move(0); break;
-            case Command.Last: panel.Move(int.MaxValue); break;
-            case Command.Open: Open(panel); break;
-            case Command.OpenBeside:
-                if (panel.Row?.Opens is null)
-                    Say("This row opens nothing.");
-                else if (Split(null))
-                    _panels.Active.Open();
-                break;
-            case Command.Back: panel.Back(); break;
-            case Command.Home: panel.GoHome(); break;
-            case Command.NextMode: panel.SetMode(panel.Mode == Mode.Members ? Mode.Parameters : Mode.Members); break;
-            case Command.Same:
-                if (panel.Row is { Same: { } same } row)
-                    panel.Go(new Focus.Same(same), $"{row.Name} = {row.Text}");
-                else
-                    Say("No search for this row.");
-                break;
-            case Command.UsedBy:
-                if ((panel.View.ObjectKey ?? (panel.Row?.Opens as Focus.Object)?.Key) is { } key)
-                    panel.Go(new Focus.UsedBy(key), "Referred to by");
-                else
-                    Say("No object here.");
-                break;
-            case Command.Copy: Copy(panel); break;
-            case Command.Reload: panel.Show(); break;
-            case Command.Filter: (_typing, _text) = (Typing.Filter, panel.Current.Filter); break;
-            case Command.Cancel: panel.Filter(""); break;
-            case Command.GoLeft: _panels.Go(Side.Left); break;
-            case Command.GoDown: _panels.Go(Side.Down); break;
-            case Command.GoUp: _panels.Go(Side.Up); break;
-            case Command.GoRight: _panels.Go(Side.Right); break;
-            case Command.SwapLeft: _panels.Swap(Side.Left); break;
-            case Command.SwapDown: _panels.Swap(Side.Down); break;
-            case Command.SwapUp: _panels.Swap(Side.Up); break;
-            case Command.SwapRight: _panels.Swap(Side.Right); break;
-            case Command.SplitBeside: Split(true); break;
-            case Command.SplitBelow: Split(false); break;
-            case Command.Grow: _panels.Grow(0.05); break;
-            case Command.Shrink: _panels.Grow(-0.05); break;
-            case Command.Alone: _panels.Alone(); break;
-            case Command.Only: _panels.Only(); break;
-            case Command.ClosePanel:
-                if (!_panels.Close())
-                    Say("This is the only panel. Ctrl+q ends the program.");
-                break;
-            case Command.Find: Find(""); break;
+            if (_panels is null)
+                Say("Open a capture first: type :open and its path.");
+            else
+                act(_panels.Active);
+        });
+
+        static bool Did(Action act)
+        {
+            act();
+            return true;
         }
     }
 
-    private void Run(string text)
+    private bool Cancel()
     {
-        var (name, rest) = text.Split(' ', 2) is [var word, var more] ? (word, more.Trim()) : (text, "");
-        switch (name)
+        if (_popup is not null)
+            _popup = null;
+        else if (_typing == Typing.Command)
+            _typing = Typing.Nothing;
+        else if (_finder is not null)
+            _finder = null;
+        else if (_panels is { Active: var panel } && (_typing == Typing.Filter || panel.Current.Filter != ""))
         {
-            case "": break;
-            case "open" or "e": OpenFile(rest); break;
-            case "q" or "close": Do(Command.ClosePanel); break;
-            case "qa" or "quit": HasEnded = true; break;
-            case "help": Do(Command.Help); break;
-            case "home": Do(Command.Home); break;
-            case "m" or "p" when _panels is not null: _panels.Active.SetMode(name == "m" ? Mode.Members : Mode.Parameters); break;
-            case "vs": Do(Command.SplitBeside); break;
-            case "sp": Do(Command.SplitBelow); break;
-            case "only": Do(Command.Only); break;
-            default: Find(text); break;
+            _typing = Typing.Nothing;
+            panel.Filter("");
         }
+        else
+            return false;
+        return true;
+    }
+
+    /// <summary>What was typed after a colon: a command by one of its names or its id, or else something to find.</summary>
+    private void RunTyped()
+    {
+        var text = _text.Trim();
+        _typing = Typing.Nothing;
+        if (text == "")
+            return;
+        var (name, rest) = text.Split(' ', 2) is [var word, var more] ? (word, more.Trim()) : (text, null);
+        var command = _settings.Commands.FirstOrDefault(c => _commands.ContainsKey(c.Id)
+            && (c.Id.Equals(name, StringComparison.OrdinalIgnoreCase) || c.Names?.Contains(name, StringComparer.OrdinalIgnoreCase) == true));
+        // On the desktop a dialog asks for the file.
+        if (command is not null && (rest is null || command.Argument is not null || command.Id == "capture.open"))
+            Run(command.Id, rest);
+        else
+            Find(text);
+    }
+
+    private void OpenBeside(Panel panel)
+    {
+        if (panel.Row?.Opens is null)
+            Say("This row opens nothing.");
+        else if (Split(null))
+        {
+            _typing = Typing.Nothing;
+            _panels!.Active.Open();
+        }
+    }
+
+    private void OpenFound(bool beside)
+    {
+        if (_finder?.Chosen is not { } row)
+            return;
+        if (!beside || Split(null))
+            _panels!.Active.GoTo(row);
+        _finder = null;
+    }
+
+    private void ClosePanel()
+    {
+        _typing = Typing.Nothing;
+        if (!_panels!.Close())
+            Say($"This is the only panel. {HintOf("app.quit")} ends the program.");
+    }
+
+    private void Same(Panel panel)
+    {
+        if (panel.Row is { Same: { } same } row)
+            panel.Go(new Focus.Same(same), $"{row.Name} = {row.Text}");
+        else
+            Say("No search for this row.");
+    }
+
+    private void UsedBy(Panel panel)
+    {
+        if ((panel.View.ObjectKey ?? (panel.Row?.Opens as Focus.Object)?.Key) is { } key)
+            panel.Go(new Focus.UsedBy(key), "Referred to by");
+        else
+            Say("No object here.");
     }
 
     private void Open(Panel panel)
@@ -264,16 +300,21 @@ internal sealed class App(Workspace workspace, Action<string> copy)
             return;
         }
 
-        copy(json);
+        _copy(json);
         Say("Sent to the clipboard as JSON.");
     }
 
-    private void Find(string query)
+    private void Find(string? query)
     {
         if (_panels is null)
             Say("Open a capture first: type :open and its path.");
+        else if (_finder is not null && query is null)
+            _finder = null;
         else
-            workspace.With(capture => _finder = new Finder(capture, query));
+        {
+            var hint = $"{HintOf("find.open")} opens, {HintOf("panels.openBeside")} in a new panel, {HintOf("cancel")} closes";
+            _workspace.With(capture => _finder = new Finder(capture, query ?? "", hint));
+        }
     }
 
     /// <summary>Divide the active panel, when both halves have room.</summary>
@@ -312,27 +353,112 @@ internal sealed class App(Workspace workspace, Action<string> copy)
             // They read from the capture that is about to be closed.
             (_panels, _finder) = (null, null);
             _views.Clear();
-            workspace.TryOpen(path, workspace.NewWorkFolder());
+            _workspace.TryOpen(path, _workspace.NewWorkFolder());
         }
     }
 
     private void Say(string text) => _said = text;
 
-    private static string HelpText() => string.Join('\n', Keys.All.Where(k => k.Keys != "" && k.Text != "").Select(k => $"{k.Keys,-26}{k.Text}")
-        .Append($"{"ctrl+1 to 9, alt+1 to 9",-26}panel by its number").Append("")
-        .Append("Commands: :open <path>  :home  :m  :p  :vs  :sp  :only  :q  :qa  :help")
-        .Append("Any other text after : finds an object by name or ElementId.")
-        .Append("Bold opens. An [ElementId] is worked out from the UniqueId, and can be wrong in a workshared model."));
+    /// <summary>One way to start a command: its first key, or what to type after a colon.</summary>
+    private string HintOf(string id) => _keymap.KeysOf(id).FirstOrDefault() ?? ":" + (_settings.Commands.First(c => c.Id == id).Names?[0] ?? id);
+
+    private string HelpText()
+    {
+        var lines = _settings.Problems.Select(p => $"{p.File}: {p.Text}").ToList();
+        foreach (var group in _settings.Commands.Where(c => _commands.ContainsKey(c.Id)).GroupBy(c => c.Group))
+        {
+            lines.Add("");
+            lines.Add(group.Key);
+            lines.AddRange(group.Select(c =>
+                $"  {string.Join("  ", _keymap.KeysOf(c.Id).Concat((c.Names ?? []).Select(n => ":" + n))),-34} {c.Title}  ({c.Id})"));
+        }
+
+        lines.AddRange(["", "Any other text after : finds an object by name or ElementId.",
+            "An [ElementId] is worked out from the UniqueId, and can be wrong in a workshared model."]);
+        return string.Join('\n', lines).TrimStart('\n');
+    }
+
+    // ---- settings ----
+
+    /// <summary>Read the settings again when a file of them changed. A terminal does not say when someone comes back to it.</summary>
+    /// <returns>Whether they did.</returns>
+    public bool Refresh()
+    {
+        if (DateTime.UtcNow - _settingsRead < TimeSpan.FromSeconds(1))
+            return false;
+        _settingsRead = DateTime.UtcNow;
+        if (Stamp() == _settingsStamp)
+            return false;
+        ReadSettings();
+        return true;
+    }
+
+    private void ReadSettings()
+    {
+        // First, so that a change during the reading is seen the next time.
+        _settingsStamp = Stamp();
+        _settingsRead = DateTime.UtcNow;
+        _settings = ExplorerSettings.Load(_settingsFolder);
+        _keymap = new Keymap(_settings.Keybindings);
+        if (_settings.Themes.All(t => t.Name != _theme))
+            _theme = null;
+        SetLook();
+        if (_settings.Problems is [var first, ..])
+            Say($"{first.File}: {first.Text}{(_settings.Problems.Count > 1 ? $" {HintOf("help.toggle")} lists all {_settings.Problems.Count} problems." : "")}");
+    }
+
+    private void SetLook() => _look = new Look(_settings, _settings.Themes.FirstOrDefault(t => t.Name == _theme) ?? _settings.ThemeFor(_isDark));
+
+    private void UseTheme(string name)
+    {
+        if (name != "auto" && _settings.Themes.All(t => t.Name != name))
+        {
+            Say($"The themes are {string.Join(", ", _settings.Themes.Select(t => t.Name))}, and auto.");
+            return;
+        }
+
+        _theme = name == "auto" ? _settings.Values[_isDark ? "theme.dark" : "theme.light"].GetString() : name;
+        SetLook();
+    }
+
+    private void EditFile(string file)
+    {
+        try
+        {
+            var path = SettingsEditor.Prepare(_settingsFolder!, file);
+            Say(SettingsEditor.Show(path) ? $"Opened {path}" : $"No program opens it. The file is {path}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Say(ex.Message);
+        }
+    }
+
+    /// <summary>Tells one state of the files from another.</summary>
+    private string Stamp()
+    {
+        try
+        {
+            var themes = new DirectoryInfo(Path.Combine(_settingsFolder!, ExplorerSettings.ThemesFolder));
+            return string.Join('|', new[] { ExplorerSettings.SettingsFile, ExplorerSettings.KeybindingsFile }.Select(f => new FileInfo(Path.Combine(_settingsFolder!, f)))
+                .Concat(themes.Exists ? themes.GetFiles("*.json").OrderBy(f => f.Name, StringComparer.Ordinal) : [])
+                .Select(f => f.Exists ? $"{f.Name} {f.LastWriteTimeUtc.Ticks} {f.Length}" : ""));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
+    }
 
     // ---- drawing ----
 
     public Canvas Draw(int width, int height)
     {
-        var canvas = new Canvas(Math.Max(1, width), Math.Max(1, height));
+        var canvas = new Canvas(Math.Max(1, width), Math.Max(1, height), _look.Plain);
         _area = new Area(0, 0, canvas.Width, Math.Max(1, canvas.Height - 1));
-        var status = workspace.Status;
+        var status = _workspace.Status;
         if (_panels is null && status.State == "open")
-            workspace.With(capture => _panels = new Panels(capture));
+            _workspace.With(capture => _panels = new Panels(capture));
 
         if (_panels is null)
             DrawStart(canvas, status);
@@ -341,13 +467,13 @@ internal sealed class App(Workspace workspace, Action<string> copy)
             foreach (var (number, area) in _panels.Places(_area))
             {
                 var active = number == _panels.ActiveNumber;
-                ViewOf(number).Draw(canvas, area, number, active, active && _typing == Typing.Filter ? _text : null);
+                ViewOf(number).Draw(canvas, _look, area, number, active, active && _typing == Typing.Filter ? _text : null);
             }
         }
 
         DrawStatus(canvas);
-        _finder?.Draw(canvas);
-        _popup?.Draw(canvas);
+        _finder?.Draw(canvas, _look);
+        _popup?.Draw(canvas, _look);
         return canvas;
     }
 
@@ -360,7 +486,7 @@ internal sealed class App(Workspace workspace, Action<string> copy)
         return view;
     }
 
-    private static void DrawStart(Canvas canvas, WorkspaceStatus status)
+    private void DrawStart(Canvas canvas, WorkspaceStatus status)
     {
         var (title, text) = status.State switch
         {
@@ -368,17 +494,17 @@ internal sealed class App(Workspace workspace, Action<string> copy)
             "failed" => ($"{status.Name} could not be opened", status.Error ?? ""),
             _ => ("No capture is open", "Type :open and the path of a .project.zip, .project.json or .project.json.gz file.")
         };
-        canvas.Write(2, 1, title, Theme.Opens, canvas.Width - 1);
-        canvas.Write(2, 3, text, status.State == "failed" ? Theme.Note : Theme.Plain, canvas.Width - 1);
+        canvas.Write(2, 1, title, _look.Bold, canvas.Width - 1);
+        canvas.Write(2, 3, text, status.State == "failed" ? _look.Bad : _look.Plain, canvas.Width - 1);
     }
 
     private void DrawStatus(Canvas canvas)
     {
         var y = canvas.Height - 1;
-        canvas.Fill(0, y, canvas.Width, Theme.Status);
+        canvas.Fill(0, y, canvas.Width, _look.Status);
         if (_typing == Typing.Command)
         {
-            canvas.Write(0, y, $":{_text}█", Theme.Status, canvas.Width);
+            canvas.Write(0, y, $":{_text}█", _look.Status, canvas.Width);
             return;
         }
 
@@ -386,15 +512,15 @@ internal sealed class App(Workspace workspace, Action<string> copy)
         if (_panels is not null)
         {
             var alone = _panels.IsAlone ? " alone" : "";
-            x = canvas.Write(x, y, $" {workspace.Status.Name} ", Theme.Status, canvas.Width / 2);
-            x = canvas.Write(x, y, $" {_panels.ActiveNumber}{alone} ", Theme.StatusPanel, canvas.Width);
-            x = canvas.Write(x, y, _panels.Active.Mode == Mode.Members ? " M " : " P ", Theme.StatusMode, canvas.Width);
+            x = canvas.Write(x, y, $" {_workspace.Status.Name} ", _look.StatusProject, canvas.Width / 2);
+            x = canvas.Write(x, y, $" {_panels.ActiveNumber}{alone} ", _look.StatusPanel, canvas.Width);
+            x = canvas.Write(x, y, _panels.Active.Mode == Mode.Members ? " M " : " P ", _panels.Active.Mode == Mode.Members ? _look.StatusMembers : _look.StatusParameters, canvas.Width);
         }
 
-        const string Hints = ":? find  m mode  ? help ";
+        var hints = $"{HintOf("find.toggle")} find  {HintOf("mode.next")} mode  {HintOf("help.toggle")} help ";
         if (_said != "")
-            canvas.Write(x + 1, y, _said, Theme.Status, canvas.Width);
-        else if (canvas.Width - Hints.Length > x)
-            canvas.Write(canvas.Width - Hints.Length, y, Hints, Theme.Status, canvas.Width);
+            canvas.Write(x + 1, y, _said, _look.Status, canvas.Width);
+        else if (canvas.Width - hints.Length > x)
+            canvas.Write(canvas.Width - hints.Length, y, hints, _look.Status, canvas.Width);
     }
 }

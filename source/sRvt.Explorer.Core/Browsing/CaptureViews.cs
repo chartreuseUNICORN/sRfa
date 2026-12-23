@@ -247,7 +247,9 @@ internal static partial class CaptureViews
 
     private static string What(ObjectRow row) => Join(ShortClass(row.Class), ShortCategory(row.Category), row.Stub ? "stub" : null);
 
-    private static Row ObjectLine(ObjectRow row, string text) => new(LabelOf(row), text) { Opens = new Focus.Object(row.Key) };
+    private static Row ObjectLine(ObjectRow row, string text) => new(LabelOf(row), text) { Opens = new Focus.Object(row.Key), Kind = ValueKinds.Ref, Class = ClassFor(row.Class) };
+
+    private static string ClassFor(string? name) => name is null or "" ? "object" : ShortClass(name);
 
     // ---- one object ----
 
@@ -412,11 +414,14 @@ internal static partial class CaptureViews
                 if (count == 0)
                     return Nothing(name, about);
                 var line = Inline(value);
-                return new Row(name, line ?? about) { Hint = line is null ? null : about, Opens = inside };
+                return new Row(name, line ?? about)
+                {
+                    Hint = line is null ? null : about, Opens = inside, Kind = value.Kind, Class = value.Kind == ValueKinds.Object ? ClassFor(value.TypeName) : null
+                };
             case ValueKinds.Ref when value.Ref is { Length: > 0 } key:
                 var target = capture.Row(key);
                 var label = target is null ? key : target.Name is null or "" ? LabelOf(target with { Name = $"({ShortClass(target.Class)})" }) : LabelOf(target);
-                return new Row(name, label) { Opens = new Focus.Object(key), Label = label, Same = same };
+                return new Row(name, label) { Opens = new Focus.Object(key), Label = label, Same = same, Kind = value.Kind, Class = ClassFor(target?.Class) };
             case ValueKinds.Geometry when value.Ref is { Length: > 0 } hash:
                 return ShapeRow(name, hash);
             case ValueKinds.Null:
@@ -426,7 +431,7 @@ internal static partial class CaptureViews
                 var why = value.Reason ?? value.TypeName;
                 return new Row(name, what + (why is null ? "" : $" ({why}{(value.Count is { } had ? $", had {Number(had)}" : "")})")) { Tone = RowTone.NotCaptured };
             default:
-                return text is null ? Nothing(name, "not recorded") : text == "" ? Nothing(name, "empty text") : new Row(name, Clip(text)) { Same = same };
+                return text is null ? Nothing(name, "not recorded") : text == "" ? Nothing(name, "empty text") : new Row(name, Clip(text)) { Same = same, Kind = value.Kind };
         }
     }
 
@@ -542,7 +547,7 @@ internal static partial class CaptureViews
     private static Row ShapeRow(string name, string hash)
     {
         var start = hash[..Math.Min(12, hash.Length)];
-        return new Row(name, start + "…") { Opens = new Focus.Shape(hash, ValueSteps.None), Label = $"Shape {start}" };
+        return new Row(name, start + "…") { Kind = ValueKinds.Geometry, Opens = new Focus.Shape(hash, ValueSteps.None), Label = $"Shape {start}" };
     }
 
     private static Row Nothing(string name, string text) => new(name, text) { Tone = RowTone.Quiet };

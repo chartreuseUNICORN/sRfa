@@ -41,6 +41,8 @@ to replace the add-in in the user's Revit. Someone may be testing in it.
 - **Do not reference `sRvt.Index` from anything that ships in the add-in.** It brings a native SQLite library.
 - **The explorer is an application of its own,** in `sRvt.Explorer.*`. Nothing else references those projects, and they use only the
   public API of the libraries. What the desktop and terminal share goes into `sRvt.Explorer.Core`, without an interface.
+- **A key, command, setting or color of an explorer** goes into `source/sRvt.Explorer.Core/contributions`, never into the
+  code. See [docs/EXPLORER.md](docs/EXPLORER.md#adding-to-them).
 - **Do not decompile Autodesk software.** See [docs/LICENSING.md](docs/LICENSING.md).
 - **Keep private data out of commits, issues and pull requests.** The repository is public, and
   captures hold client names and paths.

@@ -23,19 +23,19 @@ internal sealed class PanelView(Panel panel)
     public bool IsCut { get; private set; }
 
     /// <param name="typing">What is typed in the filter, when the keys go there.</param>
-    public void Draw(Canvas canvas, Area area, int number, bool active, string? typing)
+    public void Draw(Canvas canvas, Look look, Area area, int number, bool active, string? typing)
     {
         canvas.Clear(area);
         if (area.Width < 8 || area.Height < 4)
             return;
         Measure();
-        DrawFrame(canvas, area, number, active, typing);
+        DrawFrame(canvas, look, area, number, active, typing);
 
         var (left, right, y, bottom) = (area.X + 2, area.Right - 2, area.Y + 1, area.Bottom - 1);
         // In a low panel the rows are worth more than what is above them.
         if (area.Height >= 8)
         {
-            foreach (var (text, style) in new[] { (panel.View.Subtitle, Theme.Soft), (panel.View.Note, Theme.Note) })
+            foreach (var (text, style) in new[] { (panel.View.Subtitle, look.Soft), (panel.View.Note, look.Note) })
             {
                 if (!string.IsNullOrEmpty(text))
                     canvas.Write(left, y++, text, style, right);
@@ -45,7 +45,7 @@ internal sealed class PanelView(Panel panel)
         Height = Math.Max(1, bottom - y);
         if (panel.Rows.Count == 0)
         {
-            canvas.Write(left, y, panel.View.Rows.Count > 0 ? "No row matches. Esc clears the filter." : panel.View.Empty, Theme.Soft, right);
+            canvas.Write(left, y, panel.View.Rows.Count > 0 ? "No row matches. Esc clears the filter." : panel.View.Empty, look.Soft, right);
             return;
         }
 
@@ -57,17 +57,17 @@ internal sealed class PanelView(Panel panel)
             var bar = line < 0 ? ~line : i == 0 && _top > 0 && panel.Rows[line].Section is not null ? line : -1;
             if (bar >= 0)
             {
-                canvas.Fill(area.X + 1, y + i, area.Right - 1, Theme.Section);
-                canvas.Write(left, y + i, panel.Rows[bar].Section!, Theme.Section, right);
+                canvas.Fill(area.X + 1, y + i, area.Right - 1, look.Section);
+                canvas.Write(left, y + i, panel.Rows[bar].Section!, look.Section, right);
             }
             else
-                DrawRow(canvas, area, y + i, panel.Rows[line], line == panel.Cursor, active);
+                DrawRow(canvas, look, area, y + i, panel.Rows[line], line == panel.Cursor, active);
         }
     }
 
-    private void DrawFrame(Canvas canvas, Area area, int number, bool active, string? typing)
+    private void DrawFrame(Canvas canvas, Look look, Area area, int number, bool active, string? typing)
     {
-        var frame = active ? Theme.ActiveFrame : Theme.Frame;
+        var frame = active ? look.ActiveFrame : look.Frame;
         var (left, right, bottom) = (area.X, area.Right - 1, area.Bottom - 1);
         canvas.Fill(left, area.Y, right, frame, "─");
         canvas.Fill(left, bottom, right, frame, "─");
@@ -92,14 +92,14 @@ internal sealed class PanelView(Panel panel)
                 break;
         }
 
-        var x = canvas.Write(left + 2, area.Y, $" {number} ", active ? Theme.StatusPanel : frame, right);
+        var x = canvas.Write(left + 2, area.Y, $" {number} ", active ? look.ActiveNumber : frame, right);
         if (first > 0)
             x = canvas.Write(x, area.Y, " …", frame, right);
         for (var i = first; i < panel.Path.Count; i++)
         {
             var last = i == panel.Path.Count - 1;
             x = canvas.Write(x, area.Y, i > first || first > 0 ? " ›" : "", frame, right);
-            x = canvas.Write(x, area.Y, $" {panel.Path[i].Label} ", last && active ? Theme.ActivePath : frame, right);
+            x = canvas.Write(x, area.Y, $" {panel.Path[i].Label} ", last && active ? look.ActivePath : frame, right);
             if (!last)
                 x--;
         }
@@ -109,27 +109,25 @@ internal sealed class PanelView(Panel panel)
         if (start > left + 2)
             canvas.Write(start, bottom, position, frame, right);
         if (typing is not null || panel.Current.Filter != "")
-            canvas.Write(left + 2, bottom, $" /{typing ?? panel.Current.Filter}{(typing is null ? " " : "█ ")}", typing is null ? Theme.Note : Theme.ActivePath, start);
+            canvas.Write(left + 2, bottom, $" /{typing ?? panel.Current.Filter}{(typing is null ? " " : "█ ")}", typing is null ? look.Note : look.ActivePath, start);
     }
 
-    private void DrawRow(Canvas canvas, Area area, int y, Row row, bool cursor, bool active)
+    private void DrawRow(Canvas canvas, Look look, Area area, int y, Row row, bool cursor, bool active)
     {
         var (left, right) = (area.X + 2, area.Right - 2);
-        var on = cursor ? active ? Theme.Cursor : Theme.OtherCursor : (Style?)null;
-        if (on is { } back)
-            canvas.Fill(area.X + 1, y, area.Right - 1, back);
+        var back = (cursor ? active ? look.Cursor : look.OtherCursor : look.Plain).Back;
+        if (cursor)
+            canvas.Fill(area.X + 1, y, area.Right - 1, look.Plain with { Back = back });
         var names = Math.Min(_nameWidth, (right - left) / 2);
 
-        var style = row.Opens is not null ? Theme.Opens : row.Tone == RowTone.Quiet ? Theme.Soft : Theme.Plain;
-        canvas.Write(left + row.Depth * 2, y, row.Name, On(style), left + names);
-        var x = canvas.Write(left + names + 2, y, row.Text, On(row.Tone switch { RowTone.Quiet => Theme.Soft, RowTone.NotCaptured => Theme.Note, _ => style }), right);
+        var (name, value) = look.Of(row);
+        (name, value) = (name with { Back = back }, value with { Back = back });
+        canvas.Write(left + row.Depth * 2, y, row.Name, name, left + names, look.Keywords(row.Name, name));
+        var x = canvas.Write(left + names + 2, y, row.Text, value, right, look.Keywords(row.Text, value));
         if (row.Hint is { Length: > 0 } hint && x + 4 < right)
-            x = canvas.Write(x + 2, y, hint, On(Theme.Soft), right);
+            x = canvas.Write(x + 2, y, hint, look.Soft with { Back = back }, right);
         if (cursor)
             IsCut = x >= right || Canvas.WidthOf(row.Name) + row.Depth * 2 > names;
-
-        // On the bar of the cursor every text has its color, or some could not be read.
-        Style On(Style plain) => on is { } bar ? bar with { Bold = plain.Bold } : plain;
     }
 
     private void Measure()

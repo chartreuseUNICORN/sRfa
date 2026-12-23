@@ -2,7 +2,6 @@ import { el, number, plural, shortClass } from '/web/dom.js';
 
 // The classes of a capture as nested rectangles. A region is a class with subclasses; a cell is a class with its own objects.
 
-const STRIP = 16;    // px for the label of a region
 const weight = count => Math.sqrt(count); // so that a class with one object is still found beside one with thousands
 const label = name => name ? shortClass(name) : '(no class)';
 const last = name => label(name).split('.').pop(); // without the namespace, as a cell has little room
@@ -143,8 +142,8 @@ export function createTreemap({ hierarchy, stubs = false, onOpen } = {}) {
     Object.assign(item, { x: left, y: top, w: width, h: height });
     const { node } = item;
     if (!item.children) {
-      node.classList.toggle('bare', width < 34 || height < 17);
-      node.classList.toggle('two', height >= 34);
+      node.classList.toggle('bare', width < 34 * unit || height < 17 * unit);
+      node.classList.toggle('two', height >= 34 * unit);
     }
     node.style.left = `${left}px`;
     node.style.top = `${top}px`;
@@ -152,21 +151,24 @@ export function createTreemap({ hierarchy, stubs = false, onOpen } = {}) {
     node.style.width = `${Math.max(1, width - 1)}px`;
     node.style.height = `${Math.max(1, height - 1)}px`;
     if (!item.children) return;
-    const named = width >= 56 && height >= 44;
+    const named = width >= 56 * unit && height >= 44 * unit;
     node.classList.toggle('bare', !named);
     const edge = Math.min(width, height) >= 24 ? 3 : 1;
-    const strip = named ? STRIP : edge;
+    const strip = named ? Math.round(16 * unit) : edge;
     squarify(item.children, left + edge, top + strip, Math.max(0, width - 2 * edge), Math.max(0, height - strip - edge), place);
   }
 
   let size = '';
-  new ResizeObserver(() => {
-    const now = `${plane.clientWidth}x${plane.clientHeight}`;
+  let unit = 1; // what a line is high, in the 20 px that the sizes here are for
+  function layOut() {
+    unit = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--font-line')) / 20 || 1;
+    const now = `${plane.clientWidth}x${plane.clientHeight}x${unit}`;
     if (now === size || !plane.clientWidth || !plane.clientHeight) return;
     size = now;
     line = null;
     squarify(roots, 0, 0, plane.clientWidth, plane.clientHeight, place);
-  }).observe(plane);
+  }
+  new ResizeObserver(layOut).observe(plane);
 
   // ---- the current cell ----
 
@@ -205,7 +207,7 @@ export function createTreemap({ hierarchy, stubs = false, onOpen } = {}) {
     return best;
   }
 
-  const MOVES = { ArrowLeft: [true, -1], h: [true, -1], ArrowRight: [true, 1], l: [true, 1], ArrowUp: [false, -1], k: [false, -1], ArrowDown: [false, 1], j: [false, 1] };
+  const SIDES = { left: [true, -1], right: [true, 1], up: [false, -1], down: [false, 1] };
 
   /** Puts the focus on the current cell, at first the class with the most objects. False when there is none. */
   function focus() {
@@ -214,34 +216,23 @@ export function createTreemap({ hierarchy, stubs = false, onOpen } = {}) {
   }
 
   /**
-   * True when the map used the key. With the focus on nothing, a move enters the map; with the focus elsewhere it takes no key.
-   * Up and down at the edge give false, so that the app can go on to what is above or below the map.
+   * Go to the cell on a side: left, right, up or down. False at the upper and lower edge, so that the keys can go on to what
+   * is above or below the map.
    */
-  function handleKey(event) {
-    if (event.ctrlKey || event.altKey || event.metaKey || !current) return false;
-    const inside = !!focusedCell();
-    const free = !document.activeElement || document.activeElement === document.body;
-    if (!inside && !free) return false;
-    if (event.key === 'Enter' && inside) {
-      event.preventDefault();
-      onOpen?.(current.name);
-      return true;
-    }
-    const move = MOVES[event.key];
-    if (!move) return false;
-    if (inside) {
-      const next = beside(...move);
-      if (!next && !move[0]) return false;
-      if (next) {
-        const kept = line;
-        choose(next);
-        focus();
-        line = kept;
-      }
-    } else focus();
-    event.preventDefault();
+  function move(side) {
+    if (!current) return false;
+    if (!focusedCell()) return focus();
+    const way = SIDES[side];
+    const next = beside(...way);
+    if (!next) return way[0];
+    const kept = line;
+    choose(next);
+    focus();
+    line = kept;
     return true;
   }
 
-  return { element, handleKey, focus, chosen: () => current?.name ?? '' };
+  const open = () => focusedCell() ? onOpen?.(current.name) : false;
+
+  return { element, move, open, focus, layOut, chosen: () => current?.name ?? '' };
 }

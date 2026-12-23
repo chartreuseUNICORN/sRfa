@@ -12,6 +12,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\sRvt.Index\sRvt.Index.csproj" />
+        <!-- Commands, keys, settings and colors, a file for each feature. -->
+        <EmbeddedResource Include="contributions\*.json" LogicalName="contributions/%(Filename)%(Extension)" />
         <InternalsVisibleTo Include="srvt-explorer" />
         <InternalsVisibleTo Include="srvt-explorer-dev" />
         <InternalsVisibleTo Include="srvt-tui" />

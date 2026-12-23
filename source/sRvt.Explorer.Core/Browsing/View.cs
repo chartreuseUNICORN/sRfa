@@ -20,6 +20,12 @@ internal sealed record Row(string Name, string Text)
 
     public RowTone Tone { get; init; }
 
+    /// <summary>One of <see cref="ValueKinds"/>, for the emphasis. Null when the text is not a value of the capture.</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The short name of the class of the value, for the emphasis. Null when it is not an object.</summary>
+    public string? Class { get; init; }
+
     /// <summary>How deep the name stands in a tree.</summary>
     public int Depth { get; init; }
 }

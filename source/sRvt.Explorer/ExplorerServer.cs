@@ -23,7 +23,8 @@ internal static class ExplorerServer
 {
     /// <param name="workspace">Disposed by the caller.</param>
     /// <param name="port">0 for any that is free.</param>
-    public static async Task<(WebApplication App, Uri Address)> Start(Workspace workspace, int port)
+    /// <param name="settings">The folder of the settings; null for that of the user.</param>
+    public static async Task<(WebApplication App, Uri Address)> Start(Workspace workspace, int port, string? settings = null)
     {
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.WebHost.UseKestrelCore().ConfigureKestrel(kestrel =>
@@ -54,7 +55,7 @@ internal static class ExplorerServer
             await next();
         });
         app.UseRouting();
-        Map(app, workspace);
+        Map(app, workspace, settings);
         app.UseEndpoints(_ => { });
 
         await app.StartAsync();
@@ -62,11 +63,12 @@ internal static class ExplorerServer
         return (app, address);
     }
 
-    private static void Map(WebApplication app, Workspace workspace)
+    private static void Map(WebApplication app, Workspace workspace, string? settings)
     {
-        var api = new ExplorerApi(workspace, Assembly.GetExecutingAssembly());
+        var api = new ExplorerApi(workspace, Assembly.GetExecutingAssembly(), settings);
         app.MapPost("/api/open", context => Upload(context, workspace, api));
-        app.MapGet("/{**path}", context => Send(context, api));
+        app.MapPost("/{**path}", context => Send(context, api.Post(context.Request.Path.Value ?? "/", context.Request.QueryString.Value ?? "")));
+        app.MapGet("/{**path}", context => Send(context, api.Get(context.Request.Path.Value ?? "/", context.Request.QueryString.Value ?? "")));
     }
 
     private static async Task Upload(HttpContext context, Workspace workspace, ExplorerApi api)
@@ -97,12 +99,11 @@ internal static class ExplorerServer
             return;
         }
 
-        await Send(context, api, "/api/status");
+        await Send(context, api.Get("/api/status", ""));
     }
 
-    private static async Task Send(HttpContext context, ExplorerApi api, string? path = null)
+    private static async Task Send(HttpContext context, ApiAnswer answer)
     {
-        var answer = api.Get(path ?? context.Request.Path.Value ?? "/", context.Request.QueryString.Value ?? "");
         context.Response.StatusCode = answer.Status;
         if (answer.ContentType is null)
             return;

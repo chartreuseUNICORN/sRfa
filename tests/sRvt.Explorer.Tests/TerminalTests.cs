@@ -12,10 +12,12 @@ public sealed class TerminalTests : IDisposable
     private readonly App _app;
     private string _copied = "";
 
+    private string SettingsFolder => Path.Combine(_folder, "settings");
+
     public TerminalTests()
     {
         _workspace = new Workspace(Path.Combine(_folder, "work"));
-        _app = new App(_workspace, text => _copied = text);
+        _app = new App(_workspace, text => _copied = text, SettingsFolder);
         var path = Path.Combine(_folder, "model.project.json");
         File.WriteAllText(path, Model);
         _workspace.TryOpen(path, _workspace.NewWorkFolder()).Should().BeTrue();
@@ -231,10 +233,116 @@ public sealed class TerminalTests : IDisposable
         }
     }
 
+    /// <summary>A binding to a command that nothing does would be a key that does nothing.</summary>
     [Fact]
-    public void Each_key_has_one_command() => Keys.All.Select(k => k.Command).Should().OnlyHaveUniqueItems().And.HaveCount(Enum.GetValues<Command>().Length);
+    public void The_terminal_has_every_command_but_those_of_the_map_and_of_folding()
+    {
+        var defaults = ExplorerSettings.Defaults.Commands.Select(c => c.Id).ToList();
+
+        _app.CommandIds.Should().BeSubsetOf(defaults);
+        defaults.Except(_app.CommandIds).Should().OnlyContain(id => id.StartsWith("map.", StringComparison.Ordinal) || id == "find.fold" || id == "find.unfold" || id == "find.stubs");
+        ExplorerSettings.Load(SettingsFolder).Keybindings.Where(b => b.When.Contains("terminal")).Select(b => b.Command).Should().BeSubsetOf(_app.CommandIds);
+    }
+
+    [Fact]
+    public void Keys_of_the_user_go_before_the_defaults()
+    {
+        Settings("keybindings.json", """
+            [ { "key": "x x", "command": "rows.last", "when": "view" }, { "key": "ctrl+shift+f5", "command": "help.toggle" }, { "key": "j", "command": "-rows.down" } ]
+            """);
+        Press(":reload");
+        Press(ConsoleKey.Enter);
+
+        Press("j");
+        Active.Cursor.Should().Be(0);
+        Press("xx");
+        Active.Cursor.Should().Be(Active.Rows.Count - 1);
+        Press(ConsoleKey.F5, ConsoleModifiers.Control | ConsoleModifiers.Shift);
+        Screen().Should().Contain("rows.halfDown");
+    }
+
+    [Fact]
+    public void A_changed_file_is_read_again_without_a_key()
+    {
+        OpenWallA();
+        Settings("settings.json", """
+            { "theme": "dark", "colors": { "panel": "#010203" }, "emphasis": { "double": { "color": "#0a0b0c", "style": "italic underline" }, "class.Level": { "color": "#fff" } },
+              "highlight.keywords": [ { "words": ["left out"], "style": "bold" } ] }
+            """);
+        Thread.Sleep(1100);
+
+        _app.Refresh().Should().BeTrue();
+        _app.Refresh().Should().BeFalse();
+
+        var back = new Color(1, 2, 3);
+        StyleOf("0.5").Should().Be(new Style(new Color(10, 11, 12), back, Italic: true, Underline: true));
+        StyleOf("Level 1").Text.Should().Be(new Color(255, 255, 255));
+        StyleOf("left out").Bold.Should().BeTrue();
+        StyleOf("(determinism)").Bold.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_mistake_in_the_settings_is_told_and_the_rest_counts()
+    {
+        Settings("settings.json", """{ "theme": "light", "font.size": "big" }""");
+        Press(":reload");
+        Press(ConsoleKey.Enter);
+
+        Screen().Should().Contain("settings.json: ");
+        _app.Draw(100, 30)[50, 20].Style.Back.Should().Be(new Color(255, 255, 255));
+        Press("?");
+        Screen().Should().Contain("settings.json: ");
+    }
+
+    [Fact]
+    public void A_theme_can_be_tried_and_the_background_can_be_that_of_the_terminal()
+    {
+        Press(":theme light");
+        Press(ConsoleKey.Enter);
+        _app.Draw(100, 30)[50, 20].Style.Back.Should().Be(new Color(255, 255, 255));
+
+        Settings("settings.json", """{ "terminal.background": "terminal" }""");
+        Press(":reload");
+        Press(ConsoleKey.Enter);
+        _app.Draw(100, 30)[50, 20].Style.Back.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData('\0', ConsoleKey.H, ConsoleModifiers.Alt | ConsoleModifiers.Shift, "alt+shift+h")]
+    [InlineData('H', ConsoleKey.H, ConsoleModifiers.Alt, "alt+shift+h")]
+    [InlineData('G', ConsoleKey.G, ConsoleModifiers.Shift, "G")]
+    [InlineData('?', ConsoleKey.Oem2, ConsoleModifiers.Shift, "?")]
+    [InlineData('@', ConsoleKey.Q, ConsoleModifiers.Alt | ConsoleModifiers.Control, "@")]
+    [InlineData('1', ConsoleKey.D1, ConsoleModifiers.Alt, "alt+1")]
+    [InlineData('\u0017', ConsoleKey.W, ConsoleModifiers.Control, "ctrl+w")]
+    [InlineData('\b', ConsoleKey.Backspace, ConsoleModifiers.Control, "backspace")]
+    [InlineData(' ', ConsoleKey.Spacebar, ConsoleModifiers.None, "space")]
+    [InlineData('\0', ConsoleKey.None, ConsoleModifiers.None, null)]
+    public void Keys_have_the_names_of_the_settings(char sign, ConsoleKey key, ConsoleModifiers with, string? name)
+    {
+        var pressed = new ConsoleKeyInfo(sign, key, with.HasFlag(ConsoleModifiers.Shift), with.HasFlag(ConsoleModifiers.Alt), with.HasFlag(ConsoleModifiers.Control));
+
+        Keymap.NameOf(pressed).Should().Be(name);
+        if (name is null)
+            return;
+        KeySequence.TryParse(name, out var keys).Should().BeTrue();
+        keys.Should().Equal(name);
+    }
 
     // ---- help ----
+
+    private void Settings(string file, string text)
+    {
+        Directory.CreateDirectory(SettingsFolder);
+        File.WriteAllText(Path.Combine(SettingsFolder, file), text);
+    }
+
+    private Style StyleOf(string text)
+    {
+        var canvas = _app.Draw(100, 30);
+        var (line, y) = Enumerable.Range(0, 30).Select(i => (canvas.Line(i), i)).First(l => l.Item1.Contains(text, StringComparison.Ordinal));
+        return canvas[line.IndexOf(text, StringComparison.Ordinal), y].Style;
+    }
 
     private Panel Active => _app.Panels!.Active;
 

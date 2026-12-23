@@ -16,22 +16,26 @@ internal sealed class Canvas
 
     private readonly Cell[] _cells;
 
-    public Canvas(int width, int height)
+    /// <param name="plain">The style of what nothing is written on.</param>
+    public Canvas(int width, int height, Style plain)
     {
-        (Width, Height) = (width, height);
+        (Width, Height, Plain) = (width, height, plain);
         _cells = new Cell[width * height];
-        Array.Fill(_cells, new Cell(" ", Theme.Plain));
+        Array.Fill(_cells, new Cell(" ", plain));
     }
 
     public int Width { get; }
 
     public int Height { get; }
 
+    public Style Plain { get; }
+
     public Cell this[int x, int y] => _cells[y * Width + x];
 
     /// <summary>Write a text in one line, cut with an ellipsis where it would go past <paramref name="end"/>.</summary>
+    /// <param name="marks">Parts of the text with another style.</param>
     /// <returns>The cell after it.</returns>
-    public int Write(int x, int y, string text, Style style, int end)
+    public int Write(int x, int y, string text, Style style, int end, IReadOnlyList<Mark>? marks = null)
     {
         end = Math.Min(end, Width);
         if (y < 0 || y >= Height || x < 0)
@@ -51,9 +55,10 @@ internal sealed class Canvas
                 return end;
             }
 
-            Put(x, y, shown, style);
+            var own = marks?.Where(m => m.Start < at && at <= m.End).Select(m => (Style?)m.Style).FirstOrDefault() ?? style;
+            Put(x, y, shown, own);
             if (width == 2)
-                Put(x + 1, y, "", style);
+                Put(x + 1, y, "", own);
             x += width;
         }
 
@@ -70,7 +75,7 @@ internal sealed class Canvas
     public void Clear(Area area)
     {
         for (var y = area.Y; y < area.Bottom; y++)
-            Fill(area.X, y, area.Right, Theme.Plain);
+            Fill(area.X, y, area.Right, Plain);
     }
 
     /// <summary>A line as text, for a test.</summary>

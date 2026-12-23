@@ -85,6 +85,10 @@ internal sealed class Screen : IDisposable
         var text = new StringBuilder(Escape).Append('0');
         if (style.Bold)
             text.Append(";1");
+        if (style.Italic)
+            text.Append(";3");
+        if (style.Underline)
+            text.Append(";4");
         if (style.Text is { } front)
             text.Append($";38;2;{front.Red};{front.Green};{front.Blue}");
         if (style.Back is { } back)
