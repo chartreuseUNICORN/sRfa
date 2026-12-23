@@ -43,6 +43,15 @@ public sealed class ObjectSearchTests
     }
 
     [Fact]
+    public void The_namespace_of_Revit_is_not_searched()
+    {
+        ObjectRow[] rows = [Row(1, "x", "Autodesk.Revit.DB.Wall"), Row(2, "Revit link", "Autodesk.Revit.DB.RevitLinkInstance")];
+
+        Names(ObjectSearch.Find(rows, "revit", true, 100)).Should().Equal("Revit link");
+        Names(ObjectSearch.Find(rows, "wall", true, 100)).Should().Equal("x");
+    }
+
+    [Fact]
     public void Several_words_that_are_the_name_come_before_the_same_words_apart()
     {
         ObjectRow[] rows = [Row(1, "Basic Curtain Wall"), Row(2, "Basic Wall")];
