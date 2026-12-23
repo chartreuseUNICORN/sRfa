@@ -165,7 +165,8 @@ internal sealed class ExplorerApi(Workspace workspace, Assembly pages, string? s
         {
             row, node = Canonical(node), uses = capture.Uses(key), declared = capture.Declared(node), preview = capture.HasPreview(node),
             parameterNames = capture.SharedNames((node.Parameters ?? []).Concat(typeParameters)),
-            type = type is null ? null : new { row = type, parameters = Canonical(typeParameters) }
+            type = type is null ? null : new { row = type, parameters = Canonical(typeParameters) },
+            workset = capture.WorksetOf(node)
         };
     }
 

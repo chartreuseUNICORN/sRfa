@@ -93,17 +93,19 @@ the mode of the active one, which has a coloured frame and path.
   that the capture does not hold stands in its place, with a short note as its value and the whole reason in its tooltip.
   The list comes from the members that the capture itself names in `coverage.notCaptured`, so an older capture can lack
   some. `Parameters` opens the parameters, which a capture has apart from the members, and `BoundingBox`
-  is the box of the object's shapes.
+  is the box of the object's shapes where the capture has none from Revit. `Items` is what an object lists beside its members.
 - **Document,** the first row of Home and a member of every element: what belongs to the project and not to a place in it,
-  such as its units, phases, categories, settings and parameter definitions. A capture has no object for the document
-  itself, so the explorer puts this together, and lists the known parts of it that no capture has, such as
-  `ParameterBindings`.
+  such as its units, phases, categories, settings and parameter definitions. A capture made since December 2026 also has
+  the document's own members, such as `ParameterBindings`, by the names of the parameters, and `GetWarnings` if the
+  warnings of Revit were asked for. In an older one those are listed as not captured.
+- **Worksets:** `GetWorksetTable` of the document lists them, `WorksetId` of an element opens the one it is in, and
+  `Elements` of a workset lists what is in it. A workset that Revit made itself is not in the capture and has only its number.
 - **P, parameters:** the parameters of the object and then those of its type, as Revit showed them, with the stored
   number beside. Built-in names are made readable, and the row under the cursor shows the recorded one. A shared parameter has its
   name when the capture holds its definition, or else its GUID. Views that are not of an object are the same in both modes.
 - **Shapes in their serialized form,** as rows and as JSON to copy. The rows leave out the kind of
   each value; the JSON is what `CanonicalJson` writes.
-- **Coverage and warnings:** what the capture was asked to read, how much of each class it has, what it can never hold,
+- **Coverage and warnings:** what the capture was asked to read, how much of each class it has, what it does not hold,
   and its warnings.
 - **Stubs,** objects that are only named because another refers to them, are left out of the map. A list of a class
   counts them in a row that shows them.
