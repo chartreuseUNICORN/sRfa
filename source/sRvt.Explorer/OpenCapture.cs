@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using sRvt.Index;
 using sRvt.Serialization;
 
@@ -7,8 +9,21 @@ namespace sRvt.Explorer;
 /// <summary>One object in a list.</summary>
 internal sealed record ObjectRow(string Key, string? Class, string? Category, string? Name, bool Stub, bool Geometry)
 {
+    /// <summary>
+    /// The number Revit shows as the element's id. It is not in the capture: it is the end of the <c>UniqueId</c>, which
+    /// holds the id the element was made with, so in a workshared model it can differ from the id it has now. Null for a
+    /// key of another form, such as that of a category.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public long? ElementId { get; } = IdIn(Key);
+
     public static ObjectRow Of(IndexedNode node) =>
         new(node.Key, node.Class, node.Category, node.Name, node.IsStub, node.HasGeometry);
+
+    /// <summary>A <c>UniqueId</c> is a GUID, a hyphen and 8 hexadecimal digits.</summary>
+    private static long? IdIn(string key) =>
+        key.Length == 45 && key[36] == '-' && Guid.TryParseExact(key.AsSpan(0, 36), "D", out _)
+        && uint.TryParse(key.AsSpan(37), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id) ? id : null;
 }
 
 /// <summary>How many objects a class or category has.</summary>
@@ -45,6 +60,9 @@ internal sealed class OpenCapture : IDisposable
     /// <summary>Every object, without its values, by name. About 100 bytes each and its texts.</summary>
     private readonly List<ObjectRow> _rows;
 
+    /// <summary>The names of the shared parameters whose definitions are in the capture. Read when first asked for.</summary>
+    private readonly Lazy<Dictionary<Guid, string>> _sharedNames;
+
     private OpenCapture(string path, string indexPath, CaptureIndex index, CaptureFileSource source, WorkFolder work)
     {
         (Path, IndexPath, _index, _source, _work) = (path, indexPath, index, source, work);
@@ -57,6 +75,9 @@ internal sealed class OpenCapture : IDisposable
         _byKey = _rows.ToDictionary(r => r.Key, StringComparer.Ordinal);
         Classes = Groups(r => r.Class);
         Categories = Groups(r => r.Category);
+        Hierarchy = ClassHierarchy.Of(Classes, Envelope.Types);
+        // This mode does not keep an exception, so a read that failed is tried again.
+        _sharedNames = new Lazy<Dictionary<Guid, string>>(ReadSharedNames, LazyThreadSafetyMode.PublicationOnly);
     }
 
     public string Path { get; }
@@ -73,6 +94,9 @@ internal sealed class OpenCapture : IDisposable
     public IReadOnlyList<Group> Classes { get; }
 
     public IReadOnlyList<Group> Categories { get; }
+
+    /// <summary>The classes that have objects and all that they derive from, as far as the capture records it.</summary>
+    public IReadOnlyList<ClassEntry> Hierarchy { get; }
 
     /// <summary>
     /// Open a capture of any version, zipped or not. The index is beside it, as <c>srvt</c> makes it, or in
@@ -132,15 +156,47 @@ internal sealed class OpenCapture : IDisposable
         return (found.Skip(offset).Take(limit).ToList(), found.Count);
     }
 
+    /// <summary>The objects that match what someone typed, the likeliest first, by class.</summary>
+    public SearchResult Search(string text, bool stubs, int limit) => ObjectSearch.Find(_rows, text, stubs, limit);
+
     public ObjectRow? Row(string key) => _byKey.GetValueOrDefault(key);
 
-    /// <summary>The object as canonical JSON. Null when the capture has none with this key.</summary>
-    public string? ObjectJson(string key)
+    /// <summary>The object with its values. Null when the capture has none with this key.</summary>
+    public Node? Node(string key)
     {
-        Node? node;
         lock (_gate)
-            node = _source.Node(key);
-        return node is null ? null : CanonicalJson.Serialize(node);
+            return _source.Node(key);
+    }
+
+    /// <summary>The object as canonical JSON. Null when the capture has none with this key.</summary>
+    public string? ObjectJson(string key) => Node(key) is { } node ? CanonicalJson.Serialize(node) : null;
+
+    /// <summary>The object that is the type of another. Null when it has none, or the capture does not hold it.</summary>
+    public ObjectRow? TypeOf(string key, Node node)
+    {
+        // An object that is there only for its geometry has the member and no parameters.
+        var parameter = node.Parameters.Find(p => p is { Kind: ParameterKinds.BuiltIn, Key: "ELEM_TYPE_PARAM" })?.Value;
+        return Target(parameter) ?? Target(node.Members.GetValueOrDefault("GetTypeId"));
+
+        ObjectRow? Target(ValueNode? value) =>
+            value is { Kind: ValueKinds.Ref, Ref: { } target } && target != key ? Row(target) : null;
+    }
+
+    /// <summary>
+    /// The names of the shared parameters among these, by <see cref="ParameterEntry.Key"/>. One whose definition the
+    /// capture does not hold is left out.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> SharedNames(IEnumerable<ParameterEntry> parameters)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var parameter in parameters)
+        {
+            if (parameter is { Kind: ParameterKinds.Shared, Key: { } key } && Guid.TryParse(key, out var guid)
+                && _sharedNames.Value.TryGetValue(guid, out var name))
+                names[key] = name;
+        }
+
+        return names;
     }
 
     /// <summary>A shape as canonical JSON. Null when the capture has none with this hash.</summary>
@@ -177,6 +233,19 @@ internal sealed class OpenCapture : IDisposable
             _source.Dispose();
             _work.Dispose();
         }
+    }
+
+    private Dictionary<Guid, string> ReadSharedNames()
+    {
+        var names = new Dictionary<Guid, string>();
+        foreach (var row in _rows.Where(r => r is { Class: "Autodesk.Revit.DB.SharedParameterElement", Stub: false, Name: not (null or "") }))
+        {
+            if (Node(row.Key)?.Members.GetValueOrDefault("GuidValue") is { Kind: ValueKinds.String, AsString: { } text }
+                && Guid.TryParse(text, out var guid))
+                names.TryAdd(guid, row.Name!);
+        }
+
+        return names;
     }
 
     /// <summary>Tell a family capture by its name, for a clearer message than that of the readers.</summary>
