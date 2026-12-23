@@ -1,0 +1,532 @@
+// One view of the capture: the crumbs of where it is, the rows of what is there, and a filter. Everything about a path, a
+// mode or a cursor belongs to an instance, so that a page can hold several.
+
+import { copyText, el, number } from './dom.js';
+import { MODES, forget, isFocus, load } from './views.js';
+
+const STEP = 200; // rows added to the page at a time
+const HOME = { focus: { t: 'home' }, label: '⌂' };
+const sameFocus = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+let last = 0; // for ids of elements
+
+export class Container {
+  /**
+   * onChange(kind): 'push' for a new place, 'replace' for a change within it, 'view' for a change of what is shown.
+   * onMessage(text): something short to tell the user.
+   */
+  constructor(id, { onChange = () => { }, onMessage = () => { } } = {}) {
+    Object.assign(this, { id, onChange, onMessage, path: [HOME], mode: MODES[0].id });
+    this.view = null; // null while it is read
+    this.rows = []; // indexes in view.rows of what the filter leaves
+    this.cursor = 0; // in rows
+    this.nodes = new Map(); // index in rows -> its element, for the part that is on the page
+    this.name = `c${++last}`;
+    this.prefix = null;
+    this.inElement = false; // the keys go to the element of the view, such as the map of classes
+    this.reading = 0; // goes up with every load; an answer to an earlier one is dropped
+
+    this.crumbs = el('ol', {});
+    this.bar = el('nav', { class: 'crumbs', 'aria-label': 'Path' }, this.crumbs);
+    this.head = el('header', { class: 'head' });
+    this.list = el('div', {
+      class: 'rows', role: 'listbox', tabindex: '0', 'aria-label': 'Attributes', onclick: event => this.#click(event), onscroll: () => this.#scrolled(),
+      // Keeps the keys working after a click, but lets text be selected.
+      onfocus: () => this.#zone(false)
+    });
+    this.place = el('div', { class: 'place', onfocusin: () => this.#zone(true) });
+    this.input = el('input', { type: 'text', 'aria-label': 'Filter the rows', autocomplete: 'off', spellcheck: 'false', oninput: () => this.#filter(this.input.value), onkeydown: event => this.#filterKey(event) });
+    this.left = el('span', { class: 'left' });
+    this.filterLine = el('div', { class: 'filter', hidden: true }, el('span', { 'aria-hidden': 'true' }, '/'), this.input, this.left);
+    this.element = el('section', { class: 'container', 'aria-label': `Container ${id}` }, this.bar, el('div', { class: 'details' }, this.head, this.list, this.place, this.filterLine));
+  }
+
+  get step() { return this.path.at(-1); }
+
+  /** What the status bar says about the place of the cursor. */
+  get position() {
+    if (!this.view?.rows.length) return '';
+    const all = this.step.filter || !this.view.total ? this.rows.length : this.view.total;
+    return `${number(this.rows.length ? this.cursor + 1 : 0)}/${number(all)}`;
+  }
+
+  // ---- moving along the path ----
+
+  open(focus, label) {
+    if (sameFocus(focus, this.step.focus)) return;
+    this.#go([...this.path, { focus, label }]);
+  }
+
+  /** steps: [{ focus, label }], the last of which is shown. */
+  replacePath(steps) { this.#go(steps.map(s => ({ ...s }))); }
+
+  back() { return this.jump(this.path.length - 2); }
+
+  jump(i) {
+    if (i < 0 || i >= this.path.length - 1) return false;
+    this.#go(this.path.slice(0, i + 1));
+    return true;
+  }
+
+  /** Back to the start, with nothing left of the path or a filter. */
+  home() {
+    if (this.path.length === 1 && !this.step.filter && this.view) return this.#top();
+    this.#go([{ ...HOME }]);
+  }
+
+  setMode(id) {
+    if (id === this.mode || !MODES.some(m => m.id === id)) return;
+    this.mode = id;
+    this.onChange('replace');
+    // Only an object looks different in another mode.
+    if (this.step.focus.t === 'object') this.show();
+  }
+
+  nextMode() { this.setMode(MODES[(MODES.findIndex(m => m.id === this.mode) + 1) % MODES.length].id); }
+
+  #go(path) {
+    this.path = path;
+    this.onChange('push');
+    this.show();
+  }
+
+  /** Plain JSON of where it is. */
+  state() {
+    return { id: this.id, mode: this.mode, path: this.path };
+  }
+
+  /** Go to a state, or home when it is none. Does not call onChange with 'push'. */
+  restore(state) {
+    state = structuredClone(state);
+    const good = Array.isArray(state?.path) && state.path.length && state.path.every(s => isFocus(s?.focus));
+    this.path = good ? state.path : [{ ...HOME }];
+    this.mode = MODES.some(m => m.id === state?.mode) ? state.mode : MODES[0].id;
+    this.show();
+  }
+
+  /** Forget what was read and read it again. */
+  reload() {
+    forget();
+    this.map = null;
+    this.show();
+  }
+
+  focus() {
+    if (this.inElement && this.#enterElement()) return;
+    this.list.focus({ preventScroll: true });
+  }
+
+  // ---- showing a step ----
+
+  async show() {
+    const ticket = ++this.reading;
+    const { step } = this;
+    this.view = null;
+    this.paging = null;
+    this.#drawCrumbs();
+    this.input.value = step.filter ?? '';
+    this.filterLine.hidden = !step.filter;
+    this.left.textContent = '';
+    this.onChange('view');
+    // The old rows stay for a moment, as most answers come at once. They no longer take keys.
+    const slow = setTimeout(() => this.#blank('Reading…'), 150);
+    let view, error;
+    try {
+      const isHome = step.focus.t === 'home';
+      // The map is kept, so that coming back finds the cell that was left.
+      view = isHome && this.map || await load(step.focus, this.mode, { all: step.all, onOpen: (focus, label) => this.open(focus, label) });
+      if (ticket === this.reading && isHome) this.map = view;
+    } catch (caught) {
+      error = caught;
+    }
+    clearTimeout(slow);
+    if (ticket !== this.reading) return;
+    if (error) return this.#failed(error);
+
+    this.view = view;
+    if (view.label && view.label !== step.label) {
+      step.label = view.label;
+      this.#drawCrumbs();
+      this.onChange('replace');
+    }
+    this.head.replaceChildren(el('h1', {}, view.title), view.subtitle ? el('p', {}, view.subtitle) : '', view.note ? el('p', { class: 'note' }, view.note) : '');
+    this.place.replaceChildren(...(view.element ? [view.element] : []));
+    this.place.hidden = !view.element;
+    this.element.classList.toggle('with-element', !!view.element);
+    this.inElement = false;
+
+    const wanted = this.#saved();
+    this.#narrow(wanted);
+    this.#draw();
+    this.#takeFocus(!!view.element && !step.filter && wanted === (view.start ?? 0));
+    this.onChange('view');
+    if (step.filter) this.#readAll();
+    else if (wanted >= view.rows.length && view.more) {
+      while (ticket === this.reading && wanted >= view.rows.length && view.more) if (!await this.#page()) return;
+      if (ticket === this.reading) this.#moveTo(wanted);
+    }
+  }
+
+  #blank(text, ...more) {
+    this.nodes.clear();
+    this.head.replaceChildren();
+    this.place.replaceChildren();
+    this.place.hidden = true;
+    this.element.classList.remove('with-element');
+    this.list.removeAttribute('aria-activedescendant');
+    this.list.replaceChildren(el('div', { class: 'said', role: 'presentation' }, el('p', { role: 'status' }, text), ...more));
+  }
+
+  #failed(error) {
+    this.#blank('This could not be read.', el('p', { class: 'bad', role: 'alert' }, error.message),
+      el('button', { type: 'button', onclick: () => this.reload() }, 'Try again (r)'));
+    this.#takeFocus(false);
+    this.onChange('view');
+  }
+
+  #drawCrumbs() {
+    const end = this.path.length - 1;
+    this.crumbs.replaceChildren(...this.path.map((step, i) => el('li', { class: `shade${Math.min(i, 5)}` + (i === end ? ' last' : '') },
+      el('button', {
+        type: 'button', title: step.label, 'aria-label': i ? null : 'Home', 'aria-current': i === end ? 'page' : null,
+        onclick: () => { if (!this.jump(i)) this.focus(); }
+      }, el('span', {}, step.label)))));
+    this.bar.scrollLeft = this.bar.scrollWidth;
+  }
+
+  // ---- the keyboard focus ----
+
+  /** Takes the focus when it is in here or nowhere, but not from a text field or from another part of the page. */
+  #takeFocus(toElement) {
+    const now = document.activeElement;
+    const free = !now || now === document.body || (this.element.contains(now) && (now !== this.input || this.filterLine.hidden));
+    if (toElement) this.inElement = true;
+    this.element.classList.toggle('in-element', this.inElement);
+    if (free) this.focus();
+  }
+
+  #zone(inElement) {
+    this.inElement = inElement;
+    this.element.classList.toggle('in-element', inElement);
+  }
+
+  #enterElement() {
+    const target = this.view?.element?.querySelector('[tabindex="0"]');
+    if (!target) return false;
+    target.focus({ preventScroll: true });
+    return true;
+  }
+
+  // ---- rows ----
+
+  /** The row that was left, as an index in view.rows. An object has one for each mode, as those have other rows. */
+  #saved() { return this.step.cursors?.[this.#cursorName()] ?? this.view.start ?? 0; }
+
+  #cursorName() { return this.step.focus.t === 'object' ? this.mode : 'all'; }
+
+  #save() {
+    if (!this.rows.length) return;
+    this.step.cursors = { ...this.step.cursors, [this.#cursorName()]: this.rows[this.cursor] };
+    this.onChange('replace');
+  }
+
+  /** Work out what the filter leaves, with the cursor on a row of view.rows or the next that is left. */
+  #narrow(wanted) {
+    const words = (this.step.filter ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+    const { rows } = this.view;
+    this.rows = [];
+    rows.forEach((row, i) => {
+      if (words.length && row.toggle) return;
+      const text = words.length ? `${row.name}\n${row.text ?? ''}\n${row.hint ?? ''}\n${row.key ?? ''}`.toLowerCase() : '';
+      if (words.every(w => text.includes(w))) this.rows.push(i);
+    });
+    const at = this.rows.findIndex(i => i >= wanted);
+    this.cursor = at < 0 ? Math.max(0, this.rows.length - 1) : at;
+    this.left.textContent = words.length ? `${number(this.rows.length)} of ${number(this.view.total ?? rows.length)}` : '';
+  }
+
+  /** Put the rows around the cursor on the page. */
+  #draw() {
+    const { rows } = this.view;
+    // The columns line up by the longest name, up to a point.
+    const widest = Math.min(rows.reduce((most, row) => Math.max(most, row.name.length), 8), 48);
+    this.list.style.setProperty('--name', `${widest + 2}ch`);
+    this.nodes.clear();
+    this.from = Math.max(0, this.cursor - STEP / 2);
+    this.to = this.from;
+    this.end = el('div', { class: 'said', role: 'presentation' });
+    this.list.replaceChildren(this.end);
+    this.#extend();
+    this.#mark();
+  }
+
+  #extend(up = false) {
+    const [from, to] = up ? [Math.max(0, this.from - STEP), this.from] : [this.to, Math.min(this.rows.length, this.to + STEP)];
+    const added = [];
+    for (let i = from; i < to; i++) {
+      const row = this.view.rows[this.rows[i]];
+      const before = i ? this.view.rows[this.rows[i - 1]].section : undefined;
+      const node = this.#row(row, i);
+      if (row.section && row.section !== before) added.push(el('div', { class: 'section', role: 'presentation' }, row.section));
+      this.nodes.set(i, node);
+      added.push(node);
+    }
+    if (up) {
+      const height = this.list.scrollHeight;
+      this.list.prepend(...added);
+      this.list.scrollTop += this.list.scrollHeight - height;
+      this.from = from;
+    } else {
+      this.end.before(...added);
+      this.to = to;
+    }
+    this.#drawEnd();
+  }
+
+  /** What stands below the last row: that nothing is there, that more can be read, or that this failed. */
+  #drawEnd(error) {
+    const { view } = this;
+    const more = view.more && this.to >= this.rows.length;
+    this.end.replaceChildren(...(error ? [el('p', { class: 'bad', role: 'alert' }, `The rest could not be read. ${error.message}`), el('button', { type: 'button', onclick: () => this.#page() }, 'Try again')]
+      : more ? [el('p', {}, view.total ? `${number(view.total - view.rows.length)} more…` : 'more…')]
+        : this.rows.length ? [] : [el('p', {}, view.rows.length ? 'No row matches. Esc clears the filter.' : view.empty ?? 'Nothing here.')]));
+  }
+
+  #row(row, i) {
+    return el('div', {
+      class: 'row' + (row.focus ? ' composite' : '') + (row.quiet ? ' quiet' : ''), role: 'option', id: `${this.name}-${i}`, 'aria-selected': 'false',
+      'data-kind': row.kind, 'data-i': i, 'aria-description': row.focus ? 'opens' : null, 'aria-expanded': row.toggle ? String(!!row.on) : null
+    },
+    el('span', { class: 'name', title: row.key ?? row.title }, row.toggle ? `${row.on ? '−' : '+'} ${row.name}` : row.name),
+    el('span', { class: 'value' }, el('span', { class: 'text', title: row.focus ? row.title : null }, row.text ?? ''),
+      row.hint ? el('span', { class: 'hint' }, row.hint) : null, row.key ? el('span', { class: 'hint key' }, row.key) : null,
+      row.test ? el('span', { class: 'same', title: 'List every object with this value (s)' }, 'find same') : null));
+  }
+
+  #mark() {
+    this.list.querySelector('.row.on')?.classList.remove('on');
+    this.list.querySelector('[aria-selected=true]')?.setAttribute('aria-selected', 'false');
+    const node = this.nodes.get(this.cursor);
+    if (!node) return this.list.removeAttribute('aria-activedescendant');
+    node.classList.add('on');
+    node.setAttribute('aria-selected', 'true');
+    this.list.setAttribute('aria-activedescendant', node.id);
+    if (this.cursor === 0) this.list.scrollTop = 0;
+    else node.scrollIntoView({ block: 'nearest' });
+  }
+
+  #moveTo(i) {
+    if (!this.view || !this.rows.length) return;
+    this.cursor = Math.max(0, Math.min(i, this.rows.length - 1));
+    if (this.cursor < this.from - STEP || this.cursor >= this.to + STEP) this.#draw();
+    else {
+      if (this.cursor < this.from) this.#extend(true);
+      if (this.cursor >= this.to) this.#extend();
+      this.#mark();
+    }
+    this.#save();
+    this.onChange('view');
+    if (i >= this.rows.length && this.view.more) this.#page();
+  }
+
+  #top() { this.#moveTo(0); }
+
+  async #bottom() {
+    const { view } = this;
+    if (view.more) this.onMessage('Reading the rest…');
+    if (await this.#readAll() && view === this.view) this.#moveTo(this.rows.length - 1);
+  }
+
+  /** Read one more part of the rows. False when that failed, or when the view is no longer shown. */
+  #page() {
+    this.paging ??= this.#readPage(this.view).finally(() => { this.paging = null; });
+    return this.paging;
+  }
+
+  async #readPage(view) {
+    const ticket = this.reading;
+    try {
+      if (view?.more) view.rows.push(...await view.more());
+    } catch (error) {
+      if (ticket === this.reading) this.#drawEnd(error);
+      return false;
+    }
+    if (ticket !== this.reading) return false;
+    const at = this.rows[this.cursor] ?? 0;
+    const had = this.rows.length;
+    this.#narrow(at);
+    // The rows that were there stay where they are, so only an empty page is drawn again.
+    if (!had) this.#draw();
+    else if (this.to < Math.min(this.rows.length, this.cursor + STEP)) this.#extend();
+    else this.#drawEnd();
+    this.onChange('view');
+    return true;
+  }
+
+  async #readAll() {
+    const { view } = this;
+    while (view && view === this.view && view.more) if (!await this.#page()) return false;
+    return view === this.view;
+  }
+
+  #scrolled() {
+    if (!this.view || !this.nodes.size) return;
+    const { scrollTop, clientHeight, scrollHeight } = this.list;
+    if (scrollTop < 300 && this.from > 0) this.#extend(true);
+    if (scrollHeight - scrollTop - clientHeight < 300) {
+      if (this.to < this.rows.length) this.#extend();
+      else if (this.view.more && !this.end.querySelector('.bad')) this.#page();
+    }
+  }
+
+  // ---- the filter ----
+
+  #filter(text) {
+    this.step.filter = text || undefined;
+    if (this.view) {
+      this.#narrow(this.rows[this.cursor] ?? 0);
+      this.#draw();
+      if (text) this.#readAll();
+      this.#save();
+    }
+    this.onChange('replace');
+    this.onChange('view');
+  }
+
+  #startFilter() {
+    this.filterLine.hidden = false;
+    this.input.select();
+    this.input.focus();
+  }
+
+  #clearFilter() {
+    this.input.value = '';
+    this.filterLine.hidden = true;
+    if (this.step.filter) this.#filter('');
+    this.list.focus({ preventScroll: true });
+  }
+
+  #filterKey(event) {
+    if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+    switch (event.key) {
+      case 'Escape': this.#clearFilter(); break;
+      case 'Enter': if (this.input.value) this.list.focus({ preventScroll: true }); else this.#clearFilter(); break;
+      case 'ArrowDown': this.#moveTo(this.cursor + 1); break;
+      case 'ArrowUp': this.#moveTo(this.cursor - 1); break;
+      case 'Backspace': if (this.input.value) return; this.#clearFilter(); break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  // ---- what can be done on a row ----
+
+  #current() { return this.view?.rows[this.rows[this.cursor]]; }
+
+  #act() {
+    const row = this.#current();
+    if (!row) return;
+    if (row.toggle) {
+      this.step.all = !this.step.all;
+      this.#save();
+      this.show();
+    } else if (row.focus) {
+      this.#save();
+      this.open(row.focus, row.label ?? row.name);
+    } else this.onMessage('This value has nothing more to open.');
+  }
+
+  #same() {
+    const test = this.#current()?.test;
+    if (!test) return this.onMessage('No search for this row.');
+    this.open({ t: 'same', tests: [test] }, `${this.#current().name} = ${this.#current().text}`);
+  }
+
+  #usedBy() {
+    const row = this.#current();
+    const key = this.view?.objectKey ?? (row?.focus?.t === 'object' ? row.focus.key : null);
+    if (key) this.open({ t: 'usedby', key }, 'Referred to by');
+    else this.onMessage('No object here.');
+  }
+
+  async #copy() {
+    if (!this.view?.json) return this.onMessage('Nothing here to copy as JSON.');
+    try {
+      const text = await this.view.json();
+      if (text === null) throw new Error('The capture does not have it.');
+      await copyText(text);
+      this.onMessage('Copied as JSON.');
+    } catch (error) {
+      this.onMessage(`Could not copy: ${error.message}`);
+    }
+  }
+
+  #click(event) {
+    const node = event.target.closest('.row');
+    // A drag over text is a selection, not a click.
+    if (!node || !this.view || !getSelection().isCollapsed) return;
+    this.cursor = Number(node.dataset.i);
+    this.#mark();
+    this.#save();
+    this.onChange('view');
+    if (event.target.closest('.same')) this.#same();
+    else if (this.#current().focus || this.#current().toggle) this.#act();
+  }
+
+  #halfPage() {
+    const height = this.nodes.get(this.cursor)?.offsetHeight || 20;
+    return Math.max(1, Math.floor(this.list.clientHeight / height / 2));
+  }
+
+  /** True when the key did something here. */
+  handleKey(event) {
+    if (event.altKey || event.metaKey) return false;
+    const { key } = event;
+    if (event.ctrlKey) {
+      if (event.shiftKey || (key !== 'd' && key !== 'u')) return false;
+      this.#leaveElement();
+      this.#moveTo(this.cursor + (key === 'd' ? 1 : -1) * this.#halfPage());
+      return true;
+    }
+
+    const prefix = this.prefix && event.timeStamp - this.prefix < 1000;
+    this.prefix = null;
+    if (prefix && key === 'g') { this.#leaveElement(); this.#top(); return true; }
+    if (prefix && key === 'h') { this.home(); return true; }
+
+    if (this.inElement && this.view?.onKey) {
+      if (this.view.onKey(event)) return true;
+      if (key === 'k' || key === 'ArrowUp') { this.#leaveElement(); this.#moveTo(this.rows.length - 1); return true; }
+      if (key === 'j' || key === 'ArrowDown') return true;
+    }
+
+    switch (key) {
+      case 'j': case 'ArrowDown':
+        if (this.cursor >= this.rows.length - 1 && !this.view?.more && this.#enterElement()) return true;
+        this.#moveTo(this.cursor + 1);
+        return true;
+      case 'k': case 'ArrowUp': this.#moveTo(this.cursor - 1); return true;
+      case 'l': case 'ArrowRight': case 'Enter': this.#act(); return true;
+      case 'h': case 'ArrowLeft': case 'Backspace': this.back(); return true;
+      case 'g': this.prefix = event.timeStamp; return true;
+      case 'G': this.#leaveElement(); this.#bottom(); return true;
+      case 'Home': this.#leaveElement(); this.#top(); return true;
+      case 'End': this.#leaveElement(); this.#bottom(); return true;
+      case '/': this.#startFilter(); return true;
+      case 'm': this.nextMode(); return true;
+      case 's': this.#same(); return true;
+      case 'u': this.#usedBy(); return true;
+      case 'y': this.#copy(); return true;
+      case 'r': this.reload(); return true;
+      case 'Escape':
+        if (this.filterLine.hidden) return false;
+        this.#clearFilter();
+        return true;
+      default: return false;
+    }
+  }
+
+  #leaveElement() {
+    if (this.inElement) this.list.focus({ preventScroll: true });
+  }
+}
