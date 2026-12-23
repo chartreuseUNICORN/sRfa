@@ -223,11 +223,20 @@ internal sealed class CaptureContext
         if (linked == ElementId.InvalidElementId)
             return ValueNode.Null();
 
-        // Null when the link is not loaded.
-        var target = LinkInstance(link) is { } instance
-            ? Held.Call(instance, i => i.GetLinkDocument())?.GetElement(linked)
-            : null;
-        return target is null ? ValueNode.FromString(LinkReference.NotLoaded(IdValue(linked))) : TextOf(target);
+        // Energy analysis surfaces that come from no element have 0 for both ids (measured on 2024). That is no link.
+        if (!LinkReference.IsLink(Document.GetElement(link)?.GetType().FullName))
+            return Unresolved(linked);
+
+        if ((LinkInstance(link) is { } instance ? Held.Call(instance, i => i.GetLinkDocument()) : null) is not { } document)
+            return ValueNode.FromString(LinkReference.NotLoaded(IdValue(linked)));
+
+        return document.GetElement(linked) is { } target ? TextOf(target) : Unresolved(linked);
+    }
+
+    private ValueNode Unresolved(ElementId id)
+    {
+        UnresolvedIds++;
+        return RawId(IdValue(id));
     }
 
     /// <summary>The instance itself, or one of a type: they all show the same document.</summary>
@@ -293,8 +302,7 @@ internal sealed class CaptureContext
         if (element is not null)
             return ValueNode.FromRef(NodeKey(element)!);
 
-        UnresolvedIds++;
-        return RawId(value);
+        return Unresolved(id);
     }
 
     private readonly Dictionary<long, string?> _linePatternNames = new();

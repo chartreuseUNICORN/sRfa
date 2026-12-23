@@ -697,7 +697,7 @@ capture of chosen classes or of a query has a stub for each category it names.
 location <Not Shared> <RevitLinkInstance>`, that is the element id, the name and the API class. This is so for linked
 Revit models, CAD files, point clouds and topography. The parts of a link still refer to each other. `LinkedElementId`
 of a `Reference` or a `LinkElementId`, `LinkElementId` of a boundary segment, and the view, phase and phase filter in the
-overrides of a link name an element in the linked model in the same form, or are `(354127) <link not loaded>`. Captures made before December 2026 have a `ref` to the link, and looked `LinkedElementId` up in the wrong
+overrides of a link name an element in the linked model in the same form, or are `(354127) <link not loaded>`. An id that belongs to no link stays an `ElementId` object with its value: an energy analysis surface that comes from no element has 0. Captures made before December 2026 have a `ref` to the link, and looked `LinkedElementId` up in the wrong
 document. *Tests:* `tests/sRvt.Reflection.Tests/LinkReferenceTests.cs`.
 
 **`drillDepth`.** With 1, the elements that the selected ones name are read in full too: the type, level, host,
