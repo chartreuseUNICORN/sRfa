@@ -21,7 +21,23 @@ internal sealed class FaceMesher
     /// <summary>Whether the face looks to the side from which U to V turns to the left. Only asked of a face that ends in one of two tips.</summary>
     private readonly bool _outward;
 
-    private FaceMesher(SurfaceForm surface, Fineness fineness, bool outward) => (_surface, _fineness, _outward) = (surface, fineness, outward);
+    /// <summary>Whether the boundary is on the surface. If not, the surface only says how the boundary runs.</summary>
+    private readonly bool _follows;
+
+    private FaceMesher(SurfaceForm surface, Fineness fineness, bool outward, bool follows) =>
+        (_surface, _fineness, _outward, _follows) = (surface, fineness, outward, follows);
+
+    public enum Quality
+    {
+        /// <summary>The triangles follow the face.</summary>
+        Good,
+
+        /// <summary>The boundary crosses itself.</summary>
+        Rough,
+
+        /// <summary>The boundary is near the surface but not on it, so the triangles go from edge to edge.</summary>
+        Between
+    }
 
     /// <summary>A place on the surface and the point there, which for the end of an edge is that of the edge.</summary>
     private readonly record struct Corner(Uv At, Vec Point);
@@ -29,8 +45,7 @@ internal sealed class FaceMesher
     /// <param name="forms">The ways the surface may be meant.</param>
     /// <param name="loops">Points without a repeated last one. Seen from outside, the face is to the left of each.</param>
     /// <param name="outward">Whether the capture says that the face looks along the normal of its surface.</param>
-    /// <returns>True when the triangles follow the face, false when they only stand in for it.</returns>
-    public static bool Add(MeshBuilder mesh, IEnumerable<SurfaceForm> forms, IReadOnlyList<IReadOnlyList<Vec>> loops, bool outward, Fineness fineness)
+    public static Quality Add(MeshBuilder mesh, IEnumerable<SurfaceForm> forms, IReadOnlyList<IReadOnlyList<Vec>> loops, bool outward, Fineness fineness)
     {
         var points = loops.SelectMany(l => l).ToList();
         if (points.Count < 2) throw new NotDrawnException("The capture has a face without a boundary.");
@@ -56,11 +71,14 @@ internal sealed class FaceMesher
             if (off <= 2 * fineness.Distance) break;
         }
 
-        if (best is null || !(least <= Math.Max(size * 0.01, fineness.Distance))) throw new NotDrawnException("The boundary of a face is not on its surface.");
-        return new FaceMesher(best, fineness, outward).Add(mesh, loops, exchanged: false);
+        var follows = least <= Math.Max(size * 0.01, fineness.Distance);
+        if (best is null || !(follows || least <= size * 0.2)) throw new NotDrawnException("The boundary of a face is not on its surface.");
+        var quality = new FaceMesher(best, fineness, outward, follows).Add(mesh, loops, exchanged: false);
+        if (follows) return quality;
+        return quality == Quality.Good ? Quality.Between : throw new NotDrawnException("The boundary of a face is not on its surface.");
     }
 
-    private bool Add(MeshBuilder mesh, IReadOnlyList<IReadOnlyList<Vec>> loops, bool exchanged)
+    private Quality Add(MeshBuilder mesh, IReadOnlyList<IReadOnlyList<Vec>> loops, bool exchanged)
     {
         var rings = new List<List<Corner>>();
         var turning = new List<(List<Corner> Ring, int Turns)>();
@@ -70,7 +88,7 @@ internal sealed class FaceMesher
             if (turns.V != 0)
             {
                 if (exchanged || turns.U != 0) throw new NotDrawnException("A face goes round its surface in a way that the preview cannot draw yet.");
-                return new FaceMesher(_surface.Exchanged(), _fineness, !_outward).Add(mesh, loops, exchanged: true);
+                return new FaceMesher(_surface.Exchanged(), _fineness, !_outward, _follows).Add(mesh, loops, exchanged: true);
             }
 
             if (turns.U == 0) rings.Add(ring);
@@ -87,7 +105,7 @@ internal sealed class FaceMesher
         var cut = Triangulation.Of(rings.Select(Flat).ToList(), _fineness.Distance);
         var points = rings.SelectMany(r => r).Select(c => c.Point).ToList();
         for (var i = points.Count; i < cut.Points.Count; i++) points.Add(_surface.At(Back(cut.Points[i])));
-        if (_surface is not SurfaceForm.Flat) Refine(cut, points);
+        if (_surface is not SurfaceForm.Flat && _follows) Refine(cut, points);
 
         var first = mesh.Count;
         var drawn = false;
@@ -102,7 +120,7 @@ internal sealed class FaceMesher
         }
 
         if (!drawn) throw new NotDrawnException("A face has no size.");
-        return !cut.Rough || _cutsHoles;
+        return cut.Rough && !_cutsHoles ? Quality.Rough : Quality.Good;
     }
 
     // ---- the boundary in the parameters of the surface ----
@@ -238,6 +256,8 @@ internal sealed class FaceMesher
     {
         var way = to.At - from.At;
         var points = new Across(_surface, from.At, way).Sample(_fineness);
+        // Points on a cut that is straight would only make small triangles beside it.
+        if (!_surface.IsPole(from.At.V) && !_surface.IsPole(to.At.V) && points.TrueForAll(p => OffLine(p, from.Point, to.Point) < _fineness.Distance)) return [];
         // They are not spaced evenly, so each is found again on the surface.
         var last = from;
         return [.. points.Skip(1).Take(points.Count - 2).Select(p =>
@@ -260,13 +280,13 @@ internal sealed class FaceMesher
     /// <param name="bands">How many at the start are not in any other.</param>
     private void Nest(List<List<Corner>> rings, int bands)
     {
+        var boxes = new Dictionary<List<Corner>, (Uv Low, Uv High)>();
         for (var i = 0; i < bands; i++) if (Area(rings[i]) < 0) rings[i].Reverse();
         var count = rings.Count;
         for (var i = bands; i < count; i++)
         {
-            var before = rings.Take(i).ToList();
-            rings[i] = Shifts(2).Select(s => Moved(rings[i], s)).FirstOrDefault(r => before.Exists(b => Holds(b, r))) ?? rings[i];
-            var hole = before.Count(b => Holds(b, rings[i])) % 2 == 1;
+            rings[i] = Shifts(2).Select(s => Moved(rings[i], s)).FirstOrDefault(r => rings.Take(i).Any(b => Holds(b, r))) ?? rings[i];
+            var hole = rings.Take(i).Count(b => Holds(b, rings[i])) % 2 == 1;
             if (Area(rings[i]) > 0 == hole) rings[i].Reverse();
             // One that the cut goes through is on both sides of it.
             if (_cutsHoles && hole) rings.AddRange(Shifts(1).Skip(1).Select(s => Moved(rings[i], s)));
@@ -282,11 +302,21 @@ internal sealed class FaceMesher
         static List<Corner> Moved(List<Corner> ring, Uv by) => by == default ? ring : [.. ring.Select(c => c with { At = c.At + by })];
 
         // Most of it, as they can touch.
-        static bool Holds(List<Corner> outer, List<Corner> inner)
+        bool Holds(List<Corner> outer, List<Corner> inner)
         {
+            var ((low, high), (from, to)) = (Box(outer), Box(inner));
+            if (from.U > high.U || from.V > high.V || to.U < low.U || to.V < low.V) return false;
             var outline = outer.Select(c => c.At).ToList();
-            var tests = inner.Select((c, i) => (c.At + inner[(i + 1) % inner.Count].At) * 0.5).ToList();
+            var step = 1 + inner.Count / 32;
+            var tests = inner.Select((c, i) => (c.At + inner[(i + 1) % inner.Count].At) * 0.5).Where((_, i) => i % step == 0).ToList();
             return 2 * tests.Count(t => Triangulation.Holds(outline, t)) > tests.Count;
+        }
+
+        (Uv Low, Uv High) Box(List<Corner> ring)
+        {
+            if (!boxes.TryGetValue(ring, out var box))
+                boxes[ring] = box = (new Uv(ring.Min(c => c.At.U), ring.Min(c => c.At.V)), new Uv(ring.Max(c => c.At.U), ring.Max(c => c.At.V)));
+            return box;
         }
     }
 
@@ -358,6 +388,7 @@ internal sealed class FaceMesher
                 || normals[a].AngleTo(normals[b]) > 3.2 * _fineness.Turn;
         }
 
-        static double OffLine(Vec point, Vec a, Vec b) => (point - a).Cross((b - a).Unit()).Length;
     }
+
+    private static double OffLine(Vec point, Vec a, Vec b) => (point - a).Cross((b - a).Unit()).Length;
 }

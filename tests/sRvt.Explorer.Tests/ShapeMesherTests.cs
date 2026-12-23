@@ -130,6 +130,42 @@ public sealed class ShapeMesherTests
         mesh.Problems.Should().HaveCount(problems);
     }
 
+    /// <summary>Revit's equation of a ruled surface has no end along its lines, so a face can go past the curves.</summary>
+    [Fact]
+    public void A_ruled_face_can_go_past_the_curves_of_its_surface()
+    {
+        // From a curve at height 1 to one at height 2, and the face from 0 to 3.
+        PrimitiveDef Curve(double z) => Spline([P(0, 0, z), P(1, 2, z), P(2, 0, z)]);
+        var surface = Primitive("Autodesk.Revit.DB.RuledSurface", ("GetFirstProfileCurve", V(Curve(1))), ("GetSecondProfileCurve", V(Curve(2))));
+        var mesh = Mesh(Solid([Curve(0), Line(P(2, 0, 0), P(2, 0, 3)), Curve(3), Line(P(0, 0, 0), P(0, 0, 3))], Face(surface, Loop(Use(0), Use(1), Use(2, true), Use(3, true)))));
+
+        mesh.Problems.Should().BeEmpty();
+        mesh.Vertices.Max(v => v.Z).Should().Be(3);
+        // The length of the curve is 2.9579.
+        mesh.Area().Should().BeApproximately(3 * 2.9579, 0.05);
+    }
+
+    [Fact]
+    public void A_face_near_its_surface_is_drawn_between_its_edges()
+    {
+        PointDef[] corners = [P(2, 0, 0), P(0, 2, 0), P(0, 2, 3), P(2, 0, 3)];
+        // Straight from corner to corner, where the cylinder bulges.
+        var mesh = Mesh(Solid([.. corners.Select((c, i) => Line(c, corners[(i + 1) % 4]))], Face(Cylinder(2), Loop(Use(0), Use(1), Use(2), Use(3)))));
+
+        mesh.Problems.Should().ContainSingle().Which.Key.Should().Contain("between its edges");
+        mesh.Area().Should().BeApproximately(Math.Sqrt(8) * 3, 1e-6);
+    }
+
+    [Fact]
+    public void The_volume_of_an_open_shell_is_not_compared()
+    {
+        var shell = Cube();
+        shell.Kind = BRepKinds.OpenShell;
+
+        ShapeMesher.Mesh(new GeometryBlob { Solids = { shell }, Summary = new GeometrySummary { Volume = 3, SurfaceArea = 24 } }).IsOff.Should().BeFalse();
+        ShapeMesher.Mesh(new GeometryBlob { Solids = { shell }, Summary = new GeometrySummary { Volume = 3, SurfaceArea = 30 } }).IsOff.Should().BeTrue();
+    }
+
     /// <summary>The rims have no point in common, so the side of the cylinder has to be cut open.</summary>
     [Fact]
     public void A_cylinder_between_two_whole_circles_is_closed()
@@ -138,6 +174,8 @@ public sealed class ShapeMesherTests
             Face(Cylinder(2), Loop(Use(0)), Loop(Use(1, true))), Face(Plane(O, Y, X, Down), Loop(Use(0, true))), Face(Plane(P(0, 0, 3), X, Y, Z), Loop(Use(1))));
 
         Check(solid, Math.PI * 4 * 3);
+        // Two for each of 64 sides, and 62 for each end: nothing on a straight side needs more.
+        Mesh(solid).Triangles.Should().HaveCount(3 * (128 + 62 + 62));
     }
 
     [Fact]

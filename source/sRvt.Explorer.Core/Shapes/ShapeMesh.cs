@@ -75,6 +75,19 @@ internal sealed class MeshBuilder
         Problem(text);
     }
 
+    public int Rough => _rough;
+
+    public void Append(MeshBuilder other)
+    {
+        var first = _vertices.Count;
+        _vertices.AddRange(other._vertices);
+        _normals.AddRange(other._normals);
+        _triangles.AddRange(other._triangles.Select(i => first + i));
+        _lines.AddRange(other._lines);
+        foreach (var (text, count) in other._problems) _problems[text] = _problems.GetValueOrDefault(text) + count;
+        _rough += other._rough;
+    }
+
     /// <summary>Takes back what a face added before it failed.</summary>
     public (int, int) Mark() => (_vertices.Count, _triangles.Count);
 

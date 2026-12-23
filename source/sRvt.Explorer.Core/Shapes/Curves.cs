@@ -17,6 +17,9 @@ internal abstract class CurveForm
 
     public abstract Vec At(double t);
 
+    /// <summary>Whether it goes on past its ends in the way it runs between them.</summary>
+    public virtual bool GoesOn => false;
+
     /// <summary>Parameters from start to end, with at least one between any two bends.</summary>
     protected virtual IEnumerable<double> Seeds() => Even(Start, End, 4);
 
@@ -83,6 +86,8 @@ internal abstract class CurveForm
     {
         public override Vec At(double t) => start + (end - start) * t;
 
+        public override bool GoesOn => true;
+
         public override List<Vec> Sample(Fineness fineness) => [start, end];
     }
 
@@ -124,6 +129,8 @@ internal abstract class CurveForm
             var (sin, cos) = Math.SinCos(t);
             return _center + _x * cos + _y * sin;
         }
+
+        public override bool GoesOn => true;
 
         protected override IEnumerable<double> Seeds() => Even(Start, End, Math.Max(1, (int)Math.Ceiling(Math.Abs(End - Start) / 1.6)));
     }

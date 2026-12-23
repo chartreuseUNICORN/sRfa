@@ -130,8 +130,8 @@ capture does not record the bases.
 A capture has the exact faces of a solid and seldom its triangles, so the explorer makes them (`ShapeMesher`), without
 Revit. It draws planes, cylinders, cones, revolved, ruled and NURBS surfaces. It uses the capture's own triangles where
 those are all that Revit has, or where the capture says that the exact form does not rebuild. A face that it cannot draw
-exactly is drawn flat across its edges, and a line under the picture says how many parts are missing or not exact.
-The same line says when the volume or area of the picture is more than 2 % from what Revit measured.
+exactly is drawn from edge to edge, and a line under the picture says how many parts are missing or not exact. The same
+line says when the volume or area of the picture is more than 2 % from what Revit measured; of an open shell, the area.
 There is no badge where the capture has only sizes and positions.
 
 `dotnet run --project source/sRvt.Explorer -c Release -- <capture> --check-shapes` draws every shape and compares the

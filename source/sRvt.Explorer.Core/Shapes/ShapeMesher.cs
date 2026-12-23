@@ -11,26 +11,10 @@ internal static class ShapeMesher
     /// <summary>Whether there is anything to draw. A summary has only measures.</summary>
     public static bool CanDraw(GeometryBlob shape) => shape.Solids?.Count > 0 || shape.Meshes?.Count > 0 || shape.Primitives?.Count > 0;
 
-    /// <summary>
-    /// Where edges cross, or the size is not what Revit measured, the shape has parts that are thinner than the drawing is
-    /// close to it, such as the wall of a pipe. It is then drawn again more closely, and that is kept if it is better.
-    /// </summary>
     public static ShapeMesh Mesh(GeometryBlob shape)
     {
-        var best = Mesh(shape, 1);
-        for (var closer = 4; closer <= 16 && (best.Rough > 0 || best.IsOff); closer *= 4)
-        {
-            var next = Mesh(shape, closer);
-            if ((next.Rough, next.IsOff ? 1 : 0).CompareTo((best.Rough, best.IsOff ? 1 : 0)) < 0) best = next;
-        }
-
-        return best;
-    }
-
-    private static ShapeMesh Mesh(GeometryBlob shape, int closer)
-    {
         var mesh = new MeshBuilder();
-        foreach (var solid in shape.Solids ?? []) Add(mesh, solid, closer);
+        foreach (var solid in shape.Solids ?? []) Add(mesh, solid);
         foreach (var triangles in shape.Meshes ?? []) Add(mesh, triangles, outlined: true);
         foreach (var primitive in shape.Primitives ?? [])
         {
@@ -41,7 +25,9 @@ internal static class ShapeMesher
         var made = mesh.Build();
         // Revit measures the solids only.
         if (shape.Solids is not { Count: > 0 } || shape.Meshes is { Count: > 0 } || shape.Summary is not { } summary) return made;
-        if (!Far(Math.Abs(made.Volume()), Math.Abs(summary.Volume)) && !Far(made.Area(), summary.SurfaceArea)) return made;
+        // An open shell encloses nothing, so what its volume is depends on where it is measured from.
+        var closed = shape.Solids.TrueForAll(s => s.Kind == BRepKinds.Solid);
+        if (!(closed && Far(Math.Abs(made.Volume()), Math.Abs(summary.Volume))) && !Far(made.Area(), summary.SurfaceArea)) return made;
         mesh.Problem("The volume or area of the drawing is more than 2 % from what Revit measured.");
         return mesh.Build(isOff: true);
     }
@@ -63,7 +49,7 @@ internal static class ShapeMesher
 
     private static Vec To(PointDef point) => new(point.X, point.Y, point.Z);
 
-    private static void Add(MeshBuilder mesh, BRepDef solid, int closer)
+    private static void Add(MeshBuilder mesh, BRepDef solid)
     {
         if (solid.Fallback is { } fallback)
         {
@@ -81,30 +67,44 @@ internal static class ShapeMesher
         var ends = forms.Values.SelectMany(f => new[] { f.At(f.Start), f.At((f.Start + f.End) / 2), f.At(f.End) }).Where(p => p.IsFinite).ToList();
         if (ends.Count == 0 && solid.Faces.TrueForAll(f => f.Mesh is null)) return;
         var size = ends.Count == 0 ? 1 : new Vec(ends.Max(p => p.X) - ends.Min(p => p.X), ends.Max(p => p.Y) - ends.Min(p => p.Y), ends.Max(p => p.Z) - ends.Min(p => p.Z)).Length;
-        var fineness = new Fineness(Math.Max(size * Precision / (closer * closer), 1e-5));
-        // The distance goes with the square of the turn.
-        fineness = fineness with { Turn = fineness.Turn / closer };
+        var fineness = new Fineness(Math.Max(size * Precision, 1e-5));
 
         // Each edge is cut up once, for both of its faces.
         var edges = new Dictionary<int, List<Vec>>();
         foreach (var (id, form) in forms)
         {
             var points = form.Sample(fineness);
-            if (!points.TrueForAll(p => p.IsFinite))
-            {
-                mesh.Problem("An edge has points that are not numbers.");
-                continue;
-            }
-
-            edges[id] = points;
-            mesh.Line(points);
+            if (points.TrueForAll(p => p.IsFinite)) edges[id] = points;
+            else mesh.Problem("An edge has points that are not numbers.");
         }
 
-        foreach (var face in solid.Faces)
+        var faces = new MeshBuilder[solid.Faces.Count];
+        var waiting = Enumerable.Range(0, faces.Length).ToList();
+        for (var closer = 4; ; closer *= 4)
         {
-            if (face.Mesh is { } own) Add(mesh, own, outlined: false);
-            else Try(mesh, () => Add(mesh, face, edges, fineness));
+            Parallel.ForEach(waiting, i =>
+            {
+                var face = solid.Faces[i];
+                var part = new MeshBuilder();
+                if (face.Mesh is { } own) Add(part, own, outlined: false);
+                else Try(part, () => Add(part, face, edges, fineness));
+                faces[i] = part;
+            });
+
+            // The boundary of a part that is thinner than the drawing is close, such as the wall of a pipe, can cross itself.
+            // Its edges are then cut up more closely, and all faces that have one of them are drawn again.
+            var curved = Used(waiting.Where(i => faces[i].Rough > 0)).Where(id => edges[id].Count > 2).ToHashSet();
+            if (closer > 16 || curved.Count == 0) break;
+            // The distance goes with the square of the turn.
+            var close = new Fineness(Math.Max(fineness.Distance / (closer * closer), 1e-5)) { Turn = fineness.Turn / closer };
+            foreach (var id in curved) edges[id] = forms[id].Sample(close);
+            waiting = Enumerable.Range(0, faces.Length).Where(i => Used([i]).Any(curved.Contains)).ToList();
         }
+
+        foreach (var points in edges.Values) mesh.Line(points);
+        foreach (var part in faces) mesh.Append(part);
+
+        IEnumerable<int> Used(IEnumerable<int> of) => of.SelectMany(i => solid.Faces[i].Loops).SelectMany(l => l.CoEdges).Select(c => c.EdgeId).Where(edges.ContainsKey);
     }
 
     private static void Add(MeshBuilder mesh, FaceDef face, Dictionary<int, List<Vec>> edges, Fineness fineness)
@@ -116,8 +116,12 @@ internal static class ShapeMesher
         {
             if (face.Surface is not { } surface) throw new NotDrawnException("The capture has a face without a surface.");
             var along = Recorded.Of(surface).Flag("OrientationMatchesParametricOrientation") ?? true;
-            if (!FaceMesher.Add(mesh, SurfaceForm.Of(surface), loops, along == face.OrientationMatchesSurface, fineness))
-                mesh.RoughFace($"A face is drawn roughly, because its boundary crosses itself ({Recorded.Of(surface).Type}).");
+            var type = Recorded.Of(surface).Type;
+            switch (FaceMesher.Add(mesh, SurfaceForm.Of(surface), loops, along == face.OrientationMatchesSurface, fineness))
+            {
+                case FaceMesher.Quality.Rough: mesh.RoughFace($"A face is drawn roughly, because its boundary crosses itself ({type})."); break;
+                case FaceMesher.Quality.Between: mesh.Problem($"A face is drawn between its edges, as they are not on its surface ({type})."); break;
+            }
         }
         catch (NotDrawnException problem)
         {

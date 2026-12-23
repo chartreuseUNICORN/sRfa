@@ -304,12 +304,16 @@ internal abstract class SurfaceForm
         private readonly Vec _from, _to;
         private readonly bool _turned;
 
-        private Ruled(CurveForm? first, Vec from, CurveForm? second, Vec to, bool turned)
+        /// <param name="beyond">Whether the surface goes on past its curves.</param>
+        private Ruled(CurveForm? first, Vec from, CurveForm? second, Vec to, bool turned, bool beyond = false)
         {
             (_first, _from, _second, _to, _turned) = (first, from, second, to, turned);
             (Low, High) = (new Uv(0, 0), new Uv(1, 1));
             Period = new Uv(At(new Uv(0, 0)).DistanceTo(At(new Uv(1, 0))) < Tiny && At(new Uv(0, 1)).DistanceTo(At(new Uv(1, 1))) < Tiny ? 1 : 0, 0);
             Poles = first is null ? [0] : second is null ? [1] : [];
+            if (!beyond) return;
+            var wider = Period.U == 0 && first is null or { GoesOn: true } && second is null or { GoesOn: true };
+            (Low, High) = (new Uv(wider ? -1 : 0, -4), new Uv(wider ? 2 : 1, 5));
         }
 
         public static IEnumerable<SurfaceForm> Of(Recorded surface)
@@ -320,6 +324,8 @@ internal abstract class SurfaceForm
             var to = second is null ? surface.NeedPoint("GetSecondProfilePoint") : Vec.Zero;
             yield return new Ruled(first, from, second, to, false);
             if (first is not null && second is not null) yield return new Ruled(first, from, second, to, true);
+            yield return new Ruled(first, from, second, to, false, beyond: true);
+            if (first is not null && second is not null) yield return new Ruled(first, from, second, to, true, beyond: true);
 
             CurveForm? Curve(string name) => surface.Child(name) is { } curve ? CurveForm.Of(curve) : null;
         }
@@ -329,7 +335,7 @@ internal abstract class SurfaceForm
         private static Vec On(CurveForm? curve, Vec point, double u) => curve?.At(curve.Start + (curve.End - curve.Start) * u) ?? point;
 
         protected override (IReadOnlyList<double>, IReadOnlyList<double>) Grid() =>
-            (Enumerable.Range(0, 33).Select(i => i / 32.0).ToList(), Enumerable.Range(0, 5).Select(i => i / 4.0).ToList());
+            (Enumerable.Range(0, 33).Select(i => Low.U + (High.U - Low.U) * i / 32).ToList(), Enumerable.Range(0, 5).Select(i => Low.V + (High.V - Low.V) * i / 4).ToList());
     }
 
     /// <summary>A NURBS surface, which stands for any that Revit gives no simpler form of.</summary>
