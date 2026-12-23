@@ -662,6 +662,162 @@ public class RedactionTests
         redacted.Nodes["link"].ElementId.Should().Be(7);
     }
 
+    private const string Db = "Autodesk.Revit.DB.";
+
+    /// <summary>What becomes of a text in a value, with its display string, when these nodes are in the capture too.</summary>
+    private static ParameterEntry LinkTextIn(string text, params Node[] others)
+    {
+        var capture = new DocumentCapture();
+        foreach (var other in others) capture.Nodes["other" + capture.Nodes.Count] = other;
+        capture.Nodes[OtherId] = new Node { Parameters = { Parameter(ParameterKinds.Project, "Host", ValueNode.FromString(text), text) } };
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(CanonicalJson.Serialize(redacted));
+        return redacted.Nodes[OtherId].Parameters[0];
+    }
+
+    private static void ShouldBeGone(ParameterEntry entry)
+    {
+        entry.Value!.Kind.Should().Be(ValueKinds.Denied);
+        entry.Value.Reason.Should().Be("redacted");
+        entry.Value.AsString.Should().BeNull();
+        entry.Display.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Contoso scan", "(1)Contoso scan <PointCloudInstance>")]
+    [InlineData("Contoso scan", "(1)CONTOSO SCAN <DirectShape>")]
+    [InlineData("Contoso scan : 2 : location X", "(1)Contoso scan : 2 : location X <DirectShape>")]
+    [InlineData("Contoso (east) <old>", "(-1)Contoso (east) <old> <DirectShape>")]
+    [InlineData("Contoso scan.rcp", "(1)Contoso scan <DirectShape>")]
+    [InlineData("Contoso scan", "(1)Contoso scan : 2 : location X <DirectShape>")]
+    [InlineData("East/Contoso | scan", "(1)East/Contoso | scan <DirectShape>")]
+    public void A_file_name_without_its_extension_goes_from_the_text_for_a_link(string file, string text) =>
+        ShouldBeGone(LinkTextIn(text, new Node { Class = Db + "PointCloudInstance", Name = file, Stub = true }));
+
+    [Theory]
+    [InlineData("Contoso Holdings", "(12)Contoso Holdings <Phase>")]
+    [InlineData("Contoso <Holdings>", "(12)contoso <holdings> <Phase>")]
+    [InlineData("Contoso (UK) : Holdings", "(12)Contoso (UK) : Holdings <Phase>")]
+    public void A_removed_value_goes_from_a_link_text_when_it_is_the_whole_name(string client, string text) =>
+        ShouldBeGone(LinkTextIn(text, Info(("ClientName", client)).Nodes[InfoId]));
+
+    /// <summary>The user is known from the text alone: the view is in the linked file.</summary>
+    [Fact]
+    public void The_user_in_the_view_of_a_linked_file_goes_from_every_link_text()
+    {
+        var capture = new DocumentCapture();
+        capture.Nodes[OtherId] = new Node
+        {
+            Members =
+            {
+                ["View"] = ValueNode.FromString("(7){3D - ada.example} <View3D>"),
+                ["Phase"] = ValueNode.FromString("(8)ada.example <Phase>")
+            }
+        };
+
+        var members = CaptureRedactor.Redact(capture).Nodes[OtherId].Members;
+
+        members["View"].AsString.Should().Be("(7){3D - redacted} <View3D>");
+        members["Phase"].Kind.Should().Be(ValueKinds.Denied);
+    }
+
+    /// <summary>The element is in the linked file, so no node here has the name. The rules say which classes.</summary>
+    [Fact]
+    public void Every_rule_on_a_node_name_holds_for_a_link_text_of_that_class()
+    {
+        var classes = RedactionPolicy.LoadDefault().Rules.Where(r => r.NodeName is not null).Select(r => r.NodeName!).ToList();
+        classes.Should().Contain(FileBackedClasses.Concat(PlaceClasses));
+
+        // The policy names this one by its member only.
+        foreach (var name in classes.Append("ProjectInfo"))
+        {
+            ShouldBeGone(LinkTextIn($"(7)Contoso east <{name}>"));
+            ShouldBeGone(LinkTextIn($"(7)Contoso : 2 <Not Shared> <{name}>"));
+        }
+    }
+
+    [Fact]
+    public void A_link_text_follows_the_chosen_categories_and_is_counted_under_its_own()
+    {
+        var capture = new DocumentCapture();
+        capture.Nodes[OtherId] = new Node { Members = { ["Site"] = ValueNode.FromString("(7)Contoso east <ProjectLocation>") } };
+
+        CaptureRedactor.Redact(capture, null, ["path"], out _).Nodes[OtherId].Members["Site"].AsString.Should().Contain("Contoso");
+        CaptureRedactor.Redact(capture, null, ["location"], out var counts).Nodes[OtherId].Members["Site"].AsString.Should().BeNull();
+        counts.ByCategory["location"].Should().Be(1);
+        counts.Repeats.Should().Be(0);
+    }
+
+    [Fact]
+    public void A_link_text_is_redacted_in_a_list_a_map_and_its_keys_a_name_and_a_warning()
+    {
+        const string text = "(7)Contoso scan <PointCloudInstance>";
+        const string site = "(8)Contoso east <ProjectLocation>";
+        var capture = new DocumentCapture { Warnings = { site, "could not open Contoso scan" } };
+        capture.Nodes[OtherId] = new Node
+        {
+            Name = text,
+            Members =
+            {
+                ["List"] = ValueNode.FromList([ValueNode.FromString(text), ValueNode.FromString("kept")], ordered: true),
+                ["Map"] = ValueNode.FromMap(new Dictionary<string, ValueNode>
+                {
+                    [text] = ValueNode.FromInteger(1), [site] = ValueNode.FromInteger(2), ["kept"] = ValueNode.FromString(site),
+                    ["(9)Level 1 <Level>"] = ValueNode.FromInteger(3)
+                })
+            }
+        };
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        var json = CanonicalJson.Serialize(redacted);
+        json.Should().NotContain("Contoso");
+        var members = redacted.Nodes[OtherId].Members;
+        members["List"].Items![1].AsString.Should().Be("kept");
+        members["Map"].Entries!.Keys.Should().BeEquivalentTo("redacted", "redacted#2", "kept", "(9)Level 1 <Level>");
+        redacted.Warnings.Should().Contain("could not open redacted");
+        CanonicalJson.Serialize(CaptureRedactor.Redact(redacted)).Should().Be(json);
+    }
+
+    /// <summary>Only a text that as a whole has the form, and only a name that as a whole was removed.</summary>
+    [Theory]
+    [InlineData("(9)Level 1 <Level>")]
+    [InlineData("(9)Structural plan <ViewPlan>")]
+    [InlineData("(9)Walls/Structural <ViewPlan>")]
+    [InlineData("(9) <link not loaded>")]
+    [InlineData("(9) <Duct>")]
+    [InlineData("Structural")]
+    [InlineData("see (9)Structural <Phase>")]
+    [InlineData("(a)Structural <Phase>")]
+    [InlineData("(9)Structural <Phase> and more")]
+    public void Any_other_text_stays_when_a_link_has_a_common_name(string text)
+    {
+        var entry = LinkTextIn(text, new Node { Class = Db + "RevitLinkType", Name = "Structural.rvt" });
+
+        entry.Value!.AsString.Should().Be(text);
+        entry.Display.Should().Be(text);
+    }
+
+    /// <summary>The name in a link text is not the node's own, so what else the node says stays.</summary>
+    [Fact]
+    public void The_name_in_a_link_text_does_not_widen_what_goes_from_its_node()
+    {
+        var capture = new DocumentCapture();
+        capture.Nodes[OtherId] = new Node
+        {
+            Name = "Structural wall",
+            Members = { ["Host"] = ValueNode.FromString("(7)Structural.rvt <RevitLinkType>"), ["Use"] = ValueNode.FromString("Structural") }
+        };
+
+        var node = CaptureRedactor.Redact(capture).Nodes[OtherId];
+
+        node.Members["Host"].AsString.Should().BeNull();
+        node.Members["Use"].AsString.Should().Be("Structural");
+        node.Name.Should().Be("Structural wall");
+    }
+
     /// <summary>The dot in "St.Marys" is part of the name: "St" alone identifies nothing and is everywhere.</summary>
     [Fact]
     public void A_dot_in_a_file_name_does_not_sweep_a_trivially_short_stem()

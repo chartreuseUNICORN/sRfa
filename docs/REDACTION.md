@@ -79,6 +79,23 @@ In a workshared model the default 3D view of each user is called `{3D - ada}`. U
 `{3D - redacted}` in every text and in the keys of maps, and the user's name goes like a `value` sweep. The form is what users see in Revit
 in English; the API documentation does not give it, so other languages are unverified. A view that a user renamed keeps its name.
 
+### The texts for links
+
+A capture writes a reference to a link, or to an element in a linked file, as a text:
+`(7)Tower.rvt : 2 : location X <RevitLinkInstance>`. When a whole string has this form, the name in it is judged as
+if it were a text of its own:
+
+- It goes when it is a removed `value`, or a removed file name, also without its extension. What an instance adds after
+  the file name (` : 2 : location X`) does not hide it.
+- It goes when a rule removes the name of elements of the class in the text, also when the element is not in the
+  capture. The rules are `nodeName`, and for a class without one, `member` `Name`.
+
+The whole text then goes, with the id and the class. The user in the name of a view goes as described above, and the
+rest of that text stays. This holds in values, display strings, node names, `views` and `uniqueIds` of the scope, the keys
+of maps, and a warning that is nothing but such a text. The name of a file goes from the other elements as well, as the
+name of a node does. A name that only contains a removed text stays, and so does an ordinary text such as "Structural"
+when a link is called `Structural.rvt`.
+
 ### Geometry
 
 Shapes, boxes and placements are kept, except those of the base points and the internal origin. They are in the model's own
@@ -179,7 +196,9 @@ uses it only for the geometry of the base points and the internal origin, which 
   material textures lose their absolute paths, but a bare file name stays.
 - **Sun angles.** An altitude and azimuth with a date and time still narrow down where the project is.
 - **The reason a value is missing.** `reason` and `typeName` are checked for absolute paths only.
-- **Dictionary keys,** including asset property names, except the keys of categories and the users in view names described above.
+- **Dictionary keys,** including asset property names, except the keys of categories, the users in view names and the texts for links described above.
+- **What a linked file calls its own.** The client or author of a linked file is not known here. An element of it that is
+  named after them keeps that name in the text for it, unless the class is one that loses its name.
 - **Which add-ins stored data.** The GUID and the name of a schema stay, and so does which elements hold its
   data. Only what the add-in stored, and its vendor id, are removed.
 - **Relative paths,** such as `Contoso\Textures\oak.png`.
