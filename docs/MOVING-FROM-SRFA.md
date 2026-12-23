@@ -27,7 +27,8 @@ git submodule set-url <path> https://github.com/chartreuseUNICORN/sRvt.git
 1. Replace `sRfa` with `sRvt` in project files, `using` lines, `nuget.config` and scripts. Leave captured files alone.
 2. If you reference `sRvt.Capture` as a project and your configurations are not named like `Release.R24`, also reference `sRvt.Geometry`
    with the same `SetConfiguration`. [LIBRARIES.md](LIBRARIES.md#project-references) has an example. `sRvt.Capture` has used it since the rename.
-3. If you use packages, pack them again under the new names. `sRvt.Capture` now also needs `sRvt.Reflection` and `sRvt.Geometry`; see
+3. If you use packages, pack them again under the new names, and ask for `0.5.0`, or `2024.0.2` and the like for those built per Revit
+   year. `sRvt.Capture` now also needs `sRvt.Reflection` and `sRvt.Geometry`; see
    [LIBRARIES.md](LIBRARIES.md#packages).
 4. Fix calls to `ValueNode.FromEnum(memberName)`, which now takes the type name first: `FromEnum(typeName, memberName)`.
 5. Delete `sRfa.*.dll` from the output and add-in folders of your application.
