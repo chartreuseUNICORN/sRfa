@@ -275,6 +275,10 @@ internal static class SampleCapture
             ["CaptureScope.Geometry"] = c => c.Scope!.Geometry = GeometryLevels.Summary,
             // Absent in the sample, as in a capture whose shapes were all tested; that keeps the fixture as it was.
             ["CaptureScope.RebuildTested"] = c => c.Scope!.RebuildTested = false,
+            ["CaptureScope.RevitWarnings"] = c => c.Scope!.RevitWarnings = true,
+            ["CaptureScope.ViewElements"] = c => c.Scope!.ViewElements = true,
+            ["CaptureScope.ElementOverrides"] = c => c.Scope!.ElementOverrides = true,
+            ["CaptureScope.ScheduleCells"] = c => c.Scope!.ScheduleCells = true,
             ["CaptureScope.Selection"] = c => c.Scope!.Selection = null,
             ["CaptureScope.DrillDepth"] = c => c.Scope!.DrillDepth = 2,
             ["CaptureScope.Members"] = c => c.Scope!.Members = false,

@@ -89,6 +89,22 @@ public sealed class BuildTests : Files
         tested.Envelope.Scope!.RebuildTested.Should().BeNull();
     }
 
+    [Fact]
+    public void The_document_a_workset_and_what_was_asked_for_are_kept()
+    {
+        const string workset = "Workset:4f1a2b3c-0000-4000-8000-000000000001";
+        var capture = Small();
+        capture.Scope!.RevitWarnings = true;
+        capture.Nodes["Document"] = new Node { Class = "Autodesk.Revit.DB.Document", Name = "Tower" };
+        capture.Nodes[workset] = new Node { Class = "Autodesk.Revit.DB.Workset", Name = "Shell" };
+
+        using var index = Indexed(Write(capture));
+
+        index.Envelope.Scope!.RevitWarnings.Should().BeTrue();
+        index.Find(new NodeQuery { Class = "Workset" }, 10).Items.Should().ContainSingle().Which.Key.Should().Be(workset);
+        index.Find(new NodeQuery { Class = "Document" }, 10).Items.Should().ContainSingle().Which.Key.Should().Be("Document");
+    }
+
     /// <summary>Tokens, nodes and skipped shapes then begin and end anywhere in the buffer, or do not fit in it.</summary>
     [Fact]
     public void A_capture_much_larger_than_the_buffer_is_read_whole()

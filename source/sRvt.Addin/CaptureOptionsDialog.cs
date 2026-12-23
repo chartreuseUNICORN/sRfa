@@ -41,6 +41,8 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
     private readonly WinForms.CheckBox _parameters = Check("&Parameters");
     private readonly WinForms.CheckBox _properties = Check("P&roperties (everything else the Revit API gives for an element)");
 
+    private readonly WinForms.CheckBox _warnings = Check("&Warnings that Revit lists for the model");
+
     /// <summary>Waits until the person stops typing: a query goes through every element of the model.</summary>
     private readonly WinForms.Timer _typing = new() { Interval = 400 };
 
@@ -107,6 +109,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         _drill.Controls.Add(_drillDepth);
         _parameters.Checked = choices.Parameters;
         _properties.Checked = choices.Properties;
+        _warnings.Checked = choices.RevitWarnings;
         foreach (var shape in _shapes)
             shape.Value.Checked = shape.Key == choices.Shapes;
         _testRebuild.Checked = choices.TestRebuild;
@@ -131,7 +134,8 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         WinForms.TableLayoutPanel left = Column(
             Group("What to read", _subjects[CaptureSubject.Settings], _subjects[CaptureSubject.Everything],
                 _subjects[CaptureSubject.Classes], _chooseClasses, _subjects[CaptureSubject.Query], _query, _queryHelp, _matches, _drill, _drillHelp),
-            Group("Details of each element", _parameters, _properties));
+            Group("Details of each element", _parameters, _properties),
+            Group("Also read", _warnings));
         WinForms.TableLayoutPanel right = Column(
             Group("Geometry", _shapes.Values.Take(1).Append<WinForms.Control>(_testRebuild).Concat(_shapes.Values.Skip(1)).ToArray()),
             Group("Remove before saving", new WinForms.Control[] { _remove }
@@ -186,6 +190,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
                 DrillDepth = (int)_drillDepth.Value,
                 Parameters = _parameters.Checked,
                 Properties = _properties.Checked,
+                RevitWarnings = _warnings.Checked,
                 Shapes = _shapes.Single(s => s.Value.Checked).Key,
                 TestRebuild = _testRebuild.Checked,
                 Remove = _remove.Checked

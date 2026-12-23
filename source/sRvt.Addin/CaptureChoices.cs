@@ -92,6 +92,9 @@ internal sealed class CaptureChoices
     /// <summary>The members of elements, which a person knows as properties.</summary>
     public bool Properties { get; set; } = true;
 
+    /// <summary>The warnings Revit lists for the model (<see cref="ScopeManifest.RevitWarnings"/>).</summary>
+    public bool RevitWarnings { get; set; }
+
     /// <summary>What the model has. Needed when <see cref="Narrowed"/>, and null until then.</summary>
     public ModelInventory? Inventory { get; set; }
 
@@ -205,11 +208,12 @@ internal sealed class CaptureChoices
         // Null and not true, so that a manifest that leaves nothing out stays the one the library has.
         manifest.Parameters = Parameters ? null : false;
         manifest.Members = Properties ? null : false;
+        manifest.RevitWarnings = RevitWarnings;
         manifest.TestRebuild = TestRebuild && Shapes == GeometryLevel.Full;
         return manifest;
     }
 
-    /// <summary>The units stay, because the numbers are read by them. The other areas are read only where they are chosen.</summary>
+    /// <summary>The units, the document and its worksets stay, because elements are read by them. The other areas are read only where they are chosen.</summary>
     private void Narrow(ScopeManifest manifest)
     {
         IReadOnlyList<string> removal = ReadForRemoval();
@@ -229,7 +233,7 @@ internal sealed class CaptureChoices
 
         bool anyElement = selection.Given().Any(l => l.Value.Count > 0);
         bool styles = Subject == CaptureSubject.Classes && Classes.Contains(ObjectStyles);
-        manifest.Roots.RemoveAll(r => !(r.Source == ScopeSources.Units
+        manifest.Roots.RemoveAll(r => !(r.Source is ScopeSources.Units or ScopeSources.Document or ScopeSources.Worksets
             || (r.Source == ScopeSources.Categories && styles)
             || (r.Source == ScopeSources.Elements && anyElement)));
         manifest.Selection = anyElement ? selection : null;
@@ -254,7 +258,8 @@ internal sealed class CaptureChoices
                 text += DrillDepth > 0 ? string.Format(CultureInfo.InvariantCulture, "; and {0} level(s) of what defines them", DrillDepth) : "";
             if (ReadForRemoval() is { Count: > 0 } removal)
                 text += "; and, to find what to remove, " + string.Join(", ", removal.Select(ClassLabel));
-            return text + (Parameters ? "" : "; without parameters") + (Properties ? "" : "; without properties");
+            return text + (Parameters ? "" : "; without parameters") + (Properties ? "" : "; without properties")
+                + (RevitWarnings ? "; with the warnings of Revit" : "");
         }
     }
 

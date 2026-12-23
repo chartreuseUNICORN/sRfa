@@ -39,6 +39,12 @@ public sealed class ScopeManifest
     /// </summary>
     public List<KeptMethod>? KeptMethods { get; set; }
 
+    /// <summary>
+    /// The members that need an argument and whose data the capture has in another form, each with where it is.
+    /// They are not listed as missing in <see cref="CaptureCoverage.NotCaptured"/>. Changes nothing else.
+    /// </summary>
+    public List<CapturedMember>? CapturedElsewhere { get; set; }
+
     public ScopeBudget Budget { get; set; } = new ScopeBudget();
 
     /// <summary>
@@ -59,6 +65,36 @@ public sealed class ScopeManifest
     /// property to be left out.)
     /// </remarks>
     public bool TestRebuild;
+
+    private bool? _revitWarnings, _viewElements, _elementOverrides, _scheduleCells;
+
+    /// <summary>
+    /// Record the warnings Revit has on the document, as <c>GetWarnings</c> of the node <c>Document</c>. True, or
+    /// null for off: false becomes null, which the JSON leaves out, so a manifest without the switch, or with it
+    /// off, has the hash it had before there was one. So it is with the three below.
+    /// </summary>
+    public bool? RevitWarnings { get => _revitWarnings; set => _revitWarnings = value == true ? true : null; }
+
+    /// <summary>Record which elements each view shows. Nothing reads them yet: a capture with it on says so in a warning.</summary>
+    public bool? ViewElements { get => _viewElements; set => _viewElements = value == true ? true : null; }
+
+    /// <summary>Record the graphic overrides of single elements in views. Nothing reads them yet: a capture with it on says so in a warning.</summary>
+    public bool? ElementOverrides { get => _elementOverrides; set => _elementOverrides = value == true ? true : null; }
+
+    /// <summary>Record the cells of schedules. Nothing reads them yet: a capture with it on says so in a warning.</summary>
+    public bool? ScheduleCells { get => _scheduleCells; set => _scheduleCells = value == true ? true : null; }
+
+    /// <summary>What the switches that are on ask for and no capture records, as warnings.</summary>
+    internal IEnumerable<string> UnreadSwitches() =>
+        ToScope().AskedFor().Where(name => name != "revitWarnings").Select(name => $"{name}: asked for in the scope manifest, but nothing reads it yet; the capture does not hold it.");
+
+    /// <summary>The members never read. The switch decides about the warnings, whatever the manifest lists.</summary>
+    internal IEnumerable<string> DeniedNow() =>
+        (DeniedMembers ?? new List<NotCapturedArea>()).SelectMany(g => g.Members!).Where(m => m != RevitWarningsMember)
+        .Concat(RevitWarnings == true ? Array.Empty<string>() : new[] { RevitWarningsMember });
+
+    /// <summary>The entry of <see cref="DeniedMembers"/> that <see cref="RevitWarnings"/> lifts.</summary>
+    internal const string RevitWarningsMember = "Document.GetWarnings";
 
     /// <summary>Narrows every root that collects elements, and the geometry. Null selects everything.</summary>
     public ScopeSelection? Selection { get; set; }
@@ -120,7 +156,11 @@ public sealed class ScopeManifest
         Selection = Selection,
         DrillDepth = DrillDepth > 0 ? DrillDepth : null,
         Members = Members == false ? false : null,
-        Parameters = Parameters == false ? false : null
+        Parameters = Parameters == false ? false : null,
+        RevitWarnings = RevitWarnings,
+        ViewElements = ViewElements,
+        ElementOverrides = ElementOverrides,
+        ScheduleCells = ScheduleCells
     };
 
     /// <summary>A class as this manifest may write it: a name in <c>Autodesk.Revit.DB</c>, or a full name.</summary>
@@ -129,8 +169,8 @@ public sealed class ScopeManifest
     /// <summary>
     /// Read a manifest, rejecting unknown properties, roots that do not name exactly one of
     /// <c>class</c>, <c>category</c> or <c>source</c>, a selection that selects nothing, and entries of
-    /// <c>notCaptured</c>, <c>keptMethods</c>, <c>deniedMembers</c> or <c>excluded</c> without a name of
-    /// their own and a reason. Throws <see cref="FormatException"/>.
+    /// <c>notCaptured</c>, <c>keptMethods</c>, <c>capturedElsewhere</c>, <c>deniedMembers</c> or
+    /// <c>excluded</c> without a name of their own and a reason. Throws <see cref="FormatException"/>.
     /// </summary>
     public static ScopeManifest Parse(string json)
     {
@@ -156,8 +196,8 @@ public sealed class ScopeManifest
 
             if (selectors.Count != 1)
                 problems.Add($"roots[{i}] names {(selectors.Count == 0 ? "none" : string.Join(", ", selectors))} of class, category and source; exactly one is required.");
-            else if (root.Source is not null && root.Source is not (ScopeSources.Units or ScopeSources.Categories or ScopeSources.Elements))
-                problems.Add($"roots[{i}] has source '{root.Source}'; the sources are '{ScopeSources.Units}', '{ScopeSources.Categories}' and '{ScopeSources.Elements}'.");
+            else if (root.Source is not null && !ScopeSources.All.Contains(root.Source))
+                problems.Add($"roots[{i}] has source '{root.Source}'; the sources are '{string.Join("', '", ScopeSources.All)}'.");
             else if (root.Source is not null && root.CategoryParent is not null)
                 problems.Add($"roots[{i}] has categoryParent on a source root, which does not use it.");
         }
@@ -192,19 +232,10 @@ public sealed class ScopeManifest
             problems.Add("drillDepth is below 0.");
         problems.AddRange(manifest.Selection?.Problems() ?? Array.Empty<string>());
 
-        var kept = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < (manifest.KeptMethods?.Count ?? 0); i++)
-        {
-            if (manifest.KeptMethods![i] is not { } entry)
-            {
-                problems.Add($"keptMethods[{i}] is null.");
-                continue;
-            }
-
-            if (entry.Member is not { } member || member.IndexOf('.') <= 0) problems.Add($"keptMethods[{i}] has no member of the form Type.Member.");
-            else if (!kept.Add(member)) problems.Add($"keptMethods[{i}] repeats member '{member}'.");
-            if (string.IsNullOrWhiteSpace(entry.Reason)) problems.Add($"keptMethods[{i}] has no reason.");
-        }
+        CheckMembers("keptMethods", manifest.KeptMethods, e => e.Member, e => e.Reason, problems);
+        if (manifest.KeptMethods?.Exists(k => k?.When is { } when && string.IsNullOrWhiteSpace(when)) == true)
+            problems.Add("keptMethods has an entry whose when is empty.");
+        CheckMembers("capturedElsewhere", manifest.CapturedElsewhere, e => e.Member, e => e.Reason, problems);
 
         if (problems.Count > 0)
             throw new FormatException("Scope manifest is invalid: " + string.Join(" ", problems));
@@ -225,6 +256,24 @@ public sealed class ScopeManifest
 
             if (string.IsNullOrWhiteSpace(area(entry))) problems.Add($"{list}[{i}] has no area.");
             else if (!areas.Add(area(entry)!)) problems.Add($"{list}[{i}] repeats area '{area(entry)}'.");
+            if (string.IsNullOrWhiteSpace(reason(entry))) problems.Add($"{list}[{i}] has no reason.");
+        }
+    }
+
+    private static void CheckMembers<T>(string list, List<T>? entries, Func<T, string?> name, Func<T, string?> reason,
+        List<string> problems) where T : class
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < (entries?.Count ?? 0); i++)
+        {
+            if (entries![i] is not { } entry)
+            {
+                problems.Add($"{list}[{i}] is null.");
+                continue;
+            }
+
+            if (name(entry) is not { } member || member.IndexOf('.') <= 0) problems.Add($"{list}[{i}] has no member of the form Type.Member.");
+            else if (!names.Add(member)) problems.Add($"{list}[{i}] repeats member '{member}'.");
             if (string.IsNullOrWhiteSpace(reason(entry))) problems.Add($"{list}[{i}] has no reason.");
         }
     }
@@ -281,7 +330,31 @@ public sealed class KeptMethod
     /// <summary><c>Type.Member</c> or <c>Full.Type.Member</c>, of the class that declares the method.</summary>
     public string? Member { get; set; }
 
+    /// <summary>
+    /// For a method that throws for some objects: the property or method of the same object, such as
+    /// <c>IsRebarShapeDriven</c>, that says whether it applies (<see cref="sRvt.Reflection.Walker.WalkerOptions.KeptWhen"/>).
+    /// Null reads it always.
+    /// </summary>
+    public string? When { get; set; }
+
     public string? Reason { get; set; }
+}
+
+/// <summary>One entry of <see cref="ScopeManifest.CapturedElsewhere"/>.</summary>
+public sealed class CapturedMember
+{
+    /// <summary><c>Type.Member</c> or <c>Full.Type.Member</c>, of the class that declares the member.</summary>
+    public string? Member { get; set; }
+
+    /// <summary>Where the capture has it.</summary>
+    public string? Reason { get; set; }
+
+    /// <summary>The capture has it only if the manifest reads geometry (<see cref="ScopeManifest.Geometry"/>).</summary>
+    public bool OnlyWithGeometry { get; set; }
+
+    /// <param name="member">As the walker reports it: <c>Namespace.Type.Member</c>.</param>
+    internal bool Names(string member) =>
+        member == Member || member.EndsWith("." + Member, StringComparison.Ordinal);
 }
 
 public sealed class ScopeBudget
@@ -314,6 +387,17 @@ public static class ScopeSources
     public const string Units = "units";
     public const string Categories = "categories";
 
+    /// <summary>The document itself, as one node.</summary>
+    public const string Document = "document";
+
+    /// <summary>The user worksets, a node each. A document that is not workshared has none.</summary>
+    public const string Worksets = "worksets";
+
     /// <summary>Every element, types included, that no root before this one yielded.</summary>
     public const string Elements = "elements";
+
+    internal static readonly IReadOnlyList<string> All = new[] { Units, Categories, Document, Worksets, Elements };
+
+    /// <summary>Whether a selection of elements leaves the root as it is.</summary>
+    internal static bool IsOutsideSelection(string? source) => source is Units or Categories or Document or Worksets;
 }

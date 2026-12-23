@@ -67,7 +67,7 @@ public class CaptureChoicesTests
 
         choices.Problem.Should().BeNull();
         choices.Matches.Should().Be(2);
-        manifest.Roots.Select(r => r.Source).Should().BeEquivalentTo([ScopeSources.Units, ScopeSources.Elements]);
+        manifest.Roots.Select(r => r.Source).Should().BeEquivalentTo([ScopeSources.Units, ScopeSources.Document, ScopeSources.Worksets, ScopeSources.Elements]);
         manifest.Selection!.Classes.Should().Equal(Wall);
         manifest.Selection.Problems().Should().BeEmpty();
         manifest.DrillDepth.Should().Be(1);
@@ -85,7 +85,7 @@ public class CaptureChoicesTests
         var manifest = choices.ToManifest();
 
         choices.Problem.Should().BeNull();
-        manifest.Roots.Select(r => r.Source).Should().BeEquivalentTo([ScopeSources.Units, ScopeSources.Categories]);
+        manifest.Roots.Select(r => r.Source).Should().BeEquivalentTo([ScopeSources.Units, ScopeSources.Document, ScopeSources.Worksets, ScopeSources.Categories]);
         manifest.Selection.Should().BeNull();
         manifest.Geometry.Should().Be(GeometryLevel.None, "without a selection it would be that of every element");
     }
@@ -145,6 +145,20 @@ public class CaptureChoicesTests
         choices.Remove = false;
         choices.Shapes = GeometryLevel.None;
         choices.Problem.Should().Contain("at least one");
+    }
+
+    [Fact]
+    public void The_warnings_of_Revit_are_read_only_when_asked_for()
+    {
+        var choices = Narrowed(CaptureSubject.Classes);
+        choices.Classes.Add(Wall);
+        choices.ToManifest().ToScope().RevitWarnings.Should().BeNull();
+
+        choices.RevitWarnings = true;
+
+        choices.ToManifest().ToScope().RevitWarnings.Should().BeTrue();
+        choices.ToManifest().Roots.Should().Contain(r => r.Source == ScopeSources.Document, "the warnings are on its node");
+        choices.ScopeText.Should().Contain("warnings");
     }
 
     [Fact]

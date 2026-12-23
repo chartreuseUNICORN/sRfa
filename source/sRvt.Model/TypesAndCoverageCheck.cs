@@ -50,6 +50,11 @@ internal static class TypesAndCoverageCheck
             problems.Add("scope.members is true; it is false or absent.");
         if (scope.Parameters == true)
             problems.Add("scope.parameters is true; it is false or absent.");
+        foreach (var asked in scope.Switches())
+        {
+            if (asked.Value == false)
+                problems.Add($"scope.{asked.Key} is false; it is true or absent.");
+        }
 
         foreach (var problem in scope.Selection?.Problems() ?? Enumerable.Empty<string>())
             problems.Add("scope." + problem);

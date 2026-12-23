@@ -220,6 +220,10 @@ public static class CaptureFetch
                 // What the source left out of its nodes, the slice lacks too. Its drill depth is not the slice's.
                 Members = envelope.Scope?.Members,
                 Parameters = envelope.Scope?.Parameters,
+                RevitWarnings = envelope.Scope?.RevitWarnings,
+                ViewElements = envelope.Scope?.ViewElements,
+                ElementOverrides = envelope.Scope?.ElementOverrides,
+                ScheduleCells = envelope.Scope?.ScheduleCells,
                 // The full nodes, and only those: a node that is a stub in the source stays one, and is no more
                 // selected here than any other stub.
                 Selection = new ScopeSelection
