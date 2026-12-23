@@ -288,7 +288,7 @@ public static class ProjectCapture
             while (context.Drill?.Next() is { Count: > 0 } keys)
             {
                 var elements = keys
-                    .Where(k => context.ReachedElements.TryGetValue(k, out var stub) && !ReferenceDrill.IsLink(stub.Class))
+                    .Where(k => context.ReachedElements.TryGetValue(k, out var stub) && !LinkReference.IsLink(stub.Class))
                     .Select(k => document.GetElement(k)).Where(e => e is not null);
                 AddElements(elements, nodes, areas, walker, context, manifest, null, DrillArea, omitted, warnings, failures, timings, finalizers, cancellation);
             }
@@ -522,7 +522,7 @@ public static class ProjectCapture
         {
             MaxDepth = manifest.Budget.MaxDepth,
             MaxCollectionSize = manifest.Budget.MaxCollectionSize,
-            TypeResolver = (value, level) => RevitDescriptorResolver.Resolve(value, level, context),
+            TypeResolver = (value, level) => LinkedIdDescriptor.For(value, level, context) ?? RevitDescriptorResolver.Resolve(value, level, context),
             DeterminismDenyList = new HashSet<string>(manifest.DeterminismDenyList, StringComparer.Ordinal),
             KeptMethods = manifest.KeptMethods is null ? null : new HashSet<string>(manifest.KeptMethods.Select(k => k.Member!), StringComparer.Ordinal),
             MethodLeftOut = member => context.MethodsLeftOut.Add(member),
@@ -533,8 +533,9 @@ public static class ProjectCapture
             DoubleZeroed = context.DoubleZeroed,
             IsUnorderedMember = (type, member) => unorderedMembers.Contains(type.Name + "." + member),
             IsUnorderedCollection = type => unorderedTypes.Contains(type.Name),
-            NodeKey = context.NodeKey
+            NodeKey = value => value is Element element && LinkReference.Enters(context.Source, element.GetType().FullName) ? null : context.NodeKey(value)
         };
+        options.Converters.Add(new LinkConverter(context));
         options.Converters.Add(new RevitValueConverter(context));
         return options;
     }
@@ -607,6 +608,7 @@ public static class ProjectCapture
             var start = Stopwatch.GetTimestamp();
             try
             {
+                context.Source = element.GetType().FullName;
                 var node = manifest.Members == false
                     ? GeometryNode(element, context)
                     : WalkedElement(walker, element, key, omitted, warnings);
@@ -628,6 +630,7 @@ public static class ProjectCapture
     internal static Node ElementNode(ObjectWalker walker, CaptureContext context, Element element, string key,
         ISet<string> omitted, List<string> warnings, out List<Parameter> parameters)
     {
+        context.Source = element.GetType().FullName;
         var node = WalkedElement(walker, element, key, omitted, warnings);
         node.Parameters = ParameterReader.Read(element, context, warnings, key, out parameters);
         GC.KeepAlive(element);
@@ -712,16 +715,20 @@ public static class ProjectCapture
     }
 
     /// <summary>What an element has whose members are not read.</summary>
-    private static Node GeometryNode(Element element, CaptureContext context) => new()
+    private static Node GeometryNode(Element element, CaptureContext context)
     {
-        Class = element.GetType().FullName,
-        Category = ElementCategory(element),
-        Name = SafeName(() => element.Name),
-        Members = new Dictionary<string, ValueNode>(StringComparer.Ordinal)
+        context.Source = element.GetType().FullName;
+        return new Node
         {
-            [nameof(Element.GetTypeId)] = context.EncodeId(element.GetTypeId())
-        }
-    };
+            Class = context.Source,
+            Category = ElementCategory(element),
+            Name = SafeName(() => element.Name),
+            Members = new Dictionary<string, ValueNode>(StringComparer.Ordinal)
+            {
+                [nameof(Element.GetTypeId)] = context.EncodeId(element.GetTypeId())
+            }
+        };
+    }
 
     private static Node Walked(ObjectWalker walker, object root, ISet<string> omitted, string className, string? category,
         string? name, List<string> warnings, string key)

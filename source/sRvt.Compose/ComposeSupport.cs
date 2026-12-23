@@ -58,6 +58,7 @@ public sealed record SupportRow(string Kind, string? ClassName, SupportLevel Lev
         Category = node.Category,
         Name = node.Name,
         Stub = node.Stub,
+        ElementId = node.ElementId,
         Members = (node.Members ?? new()).ToDictionary(m => m.Key, m => Comparable(m.Key, m.Value)!, StringComparer.Ordinal),
         Parameters = (node.Parameters ?? new()).Select(p => p is null ? null! : new ParameterEntry
         {

@@ -640,6 +640,21 @@ public class RedactionTests
         other.Members["Class"].AsString.Should().Be("Structural");
     }
 
+    /// <summary>A capture writes a reference into a link as a text, and keeps a stub of the link that nothing refers to.</summary>
+    [Fact]
+    public void The_text_for_a_link_loses_the_file_name_because_its_stub_has_it()
+    {
+        var capture = new DocumentCapture();
+        capture.Nodes["link"] = new Node { Class = "Autodesk.Revit.DB.RevitLinkInstance", Name = "Acme Tower.rvt : 2 : location <Not Shared>", Stub = true, ElementId = 7 };
+        capture.Nodes[OtherId] = new Node { Members = { ["Host"] = ValueNode.FromString("(7)Acme Tower.rvt : 2 : location <Not Shared> <RevitLinkInstance>") } };
+
+        var redacted = CaptureRedactor.Redact(capture);
+
+        redacted.Nodes[OtherId].Members["Host"].AsString.Should().NotContain("Acme");
+        redacted.Nodes["link"].Name.Should().NotContain("Acme");
+        redacted.Nodes["link"].ElementId.Should().Be(7);
+    }
+
     /// <summary>The dot in "St.Marys" is part of the name: "St" alone identifies nothing and is everywhere.</summary>
     [Fact]
     public void A_dot_in_a_file_name_does_not_sweep_a_trivially_short_stem()

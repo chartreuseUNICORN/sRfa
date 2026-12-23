@@ -147,6 +147,18 @@ public class CaptureChoicesTests
         choices.Problem.Should().Contain("at least one");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_drill_depth_does_nothing_unless_elements_are_chosen(bool everyElement)
+    {
+        var choices = new CaptureChoices { EveryElement = everyElement, DrillDepth = 5 };
+
+        choices.ToManifest().DrillDepth.Should().BeNull();
+        choices.ToManifest().ComputeHash().Should().Be((everyElement ? ScopeManifest.LoadWide() : ScopeManifest.LoadDefault()).ComputeHash());
+        choices.ScopeText.Should().NotContain("level(s)");
+    }
+
     [Fact]
     public void The_standards_are_full_names_without_repeats() =>
         CaptureChoices.Standards.Should().OnlyHaveUniqueItems().And.OnlyContain(c => c.StartsWith("Autodesk.Revit.DB."));

@@ -101,6 +101,13 @@ public class Node
     /// </summary>
     public bool? Stub { get; set; }
 
+    /// <summary>
+    /// The number Revit shows as the element's id, only on a stub, to look it up in Revit by. It holds for this
+    /// document at this time; the key of the node is what identifies the element. Null for a category, which is no
+    /// element, for a walked node, and in captures made before this field.
+    /// </summary>
+    public long? ElementId { get; set; }
+
     public Dictionary<string, ValueNode> Members { get; set; } = new Dictionary<string, ValueNode>();
 
     /// <summary>

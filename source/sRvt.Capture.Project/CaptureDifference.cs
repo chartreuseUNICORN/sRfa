@@ -166,6 +166,7 @@ internal static class CaptureDifference
         Category = node.Category,
         Name = node.Name,
         Stub = node.Stub,
+        ElementId = node.ElementId,
         Members = node.Members,
         Parameters = node.Parameters
     };

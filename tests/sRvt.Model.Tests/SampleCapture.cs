@@ -320,6 +320,7 @@ internal static class SampleCapture
             ["Node.Category"] = c => Wall(c).Category = "OST_Doors",
             ["Node.Name"] = c => Wall(c).Name = "Curtain Wall",
             ["Node.Stub"] = c => Wall(c).Stub = true,
+            ["Node.ElementId"] = c => Wall(c).ElementId = 354127,
             ["Node.Members"] = c => Wall(c).Members["Extra"] = ValueNode.Null(),
             ["Node.Parameters"] = c => Wall(c).Parameters.Add(new ParameterEntry()),
             ["Node.Geometry"] = c => Wall(c).Geometry = null,

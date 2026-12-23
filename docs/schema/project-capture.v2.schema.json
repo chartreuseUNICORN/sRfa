@@ -137,6 +137,10 @@
           "description": "True: the object is here only because something refers to it. It has class, category and name, and its members and parameters were not read; that they are missing says nothing about the object. Absent: not a stub. Never false.",
           "const": true
         },
+        "elementId": {
+          "description": "The number Revit shows as the element's id, only on a stub, to look the element up in Revit by. It holds for this document at the time of the capture; the key of the node is what identifies the element. Absent: a category, an object that is not a stub, a stub that `srvt fetch` made, or a capture from before this field.",
+          "type": "integer"
+        },
         "members": {
           "description": "What was read from the API object, by name of the property or method. A missing member was not recorded, which does not mean that the object has none. sRvt always writes it; it is empty for a stub. An element that is here only for its geometry has one, `GetTypeId`, and no parameters.",
           "type": "object",
