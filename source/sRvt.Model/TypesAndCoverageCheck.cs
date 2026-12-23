@@ -44,6 +44,13 @@ internal static class TypesAndCoverageCheck
         else if (scope.RebuildTested == false && scope.Geometry != GeometryLevels.Full)
             problems.Add($"scope.rebuildTested is false, but scope.geometry is '{scope.Geometry}'; it is only with 'full'.");
 
+        if (scope.DrillDepth < 1)
+            problems.Add($"scope.drillDepth is {scope.DrillDepth}; it is 1 or more, or absent.");
+        if (scope.Members == true)
+            problems.Add("scope.members is true; it is false or absent.");
+        if (scope.Parameters == true)
+            problems.Add("scope.parameters is true; it is false or absent.");
+
         foreach (var problem in scope.Selection?.Problems() ?? Enumerable.Empty<string>())
             problems.Add("scope." + problem);
 

@@ -67,9 +67,10 @@ dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24
 `<name>.family.json`. A project gives `<name>.project.zip`, a [package](docs/FORMAT.md#packages) with a part for each class, or
 `<name>.project.json` if you choose the readable type in the save dialog.
 
-For a project, a dialog first asks what to read, how much of the shapes to keep, and whether to remove client,
+For a project, a dialog first asks what to read (every element, project settings and types, chosen classes, or what a
+`FilteredElementCollector` query selects), how much of each element and of the shapes to keep, and whether to remove client,
 people, paths and location before the file is written. It starts with every element, full shapes and nothing
-removed. The other scope is project settings and types. A family has no such choice. Revit does not respond while
+removed. A family has no such choice. Revit does not respond while
 it reads, and reading every element stops after a time limit that the dialog names.
 
 **Without sRvt.** A capture is JSON, in a ZIP or plain. [Reading a capture](docs/READING.md) has examples in Python, and

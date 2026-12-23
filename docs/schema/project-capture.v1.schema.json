@@ -1039,6 +1039,19 @@
         "selection": {
           "description": "Which elements were read. Absent: the capture was not narrowed.",
           "$ref": "#/$defs/selection"
+        },
+        "drillDepth": {
+          "description": "How many levels of elements were added to the selected ones because they define them, such as types, levels, hosts and materials. Absent: none were added.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "members": {
+          "description": "False: the members of elements were not read, except GetTypeId, so a node without one says nothing about the element. Absent: they were read. Never true.",
+          "const": false
+        },
+        "parameters": {
+          "description": "False: the parameters of elements were not read. Absent: they were read. Never true.",
+          "const": false
         }
       },
       "required": [

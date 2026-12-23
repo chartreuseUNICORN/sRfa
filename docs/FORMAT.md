@@ -522,13 +522,28 @@ Optional. `scopeManifestHash` identifies the scope, and this section says what i
 | `geometry` | `none`, `summary` or `full` |
 | `rebuildTested` | `false`: no shape was rebuilt to test it. Absent: every shape was tested. Never `true`; only with geometry `full` |
 | `selection` | which elements were read. Absent: the capture was not narrowed |
+| `drillDepth` | how many levels of elements were added because they define those that were read. Absent: none |
+| `members` | `false`: the members of elements were not read, except `GetTypeId`. Absent: they were. Never `true` |
+| `parameters` | `false`: the parameters of elements were not read. Absent: they were. Never `true` |
 
 `selection` has up to four lists: `classes` (derived classes included), `categories`, `views` (what each
 view shows, and the view itself) and `uniqueIds`. An element is selected if it matches one entry of **every** list
 that is there. Categories, units and whatever a selected element refers to are in the file as before, the
 last as stubs. So a missing element may only mean that it was not selected, and two captures of one model
 with different selections differ without a change to the model. The numbers in `coverage` still count the
-whole document.
+whole document. The dialog of Capture Document reads the categories only when "Object styles" is chosen, so a
+capture of chosen classes or of a query has a stub for each category it names.
+
+**`drillDepth`.** With 1, the elements that the selected ones name are read in full too: the type, level, host,
+materials and system. With 2, also what those name, and so on. The rule goes upwards only (`ReferenceDrill`):
+
+- A reference that is itself an item of a list is not followed, since it mostly names what belongs to the element,
+  such as the ducts of a system. The few lists that say what an element is made from, placed on or shows are.
+- Neighbours of a connector, the base equipment of a system, and the room or space an instance stands in are not followed.
+- A linked model or CAD file is never followed, also not as the host of an element.
+
+Whatever was not followed is a stub. An added element is in no list of `selection`; it is full, not a stub.
+*Tests:* `tests/sRvt.Reflection.Tests/ReferenceDrillTests.cs`.
 
 **`rebuildTested`.** The test of each shape (rebuild every solid from its record in Revit, compare it with the
 original, and add triangles where it fails) is a capture option, off by default since December 2026, because

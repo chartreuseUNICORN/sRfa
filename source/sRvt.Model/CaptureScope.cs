@@ -31,6 +31,18 @@ public class CaptureScope
     public ScopeSelection? Selection { get; set; }
 
     /// <summary>
+    /// How many levels of elements were added to the selected ones because they define them, such as types, levels and
+    /// hosts. Null: none were. The count is 1 or more.
+    /// </summary>
+    public int? DrillDepth { get; set; }
+
+    /// <summary>False when the members of elements were not read, except <c>GetTypeId</c>. Null when they were. Never true.</summary>
+    public bool? Members { get; set; }
+
+    /// <summary>False when the parameters of elements were not read. Null when they were. Never true.</summary>
+    public bool? Parameters { get; set; }
+
+    /// <summary>
     /// How the file was fetched from another capture, which makes it a slice: <see cref="Selection"/> lists its full
     /// nodes and every other node is a stub. Null for a capture of a model (docs/FORMAT.md, "A fetched slice").
     /// </summary>

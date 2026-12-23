@@ -111,6 +111,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
         if (a is null || b is null) return false;
 
         return a.AllElements == b.AllElements && Str(a.Geometry, b.Geometry) && a.RebuildTested == b.RebuildTested
+               && a.DrillDepth == b.DrillDepth && a.Members == b.Members && a.Parameters == b.Parameters
                && SelectionEquals(a.Selection, b.Selection)
                && FetchedEquals(a.Fetched, b.Fetched);
     }

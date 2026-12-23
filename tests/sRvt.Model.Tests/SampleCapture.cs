@@ -276,6 +276,9 @@ internal static class SampleCapture
             // Absent in the sample, as in a capture whose shapes were all tested; that keeps the fixture as it was.
             ["CaptureScope.RebuildTested"] = c => c.Scope!.RebuildTested = false,
             ["CaptureScope.Selection"] = c => c.Scope!.Selection = null,
+            ["CaptureScope.DrillDepth"] = c => c.Scope!.DrillDepth = 2,
+            ["CaptureScope.Members"] = c => c.Scope!.Members = false,
+            ["CaptureScope.Parameters"] = c => c.Scope!.Parameters = false,
             ["CaptureScope.Fetched"] = c => c.Scope!.Fetched = new FetchRecord { Direction = "uses" },
 
             // FetchRecord: a capture of a model has none, so each case gives one with the named member set.

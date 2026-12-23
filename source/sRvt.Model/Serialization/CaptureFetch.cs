@@ -217,6 +217,9 @@ public static class CaptureFetch
                 // The shapes are those of the source, tested or not as it says; without this a slice of an untested
                 // capture would claim its shapes were tested (docs/FORMAT.md, "rebuildTested").
                 RebuildTested = envelope.Scope?.RebuildTested,
+                // What the source left out of its nodes, the slice lacks too. Its drill depth is not the slice's.
+                Members = envelope.Scope?.Members,
+                Parameters = envelope.Scope?.Parameters,
                 // The full nodes, and only those: a node that is a stub in the source stays one, and is no more
                 // selected here than any other stub.
                 Selection = new ScopeSelection

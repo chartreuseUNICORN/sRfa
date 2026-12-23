@@ -64,6 +64,22 @@ public sealed class ScopeManifest
     public ScopeSelection? Selection { get; set; }
 
     /// <summary>
+    /// How many levels of the elements that define the ones read to add, read in full as they are: 1 adds the types,
+    /// levels, hosts, materials and systems they name, 2 what those name. <see cref="ReferenceDrill"/> has the rule,
+    /// which never follows a link. Null or 0 adds none, and leaves each of them a stub.
+    /// </summary>
+    public int? DrillDepth { get; set; }
+
+    /// <summary>
+    /// False leaves out the members of elements, except <c>GetTypeId</c>. Null reads them. The units and categories
+    /// that <see cref="Roots"/> ask for have nothing else, and keep theirs.
+    /// </summary>
+    public bool? Members { get; set; }
+
+    /// <summary>False leaves out the parameters of elements. Null reads them.</summary>
+    public bool? Parameters { get; set; }
+
+    /// <summary>
     /// Members that are never read, in groups with the reason (<see cref="sRvt.Reflection.Walker.WalkerOptions.DeniedMembers"/>).
     /// A member is <c>Type.Member</c>, <c>Full.Type.Member</c>, or a name alone for every type. Those
     /// that an object of the capture has are added to <see cref="CaptureCoverage.NotCaptured"/>.
@@ -101,7 +117,10 @@ public sealed class ScopeManifest
         Geometry = GeometryLevels.Name(Geometry),
         // Absent means tested, as in every capture before the field. A summary has no faces to test.
         RebuildTested = Geometry == GeometryLevel.Full && !TestRebuild ? false : null,
-        Selection = Selection
+        Selection = Selection,
+        DrillDepth = DrillDepth > 0 ? DrillDepth : null,
+        Members = Members == false ? false : null,
+        Parameters = Parameters == false ? false : null
     };
 
     /// <summary>A class as this manifest may write it: a name in <c>Autodesk.Revit.DB</c>, or a full name.</summary>
@@ -169,6 +188,8 @@ public sealed class ScopeManifest
             }
         }
 
+        if (manifest.DrillDepth < 0)
+            problems.Add("drillDepth is below 0.");
         problems.AddRange(manifest.Selection?.Problems() ?? Array.Empty<string>());
 
         var kept = new HashSet<string>(StringComparer.Ordinal);

@@ -1089,6 +1089,19 @@
           "description": "Which elements were read. Absent: the capture was not narrowed.",
           "$ref": "#/$defs/selection"
         },
+        "drillDepth": {
+          "description": "How many levels of elements were added to the selected ones because they define them, such as types, levels, hosts and materials. Absent: none were added.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "members": {
+          "description": "False: the members of elements were not read, except GetTypeId, so a node without one says nothing about the element. Absent: they were read. Never true.",
+          "const": false
+        },
+        "parameters": {
+          "description": "False: the parameters of elements were not read. Absent: they were read. Never true.",
+          "const": false
+        },
         "fetched": {
           "description": "How the file was fetched from another capture by srvt fetch, which makes it a slice: selection.uniqueIds lists its full nodes, every other node is a stub, and what it counts is the slice, not the model. Absent: a capture of a model. A file says what it is; a hand-edited one can say anything.",
           "$ref": "#/$defs/fetched"

@@ -23,6 +23,9 @@ internal sealed class CaptureContext
 
     public Document Document { get; }
 
+    /// <summary>Follows references to more elements. Null when the manifest asks for none.</summary>
+    public ReferenceDrill? Drill { get; set; }
+
     /// <summary>
     /// The stub of each element reached as a value, by UniqueId. The stub and not the element: a capture
     /// of everything reaches most of the document.

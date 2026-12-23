@@ -60,6 +60,9 @@
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureSize.cs" Link="Linked\CaptureSize.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CoverageCount.cs" Link="Linked\CoverageCount.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\ElementSelection.cs" Link="Linked\ElementSelection.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ReferenceDrill.cs" Link="Linked\ReferenceDrill.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ModelInventory.cs" Link="Linked\ModelInventory.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CollectorQuery.cs" Link="Linked\CollectorQuery.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureTimings.cs" Link="Linked\CaptureTimings.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\FinalizerWait.cs" Link="Linked\FinalizerWait.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureProfileReport.cs" Link="Linked\CaptureProfileReport.cs" />

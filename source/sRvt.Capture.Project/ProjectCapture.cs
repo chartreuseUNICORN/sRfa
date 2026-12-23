@@ -37,6 +37,7 @@ namespace sRvt.Capture.Project;
 /// <b>Every element.</b> The root <see cref="ScopeSources.Elements"/> gives each element that no root
 /// before it yielded a node of its own, types included, except <see cref="ScopeManifest.Excluded"/>.
 /// <see cref="ScopeManifest.Selection"/> narrows this root, the class and category roots, and the geometry.
+/// <see cref="ScopeManifest.DrillDepth"/> then adds the elements that define those that were read.
 /// </para>
 /// <para>
 /// <b>Coverage and types.</b> Every element is counted once by class, and the type table is built from
@@ -63,6 +64,9 @@ public static class ProjectCapture
     internal const string GeometryArea = "geometry";
 
     internal const string StubArea = "stub";
+
+    /// <summary>The area of an element that <see cref="ScopeManifest.DrillDepth"/> added.</summary>
+    internal const string DrillArea = "drill";
 
     /// <summary>How many elements that could not be read are named.</summary>
     private const int NamedFailures = 20;
@@ -133,7 +137,11 @@ public static class ProjectCapture
         if (manifest is null) throw new ArgumentNullException(nameof(manifest));
         if (nodes.Count > 0) throw new ArgumentException("The spool must be empty.", nameof(nodes));
 
-        var context = new CaptureContext(document) { DoubleZeroed = timings is null ? null : timings.DoubleZeroed };
+        var context = new CaptureContext(document)
+        {
+            DoubleZeroed = timings is null ? null : timings.DoubleZeroed,
+            Drill = manifest.DrillDepth is > 0 and var depth ? new ReferenceDrill(depth) : null
+        };
         var options = BuildOptions(manifest, context);
         options.Cancellation = cancellation;
         if (timings is not null)
@@ -184,7 +192,7 @@ public static class ProjectCapture
                 }
                 else if (root.Source == ScopeSources.Elements)
                 {
-                    AddElements(nodes, areas, walker, context, manifest, selection, area, omitted, warnings, failures, timings, finalizers, cancellation);
+                    AddElements(Everything(document), nodes, areas, walker, context, manifest, selection, area, omitted, warnings, failures, timings, finalizers, cancellation);
                 }
                 else
                 {
@@ -193,7 +201,7 @@ public static class ProjectCapture
                         cancellation.ThrowIfCancellationRequested();
                         finalizers.IfDue();
                         if (IsSelected(selection, element))
-                            AddElement(nodes, areas, walker, context, element, area, omitted, warnings, timings);
+                            AddElement(nodes, areas, walker, context, manifest, element, area, omitted, warnings, timings);
                     }
                 }
             }
@@ -216,6 +224,7 @@ public static class ProjectCapture
                 failures.Add($"root {root}: 0 nodes, and the root is not optional.");
         }
 
+        Drill();
         var shapes = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
         if (manifest.Geometry != GeometryLevel.None)
         {
@@ -236,6 +245,11 @@ public static class ProjectCapture
         {
             warnings.Add("geometry: off in the scope manifest.");
         }
+
+        // The materials of the faces. They have no geometry of their own.
+        Drill();
+        if (context.Drill is not null)
+            warnings.Add($"drill: {areas.Values.Count(a => a == DrillArea)} elements added in at most {manifest.DrillDepth} levels, because others are defined by them.");
 
         cancellation.ThrowIfCancellationRequested();
         using var restTime = timings?.Measure("stubs, coverage and types");
@@ -266,6 +280,19 @@ public static class ProjectCapture
             uses.AddShape(shape);
         capture.Types = TypeTable.Build(uses, ResolveType, warnings);
         return new SpooledCapture(capture, nodes);
+
+        // One that is read already is passed over, and a key that is not an element of this document gives none.
+        void Drill()
+        {
+            using var time = context.Drill is null ? null : timings?.Measure(DrillArea);
+            while (context.Drill?.Next() is { Count: > 0 } keys)
+            {
+                var elements = keys
+                    .Where(k => context.ReachedElements.TryGetValue(k, out var stub) && !ReferenceDrill.IsLink(stub.Class))
+                    .Select(k => document.GetElement(k)).Where(e => e is not null);
+                AddElements(elements, nodes, areas, walker, context, manifest, null, DrillArea, omitted, warnings, failures, timings, finalizers, cancellation);
+            }
+        }
     }
 
     /// <summary>
@@ -329,16 +356,16 @@ public static class ProjectCapture
     }
 
     /// <summary>
-    /// The elements that no root before this one yielded. One that cannot be read does not stop the rest:
+    /// Those of the elements that have no node yet. One that cannot be read does not stop the rest:
     /// it has no node, and is a failure.
     /// </summary>
-    private static void AddElements(NodeSpool nodes, Dictionary<string, string> areas, ObjectWalker walker,
+    private static void AddElements(IEnumerable<Element> elements, NodeSpool nodes, Dictionary<string, string> areas, ObjectWalker walker,
         CaptureContext context, ScopeManifest manifest, ElementSelection? selection, string area, ISet<string> omitted,
         List<string> warnings, List<string> failures, CaptureTimings? timings, FinalizerWait finalizers, CancellationToken cancellation)
     {
         var excluded = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var failed = 0;
-        foreach (var element in Everything(context.Document))
+        foreach (var element in elements)
         {
             cancellation.ThrowIfCancellationRequested();
             finalizers.IfDue();
@@ -355,7 +382,7 @@ public static class ProjectCapture
                     continue;
                 }
 
-                AddElement(nodes, areas, walker, context, element, area, omitted, warnings, timings);
+                AddElement(nodes, areas, walker, context, manifest, element, area, omitted, warnings, timings);
             }
             catch (Exception exception) when (!CaptureLimit.IsStop(exception, cancellation))
             {
@@ -572,7 +599,7 @@ public static class ProjectCapture
     }
 
     private static void AddElement(NodeSpool nodes, Dictionary<string, string> areas, ObjectWalker walker,
-        CaptureContext context, Element element, string area, ISet<string> omitted, List<string> warnings, CaptureTimings? timings)
+        CaptureContext context, ScopeManifest manifest, Element element, string area, ISet<string> omitted, List<string> warnings, CaptureTimings? timings)
     {
         var key = element.UniqueId;
         AddNode(nodes, areas, key, area, () =>
@@ -580,7 +607,12 @@ public static class ProjectCapture
             var start = Stopwatch.GetTimestamp();
             try
             {
-                var node = ElementNode(walker, context, element, key, omitted, warnings, out _);
+                var node = manifest.Members == false
+                    ? GeometryNode(element, context)
+                    : WalkedElement(walker, element, key, omitted, warnings);
+                if (manifest.Parameters != false)
+                    node.Parameters = ParameterReader.Read(element, context, warnings, key, out _);
+                context.Drill?.Read(key, node);
                 timings?.ElementRead();
                 return node;
             }
@@ -596,12 +628,14 @@ public static class ProjectCapture
     internal static Node ElementNode(ObjectWalker walker, CaptureContext context, Element element, string key,
         ISet<string> omitted, List<string> warnings, out List<Parameter> parameters)
     {
-        var node = Walked(walker, element, omitted, element.GetType().FullName!, ElementCategory(element),
-            SafeName(() => element.Name), warnings, key);
+        var node = WalkedElement(walker, element, key, omitted, warnings);
         node.Parameters = ParameterReader.Read(element, context, warnings, key, out parameters);
         GC.KeepAlive(element);
         return node;
     }
+
+    private static Node WalkedElement(ObjectWalker walker, Element element, string key, ISet<string> omitted, List<string> warnings) =>
+        Walked(walker, element, omitted, element.GetType().FullName!, ElementCategory(element), SafeName(() => element.Name), warnings, key);
 
     /// <summary>Read the geometry of every element that is not a type. See the remarks on this class.</summary>
     private static void AddGeometry(NodeSpool nodes, Dictionary<string, GeometryBlob> shapes,
@@ -642,7 +676,7 @@ public static class ProjectCapture
         {
             try
             {
-                return IsSelected(selection, element);
+                return IsSelected(selection, element) || context.Drill?.HasRead(element.UniqueId) == true;
             }
             catch (Exception)
             {
@@ -673,9 +707,11 @@ public static class ProjectCapture
                 context.NodeKey(target);
         }
 
+        context.Drill?.Reach(element.UniqueId, materials.OfType<string>());
         return read;
     }
 
+    /// <summary>What an element has whose members are not read.</summary>
     private static Node GeometryNode(Element element, CaptureContext context) => new()
     {
         Class = element.GetType().FullName,
