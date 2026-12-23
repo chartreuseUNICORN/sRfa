@@ -26,7 +26,10 @@ to the applications that use sRvt.
 | `source/sRvt.Compose` | no | Planning, ordering and reporting for Compose |
 | `source/sRvt.Index` | no | A SQLite index of a project capture, for browsing and queries. Not for use inside Revit |
 | `source/sRvt.Cli` | no | The `srvt` command line |
-| `source/sRvt.Explorer` | no | An application to look through a project capture in the browser. Nothing references it |
+| `source/sRvt.Explorer.Core` | no | What the explorers share: reading a capture for browsing. Only they reference it |
+| `source/sRvt.Explorer.Desktop` | no | A Windows application to look through a project capture |
+| `source/sRvt.Explorer.Terminal` | no | The same in a terminal |
+| `source/sRvt.Explorer` | no | The page of the explorer, and a local server to work on it and test it |
 | `source/sRvt.Reflection` | no | Reads an object graph by reflection; contains vendored [LookupEngine](https://github.com/lookup-foundation/LookupEngine) code |
 | `source/sRvt.Capture` | yes | Reads a family document |
 | `source/sRvt.Capture.Project` | yes | Reads a project document, guided by `ScopeManifest.json` |
@@ -79,7 +82,7 @@ it reads, and reading every element stops after a time limit that the dialog nam
 parameters, members, references and serialized shapes of each. It draws nothing, and nothing leaves the computer:
 
 ```powershell
-dotnet run --project source/sRvt.Explorer -c Release -- model.project.zip
+dotnet run --project source/sRvt.Explorer.Desktop -c Release -- model.project.zip
 ```
 
 [EXPLORER.md](docs/EXPLORER.md) has the details, and how to make a single program that needs no .NET.

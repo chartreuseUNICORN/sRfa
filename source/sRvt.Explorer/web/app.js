@@ -1,557 +1,453 @@
-'use strict';
+// The page: opening a file, the panels and their history, the panel that finds objects, and the status bar.
 
-// Everything a capture holds goes into the page as text, never as markup: it can come from anyone.
+import { el, get, shortClass } from './dom.js';
+import * as commands from './commands.js';
+import { createNavigator } from './navigator.js';
+import { Panels } from './panels.js';
+import * as settings from './settings.js';
+import { MODES, fileName, isFocus, objectLabel, setCapture } from './views.js';
 
 const main = document.getElementById('main');
-const PAGE = 200;
-const CHUNK = 200; // items of a long list shown at once
+const file = document.getElementById('file');
+const bar = document.getElementById('status');
+// The desktop window, when the page is in it. It knows where a file is, so it opens the file there and nothing is copied.
+const desktop = window.chrome?.webview;
 let capture = null;
-let shapes = new Map();
+let panels = null; // while a capture is open
+let waiting = 0; // goes up with every wait for a capture; an earlier one stops
+let retry = null; // what reading again does while there is no capture on the page
 
-// ---- small helpers ----
+// ---- the panel ----
 
-function el(tag, attributes = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(attributes)) {
-    if (value === undefined || value === null || value === false) continue;
-    if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
-    else if (name === 'checked') node.checked = value;
-    else node.setAttribute(name, value === true ? '' : value);
+const navigator = createNavigator({
+  onPick: (row, beside) => {
+    const path = [{ focus: { t: 'home' }, label: '⌂' }, { focus: { t: 'object', key: row.key }, label: objectLabel(row) }];
+    if (beside) panels.open({ mode: panels.active.mode, path });
+    else panels.active.replacePath(path);
+  },
+  onClose: () => panels?.active.focus()
+});
+document.body.append(navigator.element);
+
+function togglePanel(query = '') {
+  if (navigator.isOpen() && !query) navigator.close();
+  else if (capture) navigator.open(query);
+  else say('Open a capture first.');
+}
+
+// ---- help ----
+
+const help = el('dialog', { class: 'help', 'aria-label': 'Keys', onclose: () => panels?.active.focus() });
+document.body.append(help);
+
+/** The commands with the keys that they have now. */
+function showHelp() {
+  const groups = Map.groupBy(commands.all(), info => info.group);
+  help.replaceChildren(el('h2', {}, 'Keys'),
+    ...settings.problems().map(({ file, text }) => el('p', { class: 'bad' }, `${file}: ${text}`)),
+    ...[...groups].map(([group, infos]) => el('section', {}, el('h3', {}, group), el('dl', {}, infos.flatMap(info => [
+      el('dt', {}, [...commands.keysOf(info.id), ...(info.names ?? []).map(name => `:${name}${info.argument ? ` <${info.argument}>` : ''}`)].join('  ') || '–'),
+      el('dd', {}, info.title, ' ', el('span', { class: 'id' }, info.id))])))),
+    el('p', {}, 'After a colon, an ElementId or any other text searches for it. Ctrl+click opens in a new panel, and the line between two panels can be dragged. A browser keeps Ctrl+w for its own tab.'),
+    el('p', {}, 'Bold opens a view of its own. An [ElementId] is worked out from the UniqueId, and can be wrong in a workshared model.'),
+    el('button', { type: 'button', onclick: () => help.close() }, 'Close'));
+  help.showModal();
+  // The button at the end has the focus.
+  help.scrollTop = 0;
+}
+
+// ---- status bar ----
+
+const segment = (name, title, onclick) => el('button', { type: 'button', class: `segment ${name}`, title, onclick });
+const project = segment('project', '', () => { panels?.active.home(); panels?.active.focus(); });
+const container = segment('container-id', '', () => panels?.active.focus());
+const mode = segment('mode', '', () => { panels?.active.nextMode(); panels?.active.focus(); });
+const said = el('span', { class: 'message-line', role: 'status' });
+const position = el('span', { class: 'position' });
+const command = el('input', { type: 'text', 'aria-label': 'Command', autocomplete: 'off', spellcheck: 'false', oninput: typed, onblur: () => endCommand(false) });
+const commandLine = el('label', { class: 'command', hidden: true }, ':', command);
+const hints = el('span', { class: 'hints' });
+bar.append(project, container, mode, said, position, commandLine, hints);
+
+function drawHints() {
+  hints.replaceChildren(...[['find.toggle', 'find'], ['mode.next', 'mode'], ['help.toggle', 'help']].map(([id, text]) =>
+    el('button', { type: 'button', class: 'hint-key', onclick: () => commands.run(id) }, el('b', {}, commands.hintOf(id)), ` ${text}`)));
+}
+
+function status() {
+  bar.classList.toggle('empty', !panels);
+  if (!panels) return;
+  const { active } = panels;
+  const now = MODES.find(m => m.id === active.mode);
+  project.textContent = fileName(capture.document) || fileName(capture.path);
+  project.title = `${capture.document || capture.path}\nGo home (${commands.hintOf('path.home')})`;
+  container.textContent = active.id + (panels.zoomed ? ' alone' : '');
+  container.title = `Panel ${active.id} is active, of ${panels.all.size}`;
+  mode.textContent = now.id;
+  mode.dataset.mode = now.id;
+  mode.title = `${now.name}. Next mode (${commands.hintOf('mode.next')})`;
+  position.textContent = active.position;
+}
+
+let quieten;
+function say(text, seconds = 3) {
+  said.textContent = text;
+  clearTimeout(quieten);
+  quieten = setTimeout(() => { said.textContent = ''; }, seconds * 1000);
+}
+
+// ---- the command line ----
+
+let before = null; // where the focus goes back to
+
+let seeking = null; // while a pattern is typed after :/, the panel and where it was
+
+function startCommand(text = '') {
+  before = document.activeElement;
+  commandLine.hidden = false;
+  hints.hidden = true;
+  command.value = text;
+  command.focus();
+  if (text) typed();
+}
+
+function endCommand(goBack = true) {
+  if (commandLine.hidden) return;
+  seeking = null;
+  commandLine.hidden = true;
+  hints.hidden = false;
+  if (!goBack) return;
+  if (before?.isConnected && before !== document.body) before.focus({ preventScroll: true });
+  else panels?.active.focus();
+}
+
+function typed() {
+  if (command.value.trim() === '?') {
+    endCommand();
+    return togglePanel();
   }
-  node.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
-  return node;
+  if (command.value[0] !== '/') return stopSeeking();
+  if (!panels) return;
+  seeking ??= { panel: panels.active, start: panels.active.whereabouts };
+  const { panel, start } = seeking;
+  const pattern = toPattern(command.value.slice(1));
+  // A pattern that is not finished, such as "(a", leaves the cursor at the last match.
+  if (pattern === undefined) return;
+  if (!pattern || !panel.seek(pattern, start.cursor)) {
+    panel.returnTo(start);
+  }
 }
 
-const number = n => Number(n).toLocaleString('en-US');
-const plural = (n, one, many = one + 's') => `${number(n)} ${n === 1 ? one : many}`;
-const shortClass = name => (name || '').replace(/^Autodesk\.Revit\.DB\./, '');
-const shortCategory = name => (name || '').replace(/^OST_/, '');
-const megabytes = bytes => bytes < 1e5 ? `${number(Math.ceil(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
-
-async function get(path, parameters = {}) {
-  const query = new URLSearchParams();
-  for (const [name, value] of Object.entries(parameters))
-    for (const one of [value].flat()) if (one !== undefined && one !== null) query.append(name, one);
-  const response = await fetch(`${path}?${query}`);
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`The explorer answered ${response.status}.`);
-  return response.json();
+/** Back to where the cursor was before a pattern was typed. */
+function stopSeeking() {
+  seeking?.panel.returnTo(seeking.start);
+  seeking = null;
 }
 
-// ---- where we are: all of it is in the address, so Back works and a view can be bookmarked ----
-
-function read() {
-  const [path, query] = location.hash.slice(1).split('?');
-  const p = new URLSearchParams(query || '');
-  return {
-    overview: path === '/overview',
-    by: p.get('by') === 'category' ? 'category' : 'class',
-    class: p.get('class'), category: p.get('category'), q: p.get('q') || '',
-    values: p.getAll('value'), stubs: p.get('stubs') === '1', key: p.get('key')
-  };
+/** As vim with smartcase: a capital in the pattern makes the case matter. Null for no text, undefined for a pattern that is wrong. */
+function toPattern(text) {
+  if (!text) return null;
+  try {
+    // Without an escaped letter, as \W is no capital.
+    return new RegExp(text, /\p{Lu}/u.test(text.replace(/\\./g, '')) ? '' : 'i');
+  } catch {
+    return undefined;
+  }
 }
 
-function address(state) {
-  const p = new URLSearchParams();
-  if (state.by === 'category') p.set('by', 'category');
-  for (const name of ['class', 'category', 'key']) if (state[name] !== null && state[name] !== undefined) p.set(name, state[name]);
-  if (state.q) p.set('q', state.q);
-  for (const value of state.values) p.append('value', value);
-  if (state.stubs) p.set('stubs', '1');
-  return '#/?' + p;
+/** Jump to the first match from the cursor, or from where it was before the pattern was typed. */
+function seek(text, from) {
+  const pattern = toPattern(text);
+  if (pattern === undefined) return say(`This is no regular expression: ${text}`);
+  const { active } = panels;
+  // Without a pattern, the last one again.
+  if (pattern) active.sought = pattern;
+  navigator.close();
+  return pattern ? active.seekAll(from) : active.nextMatch();
 }
 
-const go = change => { location.hash = address({ ...read(), ...change }); };
-const linkTo = key => address({ ...read(), key });
+/** A command by its name or id, or else text to search for. */
+function runTyped() {
+  // The spaces of a pattern count.
+  const pattern = command.value[0] === '/' ? command.value.slice(1) : null;
+  const text = command.value.trim();
+  const from = seeking?.start.cursor;
+  endCommand();
+  if (pattern !== null) return panels ? void seek(pattern, from) : say('Open a capture first.');
+  if (!text) return;
+  const wanted = commands.parse(text);
+  if (!wanted) return togglePanel(text);
+  if (!wanted.id.startsWith('find.')) navigator.close();
+  if (!commands.run(wanted.id, wanted.args)) say(panels ? 'Nothing to do here.' : 'Open a capture first.');
+}
+
+// ---- what the commands do. A feature with a module of its own can register its commands there. ----
+
+/** For the active panel; not while no capture is open. */
+const panel = act => args => panels ? act(panels.active, args) : false;
+const tiled = act => args => panels ? act(panels, args) : false;
+const map = act => args => panels?.active.inElement && panels.active.view?.map ? act(panels.active.view.map, args) : false;
+const graph = act => args => panels?.active.inElement && panels.active.view?.graph ? act(panels.active.view.graph, args) : false;
+
+const shown = act => () => panels?.active.view?.viewer ? act(panels.active.view.viewer) : false;
+const STEP = 1 / 24; // of the height of the 3D view, for one press of a key
+const CLOSER = 0.85;
+
+for (const [id, run] of Object.entries({
+  'rows.down': panel(p => p.down()), 'rows.up': panel(p => p.up()), 'rows.halfDown': panel(p => p.half(1)), 'rows.halfUp': panel(p => p.half(-1)),
+  'rows.first': panel(p => p.first()), 'rows.last': panel(p => p.last()), 'rows.open': panel(p => { p.act(); }), 'rows.same': panel(p => { p.same(); }),
+  'rows.seek': panel((_, text) => { if (text) seek(text); else startCommand('/'); }), 'rows.nextMatch': panel(p => { p.nextMatch(1); }), 'rows.previousMatch': panel(p => { p.nextMatch(-1); }),
+  'rows.usedBy': panel(p => { p.usedBy(); }), 'rows.copy': panel(p => p.copy()),
+  'path.back': panel(p => { p.back(); }), 'path.home': panel(p => { p.home(); }),
+  'mode.next': panel(p => p.nextMode()), 'mode.members': panel(p => p.setMode('M')), 'mode.parameters': panel(p => p.setMode('P')),
+  'map.left': map(m => m.move('left')), 'map.down': map(m => m.move('down')), 'map.up': map(m => m.move('up')), 'map.right': map(m => m.move('right')),
+  'map.open': map(m => m.open()),
+  'graph.show': panel(p => p.open({ t: 'graph' }, 'Graph')),
+  'graph.left': graph(g => g.move(-1, 0)), 'graph.down': graph(g => g.move(0, 1)), 'graph.up': graph(g => g.move(0, -1)), 'graph.right': graph(g => g.move(1, 0)),
+  'graph.open': graph(g => g.open()), 'graph.expand': graph(g => g.expand()), 'graph.hide': graph(g => g.hide()), 'graph.find': graph(g => g.find()),
+  'graph.larger': graph(g => g.zoom(1.25)), 'graph.smaller': graph(g => g.zoom(0.8)), 'graph.fit': graph(g => g.fit()),
+  'filter.open': panel(p => p.startFilter()), 'filter.keep': panel(p => p.keepFilter()),
+
+  'find.toggle': () => togglePanel(), 'find.down': () => navigator.move(1), 'find.up': () => navigator.move(-1),
+  'find.halfDown': () => navigator.move(navigator.halfPage()), 'find.halfUp': () => navigator.move(-navigator.halfPage()),
+  'find.pageDown': () => navigator.move(2 * navigator.halfPage()), 'find.pageUp': () => navigator.move(-2 * navigator.halfPage()),
+  'find.first': () => navigator.toEnd(-1), 'find.last': () => navigator.toEnd(1), 'find.fold': navigator.fold, 'find.unfold': navigator.unfold,
+  'find.open': () => navigator.enter(false), 'find.stubs': navigator.toggleStubs,
+
+  'panels.openBeside': tiled(all => navigator.element.contains(document.activeElement) ? navigator.enter(true) : all.active.openBeside()),
+  'panels.goLeft': tiled(all => all.move('left')), 'panels.goDown': tiled(all => all.move('down')), 'panels.goUp': tiled(all => all.move('up')), 'panels.goRight': tiled(all => all.move('right')),
+  'panels.swapLeft': tiled(all => all.swap('left')), 'panels.swapDown': tiled(all => all.swap('down')), 'panels.swapUp': tiled(all => all.swap('up')), 'panels.swapRight': tiled(all => all.swap('right')),
+  'panels.go': tiled((all, number) => all.go(String(number))), 'panels.larger': tiled(all => all.resize(0.05)), 'panels.smaller': tiled(all => all.resize(-0.05)),
+  'panels.zoom': tiled(all => all.zoom()), 'panels.close': tiled(all => all.close()), 'panels.only': tiled(all => all.only()),
+  'panels.splitRight': tiled(all => all.open(undefined, 'row')), 'panels.splitDown': tiled(all => all.open(undefined, 'column')),
+
+  'geometry.show': panel(p => p.setMode('G')), 'geometry.preview': panel(p => p.preview()), 'geometry.fit': shown(v => v.fit()), 'geometry.fitChosen': shown(v => v.fitChosen()),
+  'geometry.orbitLeft': shown(v => v.orbit(-STEP, 0)), 'geometry.orbitRight': shown(v => v.orbit(STEP, 0)), 'geometry.orbitUp': shown(v => v.orbit(0, -STEP)), 'geometry.orbitDown': shown(v => v.orbit(0, STEP)),
+  'geometry.panLeft': shown(v => v.pan(-STEP, 0)), 'geometry.panRight': shown(v => v.pan(STEP, 0)), 'geometry.panUp': shown(v => v.pan(0, -STEP)), 'geometry.panDown': shown(v => v.pan(0, STEP)),
+  'geometry.zoomIn': shown(v => v.zoom(CLOSER)), 'geometry.zoomOut': shown(v => v.zoom(1 / CLOSER)),
+
+  'command.open': () => startCommand(), 'command.run': runTyped,
+  cancel() {
+    if (help.open) help.close();
+    else if (!commandLine.hidden) { stopSeeking(); endCommand(); }
+    else if (navigator.isOpen()) navigator.close();
+    else return panels?.active.cancel() ?? false;
+  },
+  'capture.open': () => choose(), 'capture.reload': () => { if (panels) panels.active.reload(); else if (retry) retry(); else return false; },
+  'app.quit': () => { if (desktop) desktop.postMessage('quit'); else say('Close the tab of the browser.'); },
+  'help.toggle': () => help.open ? help.close() : showHelp(),
+  'settings.open': () => { edit('settings'); }, 'keybindings.open': () => { edit('keybindings'); },
+  'settings.reload': () => { readSettings(true); },
+  'theme.use': name => { if (!name || !settings.useTheme(name)) say(`Themes: auto, ${settings.themes().join(', ')}.`, 8); }
+})) commands.register(id, run);
+
+// ---- settings ----
+
+async function edit(file) {
+  try {
+    const response = await fetch('/api/settings/open?' + new URLSearchParams({ file }), { method: 'POST' });
+    if (!response.ok) throw new Error(`The explorer answered ${response.status}.`);
+    const { path, shown } = await response.json();
+    say(shown ? `Opened ${path}` : `Edit ${path}`, 10);
+  } catch (error) {
+    say(`Could not open the file: ${error.message}`, 10);
+  }
+}
+
+async function readSettings(always = false) {
+  try {
+    const changed = await settings.load();
+    const [first, ...more] = settings.problems();
+    if (first && (changed || always)) say(`${first.file}: ${first.text}${more.length ? ` And ${more.length} more, see ${commands.hintOf('help.toggle')}` : ''}`, 12);
+    else if (always) say('Settings read.');
+  } catch (error) {
+    if (always) say(`Could not read the settings: ${error.message}`, 10);
+  }
+}
+
+// Coming back from the editor.
+addEventListener('focus', () => readSettings());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) readSettings(); });
+document.addEventListener('themechange', () => { drawHints(); status(); panels?.redraw(); desktop?.postMessage(settings.type()); });
+
+// ---- keys ----
+
+const isTyping = node => !!node?.matches?.('input:not([type=checkbox]), textarea, select, [contenteditable]');
+const inFind = () => navigator.isOpen() && navigator.element.contains(document.activeElement);
+
+commands.context('help', () => help.open);
+commands.context('command', () => document.activeElement === command);
+commands.context('find', inFind);
+commands.context('filter', () => !!panels?.active.filtering);
+commands.context('typing', () => isTyping(document.activeElement));
+commands.context('text', () => isTyping(document.activeElement) && document.activeElement.value !== '');
+const inView = () => !help.open && !inFind() && !isTyping(document.activeElement);
+commands.context('view', inView);
+commands.context('geometry', () => inView() && !!panels?.active.inElement && !!panels.active.view?.viewer);
+commands.context('map', () => inView() && !!panels?.active.inElement && !!panels.active.view?.map);
+commands.context('graph', () => inView() && !!panels?.active.inElement && !!panels.active.view?.graph);
+
+addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.isComposing) return;
+  // A button or a box that has the focus is pressed by these; a cell of the map is not, as that has commands.
+  const { target } = event;
+  if ((event.key === 'Enter' || event.key === ' ') && !event.ctrlKey && target.closest?.('button, input[type=checkbox]') && !target.closest('.place')) return;
+  if (commands.handleKey(event)) event.preventDefault();
+  else if (inFind()) navigator.typeHere(event);
+});
+
+// ---- history: a new place is an entry, a change within it is not ----
+
+let unsaved = null; // the state of the entry that the browser is at, when it does not have it yet
+let saving;
+
+const state = () => ({ capture: capture.path, ...panels.state() });
+
+/** Names the last step, so that the address can be kept. The whole path is in the state. */
+function address() {
+  const { step: { focus }, mode } = panels.active;
+  return '#' + new URLSearchParams(focus.t === 'home' ? { mode } : { mode, focus: JSON.stringify(focus) });
+}
+
+function save() {
+  clearTimeout(saving);
+  if (!unsaved) return;
+  history.replaceState(unsaved.state, '', unsaved.address);
+  unsaved = null;
+}
+
+function changed(kind) {
+  if (kind === 'push') {
+    save();
+    history.pushState(structuredClone(state()), '', address());
+  } else if (kind === 'replace') {
+    // Not at once: browsers allow only so many in a time, and a held key moves the cursor often.
+    unsaved = { state: structuredClone(state()), address: address() };
+    clearTimeout(saving);
+    saving = setTimeout(save, 300);
+  }
+  status();
+}
+
+function restore() {
+  unsaved = null;
+  clearTimeout(saving);
+  const kept = history.state;
+  if (kept?.panels) return panels.restore(kept.capture === capture.path ? kept : null);
+  const from = new URLSearchParams(location.hash.slice(1));
+  let focus = null;
+  try { focus = JSON.parse(from.get('focus')); } catch { /* not an address of ours */ }
+  const home = { focus: { t: 'home' }, label: '⌂' };
+  panels.restore({ panels: [{ mode: from.get('mode'), path: isFocus(focus) && focus.t !== 'home' ? [home, { focus, label: labelOf(focus) }] : [home] }] });
+}
+
+const labelOf = focus => String({ document: 'Document', parameters: 'Parameters', class: shortClass(focus.name) || 'No class', usedby: 'Referred to by', shapes: 'Shapes', shape: 'Shape', coverage: 'Coverage', warnings: 'Warnings', value: focus.path?.at?.(-1), same: 'Same value', graph: 'Graph' }[focus.t] ?? focus.key);
+
+addEventListener('popstate', () => {
+  if (!panels) return;
+  if (help.open) help.close();
+  navigator.close();
+  restore();
+});
+addEventListener('pagehide', save);
 
 // ---- the start page, and opening a file ----
 
-function message(title, text, bad) {
-  main.replaceChildren(el('div', { class: 'message', role: 'status' }, el('h2', {}, title), el('p', { class: bad ? 'bad' : null }, text),
-    title.startsWith('Opening') ? null : el('button', { type: 'button', onclick: () => file.click() }, 'Choose a capture')));
+function message(title, text, { bad = false, again = null, busy = false } = {}) {
+  retry = again;
+  main.replaceChildren(el('div', { class: 'message', role: bad ? 'alert' : 'status' }, el('h1', {}, title), el('p', { class: bad ? 'bad' : null }, text),
+    busy ? null : el('button', { type: 'button', onclick: choose }, 'Choose a capture'),
+    again ? el('button', { type: 'button', onclick: again }, `Try again (${commands.hintOf('capture.reload')})`) : null));
 }
 
-const file = document.getElementById('file');
-document.getElementById('choose').addEventListener('click', () => file.click());
+function choose() {
+  if (desktop) desktop.postMessage('choose');
+  else file.click();
+}
+
+desktop?.addEventListener('message', ({ data }) => {
+  if (data === 'busy') return say('Another capture is being opened. Wait until it is done.');
+  if (data !== 'opening') return;
+  close();
+  history.replaceState(null, '', '#');
+  start();
+});
+
 file.addEventListener('change', () => { if (file.files[0]) open(file.files[0]); file.value = ''; });
 addEventListener('dragover', event => { event.preventDefault(); document.body.classList.add('dropping'); });
 addEventListener('dragleave', event => { if (!event.relatedTarget) document.body.classList.remove('dropping'); });
 addEventListener('drop', event => {
   event.preventDefault();
   document.body.classList.remove('dropping');
-  if (event.dataTransfer.files[0]) open(event.dataTransfer.files[0]);
+  const [dropped] = event.dataTransfer.files;
+  if (!dropped) return;
+  if (desktop) desktop.postMessageWithAdditionalObjects('drop', [dropped]);
+  else open(dropped);
 });
 
+let upload = null; // what stops the file that is being sent
+
 async function open(chosen) {
+  // One that is still being sent would open on the server after this one.
+  upload?.abort();
+  const mine = upload = new AbortController();
   close();
-  message(`Opening ${chosen.name}`, 'Copying the file.');
+  const ticket = ++waiting;
+  message(`Opening ${chosen.name}`, 'Copying the file.', { busy: true });
   try {
-    const response = await fetch('/api/open?' + new URLSearchParams({ name: chosen.name }), { method: 'POST', body: chosen });
-    if (response.status === 409) return message('Another capture is being opened', 'Wait until it is done, then choose this one again.', true);
+    const response = await fetch('/api/open?' + new URLSearchParams({ name: chosen.name }), { method: 'POST', body: chosen, signal: mine.signal });
+    if (ticket !== waiting) return;
+    if (response.status === 409) return message('Another capture is being opened', 'Wait until it is done, then choose this one again.', { bad: true, again: start });
     if (!response.ok) throw new Error(`The explorer answered ${response.status}.`);
-    history.replaceState(null, '', '#/');
+    history.replaceState(null, '', '#');
     await wait();
   } catch (error) {
-    message(`${chosen.name} could not be opened`, error.message, true);
+    if (upload === mine) message(`${chosen.name} could not be opened`, error.message, { bad: true, again: () => open(chosen) });
   }
 }
 
 function close() {
+  save();
+  navigator.close();
+  navigator.setCapture(null);
+  setCapture(null);
   capture = null;
-  shapes = new Map();
-  view = null;
-  document.getElementById('nav').hidden = true;
-  document.getElementById('title').textContent = 'sRvt explorer';
-  document.getElementById('subtitle').textContent = '';
+  for (const panel of panels?.all.values() ?? []) panel.close();
+  panels = null;
+  document.title = 'sRvt explorer';
+  status();
 }
 
 async function wait() {
+  const ticket = ++waiting;
   for (;;) {
-    const status = await get('/api/status');
-    if (status.state === 'none') return message('Open a project capture', 'Choose a .project.zip, .project.json or .project.json.gz file, or drop one here. It stays on this computer.');
-    if (status.state === 'failed') return message(`${status.name} could not be opened`, status.error, true);
-    if (status.state === 'open') break;
-    message(`Opening ${status.name}`, `Reading and indexing it. ${Math.floor(status.seconds || 0)} s so far; a very large capture can take a minute.`);
+    const now = await get('/api/status');
+    if (ticket !== waiting) return;
+    if (now.state === 'none') return message('Open a project capture', 'Choose a .project.zip, .project.json or .project.json.gz file, or drop one here. It stays on this computer.');
+    if (now.state === 'failed') return message(`${now.name} could not be opened`, now.error, { bad: true });
+    if (now.state === 'open') break;
+    message(`Opening ${now.name}`, `Reading and indexing it. ${Math.floor(now.seconds || 0)} s so far; a very large capture can take a minute.`, { busy: true });
     await new Promise(done => setTimeout(done, 500));
+    if (ticket !== waiting) return;
   }
-  capture = await get('/api/capture');
-  const name = capture.path.split(/[\\/]/).pop();
-  document.title = `${name} – sRvt explorer`;
-  document.getElementById('title').textContent = name;
-  document.getElementById('subtitle').textContent = [capture.revitVersion && `Revit ${capture.revitVersion}`, plural(capture.count, 'object')].filter(Boolean).join(' · ');
-  document.getElementById('nav').hidden = false;
-  show();
+  const answer = await get('/api/capture');
+  if (ticket !== waiting) return;
+  if (!answer) throw new Error('No capture is open.');
+  capture = answer;
+  retry = null;
+  setCapture(capture);
+  navigator.setCapture(capture);
+  document.title = `${fileName(capture.path)} – sRvt explorer`;
+  panels = new Panels({ onChange: changed, onMessage: say });
+  main.replaceChildren(panels.element);
+  restore();
 }
 
-// ---- the three panes ----
-
-let view = null; // the panes, while they are on the page
-
-function show() {
-  if (!capture) return;
-  const state = read();
-  document.getElementById('nav-overview').classList.toggle('on', state.overview);
-  document.getElementById('nav-objects').classList.toggle('on', !state.overview);
-  if (state.overview) {
-    view = null;
-    overview();
-    return;
-  }
-  if (!view) panes();
-  // Keep the Objects link on the list as it is.
-  document.getElementById('nav-objects').href = address(state);
-  groups(state);
-  list(state);
-  detail(state);
+function start() {
+  message('Starting', 'Asking the explorer what is open.', { busy: true });
+  wait().catch(error => { if (!panels) message('The explorer does not answer', error.message, { bad: true, again: start }); });
 }
 
-function panes() {
-  view = { groupText: '', listKey: null, shown: null };
-  view.byClass = el('button', { type: 'button', onclick: () => go({ by: 'class' }) }, 'Class');
-  view.byCategory = el('button', { type: 'button', onclick: () => go({ by: 'category' }) }, 'Category');
-  view.groupSearch = el('input', { type: 'search', 'aria-label': 'Narrow the groups', placeholder: 'Narrow the groups', oninput: event => { view.groupText = event.target.value; groups(read()); } });
-  view.groups = el('div', { class: 'scroll' });
-  let timer;
-  view.search = el('input', {
-    type: 'search', 'aria-label': 'Search objects', placeholder: 'Search name, class, category or key',
-    oninput: event => { clearTimeout(timer); const q = event.target.value; timer = setTimeout(() => go({ q }), 200); }
-  });
-  view.chips = el('div', { class: 'chips' });
-  view.total = el('span', { role: 'status' });
-  view.stubs = el('input', { type: 'checkbox', onchange: event => go({ stubs: event.target.checked }) });
-  view.rows = el('div', { class: 'scroll' });
-  view.detail = el('div', { class: 'scroll' });
-  main.replaceChildren(el('div', { class: 'panes' },
-    el('section', { class: 'pane', 'aria-label': 'Groups' },
-      el('div', { class: 'tools' }, el('div', { class: 'switch' }, view.byClass, view.byCategory), view.groupSearch), view.groups),
-    el('section', { class: 'pane', 'aria-label': 'Objects' },
-      el('div', { class: 'tools' }, view.search, view.chips,
-        el('div', { class: 'status' }, view.total,
-          el('label', { title: 'Objects that were not read themselves, only named because another refers to them' }, view.stubs, ' Show stubs'))), view.rows),
-    el('section', { class: 'pane', 'aria-label': 'Object' }, view.detail)));
-}
-
-function groups(state) {
-  view.byClass.setAttribute('aria-pressed', state.by === 'class');
-  view.byCategory.setAttribute('aria-pressed', state.by === 'category');
-  const short = state.by === 'class' ? shortClass : shortCategory;
-  const count = g => state.stubs ? g.count : g.count - g.stubs;
-  const all = (state.by === 'class' ? capture.classes : capture.categories).filter(g => count(g) > 0);
-  const text = view.groupText.toLowerCase();
-  const chosen = state[state.by];
-  const item = (label, title, total, value) => el('a', {
-    class: 'item' + (chosen === value ? ' on' : ''), title, 'aria-current': chosen === value ? 'true' : null,
-    href: address({ ...state, class: null, category: null, [state.by]: value })
-  }, el('span', { class: 'label' }, label), el('span', { class: 'count' }, number(total)));
-  view.groups.replaceChildren(
-    text ? '' : item(state.by === 'class' ? 'All classes' : 'All categories', null, all.reduce((sum, g) => sum + count(g), 0), null),
-    ...all.filter(g => short(g.name).toLowerCase().includes(text)).map(g => item(short(g.name) || '(none)', g.name, count(g), g.name)));
-}
-
-function chip(text, remove) {
-  return el('span', { class: 'chip' }, el('span', { title: text }, text), el('button', { type: 'button', 'aria-label': `Remove ${text}`, onclick: remove }, '×'));
-}
-
-async function list(state) {
-  if (document.activeElement !== view.search) view.search.value = state.q;
-  view.stubs.checked = state.stubs;
-  view.chips.replaceChildren(
-    state.class !== null ? chip(shortClass(state.class) || 'No class', () => go({ class: null })) : '',
-    state.category !== null ? chip(shortCategory(state.category) || 'No category', () => go({ category: null })) : '',
-    ...state.values.map((value, i) => {
-      const [, name, text] = JSON.parse(value);
-      return chip(`${name} = ${text}`, () => go({ values: state.values.filter((_, j) => j !== i) }));
-    }));
-  view.chips.hidden = !view.chips.firstElementChild;
-
-  const wanted = { class: state.class, category: state.category, q: state.q || null, value: state.values, stubs: state.stubs ? null : '0', limit: PAGE };
-  const key = JSON.stringify(wanted);
-  if (view.listKey === key) return mark(state.key);
-  view.listKey = key;
-  const here = view;
-  const page = await get('/api/objects', wanted);
-  if (view !== here || here.listKey !== key) return; // a later search came first
-  view.total.textContent = plural(page.total, 'object');
-  const more = el('button', {
-    type: 'button', class: 'more', onclick: async () => {
-      const next = await get('/api/objects', { ...wanted, offset: view.rows.querySelectorAll('.row').length });
-      if (view !== here || here.listKey !== key) return;
-      more.before(...next.rows.map(row));
-      mark(read().key);
-      more.hidden = here.rows.querySelectorAll('.row').length >= next.total;
-    }
-  }, 'Show more');
-  more.hidden = page.rows.length >= page.total;
-  view.rows.replaceChildren(...page.rows.map(row), more,
-    page.total ? '' : el('p', { class: 'empty' }, state.stubs ? 'No object matches.' : 'No object matches. Stubs are hidden; “Show stubs” includes them.'));
-  view.rows.scrollTop = 0;
-  mark(read().key);
-}
-
-function kind(object) {
-  return [shortClass(object.class) || 'No class', shortCategory(object.category), object.stub && 'stub'].filter(Boolean).join(' · ');
-}
-
-function row(object) {
-  // The address is made when it is followed, as the list may have been narrowed since.
-  const link = el('a', { class: 'item row', href: linkTo(object.key), 'data-key': object.key },
-    el('span', { class: 'label' }, object.name || '(no name)'), el('span', { class: 'kind' }, kind(object)));
-  return link;
-}
-
-function mark(key) {
-  for (const link of view.rows.querySelectorAll('.row')) {
-    link.classList.toggle('on', link.dataset.key === key);
-    link.href = linkTo(link.dataset.key);
-  }
-}
-
-// ---- one object ----
-
-async function detail(state) {
-  if (view.shown === state.key) return;
-  view.shown = state.key;
-  const here = view;
-  if (state.key === null) {
-    view.detail.replaceChildren(el('p', { class: 'empty' }, 'Choose an object to see its parameters, members, shapes and references.'));
-    return;
-  }
-
-  const builtIn = /^BuiltIn[A-Za-z]+\./.test(state.key);
-  const [object, usedBy] = await Promise.all([get('/api/object', { key: state.key }), get('/api/usedby', { key: state.key })]);
-  if (view !== here || view.shown !== state.key) return;
-  view.detail.scrollTop = 0;
-  if (!object) {
-    view.detail.replaceChildren(el('div', { class: 'detail' }, el('h2', {}, state.key),
-      el('p', { class: 'what' }, builtIn ? 'Built into Revit. The capture refers to it by name and holds nothing more about it.' : 'The capture has no object with this key.'),
-      users(state.key, usedBy)));
-    return;
-  }
-
-  const { row: about, node } = object;
-  names = new Map(object.uses.map(o => [o.key, o]));
-  view.detail.replaceChildren(el('div', { class: 'detail' },
-    el('h2', {}, about.name || '(no name)'),
-    el('p', { class: 'what' }, [about.class, about.category].filter(Boolean).join(' · ') || 'No class'),
-    el('code', {}, about.key),
-    about.stub ? el('p', { class: 'note' }, 'A stub: the capture did not read this object. It is here because another one refers to it.') : null,
-    el('div', { class: 'actions' },
-      copy('Copy key', async () => about.key),
-      copy('Copy as JSON', async () => (await fetch('/api/json/object?' + new URLSearchParams({ key: about.key }))).text())),
-    parameters(node.parameters || []),
-    members(node.members || {}),
-    geometry(node.geometry),
-    users(about.key, usedBy)));
-}
-
-let names = new Map(); // the objects that the shown one refers to
-
-function heading(text, count, ...rest) {
-  return el('h3', {}, text, el('span', { class: 'count' }, number(count)), ...rest);
-}
-
-function copy(label, text) {
-  const button = el('button', {
-    type: 'button', onclick: async () => {
-      try {
-        await navigator.clipboard.writeText(await text());
-        button.textContent = 'Copied';
-      } catch {
-        button.textContent = 'Could not copy';
-      }
-      setTimeout(() => { button.textContent = label; }, 1500);
-    }
-  }, label);
-  return button;
-}
-
-function sameValue(place, name, value) {
-  const text = scalarText(value);
-  if (text === null || text === '') return null;
-  return el('button', {
-    type: 'button', class: 'same', title: 'List every object with this value', 'aria-label': `List every object where ${name} is ${text}`,
-    onclick: () => {
-      const test = JSON.stringify([place, name, text]);
-      const state = read();
-      go({ class: null, category: null, q: '', values: state.values.includes(test) ? state.values : [...state.values, test] });
-    }
-  }, 'find same');
-}
-
-/** The text that the index holds for a value that can be searched for; null for any other. */
-function scalarText(value) {
-  switch (value?.kind) {
-    case 'double': return value.asDouble !== undefined ? String(value.asDouble) : value.asString ?? null;
-    case 'int': return String(value.asInteger);
-    case 'bool': return value.asBool ? 'true' : 'false';
-    case 'string': case 'enum': case 'typeId': return value.asString ?? null;
-    case 'ref': return value.ref;
-    default: return null;
-  }
-}
-
-function parameters(entries) {
-  if (!entries.length) return [heading('Parameters', 0), el('p', { class: 'empty' }, 'None recorded.')];
-  const rows = [...entries].sort((a, b) => a.key.localeCompare(b.key)).map(entry => {
-    const shown = entry.display !== undefined && entry.display !== null && entry.display !== '';
-    const value = entry.value || { kind: 'null' };
-    const raw = value.kind === 'double' || value.kind === 'int';
-    return el('tr', {},
-      el('td', {}, el('span', { class: 'mono' }, entry.key), entry.kind !== 'builtIn' ? el('span', { class: 'raw' }, `${entry.kind} parameter`) : null),
-      el('td', {}, shown && value.kind !== 'ref' ? entry.display : leafValue(value), ' ', sameValue('parameter', entry.key, value),
-        shown && raw && entry.display !== scalarText(value)
-          ? el('span', { class: 'raw' }, `${scalarText(value)}${value.kind === 'double' ? ' internal' : ''}`) : null));
-  });
-  return [heading('Parameters', entries.length),
-    el('table', {}, el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Parameter'), el('th', { scope: 'col' }, 'Value'))), el('tbody', {}, rows))];
-}
-
-const UNREAD = new Set(['denied', 'error', 'truncated']);
-
-function members(all) {
-  const entries = Object.entries(all);
-  const missing = entries.filter(([, value]) => value.kind === 'denied' || value.kind === 'error');
-  const tree = el('div', { class: 'tree' });
-  const fill = everything => tree.replaceChildren(...entries.filter(e => everything || !missing.includes(e)).map(([name, value]) => valueNode(name, value, name)));
-  fill(false);
-  return [heading('Members', entries.length, missing.length
-    ? el('label', { title: 'Members that Revit refused to give, or that a rule leaves out' },
-      el('input', { type: 'checkbox', onchange: event => fill(event.target.checked) }), ` Show ${number(missing.length)} not captured`) : null),
-  entries.length ? tree : el('p', { class: 'empty' }, 'None recorded.')];
-}
-
-function geometry(recorded) {
-  const placed = recorded?.shapes || [];
-  if (!placed.length) return [heading('Shapes', 0), el('p', { class: 'empty' }, 'None recorded.')];
-  return [heading('Shapes', placed.length),
-    el('p', { class: 'empty' }, 'As the capture stores them. Lengths are in feet and angles in radians.'),
-    el('div', { class: 'tree' },
-      recorded.box ? jsonNode('box', recorded.box) : null,
-      placed.map((shape, i) => jsonNode(`shapes[${i}]`, shape)))];
-}
-
-function users(key, page) {
-  const items = page?.items || [];
-  const list = el('div', {});
-  const fill = p => {
-    list.replaceChildren(
-      ...p.items.map(({ row: object, path }) => el('a', { class: 'item', href: linkTo(object.key) },
-        el('span', { class: 'label' }, object.name || '(no name)', el('span', { class: 'count' }, ` ${kind(object)}`)), el('span', { class: 'count mono' }, path))),
-      p.more ? el('button', { type: 'button', class: 'more', onclick: async () => fill(await get('/api/usedby', { key, limit: p.items.length * 10 })) }, 'Show more') : '');
-  };
-  fill({ items, more: page?.more });
-  return [el('h3', {}, 'Referred to by', el('span', { class: 'count' }, number(items.length) + (page?.more ? '+' : ''))),
-    items.length ? list : el('p', { class: 'empty' }, 'Nothing in the capture refers to it.')];
-}
-
-// ---- values and serialized shapes, as a tree that is filled where it is opened ----
-
-const KINDS = new Set(['double', 'int', 'bool', 'string', 'enum', 'typeId', 'ref', 'object', 'list', 'map', 'geometry', 'null', 'denied', 'error', 'truncated']);
-const isValue = item => item !== null && typeof item === 'object' && !Array.isArray(item) && KINDS.has(item.kind);
-const REASONS = { denied: 'left out', error: 'Revit gave an error', truncated: 'cut short' };
-
-function reference(key) {
-  const target = names.get(key);
-  return el('a', { href: linkTo(key), title: key }, target ? target.name || `(${shortClass(target.class) || 'no name'})` : key);
-}
-
-function leafValue(value) {
-  if (UNREAD.has(value.kind)) {
-    const why = value.reason || value.typeName;
-    return el('span', { class: 'gone' }, REASONS[value.kind], why ? ` (${why}${value.count ? `, had ${number(value.count)}` : ''})` : '');
-  }
-  if (value.kind === 'null') return el('span', { class: 'hint' }, 'none');
-  if (value.kind === 'ref') return reference(value.ref);
-  if (value.kind === 'string') return value.asString === '' ? el('span', { class: 'hint' }, 'empty text') : document.createTextNode(value.asString);
-  return document.createTextNode(scalarText(value) ?? '');
-}
-
-const leaf = (name, content, extra) => el('div', { class: 'leaf' }, el('span', { class: 'name' }, name), ': ', content, ' ', extra);
-
-function branch(name, hint, fill) {
-  const body = el('div', {});
-  let filled = false;
-  const node = el('details', {
-    ontoggle: async () => {
-      if (!node.open || filled) return;
-      filled = true;
-      try {
-        await fill(body);
-      } catch (error) {
-        filled = false;
-        body.replaceChildren(el('div', { class: 'leaf gone' }, error.message));
-      }
-    }
-  }, el('summary', {}, el('span', { class: 'name' }, name), ' ', el('span', { class: 'hint' }, hint)), body);
-  return node;
-}
-
-/** Puts items in a body a part at a time, so that a shape with thousands of points does not stall the page. */
-function chunks(body, items, make) {
-  let at = 0;
-  const more = el('button', { type: 'button', onclick: () => next() });
-  const next = () => {
-    more.remove();
-    body.append(...items.slice(at, at + CHUNK).map((item, i) => make(item, at + i)));
-    at += CHUNK;
-    if (at < items.length) {
-      more.textContent = `Show more (${number(items.length - at)} left)`;
-      body.append(more);
-    }
-  };
-  next();
-}
-
-const short = n => typeof n === 'number' ? String(+n.toPrecision(6)) : String(n);
-
-/** The members of a point or a color in a line; null for anything else. */
-function inline(value) {
-  const all = value.members || {};
-  for (const axes of [['X', 'Y', 'Z'], ['U', 'V'], ['Red', 'Green', 'Blue']])
-    if (axes.every(a => all[a] && scalarText(all[a]) !== null)) return `(${axes.map(a => short(all[a].asDouble ?? all[a].asInteger ?? all[a].asString)).join(', ')})`;
-  return null;
-}
-
-/** A captured value. path is where it is in an object, for a search, or null in a shape, which is not indexed. */
-function valueNode(name, value, path = null) {
-  const at = step => path === null ? null : path + step;
-  // As ValuePath in sRvt.Index writes them.
-  const entry = key => `['${key.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}']`;
-  const step = key => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ? '.' + key : entry(key);
-  switch (value.kind) {
-    case 'object': {
-      const type = shortClass(value.typeName);
-      const entries = Object.entries(value.members || {});
-      return branch(name, inline(value) ? `${inline(value)} ${type}` : type,
-        body => chunks(body, entries, ([key, item]) => valueNode(key, item, at(step(key)))));
-    }
-    case 'list': {
-      const items = value.items || [];
-      if (!items.length) return leaf(name, el('span', { class: 'hint' }, 'empty list'));
-      return branch(name, plural(items.length, 'item'), body => chunks(body, items, (item, i) => valueNode(`[${i}]`, item, at(`[${i}]`))));
-    }
-    case 'map': {
-      const entries = Object.entries(value.entries || {});
-      if (!entries.length) return leaf(name, el('span', { class: 'hint' }, 'empty map'));
-      return branch(name, plural(entries.length, 'entry', 'entries'), body => chunks(body, entries, ([key, item]) => valueNode(key, item, at(entry(key)))));
-    }
-    case 'geometry': return shapeNode(name, value.ref);
-    default: return leaf(name, leafValue(value), path === null ? null : sameValue('member', path, value));
-  }
-}
-
-function shapeNode(name, hash) {
-  return branch(name, `${hash.slice(0, 12)}…`, async body => {
-    body.replaceChildren(el('div', { class: 'leaf hint' }, 'Reading…'));
-    if (!shapes.has(hash)) {
-      if (shapes.size >= 20) shapes.delete(shapes.keys().next().value);
-      shapes.set(hash, await get('/api/json/shape', { hash }));
-    }
-    const shape = shapes.get(hash);
-    if (!shape) return body.replaceChildren(el('div', { class: 'leaf gone' }, 'The capture does not hold this shape.'));
-    body.replaceChildren(
-      el('div', { class: 'leaf' }, copy('Copy shape as JSON', async () => (await fetch('/api/json/shape?' + new URLSearchParams({ hash }))).text())),
-      ...Object.entries(shape).filter(([, item]) => !(Array.isArray(item) && !item.length))
-        .sort(([a], [b]) => (b === 'summary') - (a === 'summary')).map(([key, item]) => jsonNode(key, item)));
-  });
-}
-
-/** Any JSON of a shape or placement; the values in it are shown bare, without their kinds. */
-function jsonNode(name, item) {
-  if (isValue(item)) return valueNode(name, item);
-  if (name === 'shape' && typeof item === 'string') return shapeNode(name, item);
-  if (Array.isArray(item)) {
-    if (!item.length) return leaf(name, el('span', { class: 'hint' }, 'empty list'));
-    if (name === 'faceMaterials') return branch(name, plural(item.length, 'item'), body => chunks(body, item, (key, i) => leaf(`[${i}]`, key === null ? el('span', { class: 'hint' }, 'none') : reference(key))));
-    return branch(name, plural(item.length, 'item'), body => chunks(body, item, (one, i) => jsonNode(`[${i}]`, one)));
-  }
-  if (item !== null && typeof item === 'object') {
-    const keys = Object.keys(item);
-    if (keys.length && keys.every(k => 'xyz'.includes(k))) return leaf(name, `(${['x', 'y', 'z'].map(a => short(item[a] ?? 0)).join(', ')})`);
-    const what = item.type || item.surface?.type || item.curve?.type || (typeof item.kind === 'string' ? item.kind : null);
-    return branch(name, what ? shortClass(what) : plural(keys.length, 'field'), body => chunks(body, Object.entries(item), ([key, one]) => jsonNode(key, one)));
-  }
-  return leaf(name, item === null ? el('span', { class: 'hint' }, 'none') : String(item));
-}
-
-// ---- the overview ----
-
-function overview() {
-  const fact = (name, value) => value === null || value === undefined || value === '' ? [] : [el('dt', {}, name), el('dd', {}, value)];
-  const { scope, coverage, warnings } = capture;
-  const levels = { full: 'full shapes', summary: 'sizes and positions only', none: 'no shapes' };
-  main.replaceChildren(el('div', { class: 'overview-scroll' }, el('div', { class: 'overview' },
-    el('h2', {}, 'Capture'),
-    el('dl', {},
-      fact('Document', capture.document), fact('Revit version', capture.revitVersion),
-      fact('Captured', capture.capturedUtc && new Date(capture.capturedUtc).toLocaleString()),
-      fact('Objects', number(capture.count)), fact('File', `${capture.path} (${megabytes(capture.size)})`), fact('Search index', capture.indexPath),
-      fact('Asked to read', scope ? `${scope.allElements ? 'every element' : 'project settings and types'}, ${levels[scope.geometry] || scope.geometry || 'shapes not stated'}${scope.selection ? ', narrowed to a selection' : ''}${scope.fetched ? '; a slice of another capture' : ''}` : 'Not recorded'),
-      scope && scope.rebuildTested === false ? fact('Shapes', 'Not tested by rebuilding them in Revit') : []),
-
-    el('h2', {}, 'What was read, by class'),
-    coverage ? el('table', { class: 'numbers' },
-      el('thead', {}, el('tr', {}, ['Class', 'In the document', 'Read in full', 'Shape only', 'Stub', 'Not in this capture'].map(t => el('th', { scope: 'col' }, t)))),
-      el('tbody', {}, coverage.classes.map(c => el('tr', {},
-        el('td', {}, el('a', { href: address({ by: 'class', class: c.name, category: null, q: '', values: [], stubs: c.captured + c.geometryOnly === 0, key: null }) }, shortClass(c.name))),
-        [c.present, c.captured, c.geometryOnly, c.stub, c.outOfScope].map(n => el('td', {}, number(n)))))))
-      : el('p', { class: 'empty' }, 'This capture does not record it.'),
-
-    el('h2', {}, 'What a capture like this never holds'),
-    coverage?.notCaptured?.length
-      ? el('ul', {}, coverage.notCaptured.map(a => el('li', {}, el('strong', {}, a.area), `: ${a.reason}`, a.members?.length ? el('span', { class: 'mono' }, ` (${a.members.join(', ')})`) : null)))
-      : el('p', { class: 'empty' }, coverage ? 'Nothing listed.' : 'This capture does not record it.'),
-
-    el('h2', {}, `Warnings (${number(warnings.length)})`),
-    warningList(warnings))));
-}
-
-function warningList(warnings) {
-  if (!warnings.length) return el('p', { class: 'empty' }, 'None.');
-  const body = el('div', {});
-  chunks(body, warnings, text => el('p', { class: 'mono' }, text));
-  return body;
-}
-
-addEventListener('hashchange', show);
-wait().catch(error => message('The explorer does not answer', error.message, true));
+status();
+// Not without them: the colors and keys come from there.
+readSettings().then(start);

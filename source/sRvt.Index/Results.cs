@@ -61,6 +61,18 @@ public sealed record IndexedParameter(string Kind, string Key, string? StorageTy
 /// <param name="TargetNode">Null when the target is not a node of the capture.</param>
 public sealed record IndexedRef(IndexedNode Source, string Path, string Target, IndexedNode? TargetNode);
 
+/// <summary>A reference from one node of the capture to another. <see cref="CaptureIndex.Links"/> gives all of them.</summary>
+/// <param name="Source">The key of the node that refers.</param>
+/// <param name="Path">The member or parameter that does.</param>
+/// <param name="Target">The key of the node it refers to.</param>
+public readonly record struct IndexedLink(string Source, string Path, string Target);
+
+/// <summary>The box around the shapes of a node, in model coordinates, in feet.</summary>
+/// <param name="Key">The node.</param>
+/// <param name="Min">The corner with the smallest coordinates.</param>
+/// <param name="Max">The corner with the largest coordinates.</param>
+public readonly record struct IndexedBox(string Key, (double X, double Y, double Z) Min, (double X, double Y, double Z) Max);
+
 /// <param name="Shape">The key in the capture's <c>geometry</c>, where the shape itself is.</param>
 /// <param name="PlacementHash">The hash of where it is.</param>
 public sealed record IndexedShape(string Shape, string? PlacementHash);

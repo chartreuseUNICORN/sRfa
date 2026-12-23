@@ -13,12 +13,15 @@
         <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
         <PackageReference Include="FluentAssertions" Version="7.*" />
         <ProjectReference Include="..\..\source\sRvt.Explorer\sRvt.Explorer.csproj" />
+        <ProjectReference Include="..\..\source\sRvt.Explorer.Terminal\sRvt.Explorer.Terminal.csproj" />
         <Using Include="FluentAssertions" />
         <Using Include="Xunit" />
     </ItemGroup>
 
     <ItemGroup>
         <Content Include="..\sRvt.Model.Tests\TestData\ProjectCapture\**\*" LinkBase="TestData\ProjectCapture" CopyToOutputDirectory="PreserveNewest" />
+        <Content Include="..\sRvt.Model.Tests\TestData\Capture\*" LinkBase="TestData\Capture" CopyToOutputDirectory="PreserveNewest" />
+        <Compile Include="..\sRvt.Model.Tests\Geometry\GeometrySamples.cs" Link="Linked\GeometrySamples.cs" />
     </ItemGroup>
 
 </Project>
