@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -61,6 +62,23 @@ internal static class ReadyMade
         }
 
         return ObjectWalker.MapOf(entries);
+    }
+
+    /// <summary>Whether a value is a dictionary: a generic one need not be an <see cref="IDictionary"/> too.</summary>
+    public static bool IsMap(object value) => value is IDictionary ||
+        value.GetType().GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
+
+    /// <summary>
+    /// The entries of a dictionary of any type. A generic one gives a <c>KeyValuePair</c> where an older one gives a
+    /// <see cref="DictionaryEntry"/>; both have a <c>Key</c> and a <c>Value</c>.
+    /// </summary>
+    public static IEnumerable<(object Key, object? Value)> EntriesOf(IEnumerable map)
+    {
+        foreach (var entry in map)
+        {
+            var type = entry!.GetType();
+            yield return (type.GetProperty("Key")!.GetValue(entry)!, type.GetProperty("Value")!.GetValue(entry));
+        }
     }
 
     /// <summary>The map, or null when it has no entry.</summary>

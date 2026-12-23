@@ -16,14 +16,18 @@ namespace sRvt.Capture.Project;
 internal sealed class Differences<T> where T : class
 {
     private readonly List<Member> _members;
+    private readonly T _standard;
 
-    /// <param name="standard">A new one. Only read here.</param>
+    /// <param name="standard">
+    /// A new one. Only read here, and kept: nothing says that a value it gave, such as a color, outlives it. Do not dispose it.
+    /// </param>
     /// <param name="comparers">
     /// For each type of value that does not say itself what is equal, an <see cref="IEqualityComparer{T}"/>. A value of
     /// a class without one is never equal, so it is recorded always and not lost.
     /// </param>
     public Differences(T standard, params object[] comparers)
     {
+        _standard = standard;
         _members = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.GetGetMethod() is not null && p.GetIndexParameters().Length == 0 && p.Name != "IsValidObject")
             .Select(p => (p.Name, Getter: p.GetGetMethod()!))
@@ -48,6 +52,7 @@ internal sealed class Differences<T> where T : class
                 (found ??= new Dictionary<string, ValueNode>(StringComparer.Ordinal))[member.Name] = differs;
         }
 
+        GC.KeepAlive(_standard);
         return found;
     }
 

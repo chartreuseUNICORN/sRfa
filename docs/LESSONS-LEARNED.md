@@ -293,6 +293,12 @@ being true. Leave out anything private.
   `RefreshData` would fill it, and a capture does not do that.
 - **Do:** ask first, and record that the section is out of date. Empty cells would look like an empty schedule.
 
+### A generic dictionary does not give `DictionaryEntry`
+
+- **You see:** `InvalidCastException`, or an error in place of a map, but only when the map has an entry.
+- **Why:** `map.Cast<DictionaryEntry>()` goes through `IEnumerable`, and there a generic dictionary gives `KeyValuePair`.
+- **Do:** use `ReadyMade.EntriesOf`, and test with an entry in the map. *Test:* `A_dictionary_of_any_type_gives_its_entries`.
+
 ### Most errors say only that a member does not apply
 
 - **You see:** thousands of `error` values, such as `Curve.Period` of a line. The few that are real losses disappear among them.

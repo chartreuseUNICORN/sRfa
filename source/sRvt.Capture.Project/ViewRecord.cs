@@ -79,11 +79,7 @@ internal sealed class ViewArguments
     private readonly Lazy<List<View>> _drawn;
     private readonly Dictionary<(ViewType, bool), List<ElementId>> _hideable = new();
     private readonly Dictionary<(ViewType, bool), List<ElementId>> _overridable = new();
-    private readonly Lazy<Differences<OverrideGraphicSettings>> _overrides = new(() =>
-    {
-        using var standard = new OverrideGraphicSettings();
-        return new Differences<OverrideGraphicSettings>(standard, new SameColor());
-    });
+    private readonly Lazy<Differences<OverrideGraphicSettings>> _overrides = new(() => new Differences<OverrideGraphicSettings>(new OverrideGraphicSettings(), new SameColor()));
 
     public ViewArguments(CaptureContext context)
     {
@@ -125,11 +121,7 @@ internal sealed class ViewArguments
 #if REVIT2024_OR_GREATER
     private readonly Lazy<List<ElementId>> _links;
 
-    private readonly Lazy<Differences<RevitLinkGraphicsSettings>> _linkOverrides = new(() =>
-    {
-        using var standard = new RevitLinkGraphicsSettings();
-        return new Differences<RevitLinkGraphicsSettings>(standard);
-    });
+    private readonly Lazy<Differences<RevitLinkGraphicsSettings>> _linkOverrides = new(() => new Differences<RevitLinkGraphicsSettings>(new RevitLinkGraphicsSettings()));
 
     /// <summary>The types and the instances of the links.</summary>
     public IReadOnlyList<ElementId> Links => _links.Value;
