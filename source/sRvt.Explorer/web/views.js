@@ -1,0 +1,434 @@
+// What there is to see: turns a focus (plain JSON that names one thing in the capture) into rows of text.
+// Nothing here knows about a path, a cursor or a key; those belong to a Container.
+
+import { get, getText, number, plural, shortCategory, shortClass } from './dom.js';
+import { createTreemap } from './treemap.js';
+
+const FIRST = 200; // rows of a list from the server at first
+const PAGE = 500; // and in each part after it
+const LONGEST = 2000; // letters of one text in a row
+
+let capture = null;
+const cache = new Map(); // the last few answers, as every step into an object needs the object
+
+/** Say which capture is open. Null when none is. */
+export function setCapture(value) {
+  capture = value;
+  forget();
+}
+
+/** Read from the server again from now on. */
+export const forget = () => cache.clear();
+
+function cached(name, read) {
+  const answer = cache.get(name) ?? read();
+  cache.delete(name);
+  cache.set(name, answer);
+  if (cache.size > 40) cache.delete(cache.keys().next().value);
+  // A failure is not kept, so that the next try reads again.
+  answer.catch(() => { if (cache.get(name) === answer) cache.delete(name); });
+  return answer;
+}
+
+const readObject = key => cached('object ' + key, () => get('/api/object', { key }));
+const readUsers = key => cached('users ' + key, () => get('/api/usedby', { key, limit: 100 }));
+const readShape = hash => cached('shape ' + hash, () => get('/api/json/shape', { hash }));
+
+// ---- modes: how an object is shown. Add one here and it has a key (m), a command and a place in the status bar. ----
+
+export const MODES = [
+  { id: 'M', name: 'Members', object: memberRows },
+  { id: 'P', name: 'Parameters', object: parameterRows }
+];
+
+// ---- focus -> view ----
+
+const VIEWS = {
+  home, coverage, warnings, class: classList, object, value, shapes, shape, usedby, same
+};
+
+/** Is this a focus that can be shown? One from an address can be anything. */
+export function isFocus(focus) {
+  if (typeof focus?.t !== 'string' || !Object.hasOwn(VIEWS, focus.t)) return false;
+  const texts = { class: ['name'], object: ['key'], value: ['key'], shapes: ['key'], usedby: ['key'], shape: ['hash'] }[focus.t] ?? [];
+  return texts.every(name => typeof focus[name] === 'string')
+    && (!['value', 'shapes', 'shape'].includes(focus.t) || Array.isArray(focus.path))
+    && (focus.t !== 'same' || (Array.isArray(focus.tests) && focus.tests.every(test => Array.isArray(test))));
+}
+
+/**
+ * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, onKey? }.
+ * all: also what is hidden behind a count row. onOpen: for an element of the view that opens something itself.
+ */
+export function load(focus, mode, { all = false, onOpen = () => { } } = {}) {
+  return VIEWS[focus.t](focus, { mode: MODES.find(m => m.id === mode) ?? MODES[0], all, onOpen });
+}
+
+// ---- texts ----
+
+export const objectLabel = row => (row.name || '(no name)') + (row.elementId === null || row.elementId === undefined ? '' : ` [${row.elementId}]`);
+const what = row => [shortClass(row.class) || 'No class', shortCategory(row.category), row.stub && 'stub'].filter(Boolean).join(' · ');
+const short = n => typeof n === 'number' ? String(+n.toPrecision(6)) : String(n);
+const clip = text => text.length > LONGEST ? `${text.slice(0, LONGEST)}… (${number(text.length)} letters)` : text;
+const megabytes = bytes => bytes < 1e5 ? `${number(Math.ceil(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+const isBuiltIn = key => /^BuiltIn[A-Za-z]+\./.test(key);
+
+/** WALL_ATTR_WIDTH_PARAM -> Wall attr width. */
+function tidy(key) {
+  if (!/^[A-Z0-9_]+$/.test(key)) return key;
+  const words = (key.replace(/_PARAM$/, '') || key).replace(/_+/g, ' ').trim().toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : key;
+}
+
+/** The text that the index holds for a value that can be searched for; null for any other. */
+function scalarText(value) {
+  switch (value?.kind) {
+    case 'double': return value.asDouble !== undefined ? String(value.asDouble) : value.asString ?? null;
+    case 'int': return String(value.asInteger);
+    case 'bool': return value.asBool ? 'true' : 'false';
+    case 'string': case 'enum': case 'typeId': return value.asString ?? null;
+    case 'ref': return value.ref;
+    default: return null;
+  }
+}
+
+const KINDS = new Set(['double', 'int', 'bool', 'string', 'enum', 'typeId', 'ref', 'object', 'list', 'map', 'geometry', 'null', 'denied', 'error', 'truncated']);
+const UNREAD = new Set(['denied', 'error', 'truncated']);
+const REASONS = { denied: 'left out', error: 'Revit gave an error', truncated: 'cut short' };
+const isValue = item => item !== null && typeof item === 'object' && !Array.isArray(item) && KINDS.has(item.kind);
+
+/** The members of a point or a color in a line; null for anything else. */
+function inline(value) {
+  const all = value.members || {};
+  for (const axes of [['X', 'Y', 'Z'], ['U', 'V'], ['Red', 'Green', 'Blue']])
+    if (axes.every(a => all[a] && scalarText(all[a]) !== null)) return `(${axes.map(a => short(all[a].asDouble ?? all[a].asInteger ?? all[a].asString)).join(', ')})`;
+  return null;
+}
+
+// Where a value is in its object, as ValuePath in sRvt.Index writes it. Null in a shape, which is not indexed.
+const atEntry = (at, key) => at === null ? null : `${at}['${key.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}']`;
+const atMember = (at, name) => at === null ? null : /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? (at ? `${at}.${name}` : name) : atEntry(at, name);
+const atItem = (at, i) => at === null ? null : `${at}[${i}]`;
+
+// ---- values -> rows. A row with a focus is composite: it opens in a view of its own. ----
+
+const quiet = (name, text, kind = 'null') => ({ name, text, kind, quiet: true });
+
+function objectRow(row, text, hint) {
+  return { name: objectLabel(row), text, hint, kind: 'ref', focus: { t: 'object', key: row.key }, title: row.key };
+}
+
+function refRow(name, key, names, otherwise) {
+  const target = names?.get(key);
+  const text = target ? objectLabel({ ...target, name: target.name || `(${shortClass(target.class) || 'no name'})` }) : otherwise || key;
+  return { name, text, kind: 'ref', focus: { t: 'object', key }, label: text, title: key };
+}
+
+/** A captured value. at: its path for a search. child: the focus that shows what is in it. */
+function valueRow(name, value, at, child, names) {
+  const holds = (count, text, empty, hint) => count ? { name, text, hint, kind: value.kind, focus: child } : quiet(name, empty, value.kind);
+  const test = row => {
+    const text = scalarText(value);
+    return at === null || text === null || text === '' ? row : { ...row, test: ['member', at, text] };
+  };
+  switch (value.kind) {
+    case 'object': {
+      const [type, line] = [shortClass(value.typeName), inline(value)];
+      return holds(Object.keys(value.members || {}).length, line ?? type, `${type} with nothing recorded`, line && type);
+    }
+    case 'list': return holds((value.items || []).length, plural((value.items || []).length, 'item'), 'empty list');
+    case 'map': {
+      const count = Object.keys(value.entries || {}).length;
+      return holds(count, plural(count, 'entry', 'entries'), 'empty map');
+    }
+    case 'geometry': return shapeRow(name, value.ref);
+    case 'ref': return test(refRow(name, value.ref, names));
+    case 'null': return quiet(name, 'none');
+    case 'denied': case 'error': case 'truncated': {
+      const why = value.reason || value.typeName;
+      return { name, text: REASONS[value.kind] + (why ? ` (${why}${value.count ? `, had ${number(value.count)}` : ''})` : ''), kind: value.kind };
+    }
+    default: {
+      const text = scalarText(value) ?? '';
+      return text === '' ? quiet(name, 'empty text', value.kind) : test({ name, text: clip(text), kind: value.kind });
+    }
+  }
+}
+
+const shapeRow = (name, hash) => ({ name, text: `${hash.slice(0, 12)}…`, kind: 'geometry', focus: { t: 'shape', hash, path: [] }, label: `Shape ${hash.slice(0, 8)}`, title: hash });
+
+/** Any JSON of a shape or placement; the values in it are shown bare, without their kinds. */
+function jsonRow(name, item, child, names) {
+  if (isValue(item)) return valueRow(name, item, null, child, names);
+  if (name === 'shape' && typeof item === 'string') return shapeRow(name, item);
+  if (Array.isArray(item)) return item.length ? { name, text: plural(item.length, 'item'), kind: 'list', focus: child } : quiet(name, 'empty list', 'list');
+  if (item !== null && typeof item === 'object') {
+    const keys = Object.keys(item);
+    if (!keys.length) return quiet(name, 'empty', 'object');
+    const type = item.type || item.surface?.type || item.curve?.type || (typeof item.kind === 'string' ? item.kind : null);
+    const text = keys.every(k => 'xyz'.includes(k)) ? `(${['x', 'y', 'z'].map(a => short(item[a] ?? 0)).join(', ')})`
+      : type ? shortClass(type) : plural(keys.length, 'field');
+    return { name, text, kind: 'object', focus: child };
+  }
+  return item === null ? quiet(name, 'none') : { name, text: clip(String(item)), kind: typeof item === 'number' ? 'double' : typeof item === 'boolean' ? 'bool' : 'string' };
+}
+
+/** What could not be read goes last, behind a row that says how much it is. */
+function hidden(rows, gone, all) {
+  if (!gone.length) return rows;
+  return [...rows, { name: `${number(gone.length)} not captured`, text: all ? 'shown below' : 'left out or not readable', kind: 'toggle', toggle: true, on: all }, ...(all ? gone : [])];
+}
+
+/** The rows of what is in an item. between: rows that go before what could not be read. */
+function inside(item, focus, at, names, all, between = []) {
+  const child = step => ({ ...focus, path: [...focus.path, step] });
+  if (!isValue(item)) {
+    if (Array.isArray(item)) {
+      if (focus.path.at(-1) === 'faceMaterials')
+        return item.map((key, i) => key === null ? quiet(`[${i}]`, 'none') : refRow(`[${i}]`, key, names));
+      return item.map((one, i) => jsonRow(`[${i}]`, one, child(i), names));
+    }
+    return Object.entries(item).map(([key, one]) => jsonRow(key, one, child(key), names));
+  }
+  if (item.kind === 'list') return (item.items || []).map((one, i) => valueRow(`[${i}]`, one, atItem(at, i), child(i), names));
+  if (item.kind === 'map') return Object.entries(item.entries || {}).map(([key, one]) => valueRow(key, one, atEntry(at, key), child(key), names));
+  const entries = Object.entries(item.members || {});
+  const rows = wanted => entries.filter(([, one]) => UNREAD.has(one.kind) === wanted).map(([key, one]) => valueRow(key, one, atMember(at, key), child(key), names));
+  return hidden([...rows(false), ...between], rows(true), all);
+}
+
+/** Follow a path of names and numbers from an item. Null when it leads nowhere. */
+function walk(item, path, at) {
+  for (const step of path) {
+    let within = item;
+    if (isValue(item)) {
+      at = item.kind === 'list' ? atItem(at, step) : item.kind === 'map' ? atEntry(at, String(step)) : atMember(at, String(step));
+      within = item.kind === 'list' ? item.items : item.kind === 'map' ? item.entries : item.members;
+    }
+    if (within === null || typeof within !== 'object' || !Object.hasOwn(within, step)) return null;
+    item = within[step];
+  }
+  return item !== null && typeof item === 'object' ? { item, at } : null;
+}
+
+const describe = item => {
+  if (Array.isArray(item)) return plural(item.length, 'item');
+  if (!isValue(item)) return typeof item.type === 'string' ? item.type : plural(Object.keys(item).length, 'field');
+  return item.kind === 'list' ? plural((item.items || []).length, 'item')
+    : item.kind === 'map' ? plural(Object.keys(item.entries || {}).length, 'entry', 'entries') : item.typeName;
+};
+
+const pathText = path => path.map((step, i) => typeof step === 'number' ? `[${step}]` : (i ? '.' : '') + step).join('');
+const gone = (title, text) => ({ title, rows: [], empty: text });
+
+// ---- one object ----
+
+const objectJson = key => () => getText('/api/json/object', { key });
+
+async function object({ key }, { mode, all }) {
+  // The count of what refers to it is worth showing, but not worth failing for.
+  const [answer, users] = await Promise.all([readObject(key), readUsers(key).catch(() => null)]);
+  const usedBy = {
+    name: 'Referred to by', kind: 'list',
+    ...(users === null ? { text: 'could not be counted', focus: { t: 'usedby', key } }
+      : users.items.length ? { text: plural(users.items.length, 'place').replace(' ', users.more ? '+ ' : ' '), focus: { t: 'usedby', key } }
+        : { text: 'nothing in the capture', quiet: true })
+  };
+  if (!answer) {
+    return {
+      title: key, objectKey: key, rows: [usedBy],
+      note: isBuiltIn(key) ? 'Built into Revit. The capture refers to it by name and holds nothing more about it.' : 'The capture has no object with this key.'
+    };
+  }
+
+  const { row, node } = answer;
+  const count = (node.parameters || []).length;
+  return {
+    title: objectLabel(row), label: objectLabel(row), objectKey: key, json: objectJson(key),
+    subtitle: [row.class || 'No class', row.category, key, mode.id === 'P' ? null : plural(count, 'parameter')].filter(Boolean).join(' · '),
+    note: row.stub ? 'A stub: the capture did not read this object. It is here because another one refers to it.' : null,
+    ...mode.object({ ...answer, key, usedBy, names: new Map((answer.uses || []).map(o => [o.key, o])) }, all)
+  };
+}
+
+function memberRows({ node, key, usedBy, names }, all) {
+  const placed = node.geometry?.shapes || [];
+  const between = [
+    placed.length || node.geometry?.box
+      ? { name: 'Shapes', text: number(placed.length), kind: 'geometry', focus: { t: 'shapes', key, path: [] } }
+      : quiet('Shapes', 'none recorded', 'geometry'),
+    usedBy
+  ];
+  return { rows: inside({ kind: 'object', members: node.members }, { t: 'value', key, path: [] }, '', names, all, between) };
+}
+
+function parameterRows({ node, type, names, parameterNames = {} }) {
+  const rows = (entries, section) => (entries || []).map(entry => {
+    const value = entry.value || { kind: 'null' };
+    const raw = scalarText(value);
+    const name = entry.kind === 'builtIn' ? tidy(entry.key) : entry.kind === 'shared' ? parameterNames?.[entry.key] ?? entry.key : entry.key;
+    const about = { name, section, key: name === entry.key ? `${entry.kind} parameter` : entry.key };
+    const test = raw === null || raw === '' ? undefined : ['parameter', entry.key, raw];
+    const shown = entry.display !== undefined && entry.display !== null && entry.display !== '' ? clip(entry.display) : null;
+    if (value.kind === 'ref') return { ...refRow(name, value.ref, names, shown), ...about, test };
+    if (shown === null) return { ...valueRow(name, value, null, undefined, names), ...about, test };
+    const isNumber = value.kind === 'double' || value.kind === 'int';
+    return { ...about, text: shown, kind: value.kind, test, hint: isNumber && shown !== raw ? raw + (value.kind === 'double' ? ' internal' : '') : null };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  const [own, ofType] = [rows(node.parameters), rows(type?.parameters, type && `Type parameters · ${objectLabel(type.row)}`)];
+  return {
+    rows: [...own, ...ofType],
+    note: own.length || !ofType.length ? undefined : 'This object has no parameters of its own.',
+    empty: 'This object has no parameters in the capture. Press m to see its members.'
+  };
+}
+
+async function value(focus, { all }) {
+  const answer = await readObject(focus.key);
+  const found = answer && walk({ kind: 'object', members: answer.node.members }, focus.path, '');
+  if (!found) return gone(pathText(focus.path), 'The capture does not hold this value.');
+  const names = new Map((answer.uses || []).map(o => [o.key, o]));
+  return {
+    title: `${objectLabel(answer.row)}: ${found.at}`, subtitle: describe(found.item), objectKey: focus.key, json: objectJson(focus.key),
+    rows: inside(found.item, focus, found.at, names, all)
+  };
+}
+
+async function shapes(focus, { all }) {
+  const answer = await readObject(focus.key);
+  const found = answer?.node.geometry && walk(answer.node.geometry, focus.path, null);
+  if (!found) return gone('Shapes', 'The capture has no shapes for this object.');
+  const names = new Map((answer.uses || []).map(o => [o.key, o]));
+  const top = !focus.path.length;
+  const placed = found.item.shapes || [];
+  return {
+    title: `${objectLabel(answer.row)}: ${top ? 'Shapes' : pathText(focus.path)}`,
+    subtitle: top ? 'As the capture stores them. Lengths are in feet and angles in radians.' : describe(found.item),
+    objectKey: focus.key, json: objectJson(focus.key),
+    rows: !top ? inside(found.item, focus, null, names, all) : [
+      ...(found.item.box ? [jsonRow('box', found.item.box, { ...focus, path: ['box'] })] : []),
+      ...placed.map((one, i) => ({ ...jsonRow(`shapes[${i}]`, one, { ...focus, path: ['shapes', i] }, names) }))]
+  };
+}
+
+async function shape(focus, { all }) {
+  const blob = await readShape(focus.hash);
+  const found = blob && walk(blob, focus.path, null);
+  if (!found) return gone(focus.hash, 'The capture does not hold this shape.');
+  let rows = inside(found.item, focus, null, null, all);
+  if (!focus.path.length)
+    rows = rows.filter(r => !(r.quiet && r.kind === 'list')).sort((a, b) => (b.name === 'summary') - (a.name === 'summary'));
+  return {
+    title: `Shape ${focus.hash.slice(0, 12)}…${focus.path.length ? ': ' + pathText(focus.path) : ''}`, rows,
+    subtitle: focus.path.length ? describe(found.item) : `${focus.hash} · lengths in feet, angles in radians`,
+    json: () => getText('/api/json/shape', { hash: focus.hash })
+  };
+}
+
+// ---- lists of objects ----
+
+/** Objects from the server, a part at a time. before: rows that go above them. */
+async function objects(wanted, about, make, before = []) {
+  const read = async (offset, limit) => {
+    const page = await get('/api/objects', { ...wanted, offset, limit });
+    if (!page) throw new Error('No capture is open.');
+    return page;
+  };
+  const first = await read(0, FIRST);
+  let count = first.rows.length;
+  const view = { ...about(first.total), rows: [...before, ...first.rows.map(make)], total: before.length + first.total };
+  const more = async () => {
+    const page = await read(count, PAGE);
+    count += page.rows.length;
+    if (!page.rows.length || count >= page.total) view.more = undefined;
+    return page.rows.map(make);
+  };
+  if (count < first.total) view.more = more;
+  return view;
+}
+
+function classList({ name }, { all }) {
+  const group = capture.classes.find(c => c.name === name);
+  const stubs = group?.stubs ?? 0;
+  const only = stubs > 0 && stubs === group.count;
+  const toggle = { name: plural(stubs, 'stub'), text: all ? 'shown in the list' : 'only named, because another object refers to them', kind: 'toggle', toggle: true, on: all };
+  return objects({ class: name, stubs: all || only ? null : '0' },
+    total => ({ title: shortClass(name) || 'No class', subtitle: [name, plural(total, 'object')].filter(Boolean).join(' · '), start: stubs && !only ? 1 : 0, empty: 'The capture has no objects of this class.' }),
+    row => objectRow(row, [shortCategory(row.category), row.stub && 'stub'].filter(Boolean).join(' · ')), stubs && !only ? [toggle] : []);
+}
+
+function same({ tests }) {
+  const title = tests.map(([, name, text]) => `${name} = ${text}`).join(', ');
+  return objects({ value: tests.map(t => JSON.stringify(t)) },
+    total => ({ title, subtitle: `${plural(total, 'object')} with this value`, empty: 'No object has this value.' }), row => objectRow(row, what(row)));
+}
+
+async function usedby({ key }) {
+  const make = ({ row, path }) => objectRow(row, path, what(row));
+  const [answer, first] = await Promise.all([readObject(key), readUsers(key)]);
+  const items = first?.items || [];
+  const view = {
+    title: `What refers to ${answer ? objectLabel(answer.row) : key}`, subtitle: 'and from where in it', objectKey: key, json: answer ? objectJson(key) : undefined,
+    rows: items.map(make), empty: 'Nothing in the capture refers to it.'
+  };
+  let count = items.length;
+  const more = async () => {
+    const page = await get('/api/usedby', { key, limit: count * 10 });
+    const added = (page?.items || []).slice(count);
+    count += added.length;
+    if (!page?.more || !added.length) view.more = undefined;
+    return added.map(make);
+  };
+  if (first?.more) view.more = more;
+  return view;
+}
+
+// ---- the capture as a whole ----
+
+const fact = (name, text, section) => text === null || text === undefined || text === '' ? [] : [{ name, text: String(text), kind: 'fact', section }];
+
+async function home(_, { onOpen }) {
+  const hierarchy = capture.hierarchy ?? capture.classes.map(c => ({ name: c.name, base: null, count: c.count, stubs: c.stubs }));
+  const map = createTreemap({ hierarchy, stubs: false, onOpen: name => onOpen({ t: 'class', name }, shortClass(name) || 'No class') });
+  const stubs = capture.classes.reduce((sum, c) => sum + c.stubs, 0);
+  return {
+    title: fileName(capture.document) || fileName(capture.path), label: '⌂',
+    rows: [
+      ...fact('Document', capture.document), ...fact('Revit version', capture.revitVersion),
+      ...fact('Captured', capture.capturedUtc && new Date(capture.capturedUtc).toLocaleString()),
+      ...fact('Objects', `${number(capture.count)} in ${plural(capture.classes.length, 'class', 'classes')}${stubs ? `, ${number(stubs)} of them stubs` : ''}`),
+      { name: 'Coverage', text: 'what was read, and what was not', kind: 'list', focus: { t: 'coverage' } },
+      capture.warnings.length ? { name: 'Warnings', text: number(capture.warnings.length), kind: 'list', focus: { t: 'warnings' } } : quiet('Warnings', 'none', 'list')
+    ],
+    element: map.element, onKey: event => map.handleKey(event)
+  };
+}
+
+export const fileName = path => (path || '').split(/[\\/]/).pop();
+
+async function coverage() {
+  const { scope, coverage: read } = capture;
+  const levels = { full: 'full shapes', summary: 'sizes and positions only', none: 'no shapes' };
+  const classes = new Map(capture.classes.map(c => [c.name, c]));
+  const counts = c => [[c.present, 'in the document'], [c.captured, 'read in full'], [c.geometryOnly, 'shape only'], [c.stub, 'stub'], [c.outOfScope, 'not in this capture']]
+    .filter(([n], i) => n || !i).map(([n, text]) => `${number(n)} ${text}`).join(' · ');
+  return {
+    title: 'Coverage', subtitle: 'What the capture was asked to read, what it has of each class, and what a capture like this never holds',
+    rows: [
+      ...fact('Asked to read', scope ? `${scope.allElements ? 'every element' : 'project settings and types'}, ${levels[scope.geometry] || scope.geometry || 'shapes not stated'}${scope.selection ? ', narrowed to a selection' : ''}${scope.fetched ? '; a slice of another capture' : ''}` : 'not recorded'),
+      ...(scope && scope.rebuildTested === false ? fact('Shapes', 'not tested by rebuilding them in Revit') : []),
+      ...fact('File', `${capture.path} (${megabytes(capture.size)})`), ...fact('Search index', capture.indexPath),
+      ...(read ? [] : fact('By class', 'not recorded in this capture')),
+      ...(read?.classes || []).map(c => ({
+        name: shortClass(c.name), title: c.name, text: counts(c), kind: 'list', section: 'By class', focus: classes.has(c.name) ? { t: 'class', name: c.name } : undefined
+      })),
+      ...(read?.notCaptured || []).map(a => ({ name: a.area, text: a.reason, hint: a.members?.join(', '), kind: 'fact', section: 'Never captured' }))]
+  };
+}
+
+async function warnings() {
+  return {
+    title: 'Warnings', subtitle: plural(capture.warnings.length, 'warning'), empty: 'None.',
+    rows: capture.warnings.map((text, i) => ({ name: String(i + 1), text, kind: 'string' }))
+  };
+}

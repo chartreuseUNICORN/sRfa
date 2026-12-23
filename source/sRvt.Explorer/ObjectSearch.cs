@@ -12,6 +12,8 @@ internal sealed record SearchResult(int Total, IReadOnlyList<SearchGroup> Groups
 /// <summary>Finds objects by name and element id as someone types, the likeliest first.</summary>
 internal static class ObjectSearch
 {
+    private const string Namespace = "Autodesk.Revit.DB.";
+
     /// <summary>A shorter word is a subsequence of nearly every name.</summary>
     private const int ShortestFuzzy = 3;
 
@@ -67,7 +69,7 @@ internal static class ObjectSearch
 
         if (InName(row.Name, word) is { } match)
             return match;
-        if (Has(row.Class, word) || Has(row.Category, word) || Has(row.Key, word))
+        if (Has(Short(row.Class), word) || Has(row.Category, word) || Has(row.Key, word))
             return Match.Elsewhere;
         return word.Length >= ShortestFuzzy && IsSubsequence(word, row.Name) ? Match.Fuzzy : null;
     }
@@ -78,6 +80,10 @@ internal static class ObjectSearch
         0 => name.Length == text.Length ? Match.Name : Match.NameStart,
         _ => Match.InName
     };
+
+    /// <summary>Without the namespace that nearly every class has, or "revit" would find everything.</summary>
+    private static string? Short(string? name) =>
+        name?.StartsWith(Namespace, StringComparison.Ordinal) == true ? name[Namespace.Length..] : name;
 
     private static bool Has(string? text, string word) => text?.Contains(word, StringComparison.OrdinalIgnoreCase) == true;
 

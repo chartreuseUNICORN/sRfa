@@ -8,18 +8,59 @@ through their public API, and no other project references it.
 dotnet run --project source/sRvt.Explorer -c Release -- model.project.zip
 ```
 
-Without a file, choose one in the page or drop one there. `--port <number>` fixes the port and `--no-browser` only
+It opens `.project.json`, `.project.json.gz` and `.project.zip`. Without a file, choose one in the page or drop one there. `--port <number>` fixes the port and `--no-browser` only
 prints the address. Ctrl+C stops it.
+
+## Finding your way
+
+The page is text, and the keyboard is enough. A row in **bold** opens a view of its own: another object, a list, a
+nested value, a shape. Everything else is shown in full where it stands.
+
+- **The path** is at the top, one crumb for each step. Click a crumb to go back to it. The browser's Back and Forward
+  walk the same steps, and a reload stays where you are.
+- **Home** (`⌂`) shows a map of the classes, nested as the classes derive from each other, and the coverage and
+  warnings of the capture. The area grows with the square root of the count, so that small classes can be found.
+- **The panel** (`:?`) finds an object by name or ElementId, in a tree of classes and their objects that shrinks as you type.
+- **The status bar** has the project, the container (one for now) and the mode.
+
+| Key | What it does |
+| --- | --- |
+| `j` `k`, arrows | Move |
+| `l`, `Enter`, click | Open the row |
+| `h`, `Backspace` | One step back |
+| `gg` `G` | First and last row |
+| `Ctrl+d` `Ctrl+u` | Half a page down and up |
+| `/` | Narrow the rows by what they show. `Enter` keeps the filter, `Esc` clears it |
+| `m` | Next mode |
+| `gh` | Home, with the path and filters cleared |
+| `s` | List every object with the value of this row |
+| `u` | What refers to this object |
+| `y` | Copy the object or shape as JSON |
+| `r` | Read again, also after a failure |
+| `Esc` | Close or cancel |
+| `:?` | Show or hide the panel |
+| `:` and an ElementId or text | Open the panel with that search |
+| `:home` `:m` `:p` `:open` `:help` | Commands. `:open` chooses another file |
+| `?` | Show the keys |
+
+On Home, the arrows and `h` `j` `k` `l` move over the map; `k` at its top edge goes to the rows above it.
+
+**ElementIds are derived.** A capture does not record them. The number in `Name [123]` comes from the last eight digits
+of the UniqueId, and can be wrong in a workshared model.
 
 ## What it shows
 
-- **Objects** by class or category, with a search over name, class, category and key. Stubs are hidden at first.
-- **One object:** its parameters as Revit showed them with the stored number beside, its members, what it refers to
-  as links, and what refers to it. "Find same" lists every object with that value.
-- **Shapes in their serialized form,** as a tree and as JSON to copy. Nothing is drawn. The tree leaves out the kind of
+- **M, members:** what the capture holds of an object, its shapes, and what refers to it. What could not be read is
+  behind a row that counts it.
+- **P, parameters:** the parameters of the object and then those of its type, as Revit showed them, with the stored
+  number beside. Built-in names are made readable, and the row under the cursor shows the recorded one. A shared parameter has its
+  name when the capture holds its definition, or else its GUID. Views that are not of an object are the same in both modes.
+- **Shapes in their serialized form,** as rows and as JSON to copy. Nothing is drawn. The rows leave out the kind of
   each value; the JSON is what `CanonicalJson` writes.
-- **Overview:** what the capture was asked to read, how much of each class it has, what it can never hold, and its
-  warnings.
+- **Coverage and warnings:** what the capture was asked to read, how much of each class it has, what it can never hold,
+  and its warnings.
+- **Stubs,** objects that are only named because another refers to them, are left out of the map. A list of a class
+  counts them in a row that shows them.
 
 It does not compare captures, change them, or open family captures.
 

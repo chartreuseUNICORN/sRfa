@@ -6,16 +6,12 @@
 <title>sRvt explorer</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/web/style.css">
-<script src="/web/app.js" defer></script>
+<link rel="stylesheet" href="/web/panel.css">
+<script type="module" src="/web/app.js"></script>
 </head>
 <body>
-<header>
-  <h1 id="title">sRvt explorer</h1>
-  <span id="subtitle"></span>
-  <nav id="nav" hidden><a href="#/" id="nav-objects">Objects</a><a href="#/overview" id="nav-overview">Overview</a></nav>
-  <button type="button" id="choose">Open capture…</button>
-  <input type="file" id="file" accept=".zip,.json,.gz" hidden>
-</header>
 <main id="main"></main>
+<footer id="status" aria-label="Status"></footer>
+<input type="file" id="file" accept=".json,.gz,.zip" hidden>
 </body>
 </html>
