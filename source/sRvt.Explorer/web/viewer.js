@@ -1,12 +1,9 @@
-// The popup that shows a shape in 3D. There is one for the page; the app passes it the keys while it is open.
-// Each thing it can do is a function of its own, so that a key, a button or a command can start it.
+// The popup that shows a shape in 3D. There is one for the page. The commands of app.js call what it can do.
 
 import { el, get, number, plural } from './dom.js';
+import * as commands from './commands.js';
 import { Camera } from './camera.js';
 import { Scene } from './scene.js';
-
-const STEP = 1 / 24; // of the height of the view, for one press of a key
-const CLOSER = 0.85;
 
 /** onClose() is called each time the popup goes from open to closed. */
 export function createViewer({ onClose } = {}) {
@@ -21,12 +18,14 @@ export function createViewer({ onClose } = {}) {
   const canvas = el('canvas', { tabindex: '0', role: 'img', 'aria-label': '3D view' });
   const facts = el('span', { class: 'viewer-facts' });
   const problems = el('details', { class: 'viewer-problems', hidden: true });
+  const keys = el('span', { class: 'viewer-keys', 'aria-hidden': 'true' });
+  const fitButton = el('button', { type: 'button', onclick: () => { fit(); canvas.focus(); } }, 'Fit');
+  const closeButton = el('button', { type: 'button', class: 'viewer-close', 'aria-label': 'Close', onclick: () => close() }, '×');
   const element = el('section', { class: 'viewer', role: 'dialog', 'aria-label': 'Geometry preview', hidden: true },
     el('div', { class: 'viewer-top' }, title,
-      el('button', { type: 'button', title: 'See all of it (f)', onclick: () => { fit(); canvas.focus(); } }, 'Fit'),
-      el('button', { type: 'button', class: 'viewer-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close() }, '×')),
+      fitButton, closeButton),
     el('div', { class: 'viewer-stage' }, canvas, said), problems,
-    el('div', { class: 'viewer-foot' }, facts, el('span', { class: 'viewer-keys', 'aria-hidden': 'true' }, 'drag orbit · Shift+drag pan · wheel zoom · f fit · Esc close')));
+    el('div', { class: 'viewer-foot' }, facts, keys));
 
   // ---- what it can do ----
 
@@ -112,7 +111,13 @@ export function createViewer({ onClose } = {}) {
   }
 
   new ResizeObserver(redraw).observe(canvas);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
+  document.addEventListener('themechange', () => {
+    const [all, end] = [commands.hintOf('geometry.fit'), commands.hintOf('geometry.close')];
+    fitButton.title = `See all of it (${all})`;
+    closeButton.title = `Close (${end})`;
+    keys.textContent = `drag orbit · Shift+drag pan · wheel zoom · ${all} fit · ${end} close`;
+    redraw();
+  });
 
   // ---- the pointer: left orbits and the others pan; Shift exchanges them, so Revit's Shift+wheel button orbits too ----
 
@@ -147,26 +152,5 @@ export function createViewer({ onClose } = {}) {
     zoom(Math.exp(Math.max(-240, Math.min(240, event.deltaY * lines)) * 0.0015), (event.clientX - box.left - box.width / 2) / box.height, (box.top + box.height / 2 - event.clientY) / box.height);
   }, { passive: false });
 
-  // ---- keys ----
-
-  const ways = { ArrowLeft: [-1, 0], h: [-1, 0], ArrowRight: [1, 0], l: [1, 0], ArrowUp: [0, -1], k: [0, -1], ArrowDown: [0, 1], j: [0, 1] };
-
-  /** True when the key belongs to the popup. While it has the focus that is every plain key, so that none moves the page behind it. */
-  function handleKey(event) {
-    if (element.hidden || event.ctrlKey || event.altKey || event.metaKey) return false;
-    const { key } = event;
-    if (key === 'Escape') { event.preventDefault(); close(); return true; }
-    if (!element.contains(document.activeElement)) return false;
-    if (key === 'Tab' || ((key === 'Enter' || key === ' ') && document.activeElement !== canvas)) return true;
-    const way = ways[key] ?? ways[key.toLowerCase()];
-    if (way) (event.shiftKey ? pan : orbit)(way[0] * STEP, way[1] * STEP);
-    else if (key === '+' || key === '=') zoom(CLOSER);
-    else if (key === '-') zoom(1 / CLOSER);
-    else if (key === 'f') fit();
-    else if (key === 'v') close();
-    event.preventDefault();
-    return true;
-  }
-
-  return { element, open, close, fit, orbit, pan, zoom, isOpen: () => !element.hidden, handleKey };
+  return { element, open, close, fit, orbit, pan, zoom, isOpen: () => !element.hidden };
 }

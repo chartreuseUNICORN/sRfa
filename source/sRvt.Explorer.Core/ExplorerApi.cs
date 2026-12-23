@@ -22,7 +22,8 @@ internal sealed record ApiAnswer(int Status, string? ContentType, byte[] Body)
 /// server, and the development server passes requests on. Safe for use by several requests at once.
 /// </summary>
 /// <param name="pages">Has the files of the page as resources named <c>web/...</c>.</param>
-internal sealed class ExplorerApi(Workspace workspace, Assembly pages)
+/// <param name="settings">The folder of the settings; null for that of the user.</param>
+internal sealed class ExplorerApi(Workspace workspace, Assembly pages, string? settings = null)
 {
     private const int MostRows = 500;
 
@@ -57,6 +58,7 @@ internal sealed class ExplorerApi(Workspace workspace, Assembly pages)
             "/" => Page("index.html"),
             _ when path.StartsWith("/web/", StringComparison.Ordinal) => Page(path["/web/".Length..]),
             "/api/status" => Send(workspace.Status),
+            "/api/settings" => Send(ExplorerSettings.Load(settings)),
             "/api/capture" => Send(workspace.With(Overview)),
             "/api/objects" => Send(workspace.With(capture => Objects(capture, query))),
             "/api/search" => Send(workspace.With(capture => Search(capture, query))),
@@ -68,6 +70,22 @@ internal sealed class ExplorerApi(Workspace workspace, Assembly pages)
             "/api/json/shape" => SendText(workspace.With(capture => capture.ShapeJson(query["hash"] ?? ""))),
             _ => ApiAnswer.NotFound
         };
+    }
+
+    /// <summary>Do what changes something. The caller makes sure that our own page asks.</summary>
+    public ApiAnswer Post(string path, string queryString)
+    {
+        // The page can only name one of these, and not a path.
+        string? file = path != "/api/settings/open" ? null : HttpUtility.ParseQueryString(queryString)["file"] switch
+        {
+            "settings" => ExplorerSettings.SettingsFile,
+            "keybindings" => ExplorerSettings.KeybindingsFile,
+            _ => null
+        };
+        if (file is null)
+            return ApiAnswer.NotFound;
+        var made = SettingsEditor.Prepare(settings ?? ExplorerSettings.DefaultFolder, file);
+        return Send(new { path = made, shown = SettingsEditor.Show(made) });
     }
 
     private static object Overview(OpenCapture capture)

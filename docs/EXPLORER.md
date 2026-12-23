@@ -30,6 +30,8 @@ copies the whole object.
 - **The panel** (`:?`) finds an object by name or ElementId, in a tree of classes and their objects that shrinks as you type.
 - **The status bar** has the project, the container (one for now) and the mode.
 
+These are the default keys.
+
 | Key | What it does |
 | --- | --- |
 | `j` `k`, arrows | Move |
@@ -49,6 +51,7 @@ copies the whole object.
 | `:?` | Show or hide the panel |
 | `:` and an ElementId or text | Open the panel with that search |
 | `:home` `:m` `:p` `:open` `:help` | Commands. `:open` chooses another file |
+| `:settings` `:keys` `:theme <name>` | Your settings, see [below](#settings) |
 | `?` | Show the keys |
 | `Ctrl+Enter`, `Ctrl`+click | Open the row, a class of the map or a found object in a new panel |
 | `Ctrl+h` `j` `k` `l`, `Ctrl`+arrows | Go to the panel on that side |
@@ -112,13 +115,15 @@ capture does not record the bases.
 
 ## The 3D popup
 
+`v`, `:preview` or a click on the badge opens it. These are the default keys while it has the focus.
+
 | Pointer or key | What it does |
 | --- | --- |
 | Drag, arrows, `h` `j` `k` `l` | Orbit. Z stays up |
 | `Shift` with those, or drag with another button | Pan |
 | Wheel, `+` `-` | Zoom |
 | `f` | See all of it |
-| `Esc`, `v` | Close |
+| `Esc`, `v`, `Ctrl+w` | Close |
 
 `Shift` and a drag with the wheel button orbits, as in Revit.
 
@@ -130,6 +135,61 @@ There is no badge where the capture has only sizes and positions.
 
 `dotnet run --project source/sRvt.Explorer -c Release -- <capture> --check-shapes` draws every shape and compares the
 volume and area with Revit's. Its report holds counts and names of Revit's types, and nothing else of the capture.
+
+## Settings
+
+`:settings` opens `settings.json` and `:keys` opens `keybindings.json` in your editor, and makes the file when it is not
+there. They are in `%APPDATA%\sRvt\explorer` on Windows and `~/.config/sRvt/explorer` elsewhere. As in VS Code, a file has
+only what differs from the defaults, and may have comments and trailing commas. `settings.schema.json` beside them gives
+an editor the names and descriptions. The explorer reads the files again when you come back to its window, or with
+`:reload`. It tells what is wrong in a file and uses the rest; `?` lists every problem.
+
+```jsonc
+{
+  "$schema": "./settings.schema.json",
+  "font.family": "\"JetBrains Mono\", monospace",
+  "font.size": 14,
+  "theme": "auto",                                      // or light, dark, or one of your own
+  "colors": { "accent": "#ffcc66", "[light]": { "accent": "#884400" } },
+  "emphasis": {
+    "composite": { "style": "bold" },                   // shape: atomic, composite
+    "bool": { "color": "#d19a66", "style": "italic" },  // type: int, double, bool, string, enum, typeId, list, map, geometry
+    "class": { "color": "#8fb8f0" },                    // every object, and names of classes
+    "class.Wall": { "style": "bold underline" }         // one class, without Autodesk.Revit.DB.
+  },
+  "highlight.keywords": [{ "words": ["fire", "rated"], "color": "#e06c75", "style": "bold" }]
+}
+```
+
+- **Emphasis** goes from the general to the special: the shape, then the type, then one class. A shape is for the name and
+  the value of a row, the others for the value. `"color": "none"` takes a color away, and `"style": ""` is plain.
+- **A theme** is a file `themes/<name>.json` with `"type": "light"` or `"dark"`, and `colors` and `emphasis` as above. What it
+  leaves out comes from the built-in theme of that type. `:theme <name>` tries one until the explorer closes.
+- **Colors** are `#rgb`, `#rrggbb` or `#rrggbbaa`.
+
+```jsonc
+[
+  { "key": "ctrl+r", "command": "capture.reload" },
+  { "key": "g d", "command": "rows.usedBy", "when": "view" },  // one key after another
+  { "key": "s", "command": "-rows.same" }                      // takes a default away
+]
+```
+
+`?` shows the id of every command; an id can also be typed after a colon. The last binding that fits a key wins, and the
+bindings of the user come last. `when` joins contexts with `&&`, each with an optional `!`: `view` (the active panel), `map`,
+`filter`, `find`, `geometry` (the 3D popup), `command`, `help`, `typing`, `text` (the field is not empty) and `terminal`.
+
+### Adding to them
+
+Every command, key, setting, color and emphasis is in `source/sRvt.Explorer.Core/contributions`, one file for each feature,
+with the lists `commands`, `contexts`, `keybindings`, `settings`, `colors` and `emphasis`. Nothing else names a key or a color.
+
+- In the page, `register('graph.show', run)` of `commands.js` says what a command does. A `run` that gives `false` passes the
+  key on to the next binding. `context('graph', test)` says when a name in a `when` holds. A context is besides `view`, so a
+  part that has the keys itself binds with its own name, and its file goes over `core.json`.
+- The color `graph.line` is `var(--graph-line)` in a style sheet. What draws by itself listens for `themechange` on the
+  document. `value('graph.most')` of `settings.js` gives a setting.
+- An explorer ignores commands that it does not register. A binding with `terminal` in its `when` is for the terminal only.
 
 ## Files and privacy
 

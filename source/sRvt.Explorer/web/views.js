@@ -58,9 +58,10 @@ export function isFocus(focus) {
 }
 
 /**
- * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, onKey?, target?, preview? }.
+ * The view of a focus: { title, subtitle, rows, label?, note?, empty?, start?, total?, more?, json?, objectKey?, element?, map?, target?, preview? }.
  * preview: what the 3D popup can show of it, { key, title } of an object or { hash, title } of a shape.
  * all: also what is hidden behind a count row. onOpen(focus, label, beside): for an element of the view that opens something itself; beside: in another panel.
+ * class: in a row, the short name of the class of its value.
  */
 export function load(focus, mode, { all = false, onOpen = () => { } } = {}) {
   return VIEWS[focus.t](focus, { mode: MODES.find(m => m.id === mode) ?? MODES[0], all, onOpen });
@@ -119,13 +120,13 @@ const atItem = (at, i) => at === null ? null : `${at}[${i}]`;
 const quiet = (name, text, kind = 'null') => ({ name, text, kind, quiet: true });
 
 function objectRow(row, text, hint) {
-  return { name: objectLabel(row), text, hint, kind: 'ref', focus: { t: 'object', key: row.key }, title: row.key };
+  return { name: objectLabel(row), text, hint, kind: 'ref', class: shortClass(row.class) || 'object', focus: { t: 'object', key: row.key }, title: row.key };
 }
 
 function refRow(name, key, names, otherwise) {
   const target = names?.get(key);
   const text = target ? objectLabel({ ...target, name: target.name || `(${shortClass(target.class) || 'no name'})` }) : otherwise || key;
-  return { name, text, kind: 'ref', focus: { t: 'object', key }, label: text, title: key };
+  return { name, text, kind: 'ref', class: shortClass(target?.class) || 'object', focus: { t: 'object', key }, label: text, title: key };
 }
 
 /** A captured value. at: its path for a search. child: the focus that shows what is in it. */
@@ -138,7 +139,7 @@ function valueRow(name, value, at, child, names) {
   switch (value.kind) {
     case 'object': {
       const [type, line] = [shortClass(value.typeName), inline(value)];
-      return holds(Object.keys(value.members || {}).length, line ?? type, `${type} with nothing recorded`, line && type);
+      return { ...holds(Object.keys(value.members || {}).length, line ?? type, `${type} with nothing recorded`, line && type), class: type || 'object' };
     }
     case 'list': return holds((value.items || []).length, plural((value.items || []).length, 'item'), 'empty list');
     case 'map': {
@@ -173,7 +174,7 @@ function jsonRow(name, item, child, names) {
     const type = item.type || item.surface?.type || item.curve?.type || (typeof item.kind === 'string' ? item.kind : null);
     const text = keys.every(k => 'xyz'.includes(k)) ? point(item)
       : type ? shortClass(type) : plural(keys.length, 'field');
-    return { name, text, kind: 'object', focus: child };
+    return { name, text, kind: 'object', class: type ? shortClass(type) : null, focus: child };
   }
   return item === null ? quiet(name, 'none') : { name, text: clip(String(item)), kind: typeof item === 'number' ? 'double' : typeof item === 'boolean' ? 'bool' : 'string' };
 }
@@ -449,7 +450,7 @@ async function home(_, { onOpen }) {
       { name: 'Coverage', text: 'what was read, and what was not', kind: 'list', focus: { t: 'coverage' } },
       capture.warnings.length ? { name: 'Warnings', text: number(capture.warnings.length), kind: 'list', focus: { t: 'warnings' } } : quiet('Warnings', 'none', 'list')
     ],
-    element: map.element, onKey: event => map.handleKey(event),
+    element: map.element, map,
     target: () => ({ focus: { t: 'class', name: map.chosen() }, label: classLabel(map.chosen()) })
   };
 }

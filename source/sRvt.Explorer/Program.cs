@@ -9,7 +9,7 @@ namespace sRvt.Explorer;
 internal static class Program
 {
     private const string Usage = """
-        srvt-explorer-dev [<capture>] [--port <number>] [--no-browser]
+        srvt-explorer-dev [<capture>] [--port <number>] [--no-browser] [--settings <folder>]
         srvt-explorer-dev <capture> --check-shapes
 
         Opens a page in your browser to look through a project capture. Without a capture, choose one in the page.
@@ -24,6 +24,7 @@ internal static class Program
         string? capture = null;
         var port = 0;
         var (browser, check) = (true, false);
+        string? settings = null;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -36,6 +37,9 @@ internal static class Program
                     break;
                 case "--check-shapes":
                     check = true;
+                    break;
+                case "--settings" when i + 1 < args.Length:
+                    settings = args[++i];
                     break;
                 case "--port" when i + 1 < args.Length && ushort.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var number):
                     port = number;
@@ -74,7 +78,7 @@ internal static class Program
 
         try
         {
-            var (app, address) = await ExplorerServer.Start(workspace, port);
+            var (app, address) = await ExplorerServer.Start(workspace, port, settings);
             await using (app)
             {
                 // Closing the console window: the host itself handles only Ctrl+C and a shutdown.

@@ -1,0 +1,53 @@
+{
+  "commands": [
+    {"id": "geometry.preview", "title": "Preview the geometry in 3D", "group": "3D preview", "names": ["preview"]},
+    {"id": "geometry.close", "title": "Close the preview", "group": "3D preview"},
+    {"id": "geometry.fit", "title": "See all of the shape", "group": "3D preview"},
+    {"id": "geometry.orbitLeft", "title": "Orbit left", "group": "3D preview"},
+    {"id": "geometry.orbitDown", "title": "Orbit down", "group": "3D preview"},
+    {"id": "geometry.orbitUp", "title": "Orbit up", "group": "3D preview"},
+    {"id": "geometry.orbitRight", "title": "Orbit right", "group": "3D preview"},
+    {"id": "geometry.panLeft", "title": "Move the view left", "group": "3D preview"},
+    {"id": "geometry.panDown", "title": "Move the view down", "group": "3D preview"},
+    {"id": "geometry.panUp", "title": "Move the view up", "group": "3D preview"},
+    {"id": "geometry.panRight", "title": "Move the view right", "group": "3D preview"},
+    {"id": "geometry.zoomIn", "title": "Closer", "group": "3D preview"},
+    {"id": "geometry.zoomOut", "title": "Farther", "group": "3D preview"}
+  ],
+  "contexts": [
+    {"id": "geometry", "description": "The 3D preview has the keys."}
+  ],
+  "keybindings": [
+    {"key": "v", "command": "geometry.preview", "when": "view"},
+    {"key": "escape", "command": "geometry.close", "when": "geometry"},
+    {"key": "v", "command": "geometry.close", "when": "geometry"},
+    {"key": "ctrl+w", "command": "geometry.close", "when": "geometry"},
+    {"key": "f", "command": "geometry.fit", "when": "geometry"},
+    {"key": "h", "command": "geometry.orbitLeft", "when": "geometry"},
+    {"key": "left", "command": "geometry.orbitLeft", "when": "geometry"},
+    {"key": "H", "command": "geometry.panLeft", "when": "geometry"},
+    {"key": "shift+left", "command": "geometry.panLeft", "when": "geometry"},
+    {"key": "j", "command": "geometry.orbitDown", "when": "geometry"},
+    {"key": "down", "command": "geometry.orbitDown", "when": "geometry"},
+    {"key": "J", "command": "geometry.panDown", "when": "geometry"},
+    {"key": "shift+down", "command": "geometry.panDown", "when": "geometry"},
+    {"key": "k", "command": "geometry.orbitUp", "when": "geometry"},
+    {"key": "up", "command": "geometry.orbitUp", "when": "geometry"},
+    {"key": "K", "command": "geometry.panUp", "when": "geometry"},
+    {"key": "shift+up", "command": "geometry.panUp", "when": "geometry"},
+    {"key": "l", "command": "geometry.orbitRight", "when": "geometry"},
+    {"key": "right", "command": "geometry.orbitRight", "when": "geometry"},
+    {"key": "L", "command": "geometry.panRight", "when": "geometry"},
+    {"key": "shift+right", "command": "geometry.panRight", "when": "geometry"},
+    {"key": "+", "command": "geometry.zoomIn", "when": "geometry"},
+    {"key": "=", "command": "geometry.zoomIn", "when": "geometry"},
+    {"key": "-", "command": "geometry.zoomOut", "when": "geometry"},
+    {"key": ":", "command": "command.open", "when": "geometry"},
+    {"key": "?", "command": "help.toggle", "when": "geometry"}
+  ],
+  "colors": [
+    {"id": "geometry.face", "light": "#b9c6cc", "dark": "#8fa3ad", "description": "Faces in the 3D preview."},
+    {"id": "geometry.edge", "light": "#263238", "dark": "#0b0e10", "description": "Edges in the 3D preview."},
+    {"id": "geometry.ground", "light": "#eef1f3", "dark": "#262d31", "description": "Behind the shape in the 3D preview."}
+  ]
+}

@@ -18,6 +18,7 @@ internal sealed class ExplorerWindow : Form
 
     private readonly Workspace _workspace;
     private readonly ExplorerApi _api;
+    private readonly Theme _theme;
     private readonly WebView2 _view = new() { Dock = DockStyle.Fill };
 
     /// <param name="workspace">Disposed by the caller, after the window.</param>
@@ -33,7 +34,8 @@ internal sealed class ExplorerWindow : Form
             Icon = new Icon(icon);
 
         // The colors of the page, so that nothing flashes before it is there.
-        BackColor = _view.DefaultBackgroundColor = IsDark ? Color.FromArgb(20, 24, 26) : Color.FromArgb(246, 247, 248);
+        _theme = ExplorerSettings.Load().ThemeFor(IsDark);
+        BackColor = _view.DefaultBackgroundColor = ColorTranslator.FromHtml(_theme.Colors["bg"][..Math.Min(7, _theme.Colors["bg"].Length)]);
         Controls.Add(_view);
     }
 
@@ -46,7 +48,7 @@ internal sealed class ExplorerWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        var dark = IsDark ? 1 : 0;
+        var dark = _theme.Type == "dark" ? 1 : 0;
         // A Windows that does not know it leaves the title bar light.
         _ = DwmSetWindowAttribute(Handle, UseImmersiveDarkMode, ref dark, sizeof(int));
     }
@@ -106,13 +108,15 @@ internal sealed class ExplorerWindow : Form
         try
         {
             var answer = new ApiAnswer(403, null, []);
-            if (IsOurs(request.Request.Uri) && request.Request.Method == "GET")
+            if (IsOurs(request.Request.Uri) && request.Request.Method is "GET" or "POST")
             {
-                var address = new Uri(request.Request.Uri);
+                // Read here, as only the thread of the window may.
+                var (address, posts) = (new Uri(request.Request.Uri), request.Request.Method == "POST");
                 try
                 {
                     // Not on the thread of the window, which a large object would hold up.
-                    answer = await Task.Run(() => _api.Get(address.AbsolutePath, address.Query));
+                    answer = await Task.Run(() => posts
+                        ? _api.Post(address.AbsolutePath, address.Query) : _api.Get(address.AbsolutePath, address.Query));
                 }
                 catch (Exception)
                 {

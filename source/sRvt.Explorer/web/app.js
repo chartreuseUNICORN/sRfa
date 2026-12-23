@@ -1,8 +1,10 @@
 // The page: opening a file, the panels and their history, the panel that finds objects, and the status bar.
 
 import { el, get, shortClass } from './dom.js';
+import * as commands from './commands.js';
 import { createNavigator } from './navigator.js';
 import { Panels } from './panels.js';
+import * as settings from './settings.js';
 import { createViewer } from './viewer.js';
 import { MODES, fileName, isFocus, objectLabel, setCapture } from './views.js';
 
@@ -12,7 +14,7 @@ const bar = document.getElementById('status');
 let capture = null;
 let panels = null; // while a capture is open
 let waiting = 0; // goes up with every wait for a capture; an earlier one stops
-let retry = null; // what r does while there is no capture on the page
+let retry = null; // what reading again does while there is no capture on the page
 
 // ---- the panel ----
 
@@ -39,20 +41,24 @@ document.body.append(viewer.element);
 
 // ---- help ----
 
-const KEYS = [
-  ['j k, arrows', 'move'], ['l, Enter, click', 'open what is bold'], ['h, Backspace', 'one step back'], ['gg G', 'first, last row'], ['Ctrl+d Ctrl+u', 'half a page down, up'],
-  ['/', 'narrow the rows; Enter keeps it, Esc clears it'], ['m', `next mode: ${MODES.map(m => `${m.id} ${m.name.toLowerCase()}`).join(', ')}`], ['gh', 'home, with everything cleared'],
-  ['s', 'find objects with the same value'], ['u', 'what refers to this object'], ['y', 'copy as JSON'], ['v', 'preview the geometry in 3D; there, arrows orbit, Shift+arrows pan, + - zoom, f shows all'], ['r', 'read again'], ['Esc', 'close or cancel'],
-  ['Ctrl+Enter, Ctrl+click', 'open in a new panel'], ['Ctrl+h j k l, Ctrl+arrows', 'go to the panel on that side'], ['Ctrl+1 … 9', 'go to a panel by its number'],
-  ['Ctrl+Shift+h j k l', 'move the panel to that side'], ['Ctrl+. Ctrl+,', 'make the panel larger, smaller; or drag the line between two'], ['Ctrl+Shift+Enter', 'show only this panel, and all again'],
-  ['Ctrl+w, :q', 'close the panel; a browser keeps Ctrl+w for its tab'], [':vs :sp :only', 'split side by side, split one above the other, close the others'],
-  [':?', 'show or hide the search that finds objects'], [':42 or :text', 'find an ElementId or a name'], [`:home :${MODES.map(m => m.id.toLowerCase()).join(' :')} :open :help`, 'the same by name; :open is for a file'], ['?', 'this help']
-];
-const help = el('dialog', { class: 'help', 'aria-label': 'Keys', onclose: () => panels?.active.focus() }, el('h2', {}, 'Keys'),
-  el('dl', {}, KEYS.flatMap(([keys, text]) => [el('dt', {}, keys), el('dd', {}, text)])),
-  el('p', {}, 'Bold opens a view of its own. An [ElementId] is worked out from the UniqueId, and can be wrong in a workshared model.'),
-  el('button', { type: 'button', onclick: () => help.close() }, 'Close (Esc)'));
+const help = el('dialog', { class: 'help', 'aria-label': 'Keys', onclose: () => panels?.active.focus() });
 document.body.append(help);
+
+/** The commands with the keys that they have now. */
+function showHelp() {
+  const groups = Map.groupBy(commands.all(), info => info.group);
+  help.replaceChildren(el('h2', {}, 'Keys'),
+    ...settings.problems().map(({ file, text }) => el('p', { class: 'bad' }, `${file}: ${text}`)),
+    ...[...groups].map(([group, infos]) => el('section', {}, el('h3', {}, group), el('dl', {}, infos.flatMap(info => [
+      el('dt', {}, [...commands.keysOf(info.id), ...(info.names ?? []).map(name => `:${name}${info.argument ? ` <${info.argument}>` : ''}`)].join('  ') || '–'),
+      el('dd', {}, info.title, ' ', el('span', { class: 'id' }, info.id))])))),
+    el('p', {}, 'After a colon, an ElementId or any other text searches for it. Ctrl+click opens in a new panel, and the line between two panels can be dragged. A browser keeps Ctrl+w for its own tab.'),
+    el('p', {}, 'Bold opens a view of its own. An [ElementId] is worked out from the UniqueId, and can be wrong in a workshared model.'),
+    el('button', { type: 'button', onclick: () => help.close() }, 'Close'));
+  help.showModal();
+  // The button at the end has the focus.
+  help.scrollTop = 0;
+}
 
 // ---- status bar ----
 
@@ -62,11 +68,15 @@ const container = segment('container-id', '', () => panels?.active.focus());
 const mode = segment('mode', '', () => { panels?.active.nextMode(); panels?.active.focus(); });
 const said = el('span', { class: 'message-line', role: 'status' });
 const position = el('span', { class: 'position' });
-const command = el('input', { type: 'text', 'aria-label': 'Command', autocomplete: 'off', spellcheck: 'false', oninput: typed, onkeydown: commandKey, onblur: () => endCommand(false) });
+const command = el('input', { type: 'text', 'aria-label': 'Command', autocomplete: 'off', spellcheck: 'false', oninput: typed, onblur: () => endCommand(false) });
 const commandLine = el('label', { class: 'command', hidden: true }, ':', command);
-const hint = (keys, text, onclick) => el('button', { type: 'button', class: 'hint-key', onclick }, el('b', {}, keys), ` ${text}`);
-const hints = el('span', { class: 'hints' }, hint(':?', 'find', () => togglePanel()), hint('m', 'mode', () => mode.click()), hint('?', 'help', () => help.showModal()));
+const hints = el('span', { class: 'hints' });
 bar.append(project, container, mode, said, position, commandLine, hints);
+
+function drawHints() {
+  hints.replaceChildren(...[['find.toggle', 'find'], ['mode.next', 'mode'], ['help.toggle', 'help']].map(([id, text]) =>
+    el('button', { type: 'button', class: 'hint-key', onclick: () => commands.run(id) }, el('b', {}, commands.hintOf(id)), ` ${text}`)));
+}
 
 function status() {
   bar.classList.toggle('empty', !panels);
@@ -74,20 +84,20 @@ function status() {
   const { active } = panels;
   const now = MODES.find(m => m.id === active.mode);
   project.textContent = fileName(capture.document) || fileName(capture.path);
-  project.title = `${capture.document || capture.path}\nGo home (gh)`;
+  project.title = `${capture.document || capture.path}\nGo home (${commands.hintOf('path.home')})`;
   container.textContent = active.id + (panels.zoomed ? ' alone' : '');
   container.title = `Panel ${active.id} is active, of ${panels.all.size}`;
   mode.textContent = now.id;
   mode.dataset.mode = now.id;
-  mode.title = `${now.name}. Next mode (m)`;
+  mode.title = `${now.name}. Next mode (${commands.hintOf('mode.next')})`;
   position.textContent = active.position;
 }
 
 let quieten;
-function say(text) {
+function say(text, seconds = 3) {
   said.textContent = text;
   clearTimeout(quieten);
-  quieten = setTimeout(() => { said.textContent = ''; }, 3000);
+  quieten = setTimeout(() => { said.textContent = ''; }, seconds * 1000);
 }
 
 // ---- the command line ----
@@ -117,66 +127,126 @@ function typed() {
   togglePanel();
 }
 
-function commandKey(event) {
-  event.stopPropagation();
-  if (event.isComposing) return;
-  if (event.key === 'Escape' || (event.key === 'Backspace' && !command.value)) {
-    event.preventDefault();
-    endCommand();
-  } else if (event.key === 'Enter') {
-    event.preventDefault();
-    const text = command.value.trim();
-    endCommand();
-    run(text);
+/** A command by its name or id, or else text to search for. */
+function runTyped() {
+  const text = command.value.trim();
+  endCommand();
+  if (!text) return;
+  const wanted = commands.parse(text);
+  if (!wanted) return togglePanel(text);
+  if (!wanted.id.startsWith('find.')) navigator.close();
+  if (/^(path|mode|rows|map|panels)\./.test(wanted.id)) viewer.close();
+  if (!commands.run(wanted.id, wanted.args)) say(panels ? 'Nothing to do here.' : 'Open a capture first.');
+}
+
+// ---- what the commands do. A feature with a module of its own can register its commands there. ----
+
+/** For the active panel; not while no capture is open. */
+const panel = act => args => panels ? act(panels.active, args) : false;
+const tiled = act => args => panels ? act(panels, args) : false;
+const map = act => args => panels?.active.inElement && panels.active.view?.map ? act(panels.active.view.map, args) : false;
+
+const shown = act => () => viewer.isOpen() ? act(viewer) : false;
+const STEP = 1 / 24; // of the height of the 3D view, for one press of a key
+const CLOSER = 0.85;
+
+for (const [id, run] of Object.entries({
+  'rows.down': panel(p => p.down()), 'rows.up': panel(p => p.up()), 'rows.halfDown': panel(p => p.half(1)), 'rows.halfUp': panel(p => p.half(-1)),
+  'rows.first': panel(p => p.first()), 'rows.last': panel(p => p.last()), 'rows.open': panel(p => { p.act(); }), 'rows.same': panel(p => { p.same(); }),
+  'rows.usedBy': panel(p => { p.usedBy(); }), 'rows.copy': panel(p => p.copy()),
+  'path.back': panel(p => { p.back(); }), 'path.home': panel(p => { p.home(); }),
+  'mode.next': panel(p => p.nextMode()), 'mode.members': panel(p => p.setMode('M')), 'mode.parameters': panel(p => p.setMode('P')),
+  'map.left': map(m => m.move('left')), 'map.down': map(m => m.move('down')), 'map.up': map(m => m.move('up')), 'map.right': map(m => m.move('right')),
+  'map.open': map(m => m.open()),
+  'filter.open': panel(p => p.startFilter()), 'filter.keep': panel(p => p.keepFilter()),
+
+  'find.toggle': () => togglePanel(), 'find.down': () => navigator.move(1), 'find.up': () => navigator.move(-1),
+  'find.halfDown': () => navigator.move(navigator.halfPage()), 'find.halfUp': () => navigator.move(-navigator.halfPage()),
+  'find.pageDown': () => navigator.move(2 * navigator.halfPage()), 'find.pageUp': () => navigator.move(-2 * navigator.halfPage()),
+  'find.first': () => navigator.toEnd(-1), 'find.last': () => navigator.toEnd(1), 'find.fold': navigator.fold, 'find.unfold': navigator.unfold,
+  'find.open': () => navigator.enter(false), 'find.stubs': navigator.toggleStubs,
+
+  'panels.openBeside': tiled(all => navigator.element.contains(document.activeElement) ? navigator.enter(true) : all.active.openBeside()),
+  'panels.goLeft': tiled(all => all.move('left')), 'panels.goDown': tiled(all => all.move('down')), 'panels.goUp': tiled(all => all.move('up')), 'panels.goRight': tiled(all => all.move('right')),
+  'panels.swapLeft': tiled(all => all.swap('left')), 'panels.swapDown': tiled(all => all.swap('down')), 'panels.swapUp': tiled(all => all.swap('up')), 'panels.swapRight': tiled(all => all.swap('right')),
+  'panels.go': tiled((all, number) => all.go(String(number))), 'panels.larger': tiled(all => all.resize(0.05)), 'panels.smaller': tiled(all => all.resize(-0.05)),
+  'panels.zoom': tiled(all => all.zoom()), 'panels.close': tiled(all => all.close()), 'panels.only': tiled(all => all.only()),
+  'panels.splitRight': tiled(all => all.open(undefined, 'row')), 'panels.splitDown': tiled(all => all.open(undefined, 'column')),
+
+  'geometry.preview': panel(p => p.preview()), 'geometry.close': shown(v => v.close()), 'geometry.fit': shown(v => v.fit()),
+  'geometry.orbitLeft': shown(v => v.orbit(-STEP, 0)), 'geometry.orbitRight': shown(v => v.orbit(STEP, 0)), 'geometry.orbitUp': shown(v => v.orbit(0, -STEP)), 'geometry.orbitDown': shown(v => v.orbit(0, STEP)),
+  'geometry.panLeft': shown(v => v.pan(-STEP, 0)), 'geometry.panRight': shown(v => v.pan(STEP, 0)), 'geometry.panUp': shown(v => v.pan(0, -STEP)), 'geometry.panDown': shown(v => v.pan(0, STEP)),
+  'geometry.zoomIn': shown(v => v.zoom(CLOSER)), 'geometry.zoomOut': shown(v => v.zoom(1 / CLOSER)),
+
+  'command.open': startCommand, 'command.run': runTyped,
+  cancel() {
+    if (help.open) help.close();
+    else if (!commandLine.hidden) endCommand();
+    else if (inViewer()) viewer.close();
+    else if (navigator.isOpen()) navigator.close();
+    else if (viewer.isOpen()) viewer.close();
+    else return panels?.active.cancel() ?? false;
+  },
+  'capture.open': () => choose(), 'capture.reload': () => { if (panels) panels.active.reload(); else if (retry) retry(); else return false; },
+  'help.toggle': () => help.open ? help.close() : showHelp(),
+  'settings.open': () => { edit('settings'); }, 'keybindings.open': () => { edit('keybindings'); },
+  'settings.reload': () => { readSettings(true); },
+  'theme.use': name => { if (!name || !settings.useTheme(name)) say(`Themes: auto, ${settings.themes().join(', ')}.`, 8); }
+})) commands.register(id, run);
+
+// ---- settings ----
+
+async function edit(file) {
+  try {
+    const response = await fetch('/api/settings/open?' + new URLSearchParams({ file }), { method: 'POST' });
+    if (!response.ok) throw new Error(`The explorer answered ${response.status}.`);
+    const { path, shown } = await response.json();
+    say(shown ? `Opened ${path}` : `Edit ${path}`, 10);
+  } catch (error) {
+    say(`Could not open the file: ${error.message}`, 10);
   }
 }
 
-const PANEL_COMMANDS = {
-  q: () => panels.close(), close: () => panels.close(), only: () => panels.only(),
-  vs: () => panels.open(undefined, 'row'), sp: () => panels.open(undefined, 'column')
-};
-
-function run(text) {
-  const name = text.toLowerCase();
-  const chosen = MODES.find(m => m.id.toLowerCase() === name);
-  if (!text) return;
-  if (name === 'open') return choose();
-  if (name === 'help') return help.showModal();
-  if (!panels) return say('Open a capture first.');
-  const { active } = panels;
-  if (Object.hasOwn(PANEL_COMMANDS, name)) return PANEL_COMMANDS[name]();
-  if (name !== 'home' && !chosen) return togglePanel(text);
-  navigator.close();
-  viewer.close();
-  if (chosen) active.setMode(chosen.id);
-  else active.home();
+async function readSettings(always = false) {
+  try {
+    const changed = await settings.load();
+    const [first, ...more] = settings.problems();
+    if (first && (changed || always)) say(`${first.file}: ${first.text}${more.length ? ` And ${more.length} more, see ${commands.hintOf('help.toggle')}` : ''}`, 12);
+    else if (always) say('Settings read.');
+  } catch (error) {
+    if (always) say(`Could not read the settings: ${error.message}`, 10);
+  }
 }
+
+// Coming back from the editor.
+addEventListener('focus', () => readSettings());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) readSettings(); });
+document.addEventListener('themechange', () => { drawHints(); status(); panels?.redraw(); });
 
 // ---- keys ----
 
-const isTyping = node => node?.matches?.('input:not([type=checkbox]), textarea, select, [contenteditable]');
+const isTyping = node => !!node?.matches?.('input:not([type=checkbox]), textarea, select, [contenteditable]');
+const inViewer = () => viewer.isOpen() && viewer.element.contains(document.activeElement);
+const inFind = () => navigator.isOpen() && navigator.element.contains(document.activeElement);
+
+commands.context('help', () => help.open);
+commands.context('command', () => document.activeElement === command);
+commands.context('find', inFind);
+commands.context('geometry', () => !help.open && inViewer());
+commands.context('filter', () => !!panels?.active.filtering);
+commands.context('typing', () => isTyping(document.activeElement));
+commands.context('text', () => isTyping(document.activeElement) && document.activeElement.value !== '');
+const inView = () => !help.open && !inFind() && !inViewer() && !isTyping(document.activeElement);
+commands.context('view', inView);
+commands.context('map', () => inView() && !!panels?.active.inElement && !!panels.active.view?.map);
 
 addEventListener('keydown', event => {
-  if (event.defaultPrevented || event.isComposing || help.open || ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) {
-    if (help.open && event.key === '?') { event.preventDefault(); help.close(); }
-    return;
-  }
-  if (viewer.isOpen() && viewer.handleKey(event)) return;
-  if (navigator.isOpen() && navigator.handleKey(event)) return;
-  if (panels?.handleKey(event, isTyping(event.target))) return event.preventDefault();
-  const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+  if (event.defaultPrevented || event.isComposing) return;
+  // A button or a box that has the focus is pressed by these; a cell of the map is not, as that has commands.
   const { target } = event;
-  // The search of the panel is the one field where a colon is a command, while it is empty.
-  if (isTyping(target) && !(navigator.element.contains(target) && plain && event.key === ':' && !target.value)) return;
-  // A button that has the focus is pressed by these; the map of classes is asked first, by its container.
-  if ((event.key === 'Enter' || event.key === ' ') && target.closest?.('button') && !target.closest('.place')) return;
-  if (plain && event.key === ':') startCommand();
-  else if (navigator.element.contains(target)) return;
-  else if (plain && event.key === '?') help.showModal();
-  else if (panels) { if (!panels.active.handleKey(event)) return; }
-  else if (plain && event.key === 'r' && retry) retry();
-  else return;
-  event.preventDefault();
+  if ((event.key === 'Enter' || event.key === ' ') && !event.ctrlKey && target.closest?.('button, input[type=checkbox]') && !target.closest('.place')) return;
+  if (commands.handleKey(event)) event.preventDefault();
+  else if (inFind()) navigator.typeHere(event);
 });
 
 // ---- history: a new place is an entry, a change within it is not ----
@@ -241,7 +311,7 @@ function message(title, text, { bad = false, again = null, busy = false } = {}) 
   retry = again;
   main.replaceChildren(el('div', { class: 'message', role: bad ? 'alert' : 'status' }, el('h1', {}, title), el('p', { class: bad ? 'bad' : null }, text),
     busy ? null : el('button', { type: 'button', onclick: choose }, 'Choose a capture'),
-    again ? el('button', { type: 'button', onclick: again }, 'Try again (r)') : null));
+    again ? el('button', { type: 'button', onclick: again }, `Try again (${commands.hintOf('capture.reload')})`) : null));
 }
 
 // The desktop window, when the page is in it. It knows where a file is, so it opens the file there and nothing is copied.
@@ -336,4 +406,5 @@ function start() {
 }
 
 status();
-start();
+// Not without them: the colors and keys come from there.
+readSettings().then(start);
