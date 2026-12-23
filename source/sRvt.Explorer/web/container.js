@@ -1,7 +1,7 @@
 // One view of the capture: the crumbs of where it is, the rows of what is there, and a filter. Everything about a path, a
 // mode or a cursor belongs to an instance, so that a page can hold several.
 
-import { copyText, el, number } from './dom.js';
+import { copyText, el, number, plural } from './dom.js';
 import { hintOf } from './commands.js';
 import { highlighted } from './settings.js';
 import { MODES, forget, isFocus, load } from './views.js';
@@ -9,6 +9,8 @@ import { MODES, forget, isFocus, load } from './views.js';
 const STEP = 200; // rows added to the page at a time
 const HOME = { focus: { t: 'home' }, label: '⌂' };
 const sameFocus = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const FOUND = globalThis.CSS?.highlights ? new Highlight() : null; // the matches of a jump, in all containers
+if (FOUND) CSS.highlights.set('found', FOUND);
 let last = 0; // for ids of elements
 
 /** The shape of the data in a row, for its emphasis. A row that only says that there is no data has none. */
@@ -29,6 +31,8 @@ export class Container {
     this.name = `c${++last}`;
     this.inElement = false; // the keys go to the element of the view, such as the map of classes
     this.reading = 0; // goes up with every load; an answer to an earlier one is dropped
+    this.sought = null; // the pattern of the last jump, for the next match
+    this.marks = []; // where it is, in the rows on the page
     this.moves = 0; // goes up when the cursor is moved, so that a slow read does not take it elsewhere
 
     this.crumbs = el('ol', {});
@@ -82,6 +86,7 @@ export class Container {
 
   /** Leaves the page. An answer that is still to come is dropped. */
   close() {
+    this.#unpaint();
     this.reading++;
     this.view?.dispose?.();
     this.element.remove();
@@ -312,6 +317,7 @@ export class Container {
       this.to = to;
     }
     this.#drawEnd();
+    this.#paint();
   }
 
   /** What stands below the last row: that nothing is there, that more can be read, or that this failed. */
@@ -329,8 +335,8 @@ export class Container {
       'data-kind': row.kind, 'data-shape': shapeOf(row), 'data-class': row.class, 'data-i': i, 'aria-description': row.focus ? 'opens' : null, 'aria-expanded': row.toggle ? String(!!row.on) : null
     },
     el('span', { class: 'name', title: row.key ?? row.title }, row.toggle ? `${row.on ? '−' : '+'} ${row.name}` : highlighted(row.name)),
-    el('span', { class: 'value' }, el('span', { class: 'text', title: row.focus ? row.title : null }, highlighted(row.text ?? '')),
-      row.hint ? el('span', { class: 'hint' }, row.hint) : null, row.detail ? el('span', { class: 'hint detail' }, row.detail) : null, row.key ? el('span', { class: 'hint key' }, row.key) : null,
+    el('span', { class: 'value' }, el('span', { class: 'text', title: row.focus ? row.title : row.detail }, highlighted(row.text ?? '')),
+      row.hint ? el('span', { class: 'hint' }, row.hint) : null, row.key ? el('span', { class: 'hint key' }, row.key) : null,
       row.test ? el('span', { class: 'same', title: `List every object with this value (${hintOf('rows.same')})` }, 'find same') : null));
   }
 
@@ -487,12 +493,106 @@ export class Container {
     else this.#clearFilter();
   }
 
-  /** Leaves what the element of the view has begun, or else clears the filter. False when there is neither. */
+  /** Leaves what the element of the view has begun, or else clears the filter or the marks of a jump. False when there is none of them. */
   cancel() {
     if (this.inElement && this.view?.cancel?.()) return true;
-    if (this.filterLine.hidden) return false;
-    this.#clearFilter();
+    if (!this.filterLine.hidden) this.#clearFilter();
+    else if (this.sought) this.stopSeeking();
+    else return false;
     return true;
+  }
+
+  // ---- jumping to a row by a pattern. All rows stay, unlike with the filter. ----
+
+  /** Where a jump starts, to come back to it. */
+  get whereabouts() { return { view: this.view, cursor: this.cursor, inElement: this.inElement }; }
+
+  /** Back to where a jump started, without its marks. */
+  returnTo({ view, cursor, inElement }) {
+    this.stopSeeking();
+    if (view !== this.view) return;
+    this.#moveTo(cursor);
+    this.#zone(inElement);
+  }
+
+  stopSeeking() {
+    this.sought = null;
+    this.#unpaint();
+  }
+
+  /** Go to the first row from a place on that a pattern matches; past the last row it starts at the top. False when there is none among the rows that were read. */
+  seek(pattern, from = this.cursor) {
+    this.sought = pattern;
+    this.#paint();
+    return this.#toMatch(from, 1);
+  }
+
+  /** Go to the next match of the last pattern, or with -1 to the one before. Reads the rest of a long list first. */
+  async nextMatch(way = 1, from = this.cursor + way) {
+    if (!this.sought) return this.onMessage(`Nothing to look for yet. ${hintOf('rows.seek')} starts a jump.`);
+    const { view, moves } = this;
+    if (view?.more) {
+      this.onMessage('Reading the rest…');
+      if (!await this.#readAll() || view !== this.view || moves !== this.moves) return;
+    }
+    if (!this.#toMatch(from, way)) return this.onMessage(`No row matches ${this.sought.source}`);
+    this.list.focus({ preventScroll: true });
+    const all = this.rows.filter((_, i) => this.#matches(i));
+    this.onMessage(`${number(all.indexOf(this.rows[this.cursor]) + 1)} of ${plural(all.length, 'match', 'matches')}`);
+  }
+
+  /** Go to the first match of the last pattern from a place on, in all rows. */
+  seekAll(from = this.cursor) {
+    this.#paint();
+    return this.nextMatch(1, from);
+  }
+
+  #matches(i) {
+    const row = this.view.rows[this.rows[i]];
+    // Each by itself, so that ^ and $ are the ends of a name or a value.
+    return [row.name, row.text, row.hint, row.key].some(text => text && this.sought.test(text));
+  }
+
+  #toMatch(from, way) {
+    const count = this.view ? this.rows.length : 0;
+    for (let step = 0; step < count; step++) {
+      const i = (((from + way * step) % count) + count) % count;
+      if (!this.#matches(i)) continue;
+      // Without the focus, which is in the command line while a pattern is typed.
+      this.#zone(false);
+      this.#moveTo(i);
+      return true;
+    }
+    return false;
+  }
+
+  #unpaint() {
+    for (const range of this.marks) FOUND?.delete(range);
+    this.marks = [];
+  }
+
+  /** Marks the matches in the rows on the page, over the text, so that the rows stay as they are. */
+  #paint() {
+    this.#unpaint();
+    if (!this.sought || !FOUND) return;
+    const all = new RegExp(this.sought.source, this.sought.flags + 'g');
+    for (const node of this.nodes.values()) {
+      for (const part of node.querySelectorAll('.name, .value > .text, .value > .hint')) {
+        const texts = [];
+        const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+        for (let at = 0; walker.nextNode(); at += walker.currentNode.length) texts.push({ node: walker.currentNode, at });
+        // A keyword of the user can divide a text.
+        const end = (range, set, place) => { const { node: text, at } = texts.findLast(t => t.at <= place); range[set](text, place - at); };
+        for (const { 0: match, index } of part.textContent.matchAll(all)) {
+          if (!match) continue;
+          const range = new Range();
+          end(range, 'setStart', index);
+          end(range, 'setEnd', index + match.length);
+          FOUND.add(range);
+          this.marks.push(range);
+        }
+      }
+    }
   }
 
   // ---- what can be done on a row ----

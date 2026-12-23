@@ -33,8 +33,6 @@
         <ProjectReference Include="..\sRvt.Explorer.Core\sRvt.Explorer.Core.csproj" />
         <EmbeddedResource Include="..\sRvt.Explorer\web\*" LogicalName="web/%(Filename)%(Extension)" />
         <EmbeddedResource Include="explorer.ico" LogicalName="explorer.ico" />
-        <!-- The page has d3-force in it, whose license asks for this. -->
-        <None Include="..\sRvt.Explorer\THIRD-PARTY.md" Link="sRvt.Explorer.THIRD-PARTY.md" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <!-- The package adds its WPF control too, which wants another WindowsBase than Windows Forms has. -->

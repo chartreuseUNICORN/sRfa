@@ -42,6 +42,8 @@ These are the default keys.
 | `gg` `G` | First and last row |
 | `Ctrl+d` `Ctrl+u` | Half a page down and up |
 | `/` | Narrow the rows by what they show. `Enter` keeps the filter, `Esc` clears it |
+| `:/` and a pattern | Jump to the first row that matches a regular expression, while you type. `Enter` stays there, `Esc` goes back. A capital letter makes the case matter |
+| `n` `N` | Next match, match before. `Esc` clears the marks |
 | `m` | Next mode |
 | `gh` | Home, with the path and filters cleared |
 | `s` | List every object with the value of this row |
@@ -85,9 +87,9 @@ the mode of the active one, which has a coloured frame and path.
 
 - **M, members:** what the capture holds of an object, its shapes, and what refers to it. A filled bar names the class that
   declares the members below it, from the most general class at the top, `Element`, to the object's own class. A member
-  that the capture does not hold stands in its place, with the reason as its value; the row under the cursor shows the
-  whole reason. The list comes from the members that the capture itself names in `coverage.notCaptured`, so an older
-  capture can lack some. `Parameters` opens the parameters, which a capture has apart from the members, and `BoundingBox`
+  that the capture does not hold stands in its place, with a short note as its value and the whole reason in its tooltip.
+  The list comes from the members that the capture itself names in `coverage.notCaptured`, so an older capture can lack
+  some. `Parameters` opens the parameters, which a capture has apart from the members, and `BoundingBox`
   is the box of the object's shapes.
 - **Document,** the first row of Home and a member of every element: what belongs to the project and not to a place in it,
   such as its units, phases, categories, settings and parameter definitions. A capture has no object for the document
@@ -113,9 +115,21 @@ capture does not record the bases.
 
 ## The graph
 
-From Home, each dot is a class and each line is how many of its objects are related to those of another. From an object,
-the dots are the object and what is one step away; up to four can be followed. Click a dot to see its relations in words,
-and which members say so.
+From Home, each dot is a class and each line is how its objects are related to those of another. From an object, the dots
+are the object and what is one step away; up to four can be followed. Click a dot to see its relations in words, and
+which members say so.
+
+The graph is a tree from the middle outwards, with rings around it for what objects belong to or are in: systems and
+groups, spaces and rooms, levels, views, materials. A dot on a ring stands where most of what is related to it is.
+
+- Of classes, the tree is what each derives from.
+- Of objects, you choose: **types** (family, type, object), **places** (level, space, object) or **systems**. What is
+  hosted by an object or tags it hangs from that object.
+- From an object, that one is in the middle, and each circle of the tree is one step further.
+
+A line has the color of the dots it leads to, and its pattern tells the relations of one color apart; the list of
+relations shows each. A small circle in the middle of a line says that the relation was worked out, not recorded. Lines
+that are not of the tree get fainter the more there are, and stand out at the dot under the mouse.
 
 | Key | In the graph |
 | --- | --- |
@@ -132,9 +146,10 @@ and which members say so.
   one edge. The top level of a wall or a room is only one that it refers to; the level it is on is the one at its base.
 - **The filter** takes words, classes with all that derive from them, kinds of relations, and stubs. Materials, phases,
   categories, styles and parameters are off at first, because nearly every object leads to the same few.
+- **The objects of a class** (`e`) come with what they are related to; a box in the filter turns that off.
 - **At most 300 dots** are shown (`graph.most` in the settings), and the line below says of how many. An object with over 40 relations, such as a level,
   is shown but not followed further, or everything would be two steps from everything.
-- **Dashed lines are worked out,** not recorded: the space or room an object is in, and the level below an object that
+- **Worked out,** not recorded: the space or room an object is in, and the level below an object that
   names none. A space is tested by its solid, and by its box where the capture has no faces that can be tested. A
   straight duct or pipe is tested at five points along it, and any other object at the middle of its box. Where spaces of
   two phases overlap, the one of the object's phase counts. A space that the capture records stands. Objects with no one

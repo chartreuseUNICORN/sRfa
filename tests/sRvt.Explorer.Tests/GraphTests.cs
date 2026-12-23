@@ -224,6 +224,15 @@ public sealed class GraphTests : IDisposable
         Names(GraphQuery.OfObjects(graph, new GraphFilter { Text = "Stub" }, 100)).Should().BeEmpty();
         Names(GraphQuery.OfObjects(graph, new GraphFilter { Text = "Stub", Stubs = true }, 100)).Should().Equal("Stub");
         GraphQuery.OfObjects(graph, new GraphFilter { Computed = false, Relations = ["space"] }, 100).Edges.Should().ContainSingle();
+
+        // With what they are related to, which need not match, and is shown as far as there is room.
+        var lamp = new GraphFilter { Text = "familyinstance LAMP", Relations = ["space"] };
+        var with = GraphQuery.OfObjects(graph, lamp, 100, around: true);
+        Names(with).First().Should().Be("Lamp");
+        with.Nodes.Skip(1).Should().NotBeEmpty().And.OnlyContain(n => n.Class == Db + "Mechanical.Space");
+        (with.Total, with.Edges.Count).Should().Be((1, with.Nodes.Count - 1));
+        GraphQuery.OfObjects(graph, lamp, 1, around: true).Nodes.Should().ContainSingle();
+
         var one = GraphQuery.OfObjects(graph, new GraphFilter { Relations = ["space"] }, 1);
         (Names(one).Single(), one.Total).Should().Be(("Office", graph.Objects.Count - 1));
     }
