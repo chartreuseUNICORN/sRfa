@@ -5,7 +5,7 @@ page in your browser. It is an application of its own, `source/sRvt.Explorer`: i
 through their public API, and no other project references it.
 
 ```powershell
-dotnet run --project source/sRvt.Explorer -c Release -- model.project.json.gz
+dotnet run --project source/sRvt.Explorer -c Release -- model.project.zip
 ```
 
 Without a file, choose one in the page or drop one there. `--port <number>` fixes the port and `--no-browser` only

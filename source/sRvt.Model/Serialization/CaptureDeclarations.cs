@@ -61,6 +61,9 @@ public sealed class CaptureDeclarations
                ?? throw new JsonException("Deserialization returned null.");
     }
 
+    /// <summary>The content hash of a row, or of a node of <c>nodes</c> for a null <paramref name="tableClass"/>.</summary>
+    internal string HashNode(byte[] json, string? tableClass) => new NodeHasher(_declarations).Hash(json, 0, json.Length, tableClass);
+
     /// <summary>Decode the entry <paramref name="hash"/> of <c>geometry</c>, given as its text in the file, and bind it.</summary>
     /// <exception cref="JsonException">It is not JSON, or a value in it does not fit its place.</exception>
     public GeometryBlob ReadShape(string hash, string json)

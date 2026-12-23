@@ -65,10 +65,11 @@ order, numbers and escapes are the same in both layouts:
 | lines (the default) | the top level and `declarations` and `coverage` one member per line; each row of each table of `tables`, and each entry of `nodes`, `geometry`, `types`, `declarations.parameters`, `declarations.types`, `coverage.classes`, `coverage.notCaptured` and `warnings` one per line; all else compact | everything: `grep`, `diff` and `git diff` work per node, and any JSON parser reads it |
 | indented | two spaces for each level | text editors |
 
-The name decides only whether a file is zipped: `<name>.project.json.gz` is gzip around exactly the bytes of
-`<name>.project.json`. Every reader takes either layout, zipped or not, and a version 1 file. Every LF in a file
+The name decides only the container: `<name>.project.json.gz` is gzip around exactly the bytes of
+`<name>.project.json`, and `<name>.project.zip` is a [package](#packages) of the same text in the lines layout. Every
+reader takes either layout, any container, and a version 1 file, and goes by the first bytes and not the name. Every LF in a file
 is structural, because a string cannot hold a raw one, so a line of a table is one node: strip a trailing `,` and
-parse `{` + line + `}`. The line before the first row, `"<class>":{`, names the table. "The same bytes" means the same JSON in the same layout, never the bytes of a `.gz`:
+parse `{` + line + `}`. The line before the first row, `"<class>":{`, names the table. "The same bytes" means the same JSON in the same layout, never the bytes of a `.gz` or `.zip`:
 .NET versions compress differently.
 
 `DocumentCaptureFile.Save`, `SaveText`, `SaveFile`, `Write` and `SpooledCapture.Save` write the lines layout;
@@ -97,6 +98,50 @@ With a Release build, for a capture of every element that is 299 MB as version 1
 Writing version 2 needs a writable temporary folder with room for the capture as version 1 without white space, also
 when the destination is a stream. The nodes and shapes are kept there as plain JSON, in files that nobody else can open
 and that are deleted when the write ends, or by the system if the process ends first.
+
+## Packages
+
+A package is a ZIP that holds a version 2 capture in parts, so that a reader unpacks only what it needs. It is what
+Revit saves by default. The capture is the same: **putting the parts together gives exactly the text of the lines
+layout**, and `schemaVersion` does not change. Only version 2 is packaged; writing makes it from any capture.
+
+| Entry | What it holds |
+|---|---|
+| `manifest.json` | `format` (`srvt-package`), `formatVersion` (1), `parts`, and `partsSha256`, the SHA-256 of the text of `parts` as it stands in the file, brackets included |
+| `capture.json` | The capture without its nodes and shapes: `tables`, `geometry` and, if there is one, `nodes` are `{}`. The document, `declarations`, `coverage`, `scope`, `types` and `warnings` are here. It is a valid capture on its own |
+| `objects.json` | The index: `tables[class][key]`, and `nodes[key]` for a node without a class, is `[hash, offset, length]` |
+| `tables/<class>.json` | The rows of one class, as `tables[class]` has them |
+| `nodes.json` | The nodes without a class; only when there are any |
+| `geometry/0001.json`, ... | The shapes, in key order. A part is closed after the shape that takes it past 4 MiB |
+
+Every entry is a JSON object, with one row, shape or part on each line.
+
+**`parts`** has every other entry: `path`, `kind` (`capture`, `objects`, `table`, `nodes` or `geometry`), `length` and
+`sha256` of its bytes once unpacked, `count` of its rows, `class` of a table, and `first`, the first key of a geometry
+part. Go by the manifest and not by names: a class name with characters that a file system may refuse, or that differs
+from another only in case, has an entry with another name. A reader passes over a `kind` it does not know; a part that it must not pass over comes with a new
+`formatVersion`.
+
+**The index.** `offset` and `length` are the bytes of the node's value in its unpacked part; its key and a colon are
+right before. **`hash`** is of what the node says: the first 32 hexadecimal digits of the SHA-256 of `srvt-node-1`, a
+line feed, and the node as version 1 writes it, with its `class`, as compact JSON with sorted keys. It does not depend
+on `declarations`, so **a node with the same content has the same hash in any two captures**, though its row may be
+written differently in each. Comparing two indexes therefore gives the nodes that were added, removed or changed
+without opening a table. A hash covers `display` too, and a reference by its key: a node whose type changed inside
+has the same hash. A changed shape has another key, so the node that places it has another hash.
+
+**Reading.** `CaptureFileSource` opens the header and the index, and unpacks a part when something in it is first asked
+for. `CaptureFileSource.ContentHash` gives the hash without unpacking, and works it out for a file that is not a
+package. `CapturePackage` gives the parts themselves. Everything that reads a whole capture gets the text put together.
+
+**Damage.** The hash of `parts` is checked when a package is opened, and the length and SHA-256 of a part when it is unpacked, so a reader that opened some parts has not
+checked the others. A part that is missing, damaged or not described right is an `IOException`, as for a broken
+`.gz`; so is a ZIP without a manifest. A newer `formatVersion` is a `NotSupportedException`. `srvt validate` checks every
+part, and that the index has the place and the hash of every node.
+
+**Writing.** Any of the writers makes a package for a path ending in `.zip`. `DocumentCaptureFile.CopyFile` changes the
+container only, without writing each value again. The same capture gives the same bytes with the same .NET version:
+entries carry no time. *Tests:* `tests/sRvt.Model.Tests/Serialization/CapturePackageTests.cs`.
 
 ## Limits
 

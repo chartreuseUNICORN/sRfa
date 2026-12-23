@@ -14,7 +14,7 @@ namespace sRvt.Addin;
 /// The checks are <see cref="sRvt.Capture.Project.ProjectCaptureRun"/>'s, minus the second capture: no root
 /// failures and no validator problems. What was chosen to be removed is removed first, in memory. The
 /// validator reads the result as the writer puts it out, version 2 in the line layout, and <see cref="Write"/>
-/// writes it again from those bytes in that layout, so what is saved is what passed. The capture as it was read is
+/// copies those bytes, so what is saved is what passed. The capture as it was read is
 /// not kept.
 /// </para>
 /// <para>
@@ -101,11 +101,11 @@ internal sealed class ProjectCaptureAttempt : IDisposable
     }
 
     /// <summary>
-    /// Write the bytes that were checked to <paramref name="path"/>, zipped if it ends in <c>.gz</c>
-    /// (<see cref="DocumentCaptureFile.SaveFile(string, string)"/>), creating the directory if needed.
+    /// Write the bytes that were checked to <paramref name="path"/>: as a package if it ends in <c>.zip</c>, zipped if it
+    /// ends in <c>.gz</c> (<see cref="DocumentCaptureFile.CopyFile"/>), creating the directory if needed.
     /// </summary>
     public void Write(string path) =>
-        DocumentCaptureFile.SaveFile(_checked ?? throw new InvalidOperationException("There is nothing checked to write."), path);
+        DocumentCaptureFile.CopyFile(_checked ?? throw new InvalidOperationException("There is nothing checked to write."), path);
 
     public void Dispose()
     {

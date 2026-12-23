@@ -1,7 +1,8 @@
 # Reading a project capture without sRvt
 
-A capture is JSON in UTF-8. `model.project.json.gz` is gzip around the same bytes as `model.project.json`. Any
-language with gzip and JSON can read it. [The schema](schema/project-capture.v2.schema.json) describes every
+A capture is JSON in UTF-8, in one of three containers with the same content. `model.project.zip`, which Revit saves by
+default, is a ZIP with a JSON file for each class: a reader opens only the ones it needs. `model.project.json` is all of
+it as one text, and `model.project.json.gz` is gzip around that text. Any language with ZIP or gzip and JSON can read it. [The schema](schema/project-capture.v2.schema.json) describes every
 property, and [FORMAT.md](FORMAT.md) has the rules. Check that `kind` is `project` and `schemaVersion` is 2 (or 1:
 see [Version 1](#version-1)), and ignore properties you do not know.
 
@@ -54,21 +55,39 @@ unit: see [Units](#units).
 
 Python, standard library only. Each example continues the one before.
 
-**1. Parse the file,** zipped or not:
+**1. Parse the file,** whichever of the three it is:
 
 ```python
-import csv, gzip, json
+import csv, gzip, json, zipfile
+
+def read_package(path, classes=None, shapes=True):
+    """The capture in a ZIP. classes: the names of the classes to open, or None for all."""
+    with zipfile.ZipFile(path) as package:
+        manifest = json.loads(package.read("manifest.json"))
+        if manifest["format"] != "srvt-package" or manifest["formatVersion"] != 1:
+            raise ValueError("not a package of version 1")
+        capture = json.loads(package.read("capture.json"))
+        for part in manifest["parts"]:
+            kind = part["kind"]
+            if kind == "table" and (classes is None or part["class"] in classes):
+                capture["tables"][part["class"]] = json.loads(package.read(part["path"]))
+            elif kind == "nodes" or kind == "geometry" and shapes:
+                capture[kind].update(json.loads(package.read(part["path"])))
+    return capture
 
 def read(path):
     with open(path, "rb") as file:
-        zipped = file.read(2) == b"\x1f\x8b"
-    with (gzip.open if zipped else open)(path, "rt", encoding="utf-8") as file:
-        capture = json.load(file)
+        start = file.read(2)
+    if start == b"PK":
+        capture = read_package(path)
+    else:
+        with (gzip.open if start == b"\x1f\x8b" else open)(path, "rt", encoding="utf-8") as file:
+            capture = json.load(file)
     if capture.get("kind") != "project" or capture.get("schemaVersion") not in (1, 2):
         raise ValueError("not a project capture of version 1 or 2")
     return capture
 
-capture = read("model.project.json.gz")
+capture = read("model.project.zip")
 ```
 
 **2. Load the declarations.** `types[T][m]` is the shape of member `m` of class or type `T`, such as `"double"`,
@@ -339,7 +358,11 @@ for key, duct in ducts.items():
         print(key, "shape volume", "not recorded" if summary is None else f"{summary['volume']:.3f} ft3")
 ```
 
-**To skip shapes,** do not look at the top-level `geometry`. A JSON library still loads it: a version 1 capture of
+**To skip shapes,** or classes, open only the other parts of a package:
+`read_package("model.project.zip", classes=["Autodesk.Revit.DB.Mechanical.Duct"], shapes=False)`. The names of the
+classes are in the manifest.
+
+In a file that is not a package, do not look at the top-level `geometry`. A JSON library still loads it: a version 1 capture of
 299 MB indented (7 MB zipped) took Python 3 to 5 seconds, with 0.9 GB of memory from the zipped file and 1.2 GB from the
 indented one. To avoid that, read the file a line at a time: each line of a table is one node, and `json.loads("{" +
 line.rstrip(",\n") + "}")` parses it; the line `"Autodesk.Revit.DB.Wall":{` before it names its table.
@@ -347,8 +370,8 @@ line.rstrip(",\n") + "}")` parses it; the line `"Autodesk.Revit.DB.Wall":{` befo
 Without `srvt`, capture again in Revit with shapes "None".
 
 ```
-srvt convert model.project.json.gz -o small.project.json.gz --geometry none
-srvt convert model.project.json.gz -o readable.project.json --layout indented
+srvt convert model.project.zip -o small.project.zip --geometry none
+srvt convert model.project.zip -o readable.project.json --layout indented
 ```
 
 The second command makes a file for a text editor. `srvt` is in this repository; see the [README](../README.md).

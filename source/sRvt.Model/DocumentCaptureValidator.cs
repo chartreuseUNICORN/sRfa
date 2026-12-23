@@ -86,7 +86,7 @@ public static class DocumentCaptureValidator
         if (TryValidateFile(path, out var problems))
             return problems;
 
-        return ValidateText(CanonicalJson.ReadText(path));
+        return WithIndex(path, ValidateText(CanonicalJson.ReadText(path)));
     }
 
     /// <summary>
@@ -121,7 +121,7 @@ public static class DocumentCaptureValidator
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A source path is required.", nameof(path));
 
-        return CaptureFileValidation.TryValidateWithEnvelope(() => CanonicalJson.OpenRead(path), out problems, out envelope);
+        return TryValidateFile(path, out problems, out envelope, out _);
     }
 
     /// <summary>
@@ -133,7 +133,21 @@ public static class DocumentCaptureValidator
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A source path is required.", nameof(path));
 
-        return CaptureFileValidation.TryValidateWithEnvelope(() => CanonicalJson.OpenRead(path), out problems, out envelope, out warnings);
+        if (!CaptureFileValidation.TryValidateWithEnvelope(() => CanonicalJson.OpenRead(path), out problems, out envelope, out warnings))
+            return false;
+        WithIndex(path, problems);
+        return true;
+    }
+
+    /// <summary>
+    /// With what is wrong with the index of a package, when nothing is wrong with its text. A reader of single nodes
+    /// goes by the index, and one of the whole text never sees it.
+    /// </summary>
+    private static List<string> WithIndex(string path, List<string> problems)
+    {
+        if (problems.Count == 0 && CapturePackage.IsPackage(path))
+            problems.AddRange(JsonDependencies.Guard(() => CapturePackage.IndexProblems(path)));
+        return problems;
     }
 
     /// <summary>

@@ -12,8 +12,10 @@ namespace sRvt.Serialization;
 /// line is, and then only the lines asked for are read and decoded (docs/SCHEMA-V2-RELATIONAL.md, "Library shape").
 /// </summary>
 /// <remarks>
-/// That needs version 2 in the line layout, where every row and shape is one line. Any other file (zipped, indented,
-/// version 1) is first written as that to a temporary file, which goes away with this.
+/// That needs version 2 in the line layout, where every row and shape is one line. Of a package
+/// (<see cref="CapturePackage"/>) the index is read, and a part is unpacked to a temporary file when something in it is
+/// first asked for, and never checked before that. Any other file (zipped as one, indented, version 1) is first written
+/// in the line layout to a temporary file. Temporary files go away with this.
 /// </remarks>
 public sealed class CaptureFileSource : ICaptureSource, IDisposable
 {
@@ -22,13 +24,22 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
     private readonly Dictionary<string, string> _classes = new(StringComparer.Ordinal);
     private readonly FileStream _file;
     private readonly string? _temporary;
+
+    /// <summary>For a package, whose unpacked parts are in <see cref="_file"/>.</summary>
+    private readonly CapturePackage? _package;
+
+    /// <summary>Where each part that was unpacked starts in <see cref="_file"/>.</summary>
+    private readonly Dictionary<CapturePart, long> _unpacked = new();
+
+    private IReadOnlyDictionary<string, CaptureObject> _objects = new Dictionary<string, CaptureObject>();
     private CaptureDeclarations _declarations = CaptureDeclarations.Empty;
     private byte[] _buffer = new byte[1 << 16];
 
-    private CaptureFileSource(FileStream file, string? temporary)
+    private CaptureFileSource(FileStream file, string? temporary, CapturePackage? package = null)
     {
         _file = file;
         _temporary = temporary;
+        _package = package;
         Envelope = new DocumentCapture();
     }
 
@@ -42,9 +53,12 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
     /// <param name="directory">Where a temporary copy goes, if one is needed. Null: the user's temporary folder.</param>
     /// <exception cref="JsonException">It is not a capture this library reads, or a key is in two places.</exception>
     /// <exception cref="NotSupportedException">As <see cref="DocumentCaptureFile.Read"/>.</exception>
+    /// <exception cref="IOException">As <see cref="CanonicalJson.ReadText"/>.</exception>
     public static CaptureFileSource Open(string path, string? directory = null)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A source path is required.", nameof(path));
+
+        if (File.Exists(path) && CapturePackage.IsPackage(path) && OpenPackage(path, directory) is { } packaged) return packaged;
 
         if (IsLines(path))
         {
@@ -85,9 +99,49 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
         }
     }
 
+    /// <summary>Null when the text of the package is not version 2; it is then read as any other file.</summary>
+    private static CaptureFileSource? OpenPackage(string path, string? directory)
+    {
+        var package = CapturePackage.Open(path);
+        CaptureFileSource? source = null;
+        try
+        {
+            var unpacked = new FileStream(Path.Combine(directory ?? Path.GetTempPath(), "sRvt-" + Guid.NewGuid().ToString("N") + ".parts"),
+                FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose | FileOptions.RandomAccess);
+            source = new CaptureFileSource(unpacked, null, package);
+            string text;
+            try
+            {
+                text = Utf8.GetString(package.Whole(CapturePartKind.Envelope));
+            }
+            catch (Exception exception) when (CapturePackage.IsDamage(exception))
+            {
+                throw CapturePackage.Corrupt(path, exception);
+            }
+
+            if (source.ReadEnvelope(text))
+            {
+                source._objects = package.ReadObjects();
+                return source;
+            }
+
+            source.Dispose();
+            return null;
+        }
+        catch
+        {
+            if (source is not null) source.Dispose();
+            else package.Dispose();
+            throw;
+        }
+    }
+
     public Node? Node(string key)
     {
         if (key is null) throw new ArgumentNullException(nameof(key));
+        if (_package is not null)
+            return _objects.TryGetValue(key, out var found) ? _declarations.ReadNode(key, Read(key, found), found.Part.Class) : null;
+
         return _nodes.TryGetValue(key, out var place)
             ? _declarations.ReadNode(key, Read(place), _classes.TryGetValue(key, out var type) ? type : null)
             : null;
@@ -96,14 +150,97 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
     public GeometryBlob? Shape(string hash)
     {
         if (hash is null) throw new ArgumentNullException(nameof(hash));
+        if (_package is not null && GeometryPart(hash) is { } part) Unpack(part);
         return _shapes.TryGetValue(hash, out var place) ? _declarations.ReadShape(hash, Read(place)) : null;
     }
 
-    public IEnumerable<string> Keys() => _nodes.Keys;
+    public IEnumerable<string> Keys() => _package is null ? _nodes.Keys : _objects.Keys;
+
+    /// <summary>
+    /// The hash of what the node of <paramref name="key"/> says, or null when there is none. The same in any two
+    /// captures whose nodes have the same content (docs/FORMAT.md, "Packages"). From a package it is read from the
+    /// index, without unpacking the node; from any other file it is worked out from the node.
+    /// </summary>
+    public string? ContentHash(string key)
+    {
+        if (key is null) throw new ArgumentNullException(nameof(key));
+        if (_package is not null) return _objects.TryGetValue(key, out var found) ? found.Hash : null;
+        if (!_nodes.TryGetValue(key, out var place)) return null;
+
+        var text = Utf8.GetBytes(Read(place));
+        return _declarations.HashNode(text, _classes.TryGetValue(key, out var type) ? type : null);
+    }
+
+    /// <summary>The part that has the shape if any has: the parts are in key order, and each names its first key.</summary>
+    private CapturePart? GeometryPart(string hash)
+    {
+        CapturePart? last = null;
+        foreach (var part in _package!.Parts)
+        {
+            if (part.Kind != CapturePartKind.Geometry) continue;
+            if (string.CompareOrdinal(part.First, hash) > 0) break;
+            last = part;
+        }
+
+        return last;
+    }
+
+    /// <summary>The text of a node of a package, once its line is seen to be that node's.</summary>
+    private string Read(string key, CaptureObject found)
+    {
+        using var quoted = new MemoryStream();
+        PackageNames.WriteQuoted(quoted, key);
+        quoted.WriteByte((byte)':');
+        var head = Utf8.GetString(quoted.GetBuffer(), 0, (int)quoted.Length);
+        var start = found.Offset - quoted.Length;
+        if (start < 0) throw WrongPlace();
+
+        // The value is checked as one of JSON on its own, so the key before it is read apart.
+        var part = Unpack(found.Part);
+        if (Bytes(new Place { Offset = part + start, Length = (int)quoted.Length }) != head) throw WrongPlace();
+        return Read(new Place { Offset = part + found.Offset, Length = found.Length });
+
+        JsonException WrongPlace() => new($"The index of the package gives a wrong place for '{key}'.");
+    }
+
+    /// <summary>Unpacks a part, once, and where it starts. The places of its shapes are recorded.</summary>
+    private long Unpack(CapturePart part)
+    {
+        if (_unpacked.TryGetValue(part, out var start)) return start;
+
+        start = _file.Length;
+        _file.Position = start;
+        try
+        {
+            using var stream = _package!.OpenPart(part);
+            stream.CopyTo(_file, 1 << 16);
+            _file.Flush();
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new IOException($"The package is truncated or corrupt: {exception.Message}", exception);
+        }
+
+        if (part.Kind == CapturePartKind.Geometry)
+        {
+            _file.Position = start;
+            var lines = new LineReader(_file);
+            var offset = start;
+            while (lines.Next(out var line, out var length))
+            {
+                if (length > 0 && line[0] == (byte)'"') Entry(_shapes, null, line, length, offset);
+                offset += length + 1;
+            }
+        }
+
+        _unpacked.Add(part, start);
+        return start;
+    }
 
     public void Dispose()
     {
         _file.Dispose();
+        _package?.Dispose();
         if (_temporary is not null)
         {
             try
@@ -135,6 +272,21 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
     /// </summary>
     private string Read(Place place)
     {
+        Fill(place);
+        var check = JsonTextCheck.Value();
+        check.Feed(_buffer, 0, place.Length);
+        check.End();
+        return Utf8.GetString(_buffer, 0, place.Length);
+    }
+
+    private string Bytes(Place place)
+    {
+        Fill(place);
+        return Encoding.UTF8.GetString(_buffer, 0, place.Length);
+    }
+
+    private void Fill(Place place)
+    {
         if (_buffer.Length < place.Length) _buffer = new byte[Math.Max(place.Length, _buffer.Length * 2)];
         _file.Position = place.Offset;
         var done = 0;
@@ -144,11 +296,6 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
             if (n == 0) throw new EndOfStreamException("The capture file changed while it was read.");
             done += n;
         }
-
-        var check = JsonTextCheck.Value();
-        check.Feed(_buffer, 0, place.Length);
-        check.End();
-        return Utf8.GetString(_buffer, 0, place.Length);
     }
 
     /// <summary>The file is not the line layout as this library writes it, though it starts like it; it is written again first.</summary>
@@ -219,7 +366,12 @@ public sealed class CaptureFileSource : ICaptureSource, IDisposable
 
         if (section != Section.Top || depth != 0) throw new JsonException("The capture file ends before its last section does.");
 
-        var text = Utf8.GetString(skeleton.GetBuffer(), 0, (int)skeleton.Length);
+        return ReadEnvelope(Utf8.GetString(skeleton.GetBuffer(), 0, (int)skeleton.Length));
+    }
+
+    /// <summary>The rest of the file, without its nodes and shapes. False when it is not version 2.</summary>
+    private bool ReadEnvelope(string text)
+    {
         using (var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = CanonicalJson.Options.DeserializeOptions.MaxDepth }))
         {
             if (!document.RootElement.TryGetProperty("schemaVersion", out var version) || version.ValueKind != JsonValueKind.Number

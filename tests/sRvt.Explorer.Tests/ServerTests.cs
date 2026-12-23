@@ -49,6 +49,29 @@ public sealed class ServerTests : IAsyncLifetime
         overview.GetProperty("warnings").GetArrayLength().Should().Be(1);
     }
 
+    /// <summary>As the page sends it: the objects, an object and a shape are those of the plain file.</summary>
+    [Fact]
+    public async Task A_package_shows_what_the_plain_file_does()
+    {
+        await Open("v2-geometry.capture.json");
+        string[] pages = ["/api/objects", "/api/capture", "/api/json/object?key=" + Wall, "/api/json/shape?hash=" + Shape];
+        var plain = new List<string>();
+        foreach (var page in pages) plain.Add(await _http.GetStringAsync(page));
+
+        var path = Path.Combine(_folder, "p.project.zip");
+        DocumentCaptureFile.SaveFile(Fixture("v2-geometry.capture.json"), path);
+        await Upload("p.project.zip", await File.ReadAllBytesAsync(path));
+
+        _workspace.Status.Should().Be(new WorkspaceStatus("open", "p.project.zip"));
+        for (var i = 0; i < pages.Length; i++)
+        {
+            var packaged = await _http.GetStringAsync(pages[i]);
+            if (pages[i] == "/api/capture") JsonSerializer.Deserialize<JsonElement>(packaged).GetProperty("classes").GetRawText()
+                .Should().Be(JsonSerializer.Deserialize<JsonElement>(plain[i]).GetProperty("classes").GetRawText());
+            else packaged.Should().Be(plain[i]);
+        }
+    }
+
     [Theory]
     [InlineData("class=Autodesk.Revit.DB.Wall", Wall)]
     [InlineData("q=basic%20WALL", Wall)]

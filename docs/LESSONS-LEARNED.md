@@ -193,6 +193,19 @@ being true. Leave out anything private.
   and then parses for a long time. Averaged, it is slower than the checks; in each burst it is faster.
 - **Do:** let the checks bank many chunks while the parser works (32 MiB took `validate` from 21% to 7% over no
   checks on a 123 MB capture), and measure how often the consumer waits before you tune anything else.
+### A file that lists its parts needs a check of the list itself
+
+- **Why:** the parts of a package each have a hash in its manifest, and the manifest had none. One changed letter in
+  the `kind` of a part made it a kind to pass over, so a damaged package was read without its tables, with no error.
+  The ZIP classes do not compare the checksum of an entry. A test that flips random bytes of the file missed it on one
+  system and met it on another (December 2026).
+- **Do:** hash the list too, and test each character of it rather than some bytes of the compressed file.
+
+### The ZIP classes of .NET Framework ask for the position of a stream that cannot seek
+
+- **You see:** `NotSupportedException` from `get_Position` when a `ZipArchive` entry closes, on .NET Framework only.
+- **Do:** let a write-only stream given to `ZipArchive` say how many bytes it took (`Nowhere`).
+
 ### Inside Revit, every member call costs several times more
 
 - **You see:** a profile in Revit takes 0.45 ms to create a geometry primitive and 0.13 ms to read one. The same

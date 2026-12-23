@@ -47,6 +47,15 @@ public sealed class CliTests : Files
     }
 
     [Fact]
+    public void A_package_answers_as_the_plain_one()
+    {
+        var plain = Write(FixtureText());
+        Run("convert", plain, "-o", In("a.zip")).Exit.Should().Be(0);
+
+        Run("query", In("a.zip"), "--node", WallId).Out.Should().Be(Run("query", plain, "--node", WallId).Out).And.NotBeEmpty();
+    }
+
+    [Fact]
     public void Convert_leaves_no_index_of_the_capture_it_replaces()
     {
         var plain = Write(FixtureText());

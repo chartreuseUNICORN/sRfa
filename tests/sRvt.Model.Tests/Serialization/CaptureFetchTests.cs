@@ -233,12 +233,12 @@ public class CaptureFetchTests : IDisposable
         using (var result = CaptureFetch.Fetch(CaptureSources.Of(spooled), ["w1"], options))
             Bytes(result).Should().Equal(bytes);
 
-        foreach (var (name, layout) in new[] { ("lines.project.json", CaptureLayout.Lines), ("indented.project.json", CaptureLayout.Indented), ("zipped.project.json.gz", CaptureLayout.Lines) })
+        foreach (var (name, layout) in new[] { ("lines.project.json", CaptureLayout.Lines), ("indented.project.json", CaptureLayout.Indented), ("zipped.project.json.gz", CaptureLayout.Lines), ("package.project.zip", CaptureLayout.Lines) })
         {
             var path = Path.Combine(_root, name);
             DocumentCaptureFile.Save(Graph(), path, layout);
             using var file = CaptureFileSource.Open(path, _root);
-            file.Converted.Should().Be(name != "lines.project.json");
+            file.Converted.Should().Be(name is not ("lines.project.json" or "package.project.zip"));
             using var result = CaptureFetch.Fetch(file, ["w1"], options);
             Bytes(result).Should().Equal(bytes, name);
         }
