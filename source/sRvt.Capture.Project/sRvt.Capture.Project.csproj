@@ -20,7 +20,7 @@
 
     <!-- In the csproj body for the same reason as in sRvt.Geometry. Bump ProjectCaptureVersion, never Version. -->
     <PropertyGroup>
-        <ProjectCaptureVersion>0.1.0</ProjectCaptureVersion>
+        <ProjectCaptureVersion>0.2.0</ProjectCaptureVersion>
         <Version>$(RevitVersion).$(ProjectCaptureVersion)</Version>
     </PropertyGroup>
 

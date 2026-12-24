@@ -18,7 +18,7 @@
     <!-- MUST stay in the csproj BODY: $(RevitVersion) does not exist in Directory.Build.props.
          Bump ComposeRevitVersion, never Version. -->
     <PropertyGroup>
-        <ComposeRevitVersion>0.1.0</ComposeRevitVersion>
+        <ComposeRevitVersion>0.2.0</ComposeRevitVersion>
         <Version>$(RevitVersion).$(ComposeRevitVersion)</Version>
     </PropertyGroup>
 

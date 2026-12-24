@@ -31,7 +31,7 @@
          there and the version silently becomes ".0.1.0"; the .nupkg filename is where you see
          it. Bump CaptureVersion, never Version. -->
     <PropertyGroup>
-        <CaptureVersion>0.1.0</CaptureVersion>
+        <CaptureVersion>0.2.0</CaptureVersion>
         <Version>$(RevitVersion).$(CaptureVersion)</Version>
     </PropertyGroup>
 
