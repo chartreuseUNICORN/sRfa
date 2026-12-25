@@ -13,9 +13,9 @@ using sRvt.Compose.Revit;
 namespace sRvt.Addin.Dev;
 
 /// <summary>
-/// Composes the levels of a capture into new documents that are closed without saving, with and
-/// without a planted failure, and writes what happened (see <see cref="ComposeCheck"/>). The user's
-/// document is only read, and only when no capture is given. Development-only; no dialogs. How to run
+/// Composes the levels, level types, text note types, line styles and line patterns of a capture into
+/// new documents that are closed without saving, with and without planted failures, and writes what
+/// happened (see <see cref="ComposeCheck"/>). The user's document is only read, and only when no capture is given. Development-only; no dialogs. How to run
 /// it is in docs\DEVLOOP.md.
 /// </summary>
 [Transaction(TransactionMode.Manual)]
@@ -96,7 +96,7 @@ public class ComposeCheckCommand : ExternalCommand
             if (doc is null || doc.IsFamilyDocument)
                 return $"FAIL: open a project, or set {SourceVariable} to a project capture";
 
-            // Levels are composed without their geometry, which is most of the time a capture takes.
+            // Nothing here is composed with its geometry, which is most of the time a capture takes.
             ScopeManifest manifest = ScopeManifest.LoadDefault();
             manifest.Geometry = GeometryLevel.None;
             source = ProjectCapture.Capture(doc, manifest, DateTime.UtcNow, out _, out _);

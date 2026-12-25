@@ -20,7 +20,11 @@ public sealed record ComposeStep(string SourceKey, Node Source, Node Node);
 /// Source key to target id of the objects Revit made along with it. A new line style must give the
 /// graphics styles that <see cref="ComposeStep.Source"/> refers to in <c>GetGraphicsStyle</c>.
 /// </param>
-public sealed record CreatedObject(string TargetId, IReadOnlyDictionary<string, string>? Companions = null);
+/// <param name="Duplicated">
+/// True when it was made by duplicating another object. It then has values of that one, and those
+/// that the source does not have are reported as differences.
+/// </param>
+public sealed record CreatedObject(string TargetId, IReadOnlyDictionary<string, string>? Companions = null, bool Duplicated = false);
 
 /// <summary>Work that is kept or undone as one.</summary>
 public interface IComposeScope
@@ -66,7 +70,10 @@ public interface IObjectScope : IComposeScope
 /// <b>Order of calls.</b> <see cref="Target"/> and <see cref="NamesInUse"/> are asked only before
 /// the first <see cref="BeginRun"/>. In a run, every object is created, then every object is
 /// configured, each in its own <see cref="BeginObject"/> scope, then every object is read back.
-/// Then the run is committed.
+/// Then the run is committed. An object is configured after the new and updated objects it refers to,
+/// because they can change what its values mean: a level's elevation is measured from a base that its
+/// type sets. In a cycle that cannot hold for all, so the objects that came too early are configured
+/// once more at the end.
 /// </para>
 /// <para>
 /// <b>Undoing one object after the create phase.</b> Revit's scopes only nest. Once an object's
@@ -134,7 +141,8 @@ public interface IComposeExecutor
 
     /// <summary>
     /// Set everything else. Skip a value that cannot be set, because the read-back reports it.
-    /// Throw only when the object must not be kept.
+    /// Throw only when the object must not be kept. It can be called twice for one object, so leave
+    /// alone what is already right.
     /// </summary>
     void Configure(ComposeStep step, string targetId);
 

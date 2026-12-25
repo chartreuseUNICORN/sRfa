@@ -35,6 +35,12 @@ internal sealed class FakeDocument : IComposeExecutor
     /// <summary>Changes what is stored after configuring, by source key.</summary>
     public Dictionary<string, Action<Node>> Tamper { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Source keys of the objects that are said to be duplicates of another.</summary>
+    public HashSet<string> Duplicated { get; } = [];
+
+    /// <summary>What configuring an object does to others, by source key.</summary>
+    public Dictionary<string, Action> SideEffect { get; } = new(StringComparer.Ordinal);
+
     public List<string> Created { get; } = [];
     public List<string> Configured { get; } = [];
     public int Runs { get; private set; }
@@ -69,7 +75,7 @@ internal sealed class FakeDocument : IComposeExecutor
             var id = $"target-{_nextId++}";
             Put(id, node);
             if (FailCreate.Contains(step.SourceKey)) throw new InvalidOperationException("planted in create");
-            return new CreatedObject(id);
+            return new CreatedObject(id, Duplicated: Duplicated.Contains(step.SourceKey));
         }
 
         var key = $"Category:{step.Node.Members["Parent"].Ref}/{step.Node.Name}";
@@ -106,6 +112,7 @@ internal sealed class FakeDocument : IComposeExecutor
         node.Members["UniqueId"] = ValueNode.FromString(targetId);
         if (Tamper.TryGetValue(step.SourceKey, out var tamper)) tamper(node);
         Put(targetId, node);
+        if (SideEffect.TryGetValue(step.SourceKey, out var effect)) effect();
         if (FailConfigure.Contains(step.SourceKey)) throw new InvalidOperationException("planted in configure");
     }
 

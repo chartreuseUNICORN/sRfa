@@ -618,9 +618,16 @@ public static class ProjectCapture
         Category category, string area, ISet<string> omitted, List<string> warnings)
     {
         var key = CaptureContext.CategoryKey(category);
-        AddNode(nodes, areas, key, area, () => Walked(walker, category, omitted, typeof(Category).FullName!,
-            CaptureContext.BuiltInCategoryName(category.Id), SafeName(() => category.Name), warnings, key));
+        AddNode(nodes, areas, key, area, () => CategoryNode(walker, category, key, omitted, warnings));
         GC.KeepAlive(category);
+    }
+
+    internal static Node CategoryNode(ObjectWalker walker, Category category, string key, ISet<string> omitted, List<string> warnings)
+    {
+        var node = Walked(walker, category, omitted, typeof(Category).FullName!,
+            CaptureContext.BuiltInCategoryName(category.Id), SafeName(() => category.Name), warnings, key);
+        GC.KeepAlive(category);
+        return node;
     }
 
     private static void AddElement(NodeSpool nodes, Dictionary<string, string> areas, ObjectWalker walker,

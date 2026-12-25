@@ -10,7 +10,7 @@ It is a set of .NET libraries. The Revit add-in, the `srvt` command line and the
 | Capture a project | Works. Reads every element, or a chosen part of the model |
 | Capture a family | Works |
 | Rebuild geometry in Revit | Works from code, with `sRvt.Geometry` |
-| Compose elements from a capture | In progress. Levels are first; the code has not been run in Revit yet ([issue 21](https://github.com/chartreuseUNICORN/sRvt/issues/21)) |
+| Create elements from a capture | In progress. Levels, level types, text note types, line styles and line patterns have been created in Revit 2024; parameter filters have not been tried ([issue 21](https://github.com/chartreuseUNICORN/sRvt/issues/21)) |
 
 The Revit projects build for 2022 to 2026. Most testing in Revit has been on 2024.
 
@@ -69,6 +69,18 @@ capture of a sample project in Revit 2024 took 7 minutes, peaked at about 0.9 GB
 
 > **Read a capture before you share it.** It can hold client names, addresses and file paths. Removal covers known fields only;
 > [REDACTION.md](docs/REDACTION.md) lists what stays.
+
+## Create elements from a capture
+
+Open a project, press **Create From Serialized** and choose a project capture. A tree lists what can be created, by class. Search it
+by name or by the start of an element id, tick elements and press **Create**. The status table above says what has run in Revit.
+
+- Selecting an element shows what it uses and what is not restored.
+- An element that the project already has is left alone.
+- What a ticked element uses is created only if you ask for it. Otherwise the report names what the project lacks.
+- One Undo takes back the whole run.
+
+Views, view templates and placed elements such as walls are not offered yet. In a family, the button only reads a family file.
 
 ## Browse a capture
 

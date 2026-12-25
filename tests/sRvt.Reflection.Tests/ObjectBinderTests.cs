@@ -214,6 +214,23 @@ public class ObjectBinderTests
         public static Shifted Create(double value) => new(double.IsInfinity(value) ? 5 : value + 0.001);
     }
 
+    public sealed class Segment(Style type, double length)
+    {
+        public Style Type { get; } = type;
+        public double Length { get; } = length;
+    }
+
+    /// <summary>Shaped like Revit's LinePattern: no constructor takes its segments.</summary>
+    public sealed class Pattern(string name)
+    {
+        private IList<Segment> _segments = [];
+
+        public string Name { get; set; } = name;
+        public IList<Segment> GetSegments() => _segments;
+        public void SetSegments(IList<Segment> segments) =>
+            _segments = segments.Count % 2 == 0 ? segments : throw new ArgumentException("odd");
+    }
+
     private sealed class PathDescriptor(Path path) : Descriptor, IDescriptorConfigurator
     {
         public void Configure(IMemberConfigurator configuration) =>
@@ -353,6 +370,19 @@ public class ObjectBinderTests
     [Fact]
     public void State_no_factory_takes_is_set_by_the_adjustment() =>
         ShouldRecreate(Bounded(Ray.Through(new Vec(1, 1), new Vec(0, 1)), -2, 5), "Ray.Through(");
+
+    [Fact]
+    public void State_no_constructor_takes_is_set_by_the_set_method_of_its_member()
+    {
+        var original = new Pattern("Dash");
+        original.SetSegments([new Segment(Style.Plain, 0.25), new Segment(Style.Fancy, 0.5)]);
+
+        ShouldRecreate(original, "new Pattern(");
+
+        var odd = Record(original);
+        odd.Members!["GetSegments"].Items!.RemoveAt(1);
+        Binder().Create(odd).Problem.Should().Contain("odd");
+    }
 
     [Fact]
     public void Lists_enums_flags_and_custom_collections_are_converted()

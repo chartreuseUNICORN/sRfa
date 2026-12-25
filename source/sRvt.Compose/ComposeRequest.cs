@@ -43,6 +43,14 @@ public sealed class ComposeRequest
     public RemapTable? Earlier { get; set; }
 
     /// <summary>
+    /// Whether to create what a chosen object refers to when the target has no match for it, and what
+    /// that refers to in turn. Otherwise the reference is left unmet and reported, and an object that
+    /// cannot be created without it is not. A dependency that <see cref="PolicyOverrides"/> names is
+    /// created either way, as is the category of a chosen graphics style.
+    /// </summary>
+    public bool CreateDependencies { get; set; }
+
+    /// <summary>
     /// When true, one <see cref="ComposeOutcome.NotCreated"/> entry undoes the whole run. An object
     /// created with differences is not a failure.
     /// </summary>

@@ -3,8 +3,14 @@
 **Status: design proposal (2026-12-17).** This document records the requirement and a general
 design, so later steps capture what a rebuild will need. Since 2026-12-18 `source/sRvt.Compose` holds
 the part that needs no Revit: the support table, the dependency order and the result (issue 21, steps
-1 to 4), and `source/sRvt.Compose.Revit` carries it out in an open document, for levels first. Neither
-that nor the support levels have been tested in Revit; [DEVLOOP.md](DEVLOOP.md) says how to run the check.
+1 to 4), and `source/sRvt.Compose.Revit` carries it out in an open document. Levels passed its check in
+Revit 2024 on 2026-12-18. Level types, text note types, line patterns and line styles were created in
+Revit 2024 on 2026-12-25; [DEVLOOP.md](DEVLOOP.md) says how to run the check.
+
+The **Create From Serialized** button uses it in a project since 2026-12-25: `ComposeCatalog` lists what can be created by class,
+with a search, and `ComposePickerDialog` shows it as a tree. The button has not been run in Revit. Kinds that Compose has a support
+row for but no way to make, which are views and view templates, have a `NoRoute` reason there and are not offered. They are the
+next step.
 
 ## The requirement
 
