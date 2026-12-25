@@ -539,6 +539,95 @@ public class ObjectWalkerTests
         leftOut.Should().Equal("Shelf.CanMove", "Shelf.Count", "Shelf.GetArea", "Shelf.GetSecret");
     }
 
+    private sealed class Bar(bool? shaped)
+    {
+        public bool IsShaped() => shaped ?? throw new InvalidOperationException();
+        public bool IsFree => shaped == false;
+        public int GetShape() => shaped == true ? 1 : throw new InvalidOperationException();
+        public int GetFree() => shaped == false ? 2 : throw new InvalidOperationException();
+    }
+
+    [Fact]
+    public void A_method_with_a_check_is_read_only_where_the_check_says_it_applies()
+    {
+        var leftOut = new List<string>();
+        ValueNode Read(bool? shaped, string check = "IsShaped") => Walk(new Bar(shaped), new WalkerOptions
+        {
+            KeptMethods = new HashSet<string>(StringComparer.Ordinal) { "Bar.GetShape", "Bar.GetFree" },
+            AppliesWhen = new Dictionary<string, string> { ["Bar.GetShape"] = check, ["Bar.GetFree"] = "IsFree" },
+            MethodLeftOut = leftOut.Add
+        });
+
+        var shaped = Read(true);
+        shaped.Members!["GetShape"].AsInteger.Should().Be(1);
+        shaped.Members.Should().NotContainKey("GetFree", "it does not apply, which is not an error");
+        Read(false).Members!["GetFree"].AsInteger.Should().Be(2);
+        Read(null).Members!["GetShape"].Kind.Should().Be(ValueKinds.Error, "nobody knows whether it applies");
+        leftOut.Should().NotContain(m => m.EndsWith("GetShape") || m.EndsWith("GetFree"), "the capture reads them");
+        Read(true, "IsMisspelled").Members!["GetShape"].Kind.Should().Be(ValueKinds.Error, "a check that is not there must show");
+    }
+
+    private class Track(bool bound, bool closed)
+    {
+        public bool IsBound => bound;
+        public bool IsClosed() => closed;
+        public double Period => closed ? 6 : throw new InvalidOperationException();
+        public double Length => bound || closed ? 3 : throw new InvalidOperationException();
+        public double Gap => closed ? throw new InvalidOperationException() : 1;
+        public double GetWidth() => closed ? 2 : throw new InvalidOperationException();
+        public void SetWidth(double width) => _ = width;
+    }
+
+    private sealed class Loop(bool bound, bool closed) : Track(bound, closed);
+
+    [Theory]
+    [InlineData(false, false, "Gap")]
+    [InlineData(true, false, "Gap", "Length")]
+    [InlineData(false, true, "GetWidth", "Length", "Period")]
+    public void A_property_or_a_stored_method_is_absent_where_its_check_says_that_it_does_not_apply(bool bound, bool closed, params string[] read)
+    {
+        var leftOut = new List<string>();
+        var node = Walk(new Loop(bound, closed), new WalkerOptions
+        {
+            KeptMethods = new HashSet<string>(StringComparer.Ordinal),
+            AppliesWhen = new Dictionary<string, string>
+            {
+                ["Track.Period"] = "IsClosed",
+                ["Track.Length"] = "IsBound | IsClosed",
+                ["Track.Gap"] = "!IsClosed",
+                ["Track.GetWidth"] = "IsClosed"
+            },
+            MethodLeftOut = leftOut.Add
+        });
+
+        node.Members!.Keys.Should().BeEquivalentTo(read.Append("IsBound"));
+        node.Members.Values.Should().NotContain(v => v.Kind == ValueKinds.Error);
+        leftOut.Should().OnlyContain(m => m.EndsWith("IsClosed"), "a member that does not apply is not missing");
+    }
+
+    [Fact]
+    public void A_property_whose_check_cannot_be_read_is_an_error_in_its_place()
+    {
+        var node = Walk(new Loop(true, true), new WalkerOptions { AppliesWhen = new Dictionary<string, string> { ["Track.Period"] = "!IsMisspelled" } });
+        node.Members!["Period"].Kind.Should().Be(ValueKinds.Error);
+        node.Members["Length"].AsDouble.Should().Be(3);
+    }
+
+    /// <summary>For a descriptor that reads a collection which must not be cut.</summary>
+    [Fact]
+    public void Ready_made_maps_and_lists_have_an_order_of_their_own_and_every_repeat()
+    {
+        KeyValuePair<string, ValueNode> Entry(string key, int value) => new(key, ValueNode.FromInteger(value));
+
+        var map = ObjectWalker.MapOf([Entry("b", 2), Entry("a", 1), Entry("b", 1)]);
+        map.Entries!.Keys.Should().BeEquivalentTo("a", "b", "b#2");
+        CanonicalJson.Serialize(ObjectWalker.MapOf([Entry("b", 1), Entry("b", 2), Entry("a", 1)])).Should().Be(CanonicalJson.Serialize(map));
+
+        var list = ObjectWalker.UnorderedListOf(new[] { 3, 1, 2 }.Select(i => ValueNode.FromInteger(i)));
+        list.Ordered.Should().BeFalse();
+        list.Items!.Select(i => i.AsInteger).Should().Equal(1, 2, 3);
+    }
+
     /// <summary>GetArea is left out at the derived level and not read at the base level either; SetItems belongs to the derived class.</summary>
     [Fact]
     public void Setters_and_exceptions_count_at_every_level_of_the_object()
@@ -554,5 +643,354 @@ public class ObjectWalkerTests
     public void Without_the_rule_every_reading_method_is_recorded()
     {
         Walk(new Shelf()).Members!.Keys.Should().Contain(["CanMove", "Count", "GetArea", "GetItems"]);
+    }
+
+    // ---- members that need an argument ----
+
+    private class Cabinet
+    {
+        public int this[int drawer] => throw new InvalidOperationException();
+        public int GetDrawer(int index) => throw new InvalidOperationException();
+        public int GetDrawer(string name) => throw new InvalidOperationException();
+        public bool IsLocked(int index) => throw new InvalidOperationException();
+        public int GetWidth() => 1;
+        public void SetWidth(int width) => throw new InvalidOperationException();
+        public int GetWidth(int index) => throw new InvalidOperationException();
+        public int GetHeight() => 2;
+        public int GetHeight(int index) => throw new InvalidOperationException();
+        public int Open(int index) => throw new InvalidOperationException();
+        public int CreateDrawer(int index) => throw new InvalidOperationException();
+        public void GetNothing(int index) => throw new InvalidOperationException();
+        public int GetInside(Transaction transaction) => throw new InvalidOperationException();
+        public int GetSecret(int index) => throw new InvalidOperationException();
+        public int GetSession(int index) => throw new InvalidOperationException();
+        public int GetStamp(int index) => throw new InvalidOperationException();
+        public virtual int GetLabel(int index) => throw new InvalidOperationException();
+        public int GetShelf(int index) => throw new InvalidOperationException();
+    }
+
+    private sealed class SteelCabinet : Cabinet
+    {
+        public override int GetLabel(int index) => throw new InvalidOperationException();
+        public int GetGauge(int index) => throw new InvalidOperationException();
+        public int GetShelf() => 3;
+        public void SetShelf(int shelf) => throw new InvalidOperationException();
+    }
+
+    private sealed class CabinetDescriptor(bool resolves) : Descriptor, IDescriptorConfigurator
+    {
+        public void Configure(IMemberConfigurator configuration)
+        {
+            configuration.Member(nameof(Cabinet.GetSecret)).Disable();
+            if (resolves)
+                configuration.Member(nameof(Cabinet.GetDrawer)).Resolve(() => 7);
+        }
+    }
+
+    private static List<string> Skipped(ObjectWalker walker, List<string> reported, object root)
+    {
+        reported.Clear();
+        walker.Walk(root);
+        return reported.Select(m => m.Substring(m.LastIndexOfAny(['.', '+'], m.LastIndexOf('.') - 1) + 1)).ToList();
+    }
+
+    private static ObjectWalker SkippedWalker(List<string> reported, Func<object, bool> resolves) => new(new WalkerOptions
+    {
+        KeptMethods = new HashSet<string>(StringComparer.Ordinal),
+        DeniedMembers = new HashSet<string>(StringComparer.Ordinal) { "Cabinet.GetSession" },
+        DeterminismDenyList = new HashSet<string>(StringComparer.Ordinal) { "Cabinet.GetStamp" },
+        TypeResolver = (value, level) => level == typeof(Cabinet) ? new CabinetDescriptor(resolves(value!)) : null!,
+        MemberSkipped = reported.Add
+    });
+
+    /// <summary>
+    /// Not GetWidth and GetHeight, which have an overload that is read or left out, not the actions Open and
+    /// CreateDrawer, and not what a descriptor or a list denies.
+    /// </summary>
+    [Fact]
+    public void A_member_that_would_be_read_but_for_its_argument_is_reported_once()
+    {
+        var reported = new List<string>();
+
+        Skipped(SkippedWalker(reported, _ => false), reported, new Cabinet()).Should().BeEquivalentTo(
+            "Cabinet.Item", "Cabinet.GetDrawer", "Cabinet.IsLocked", "Cabinet.GetLabel", "Cabinet.GetShelf");
+        reported.Should().OnlyContain(m => m.StartsWith("sRvt.Reflection.Tests.ObjectWalkerTests"));
+    }
+
+    [Fact]
+    public void A_skipped_member_is_named_by_the_most_derived_class_and_not_when_another_level_records_the_name()
+    {
+        var reported = new List<string>();
+
+        Skipped(SkippedWalker(reported, _ => false), reported, new SteelCabinet()).Should().BeEquivalentTo(
+            "Cabinet.Item", "Cabinet.GetDrawer", "Cabinet.IsLocked", "SteelCabinet.GetLabel", "SteelCabinet.GetGauge");
+    }
+
+    /// <summary>As a curve with ends and one without: the first object must not decide for the type.</summary>
+    [Fact]
+    public void A_member_that_a_descriptor_resolves_for_one_object_is_reported_at_the_first_that_lacks_it()
+    {
+        var reported = new List<string>();
+        var bound = new Cabinet();
+        var walker = SkippedWalker(reported, value => ReferenceEquals(value, bound));
+
+        Skipped(walker, reported, bound).Should().NotBeEmpty().And.NotContain("Cabinet.GetDrawer");
+        Skipped(walker, reported, bound).Should().BeEmpty("each is told once");
+        Skipped(walker, reported, new Cabinet()).Should().Equal("Cabinet.GetDrawer");
+        Skipped(walker, reported, new Cabinet()).Should().BeEmpty();
+    }
+
+    // ---- members the caller denies ----
+
+    private class Valve
+    {
+        public int Reads;
+        public int Flow { get { Reads++; return 1; } }
+        public virtual int Width => 2;
+        public bool IsOpen { get { Reads++; return true; } }
+        public int GetDepth() { Reads++; return 3; }
+        public void SetDepth(int value) => Reads = value;
+    }
+
+    private sealed class SmallValve : Valve
+    {
+        public override int Width => 4;
+    }
+
+    [Fact]
+    public void A_denied_member_is_never_invoked_and_leaves_no_marker()
+    {
+        var reported = new List<string>();
+        var valve = new SmallValve();
+
+        var node = Walk(valve, new WalkerOptions
+        {
+            DeniedMembers = new HashSet<string>(StringComparer.Ordinal) { "Valve.Flow", "IsOpen", "Valve.GetDepth", "Valve.Width", "Other.Reads" },
+            MemberDenied = (entry, member) => reported.Add(entry + " " + member.Substring(member.LastIndexOfAny(['.', '+'], member.LastIndexOf('.') - 1) + 1))
+        });
+
+        node.Members!.Should().BeEmpty("Width is denied for the derived class too, and SmallValve.Width is not read in its place");
+        valve.Reads.Should().Be(0);
+        reported.Should().BeEquivalentTo("Valve.Flow Valve.Flow", "IsOpen Valve.IsOpen", "Valve.GetDepth Valve.GetDepth", "Valve.Width Valve.Width");
+    }
+
+    // ---- only the model ----
+
+    /// <summary>Like Revit's StructuralSection: it enumerates the reflection objects of its own properties.</summary>
+    private sealed class Section : System.Collections.IEnumerable
+    {
+        public double Area => 2;
+        public System.Collections.IEnumerator GetEnumerator() => typeof(Section).GetProperties().GetEnumerator();
+    }
+
+    /// <summary>A collection of the model with some items that are not of it.</summary>
+    private sealed class Parts(params object?[] items) : System.Collections.IEnumerable
+    {
+        public int Size => items.Length;
+        public System.Collections.IEnumerator GetEnumerator() => items.GetEnumerator();
+    }
+
+    private enum Shape { Round, Oval }
+
+    private class Named
+    {
+        public string Name { get; set; } = "";
+    }
+
+    /// <summary>Like Revit's DuctSizeSettings: an element that enumerates pairs, with members of its own and of its base.</summary>
+    private sealed class Table(params object?[] items) : Named, System.Collections.IEnumerable
+    {
+        public int Size => items.Length;
+        public System.Collections.IEnumerator GetEnumerator() => items.GetEnumerator();
+    }
+
+    private static ValueNode Node(object root, WalkerOptions? options = null) => new ObjectWalker(options ?? new WalkerOptions
+    {
+        ModelNamespace = "sRvt.Reflection.Tests", KeptMethods = new HashSet<string>(StringComparer.Ordinal)
+    }).WalkObject(root);
+
+    [Fact]
+    public void A_node_that_enumerates_keeps_its_members_and_has_its_items_beside_them()
+    {
+        var node = Node(new Table(3, new Link { Name = "a" }, 1) { Name = "t" });
+
+        node.Kind.Should().Be(ValueKinds.Object);
+        node.Members!.Keys.Should().BeEquivalentTo("Size", "Name", "#items");
+        node.Members["Name"].AsString.Should().Be("t", "members of the base class are read too");
+        var items = node.Members[ObjectWalker.ItemsMember];
+        items.Ordered.Should().NotBe(false);
+        items.Items!.Select(i => i.AsInteger).Should().Equal(3, null, 1);
+        items.Items![1].Members!["Name"].AsString.Should().Be("a");
+    }
+
+    [Fact]
+    public void The_items_of_a_node_of_an_unordered_type_are_sorted()
+    {
+        var node = Node(new Table(3, 1, 2), new WalkerOptions { IsUnorderedCollection = type => type == typeof(Table) });
+
+        node.Members!["#items"].Ordered.Should().BeFalse();
+        node.Members["#items"].Items!.Select(i => i.AsInteger).Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public void A_node_that_enumerates_pairs_has_a_map_by_key_in_any_order()
+    {
+        object round = new KeyValuePair<Shape, Parts>(Shape.Round, new Parts(1, 2));
+        object oval = new KeyValuePair<Shape, Parts>(Shape.Oval, new Parts());
+
+        var map = Node(new Table(round, oval)).Members!["#items"];
+
+        map.Kind.Should().Be(ValueKinds.Map);
+        map.Entries!.Keys.Should().BeEquivalentTo("Round", "Oval");
+        map.Entries["Round"].Items!.Select(i => i.AsInteger).Should().Equal(1, 2);
+        CanonicalJson.Serialize(Node(new Table(oval, round)).Members!["#items"]).Should().Be(CanonicalJson.Serialize(map));
+    }
+
+    /// <summary>A null key has no text, and a list that is only partly pairs is a list.</summary>
+    [Fact]
+    public void Pairs_that_cannot_be_a_map_are_a_list()
+    {
+        Node(new Table(new KeyValuePair<string?, int>(null, 1))).Members!["#items"].Kind.Should().Be(ValueKinds.List);
+        Node(new Table(new KeyValuePair<string, int>("a", 1), 2)).Members!["#items"].Kind.Should().Be(ValueKinds.List);
+    }
+
+    [Fact]
+    public void What_a_node_enumerates_costs_only_itself_when_it_throws_or_is_too_long()
+    {
+        var thrown = Node(new Table(null!) { Name = "t" });
+        thrown.Members!["#items"].Kind.Should().Be(ValueKinds.Error);
+        thrown.Members["Name"].AsString.Should().Be("t");
+
+        var cut = Node(new Table(1, 2, 3), new WalkerOptions { MaxCollectionSize = 2 }).Members!["#items"];
+        cut.Items!.Should().HaveCount(3);
+        cut.Items![2].Kind.Should().Be(ValueKinds.Truncated);
+    }
+
+    [Fact]
+    public void A_node_that_enumerates_only_its_own_properties_has_no_items()
+    {
+        Node(new Section()).Members!.Keys.Should().Equal("Area");
+    }
+
+    [Fact]
+    public void Only_the_node_itself_is_read_that_way()
+    {
+        var node = Node(new Table(new Table(1)) { Name = "t" });
+        node.Members!["#items"].Items![0].Kind.Should().Be(ValueKinds.List, "a collection inside a node stays a list");
+
+        Walk(new Table(1)).Kind.Should().Be(ValueKinds.List, "and so does one that is no node");
+    }
+
+    /// <summary>The document is denied wherever a member gives it, and is a node itself.</summary>
+    [Fact]
+    public void A_node_is_never_a_converters_value()
+    {
+        var options = new WalkerOptions();
+        options.Converters.Add(new LinkConverter());
+
+        var node = Node(new Link { Name = "0", Next = new Link { Name = "1" } }, options);
+
+        node.Members!["Name"].AsString.Should().Be("0");
+        node.Members["Next"].Kind.Should().Be(ValueKinds.Denied);
+    }
+
+    private sealed class LinkConverter : IValueConverter
+    {
+        public bool TryConvert(object value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ValueNode? node)
+        {
+            node = value is Link ? ValueNode.Denied("link") : null;
+            return node is not null;
+        }
+    }
+
+    private sealed class Beam
+    {
+        public Section Section => new();
+        public System.Reflection.PropertyInfo Property => typeof(Beam).GetProperty(nameof(Type))!;
+        public object[] Mixed => [1, new Link(), typeof(Beam).Assembly, "a"];
+        public Type Type => typeof(Beam);
+        public Link Link => new() { Name = "n" };
+        public List<int> Numbers => [1, 2];
+        public KeyValuePair<string, int>[] Pairs => [new("k", 1)];
+        public DateTime Date => new(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        public Guid Id => Guid.Empty;
+        public int? Maybe => 3;
+    }
+
+    [Fact]
+    public void An_object_that_is_not_of_the_model_is_named_and_not_opened()
+    {
+        var reported = new List<string>();
+        var node = Walk(new Beam(), new WalkerOptions
+        {
+            ModelNamespace = typeof(Beam).Namespace,
+            KeptMethods = new HashSet<string>(StringComparer.Ordinal),
+            NotOpened = (member, type) => reported.Add(member.Substring(member.LastIndexOf('.') + 1) + " " + type)
+        });
+
+        node.Members!["Property"].Should().BeEquivalentTo(ValueNode.Denied(ValueReasons.Unsupported));
+        node.Members["Mixed"].Items!.Select(i => i.Kind).Should().Equal(ValueKinds.Int, ValueKinds.Object, ValueKinds.Denied, ValueKinds.String);
+        reported.Should().HaveCount(2);
+        reported.Should().Contain(r => r.StartsWith("Property System.Reflection.")).And.Contain(r => r.StartsWith("Mixed System.Reflection."));
+        CanonicalJson.Serialize(node).Should().NotContain("MetadataToken");
+    }
+
+    [Fact]
+    public void An_object_of_the_model_that_lists_such_objects_is_read_as_an_object()
+    {
+        var section = Walk(new Beam(), new WalkerOptions
+        {
+            ModelNamespace = typeof(Beam).Namespace, KeptMethods = new HashSet<string>(StringComparer.Ordinal)
+        }).Members!["Section"];
+
+        section.Kind.Should().Be(ValueKinds.Object);
+        section.Members.Should().ContainSingle().Which.Should().BeEquivalentTo(new KeyValuePair<string, ValueNode>("Area", ValueNode.FromDouble(2)));
+    }
+
+    [Fact]
+    public void A_collection_of_the_model_loses_only_the_items_that_are_not_of_it()
+    {
+        ValueNode Read(List<string> reported, params object?[] items) => Walk(new { Parts = new Parts(items) }, new WalkerOptions
+        {
+            ModelNamespace = typeof(Beam).Namespace, NotOpened = (member, type) => reported.Add(member.Substring(member.LastIndexOf('.') + 1) + " " + type)
+        }).Members!["Parts"];
+        var mixed = new List<string>();
+        var alone = new List<string>();
+
+        Read(mixed, new Link { Name = "n" }, new Uri("http://localhost"), null, typeof(Beam).GetProperty("Link"), 2).Items!.Select(i => i.Kind).Should()
+            .Equal(ValueKinds.Object, ValueKinds.Denied, ValueKinds.Null, ValueKinds.Denied, ValueKinds.Int);
+        mixed.Should().HaveCount(2).And.Contain("Parts System.Uri");
+        Read(alone, new Uri("http://localhost")).Items!.Select(i => i.Kind).Should().Equal(ValueKinds.Denied);
+        alone.Should().Equal("Parts System.Uri");
+    }
+
+    [Fact]
+    public void The_rule_leaves_values_collections_and_objects_of_the_model_as_they_were()
+    {
+        string Read(string? model) => string.Join("\n", Walk(new Beam(), new WalkerOptions { ModelNamespace = model, MaxDepth = 4 }).Members!
+            .Where(m => m.Key is not ("Section" or "Property" or "Mixed")).OrderBy(m => m.Key, StringComparer.Ordinal)
+            .Select(m => m.Key + CanonicalJson.Serialize(m.Value)));
+
+        Read(typeof(Beam).Namespace).Should().Be(Read(null)).And.Contain("KeyValuePair").And.Contain("2026-01-02");
+    }
+
+    [Fact]
+    public void A_namespace_that_only_starts_the_same_is_not_the_model() =>
+        Walk(new Beam(), new WalkerOptions { ModelNamespace = typeof(Beam).Namespace!.Substring(0, 5) }).Members!["Link"].Kind.Should().Be(ValueKinds.Denied);
+
+    [Fact]
+    public void Every_call_is_timed_and_a_failed_one_too()
+    {
+        var read = new List<string>();
+
+        Walk(new Throwing(), new WalkerOptions { MemberRead = (type, member, ticks) => read.Add(type.Name + "." + member + (ticks >= 0)) });
+
+        read.Should().BeEquivalentTo("Throwing.FineTrue", "Throwing.FailsTrue");
+    }
+
+    private sealed class Throwing
+    {
+        public int Fine => 1;
+        public int Fails => throw new InvalidOperationException();
     }
 }

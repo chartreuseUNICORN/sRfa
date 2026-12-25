@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
-using System.Linq;
-using System.Text;
+using System.Threading;
 using Autodesk.Revit.DB;
 using sRvt.Capture.Project;
 using WinForms = System.Windows.Forms;
@@ -26,7 +24,10 @@ namespace sRvt.Addin;
 /// </para>
 /// <para>
 /// <b>Project</b> documents go through <see cref="ProjectCapture"/> and are written as a
-/// <see cref="DocumentCapture"/> (<c>kind: "project"</c>) to <c>&lt;name&gt;.project.json</c>.
+/// <see cref="DocumentCapture"/> (<c>kind: "project"</c>) to <c>&lt;name&gt;.project.json.gz</c>, or
+/// unzipped and indented to <c>&lt;name&gt;.project.json</c>.
+/// <see cref="ProjectCaptureFlow"/> has the order of the steps. The person chooses first what goes in
+/// (<see cref="CaptureOptionsDialog"/>); a family has no such choice, because its format has no redaction.
 /// The capture (<see cref="ProjectCaptureAttempt"/>) is checked the way <see cref="ProjectCaptureRun"/>
 /// checks it — no root failures, no validator problems — <b>before</b> the user is asked where to
 /// save, and a capture that fails is reported instead of written: an incomplete file on disk looks
@@ -39,7 +40,6 @@ namespace sRvt.Addin;
 internal static class CaptureRunner
 {
     private const string FamilyExtension = ".family.json";
-    private const string ProjectExtension = ".project.json";
 
     /// <summary>Capture <paramref name="doc"/>, ask where to save it, write it and report. Never throws.</summary>
     public static void Run(Document? doc)
@@ -61,7 +61,7 @@ internal static class CaptureRunner
         {
             // Both paths catch their own expected failures; this is the backstop that keeps an
             // unexpected one from escaping into Revit's generic "command failed" dialog.
-            Show("Capture failed", "The capture threw unexpectedly.\n\n" + ex);
+            Show("Capture failed", "The capture threw unexpectedly.\n\n" + ExceptionText.For(ex));
         }
     }
 
@@ -84,90 +84,63 @@ internal static class CaptureRunner
         Show(outcome.Instruction, outcome.Report);
     }
 
-    private static void RunProject(Document doc)
+    private static void RunProject(Document doc) =>
+        new ProjectCaptureFlow(
+            () => CaptureOptionsDialog.Ask(ProjectCapture.CountElements(doc), () => InventoryReader.Read(doc, doc.ActiveView)),
+            (ScopeManifest manifest, NodeSpool nodes, CancellationToken cancellation, out List<string> rootFailures) =>
+                ProjectCapture.Capture(doc, manifest, UtcNowInSeconds(), nodes, null, out _, out rootFailures, cancellation),
+            suggested => AskWhereToSaveProject(suggested, doc),
+            Show).Run();
+
+    private static DateTime UtcNowInSeconds()
     {
-        ProjectCaptureAttempt attempt;
-        try
-        {
-            attempt = ProjectCaptureAttempt.Run(doc);
-        }
-        catch (Exception ex)
-        {
-            Show("Capture failed", "The project document could not be captured. Nothing was written.\n\n" + ex);
-            return;
-        }
-
-        if (!attempt.Passed)
-        {
-            Show("Capture incomplete — nothing was written", BuildRefusal(attempt.RootFailures, attempt.Problems));
-            return;
-        }
-
-        string? path = AskWhereToSave(
-            SanitizeFileName(attempt.Capture.Source, "project"), "project", ProjectExtension, doc,
-            "Save project capture JSON",
-            "Project capture JSON (*.json)|*.json|All files (*.*)|*.*");
-        if (path is null) return; // cancelled
-
-        try
-        {
-            attempt.Write(path);
-        }
-        catch (Exception ex)
-        {
-            Show("Write failed", "Capture succeeded but the file could not be written.\n\n" + ex);
-            return;
-        }
-
-        Show("Captured", BuildProjectReport(attempt.Capture, path, attempt.Json));
-    }
-
-    private static string BuildRefusal(List<string> rootFailures, List<string> problems)
-    {
-        var report = new StringBuilder();
-        report.AppendLine(
-            "The project capture did not pass its checks, so no file was written: a file on disk "
-            + "would look complete when it is not.");
-        report.AppendLine();
-
-        report.Append("root failures  ").AppendLine(Count(rootFailures.Count));
-        foreach (string failure in rootFailures.Take(20))
-            report.Append("  - ").AppendLine(failure);
-
-        report.Append("validator      ").Append(Count(problems.Count)).AppendLine(" problem(s)");
-        foreach (string problem in problems.Take(20))
-            report.Append("  - ").AppendLine(problem);
-        if (problems.Count > 20)
-            report.Append("  … and ").Append(Count(problems.Count - 20)).AppendLine(" more");
-
-        return report.ToString();
-    }
-
-    private static string BuildProjectReport(DocumentCapture capture, string path, string json)
-    {
-        int stubs = capture.Nodes.Values.Count(node => node.Stub == true);
-
-        var report = new StringBuilder();
-        report.Append("Wrote ").AppendLine(path);
-        report.AppendLine();
-        report.Append("  kind        ").AppendLine(capture.Kind ?? "<none>");
-        report.Append("  source      ").AppendLine(capture.Source ?? "<none>");
-        report.Append("  nodes       ").Append(Count(capture.Nodes.Count))
-              .Append(" (").Append(Count(stubs)).AppendLine(" stubs)");
-        report.Append("  bytes       ").AppendLine(Count(new UTF8Encoding(false).GetByteCount(json)));
-        report.AppendLine();
-        report.AppendLine("Every root captured and the validator found no problems.");
-        report.AppendLine();
-        report.Append(Count(capture.Warnings.Count))
-              .AppendLine(" capture warning(s); they are in the file's warnings list.");
-        return report.ToString();
+        DateTime now = DateTime.UtcNow;
+        return new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
     }
 
     private static string? AskWhereToSave(string? name, string fallbackName, string extension, Document doc,
         string title, string filter)
     {
-        string suggested = (string.IsNullOrEmpty(name) ? fallbackName : name!) + extension;
+        using var dialog = new WinForms.SaveFileDialog
+        {
+            Title = title,
+            FileName = (string.IsNullOrEmpty(name) ? fallbackName : name!) + extension,
+            DefaultExt = "json",
+            Filter = filter,
+            OverwritePrompt = true,
+            AddExtension = true,
+        };
+        return Ask(dialog, doc) ? dialog.FileName : null;
+    }
 
+    /// <summary>
+    /// <see cref="ProjectFileName"/> sets the extension, so the dialog must not, and the question before an
+    /// overwrite has to be about the name that comes out of it.
+    /// </summary>
+    private static string? AskWhereToSaveProject(string name, Document doc)
+    {
+        using var dialog = new WinForms.SaveFileDialog
+        {
+            Title = "Save project capture",
+            FileName = name + ProjectFileName.Extension,
+            Filter = ProjectFileName.Filter,
+            OverwritePrompt = false,
+            AddExtension = false,
+        };
+        dialog.FileOk += (_, e) =>
+        {
+            string path = ProjectFileName.For(dialog.FileName, dialog.FilterIndex);
+            e.Cancel = File.Exists(path) && WinForms.MessageBox.Show(
+                $"{Path.GetFileName(path)} already exists.\nDo you want to replace it?", dialog.Title,
+                WinForms.MessageBoxButtons.YesNo, WinForms.MessageBoxIcon.Warning,
+                WinForms.MessageBoxDefaultButton.Button2) != WinForms.DialogResult.Yes;
+        };
+        return Ask(dialog, doc) ? ProjectFileName.For(dialog.FileName, dialog.FilterIndex) : null;
+    }
+
+    /// <summary>Show the dialog, starting in the folder of the document. False when the person cancelled.</summary>
+    private static bool Ask(WinForms.SaveFileDialog dialog, Document doc)
+    {
         string? initial = null;
         try
         {
@@ -179,40 +152,11 @@ internal static class CaptureRunner
             // An unsaved document has no directory to start from; the dialog picks its own.
         }
 
-        using var dialog = new WinForms.SaveFileDialog
-        {
-            Title = title,
-            FileName = suggested,
-            DefaultExt = "json",
-            Filter = filter,
-            OverwritePrompt = true,
-            AddExtension = true,
-        };
-
         if (!string.IsNullOrEmpty(initial) && Directory.Exists(initial))
             dialog.InitialDirectory = initial;
 
-        return dialog.ShowDialog() == WinForms.DialogResult.OK ? dialog.FileName : null;
+        return dialog.ShowDialog() == WinForms.DialogResult.OK;
     }
-
-    /// <summary>
-    /// Replaces characters a file name cannot hold in a project's suggested file name. The family
-    /// path does not use it, so its suggested name stays exactly what Serialize Family offered.
-    /// </summary>
-    private static string SanitizeFileName(string? name, string fallback)
-    {
-        if (string.IsNullOrEmpty(name)) return fallback;
-
-        var builder = new StringBuilder(name!.Length);
-        char[] invalid = Path.GetInvalidFileNameChars();
-        foreach (char c in name!)
-            builder.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
-
-        string result = builder.ToString().Trim();
-        return result.Length == 0 ? fallback : result;
-    }
-
-    private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static void Show(string instruction, string content)
     {

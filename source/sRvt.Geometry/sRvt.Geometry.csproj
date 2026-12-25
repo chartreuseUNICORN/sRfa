@@ -19,7 +19,7 @@
     <!-- MUST stay in the csproj BODY: $(RevitVersion) does not exist in Directory.Build.props.
          Bump GeometryVersion, never Version. -->
     <PropertyGroup>
-        <GeometryVersion>0.1.0</GeometryVersion>
+        <GeometryVersion>0.2.0</GeometryVersion>
         <Version>$(RevitVersion).$(GeometryVersion)</Version>
     </PropertyGroup>
 

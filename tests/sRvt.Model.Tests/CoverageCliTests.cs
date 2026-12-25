@@ -94,7 +94,7 @@ public class CoverageCliTests
 
         exit.Should().Be(3);
         stdout.Should().BeEmpty();
-        stderr.Should().Contain("v2").And.Contain("v1").And.Contain("newer");
+        stderr.Should().Contain("v3").And.Contain("v2").And.Contain("newer");
 
         var drawing = SampleCapture.Populated();
         drawing.Kind = "drawing";

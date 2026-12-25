@@ -197,7 +197,9 @@ public class CanonicalJsonGzipTests : IDisposable
     {
         File.WriteAllText(PathFor("short.json"), text);
 
-        CanonicalJson.ReadText(PathFor("short.json")).Should().Be(text);
+        // Read as text, so refused as a text cut short, not as a broken gzip file.
+        FluentActions.Invoking(() => CanonicalJson.ReadText(PathFor("short.json"))).Should().Throw<JsonException>()
+            .WithMessage($"The text ends before its value does, at byte {text.Length}.");
     }
 
     /// <summary>GZipStream itself returns the data so far and no error for most of these lengths.</summary>

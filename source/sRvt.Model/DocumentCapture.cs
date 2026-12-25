@@ -74,6 +74,9 @@ public class DocumentCapture
     /// <summary>How much of the document this file holds. Null (absent from the JSON) when not recorded.</summary>
     public CaptureCoverage? Coverage { get; set; }
 
+    /// <summary>What the capture was asked to read. Null (absent from the JSON) when not recorded.</summary>
+    public CaptureScope? Scope { get; set; }
+
     public List<string> Warnings { get; set; } = new List<string>();
 }
 
@@ -97,6 +100,13 @@ public class Node
     /// validator rejects it, so there is one encoding per meaning.
     /// </summary>
     public bool? Stub { get; set; }
+
+    /// <summary>
+    /// The number Revit shows as the element's id, only on a stub, to look it up in Revit by. It holds for this
+    /// document at this time; the key of the node is what identifies the element. Null for a category, which is no
+    /// element, for a walked node, and in captures made before this field.
+    /// </summary>
+    public long? ElementId { get; set; }
 
     public Dictionary<string, ValueNode> Members { get; set; } = new Dictionary<string, ValueNode>();
 
@@ -140,6 +150,13 @@ public class ParameterEntry
     /// <summary>Revit's <c>StorageType</c> member name: <c>Double</c>, <c>Integer</c>, <c>String</c>, <c>ElementId</c>, <c>None</c>.</summary>
     public string? StorageType { get; set; }
 
+    /// <summary>
+    /// The id of the spec that says which quantity a double is, and so which internal unit it has, such as
+    /// <c>autodesk.spec.aec:length-2.0.0</c>. With its version, as Revit gives it (<see cref="TypeIds"/>). Null means
+    /// "not recorded", never "no unit": older captures lack it, and for some parameters Revit names none.
+    /// </summary>
+    public string? Spec { get; set; }
+
     /// <summary>Doubles in internal units; an ElementId as a <c>ref</c>.</summary>
     public ValueNode? Value { get; set; }
 
@@ -173,6 +190,13 @@ public class GeometryBlob
 
     /// <summary>Layer 3, optional: native ACIS interchange, present only if the step 0 spike allows.</summary>
     public SatBlob? Sat { get; set; }
+
+    /// <summary>
+    /// Whether this says what the shape measures but not what it is (<see cref="GeometryLevels.Summary"/>).
+    /// Its key is the hash of the shape that was read, and cannot be computed from this.
+    /// </summary>
+    public bool IsSummaryOnly() =>
+        Summary is not null && !(Solids?.Count > 0) && !(Meshes?.Count > 0) && !(Primitives?.Count > 0) && Sat is null;
 }
 
 /// <summary>

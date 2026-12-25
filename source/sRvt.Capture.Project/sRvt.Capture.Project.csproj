@@ -20,7 +20,7 @@
 
     <!-- In the csproj body for the same reason as in sRvt.Geometry. Bump ProjectCaptureVersion, never Version. -->
     <PropertyGroup>
-        <ProjectCaptureVersion>0.1.0</ProjectCaptureVersion>
+        <ProjectCaptureVersion>0.2.0</ProjectCaptureVersion>
         <Version>$(RevitVersion).$(ProjectCaptureVersion)</Version>
     </PropertyGroup>
 
@@ -57,6 +57,7 @@
         <!-- The checked-in scope manifest. Embedded so the capture cannot run against a manifest
              other than the one whose hash it stamps into the envelope. -->
         <EmbeddedResource Include="ScopeManifest.json" LogicalName="sRvt.Capture.Project.ScopeManifest.json" />
+        <EmbeddedResource Include="ScopeManifest.Wide.json" LogicalName="sRvt.Capture.Project.ScopeManifest.Wide.json" />
     </ItemGroup>
 
 </Project>

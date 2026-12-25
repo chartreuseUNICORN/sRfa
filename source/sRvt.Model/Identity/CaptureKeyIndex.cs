@@ -52,21 +52,31 @@ public sealed record DuplicateKey(LogicalKey Key, IReadOnlyList<string> NodeKeys
 /// Every other node gets the instance fallback. Being unlisted is a reason, not a gap to guess
 /// over: a placed element's name is usually its type's, so it identifies nothing.
 /// </para>
+/// <para>
+/// In a redacted capture a name that was removed is unknown, like one that was never captured, and so
+/// is the title of the document. An object that is really called <c>redacted</c> in a capture that was
+/// not redacted keeps its key.
+/// </para>
 /// </remarks>
 public sealed class CaptureKeyIndex : ITargetIndex
 {
     private readonly string? _document;
+    private readonly bool _redacted;
     private readonly Dictionary<string, Node> _nodes;
     private readonly Dictionary<string, NodeKeyResult> _byNode = new(StringComparer.Ordinal);
     private readonly Dictionary<LogicalKey, List<string>> _byKey = new();
     private readonly Dictionary<(string Class, string Name), List<string>> _unidentified = new();
     private readonly Dictionary<(string Class, string Name), List<string>> _identified = new();
+    private readonly Dictionary<string, int> _redactedOfClass = new(StringComparer.Ordinal);
 
     public CaptureKeyIndex(DocumentCapture capture)
     {
         if (capture is null) throw new ArgumentNullException(nameof(capture));
 
-        _document = string.IsNullOrEmpty(capture.Source) ? null : capture.Source;
+        _redacted = CaptureRedactor.IsMarked(capture);
+        _document = string.IsNullOrEmpty(capture.Source) || (_redacted && capture.Source!.Contains(CaptureRedactor.Redacted))
+            ? null
+            : capture.Source;
 
         // An empty node key is the validator's problem; it names nothing a ref could point at.
         _nodes = (capture.Nodes ?? new Dictionary<string, Node>())
@@ -81,6 +91,8 @@ public sealed class CaptureKeyIndex : ITargetIndex
             var result = Read(pair.Key, pair.Value, owners);
             _byNode[pair.Key] = result;
             Append(_byKey, result.Key, pair.Key);
+            if (result.FallbackReason is NameRedacted or CategoryRedacted or FamilyRedacted)
+                _redactedOfClass[pair.Value!.Class!] = RedactedOfClass(pair.Value.Class) + 1;
 
             if (result.FallbackReason != NotATemplate
                 && !string.IsNullOrEmpty(pair.Value?.Class) && !string.IsNullOrEmpty(pair.Value!.Name))
@@ -98,6 +110,20 @@ public sealed class CaptureKeyIndex : ITargetIndex
 
     /// <summary>The one fallback that is a finding rather than missing data, so the view is nobody's rival.</summary>
     internal const string NotATemplate = "the view is not a template";
+
+    private const string NameRedacted = "its name was redacted";
+    private const string CategoryRedacted = "the name of the category it belongs to was redacted";
+    private const string FamilyRedacted = "the name of its family was redacted";
+
+    /// <summary>How many objects of the class have no logical key because a name was redacted.</summary>
+    internal int RedactedOfClass(string? className) =>
+        className is not null && _redactedOfClass.TryGetValue(className, out var count) ? count : 0;
+
+    /// <summary>
+    /// Whether <paramref name="nodeKey"/> holds the mark of a removed name. Another redaction can give the
+    /// same key to another object, so nothing recorded under it before can be relied on.
+    /// </summary>
+    internal bool IsRenumbered(string nodeKey) => _redacted && CaptureRedactor.IsMarkedKey(nodeKey);
 
     /// <summary>Every key more than one node has, in ordinal order of the key's text.</summary>
     public IReadOnlyList<DuplicateKey> Duplicates { get; }
@@ -121,6 +147,17 @@ public sealed class CaptureKeyIndex : ITargetIndex
     public IReadOnlyList<string> Find(LogicalKey key) =>
         _byKey.TryGetValue(key, out var nodeKeys) ? nodeKeys : Array.Empty<string>();
 
+    /// <summary>What <see cref="Find"/> gives, without <paramref name="nodeKey"/>.</summary>
+    internal IReadOnlyList<string> FindOthers(LogicalKey key, string nodeKey)
+    {
+        if (!_byKey.TryGetValue(key, out var nodeKeys))
+            return Array.Empty<string>();
+
+        // Each list was filled in ordinal order.
+        var index = nodeKeys.BinarySearch(nodeKey, StringComparer.Ordinal);
+        return index < 0 ? nodeKeys : nodeKeys.Count == 1 ? Array.Empty<string>() : new AllBut(nodeKeys, index);
+    }
+
     public IReadOnlyList<string> FindUnidentified(string className, string name) =>
         _unidentified.TryGetValue((className, name), out var nodeKeys) ? nodeKeys : Array.Empty<string>();
 
@@ -143,28 +180,39 @@ public sealed class CaptureKeyIndex : ITargetIndex
 
         var className = node.Class!;
         KeyRules.ByClass.TryGetValue(className, out var rule);
-        if (string.IsNullOrEmpty(node.Name) && rule?.ByName != false)
+        var source = new KeySource(nodeKey, node, styleOwners);
+        var builtIn = rule?.BuiltIn?.Read(source);
+        var byName = rule?.ByName != false && string.IsNullOrEmpty(builtIn);
+        if (byName && string.IsNullOrEmpty(node.Name))
             return Fallback(nodeKey, className, "the node has no name");
+
+        var isTemplate = rule is null ? KeyRules.Find(node.Members, "IsTemplate")?.AsBool : null;
+        if (isTemplate == false)
+            return Fallback(nodeKey, className, NotATemplate);
+        if (byName && _redacted && CaptureRedactor.IsMarkedName(node.Name))
+            return Fallback(nodeKey, className, NameRedacted);
 
         if (rule is not null)
         {
-            var source = new KeySource(nodeKey, node, styleOwners);
             var qualifiers = new List<string>();
             foreach (var qualifier in rule.Qualifiers)
             {
                 if (qualifier.Read(source) is not { } value)
                     return Fallback(nodeKey, className, qualifier.Missing);
+                if (_redacted && CaptureRedactor.IsMarkedKey(value))
+                    return Fallback(nodeKey, className, CategoryRedacted);
                 qualifiers.Add(value);
             }
 
-            return Keyed(LogicalKey.Named(className, node.Category, rule.ByName ? node.Name : null, qualifiers.ToArray()));
+            if (rule.BuiltIn is not null && builtIn is null)
+                return Fallback(nodeKey, className, rule.BuiltIn.Missing);
+            if (!string.IsNullOrEmpty(builtIn))
+                qualifiers.Add(builtIn!);
+            return Keyed(LogicalKey.Named(className, node.Category, byName ? node.Name : null, qualifiers.ToArray()));
         }
 
-        if (KeyRules.Find(node.Members, "IsTemplate")?.AsBool is { } isTemplate)
+        if (isTemplate == true)
         {
-            if (!isTemplate)
-                return Fallback(nodeKey, className, NotATemplate);
-
             return KeyRules.Text(KeyRules.Find(node.Members, "ViewType")) is { } viewType
                 ? Keyed(LogicalKey.Named(className, node.Category, node.Name, "template", viewType))
                 : Fallback(nodeKey, className, "the view template's ViewType is not captured");
@@ -176,6 +224,9 @@ public sealed class CaptureKeyIndex : ITargetIndex
                 ? Fallback(nodeKey, className, "the type's category is not captured, and families of different categories may share a name")
                 : Keyed(LogicalKey.Type(className, node.Category, familyName, node.Name!));
         }
+
+        if (_redacted && KeyRules.Find(node.Members, "FamilyName")?.Reason == CaptureRedactor.Redacted)
+            return Fallback(nodeKey, className, FamilyRedacted);
 
         return Fallback(nodeKey, className, node.Stub == true
             ? $"a stub of class {className} carries no family name or other identifying member"

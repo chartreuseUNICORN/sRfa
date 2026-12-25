@@ -1165,6 +1165,7 @@
           "display": "200 mm",
           "key": "WALL_ATTR_WIDTH_PARAM",
           "kind": "builtIn",
+          "spec": "autodesk.spec.aec:length-2.0.0",
           "storageType": "Double",
           "value": {
             "asDouble": 0.65616797900262469,
@@ -1209,7 +1210,25 @@
     }
   },
   "revitVersion": "2025",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scope": {
+    "allElements": true,
+    "geometry": "full",
+    "selection": {
+      "categories": [
+        "OST_Walls"
+      ],
+      "classes": [
+        "Wall"
+      ],
+      "uniqueIds": [
+        "element-unique-id"
+      ],
+      "views": [
+        "view-unique-id"
+      ]
+    }
+  },
   "scopeManifestHash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
   "source": "C:\\projects\\small.rvt",
   "types": {

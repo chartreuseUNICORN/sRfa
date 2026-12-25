@@ -45,7 +45,7 @@ public sealed class DocumentExecutor : IComposeExecutor
         _document = document ?? throw new ArgumentNullException(nameof(document));
         _manifest = ScopeManifest.LoadDefault();
         // Matching needs no geometry, and it is most of the time a capture takes.
-        _manifest.Geometry = false;
+        _manifest.Geometry = GeometryLevel.None;
         // An older capture has methods that are no longer recorded. Read them too, or each would be
         // reported as missing in the target.
         _manifest.KeptMethods = null;

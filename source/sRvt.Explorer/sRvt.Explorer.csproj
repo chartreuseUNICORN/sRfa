@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The page of the explorer (web), and a local server to work on it in a browser and to test it. This is not what
+         people install: sRvt.Explorer.Desktop is, which shows the same page in its own window without a server. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <RootNamespace>sRvt.Explorer</RootNamespace>
+        <AssemblyName>srvt-explorer-dev</AssemblyName>
+        <IsPackable>false</IsPackable>
+        <InvariantGlobalization>true</InvariantGlobalization>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <ProjectReference Include="..\sRvt.Explorer.Core\sRvt.Explorer.Core.csproj" />
+        <InternalsVisibleTo Include="sRvt.Explorer.Tests" />
+        <EmbeddedResource Include="web\*" LogicalName="web/%(Filename)%(Extension)" />
+    </ItemGroup>
+
+</Project>

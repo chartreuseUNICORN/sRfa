@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- NOT for use inside Revit: it brings a native SQLite library. Nothing that the add-in references
+         may reference this project; ShippedReferencesTests checks the add-in's output. -->
+    <PropertyGroup>
+        <TargetFramework>net8.0</TargetFramework>
+        <RootNamespace>sRvt.Index</RootNamespace>
+        <AssemblyName>sRvt.Index</AssemblyName>
+        <ImplicitUsings>enable</ImplicitUsings>
+
+        <IsPackable>true</IsPackable>
+        <PackageId>sRvt.Index</PackageId>
+        <Description>A SQLite index of an sRvt project capture, for browsing and queries outside Revit.</Description>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- 10.x, because 11.x needs .NET 10. -->
+        <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+        <ProjectReference Include="..\sRvt.Model\sRvt.Model.csproj" />
+    </ItemGroup>
+
+</Project>

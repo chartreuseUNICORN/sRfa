@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- How sRvt.Model loads on .NET Framework beside another add-in (issue 12). Each case is a process
+         of its own, because an assembly cannot be unloaded. FluentAssertions is pinned to 7.* as in
+         the other test projects: 8.x moved to a commercial licence. -->
+    <PropertyGroup>
+        <TargetFramework>net8.0</TargetFramework>
+        <IsPackable>false</IsPackable>
+        <RootNamespace>sRvt.NetFramework.Tests</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
+        <PackageReference Include="xunit" Version="2.*" />
+        <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
+        <PackageReference Include="FluentAssertions" Version="7.*" />
+        <ProjectReference Include="..\sRvt.NetFramework.Host\sRvt.NetFramework.Host.csproj"
+                          ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true"
+                          OutputItemType="HostProgram" />
+        <ProjectReference Include="..\sRvt.NetFramework.OtherMemory\sRvt.NetFramework.OtherMemory.csproj"
+                          ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true"
+                          OutputItemType="HostProgram" />
+        <ProjectReference Include="..\sRvt.NetFramework.OtherJson\sRvt.NetFramework.OtherJson.csproj"
+                          ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true"
+                          OutputItemType="HostProgram" />
+        <!-- A third add-in's copy, System.Memory 4.0.1.1. sRvt ships 4.0.1.2. Downloaded as test data
+             and referenced by nothing. -->
+        <PackageDownload Include="System.Memory" Version="[4.5.4]" />
+    </ItemGroup>
+
+    <!-- SYSLIB0005: AssemblyPin asks about the GAC, on .NET Framework only. -->
+    <PropertyGroup>
+        <NoWarn>$(NoWarn);SYSLIB0005</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Model\Serialization\AssemblyPin.cs" Link="AssemblyPin.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <AssemblyMetadata Include="HostFolder" Value="$(MSBuildThisFileDirectory)..\sRvt.NetFramework.Host\bin\$(Configuration)\net48" />
+        <AssemblyMetadata Include="OtherMemoryFolder" Value="$(MSBuildThisFileDirectory)..\sRvt.NetFramework.OtherMemory\bin\$(Configuration)\net48" />
+        <AssemblyMetadata Include="OtherJsonFolder" Value="$(MSBuildThisFileDirectory)..\sRvt.NetFramework.OtherJson\bin\$(Configuration)\net48" />
+        <AssemblyMetadata Include="AddinProject" Value="$(MSBuildThisFileDirectory)..\..\source\sRvt.Addin\sRvt.Addin.csproj" />
+        <AssemblyMetadata Include="OtherMemory" Value="$(NuGetPackageRoot)system.memory\4.5.4\lib\net461\System.Memory.dll" />
+    </ItemGroup>
+
+</Project>

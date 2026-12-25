@@ -81,6 +81,7 @@ internal static class SampleCapture
                         Kind = ParameterKinds.BuiltIn,
                         Key = "WALL_ATTR_WIDTH_PARAM",
                         StorageType = "Double",
+                        Spec = "autodesk.spec.aec:length-2.0.0",
                         Value = ValueNode.FromDouble(0.65616797900262469),
                         Display = "200 mm"
                     },
@@ -214,6 +215,16 @@ internal static class SampleCapture
             NotCaptured = { new NotCapturedArea { Area = "family internals", Reason = "A family is a document of its own." } }
         },
 
+        Scope = new CaptureScope
+        {
+            AllElements = true,
+            Geometry = GeometryLevels.Full,
+            Selection = new ScopeSelection
+            {
+                Classes = ["Wall"], Categories = ["OST_Walls"], Views = ["view-unique-id"], UniqueIds = ["element-unique-id"]
+            }
+        },
+
         Warnings =
         {
             "Wall 60f91daf-...-0001fd0c: member Secret was disabled by a descriptor."
@@ -257,6 +268,36 @@ internal static class SampleCapture
             ["DocumentCapture.Warnings"] = c => c.Warnings.Add("another warning"),
             ["DocumentCapture.Types"] = c => c.Types = null,
             ["DocumentCapture.Coverage"] = c => c.Coverage = null,
+            ["DocumentCapture.Scope"] = c => c.Scope = null,
+
+            // CaptureScope
+            ["CaptureScope.AllElements"] = c => c.Scope!.AllElements = false,
+            ["CaptureScope.Geometry"] = c => c.Scope!.Geometry = GeometryLevels.Summary,
+            // Absent in the sample, as in a capture whose shapes were all tested; that keeps the fixture as it was.
+            ["CaptureScope.RebuildTested"] = c => c.Scope!.RebuildTested = false,
+            ["CaptureScope.RevitWarnings"] = c => c.Scope!.RevitWarnings = true,
+            ["CaptureScope.ViewElements"] = c => c.Scope!.ViewElements = true,
+            ["CaptureScope.ElementOverrides"] = c => c.Scope!.ElementOverrides = true,
+            ["CaptureScope.ScheduleCells"] = c => c.Scope!.ScheduleCells = true,
+            ["CaptureScope.Selection"] = c => c.Scope!.Selection = null,
+            ["CaptureScope.DrillDepth"] = c => c.Scope!.DrillDepth = 2,
+            ["CaptureScope.Members"] = c => c.Scope!.Members = false,
+            ["CaptureScope.Parameters"] = c => c.Scope!.Parameters = false,
+            ["CaptureScope.Fetched"] = c => c.Scope!.Fetched = new FetchRecord { Direction = "uses" },
+
+            // FetchRecord: a capture of a model has none, so each case gives one with the named member set.
+            ["FetchRecord.Direction"] = c => c.Scope!.Fetched = new FetchRecord { Direction = "both" },
+            ["FetchRecord.Depth"] = c => c.Scope!.Fetched = new FetchRecord { Depth = 1 },
+            ["FetchRecord.Limit"] = c => c.Scope!.Fetched = new FetchRecord { Limit = 10 },
+            ["FetchRecord.CutAtDepth"] = c => c.Scope!.Fetched = new FetchRecord { CutAtDepth = 2 },
+            ["FetchRecord.SourceSha256"] = c => c.Scope!.Fetched = new FetchRecord { SourceSha256 = new string('a', 64) },
+            ["FetchRecord.FromSlice"] = c => c.Scope!.Fetched = new FetchRecord { FromSlice = true },
+
+            // ScopeSelection
+            ["ScopeSelection.Classes"] = c => c.Scope!.Selection!.Classes = null,
+            ["ScopeSelection.Categories"] = c => c.Scope!.Selection!.Categories!.Add("OST_Doors"),
+            ["ScopeSelection.Views"] = c => c.Scope!.Selection!.Views = [],
+            ["ScopeSelection.UniqueIds"] = c => c.Scope!.Selection!.UniqueIds![0] = "another",
 
             // TypeDef
             ["TypeDef.Base"] = c => c.Types!["Autodesk.Revit.DB.Wall"].Base = null,
@@ -283,6 +324,7 @@ internal static class SampleCapture
             ["Node.Category"] = c => Wall(c).Category = "OST_Doors",
             ["Node.Name"] = c => Wall(c).Name = "Curtain Wall",
             ["Node.Stub"] = c => Wall(c).Stub = true,
+            ["Node.ElementId"] = c => Wall(c).ElementId = 354127,
             ["Node.Members"] = c => Wall(c).Members["Extra"] = ValueNode.Null(),
             ["Node.Parameters"] = c => Wall(c).Parameters.Add(new ParameterEntry()),
             ["Node.Geometry"] = c => Wall(c).Geometry = null,
@@ -291,6 +333,7 @@ internal static class SampleCapture
             ["ParameterEntry.Kind"] = c => Wall(c).Parameters[0].Kind = ParameterKinds.Project,
             ["ParameterEntry.Key"] = c => Wall(c).Parameters[0].Key = "WALL_BASE_OFFSET",
             ["ParameterEntry.StorageType"] = c => Wall(c).Parameters[0].StorageType = "String",
+            ["ParameterEntry.Spec"] = c => Wall(c).Parameters[0].Spec = "autodesk.spec.aec:sheetLength-2.0.0",
             ["ParameterEntry.Value"] = c => Wall(c).Parameters[0].Value = ValueNode.FromDouble(0.2),
             ["ParameterEntry.Display"] = c => Wall(c).Parameters[0].Display = "300 mm",
 

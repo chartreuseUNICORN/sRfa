@@ -35,14 +35,35 @@ public class ContentComparisonTests
     }
 
     [Fact]
-    public void Everything_else_still_counts_as_content()
+    public void Everything_counts_as_content_but_the_display_and_what_was_asked_for()
     {
-        foreach (var mutation in SampleCapture.Mutations.Where(m => m.Key != "ParameterEntry.Display"))
+        foreach (var mutation in SampleCapture.Mutations)
         {
             var changed = SampleCapture.Populated();
             mutation.Value(changed);
-            DocumentCaptureComparer.Content.Equals(SampleCapture.Populated(), changed).Should().BeFalse(mutation.Key);
+            var ignored = mutation.Key is "ParameterEntry.Display" or "DocumentCapture.ScopeManifestHash" or "DocumentCapture.Scope"
+                          || mutation.Key.StartsWith("CaptureScope.") || mutation.Key.StartsWith("ScopeSelection.") || mutation.Key.StartsWith("FetchRecord.");
+            var content = DocumentCaptureComparer.Content;
+            content.Equals(SampleCapture.Populated(), changed).Should().Be(ignored, mutation.Key);
+            if (ignored)
+                content.GetHashCode(changed).Should().Be(content.GetHashCode(SampleCapture.Populated()), mutation.Key);
         }
+    }
+
+    [Theory]
+    [InlineData("a.spec:length-2.0.0", "a.spec:length-2.0.1", true)]
+    [InlineData("a.spec:length-2.0.0", "a.spec:area-2.0.0", false)]
+    [InlineData("a.spec:length-2.0.0", null, true)]
+    [InlineData(null, "a.spec:length-2.0.0", true)]
+    public void A_spec_counts_when_both_captures_recorded_it_without_its_version(string? a, string? b, bool same)
+    {
+        static DocumentCapture With(string? spec) => new()
+        {
+            Nodes = { ["n"] = new Node { Parameters = { new ParameterEntry { Key = "K", StorageType = "Double", Spec = spec, Value = ValueNode.FromDouble(1) } } } }
+        };
+
+        DocumentCaptureComparer.Content.Equals(With(a), With(b)).Should().Be(same);
+        DocumentCaptureComparer.Instance.Equals(With(a), With(b)).Should().BeFalse();
     }
 
     [Fact]

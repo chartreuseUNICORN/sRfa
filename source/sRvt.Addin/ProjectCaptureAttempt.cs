@@ -1,70 +1,204 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
-using Autodesk.Revit.DB;
-using sRvt.Capture.Project;
 using sRvt.Serialization;
 
 namespace sRvt.Addin;
 
 /// <summary>
-/// One project capture, checked before anything is written: the dialog-free half of the project
-/// path of <see cref="CaptureRunner"/>, the way <see cref="SerializeRunner"/> is for families.
+/// One project capture, made ready and checked before anything is written. Free of Revit and of
+/// dialogs, like <see cref="CaptureChoices"/>.
 /// </summary>
 /// <remarks>
-/// The checks are <see cref="ProjectCaptureRun"/>'s, minus the second capture: no root failures and
-/// no validator problems. The capture is serialized once and the validator reads those exact
-/// characters; <see cref="Write"/> writes the same string, so the file on disk is the text that
-/// passed.
+/// <para>
+/// The checks are <see cref="sRvt.Capture.Project.ProjectCaptureRun"/>'s, minus the second capture: no root
+/// failures and no validator problems. What was chosen to be removed is removed first, in memory. The
+/// validator reads the result as the writer puts it out, version 2 in the line layout, and <see cref="Write"/>
+/// copies those bytes, so what is saved is what passed. The capture as it was read is
+/// not kept.
+/// </para>
+/// <para>
+/// <b>Memory (issue 20).</b> The checked text is a file in the user's temporary folder, not a string, and the
+/// validator reads it an entry at a time. Without a removal the nodes and shapes come from a spool on disk, so
+/// neither the graph nor the text is held. A removal needs the whole graph, so then it is in memory, and only the text is not.
+/// The file is deleted when the attempt is disposed.
+/// </para>
 /// </remarks>
-internal sealed class ProjectCaptureAttempt
+internal sealed class ProjectCaptureAttempt : IDisposable
 {
-    private ProjectCaptureAttempt(DocumentCapture capture, string json, List<string> rootFailures,
-        List<string> problems)
+    /// <summary>The name of a checked text: a prefix no other file has, so that a leftover can be told apart.</summary>
+    internal const string CheckedPrefix = "sRvt-checked-";
+
+    /// <summary>How old a leftover checked text is before a later capture deletes it.</summary>
+    internal static readonly TimeSpan LeftoverAge = TimeSpan.FromDays(1);
+
+    private string? _checked;
+
+    private ProjectCaptureAttempt(CaptureSummary? capture, string? checkedPath, RedactionCounts? removed,
+        List<string> rootFailures, List<string> problems)
     {
         Capture = capture;
-        Json = json;
+        _checked = checkedPath;
+        Removed = removed;
         RootFailures = rootFailures;
         Problems = problems;
     }
 
-    public DocumentCapture Capture { get; }
+    /// <summary>What the report says of the capture as it is written. Null when the read was incomplete.</summary>
+    public CaptureSummary? Capture { get; }
 
-    /// <summary>The canonical JSON of <see cref="Capture"/>, as validated and as written.</summary>
-    public string Json { get; }
+    /// <summary>Null when nothing was to be removed.</summary>
+    public RedactionCounts? Removed { get; }
 
     public List<string> RootFailures { get; }
     public List<string> Problems { get; }
-    public bool Passed => RootFailures.Count == 0 && Problems.Count == 0;
+    public bool Passed => Capture is not null && RootFailures.Count == 0 && Problems.Count == 0;
 
-    /// <summary>Capture <paramref name="doc"/> with the checked-in manifest and check it. Throws on capture failure.</summary>
-    public static ProjectCaptureAttempt Run(Document doc)
+    /// <summary>Throws when the redaction fails; then there is nothing that could be written.</summary>
+    /// <param name="capture">Disposed here, whatever happens.</param>
+    /// <param name="rootFailures">As the reader gave them.</param>
+    /// <param name="choices">What to remove.</param>
+    /// <param name="temporaryFolder">Where the checked text goes. Null for the user's temporary folder.</param>
+    public static ProjectCaptureAttempt Create(SpooledCapture capture, List<string> rootFailures, CaptureChoices choices,
+        string? temporaryFolder = null)
     {
-        // Second precision, as ProjectCaptureRun takes it.
-        DateTime now = DateTime.UtcNow;
-        var capturedUtc = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second,
-            DateTimeKind.Utc);
+        string folder = temporaryFolder ?? Path.GetTempPath();
+        string? checkedPath = null;
+        try
+        {
+            using (capture)
+            {
+                if (rootFailures.Count > 0)
+                    return new ProjectCaptureAttempt(null, null, null, rootFailures, new List<string>());
 
-        DocumentCapture capture = ProjectCapture.Capture(doc, ScopeManifest.LoadDefault(), capturedUtc,
-            out _, out List<string> rootFailures);
+                DeleteLeftovers(folder, DateTime.UtcNow);
+                checkedPath = Path.Combine(folder, CheckedPrefix + Guid.NewGuid().ToString("N") + ".json");
+                RedactionCounts? removed = null;
+                CaptureSummary summary;
+                if (choices.Remove)
+                {
+                    DocumentCapture redacted = CaptureRedactor.Redact(capture.ToCapture(), null, choices.Categories, out removed);
+                    capture.Dispose();
+                    summary = CaptureSummary.Of(redacted);
+                    WriteChecked(checkedPath, stream => DocumentCaptureFile.Write(redacted, stream, CaptureLayout.Lines));
+                }
+                else
+                {
+                    summary = CaptureSummary.Of(capture);
+                    WriteChecked(checkedPath, stream => capture.Write(stream, CaptureLayout.Lines));
+                }
 
-        string json = CanonicalJson.Serialize(capture);
-        List<string> problems = DocumentCaptureValidator.Validate(DocumentCaptureFile.Parse(json), json);
-
-        return new ProjectCaptureAttempt(capture, json, rootFailures, problems);
+                capture.Dispose();
+                List<string> problems = DocumentCaptureValidator.ValidateFile(checkedPath);
+                return new ProjectCaptureAttempt(summary, checkedPath, removed, rootFailures, problems);
+            }
+        }
+        catch
+        {
+            Delete(checkedPath);
+            throw;
+        }
     }
 
     /// <summary>
-    /// Write <see cref="Json"/> to <paramref name="path"/> as UTF-8 without a byte-order mark — the
-    /// encoding <see cref="DocumentCaptureFile.Write"/> uses — creating the directory if needed.
+    /// Write the bytes that were checked to <paramref name="path"/>: as a package if it ends in <c>.zip</c>, zipped if it
+    /// ends in <c>.gz</c> (<see cref="DocumentCaptureFile.CopyFile"/>), creating the directory if needed.
     /// </summary>
-    public void Write(string path)
-    {
-        string? directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-            Directory.CreateDirectory(directory);
+    public void Write(string path) =>
+        DocumentCaptureFile.CopyFile(_checked ?? throw new InvalidOperationException("There is nothing checked to write."), path);
 
-        File.WriteAllText(path, Json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    public void Dispose()
+    {
+        Delete(_checked);
+        _checked = null;
     }
+
+    /// <summary>
+    /// Delete the checked texts of earlier captures in <paramref name="folder"/> older than <see cref="LeftoverAge"/>.
+    /// </summary>
+    /// <remarks>
+    /// The text is opened again to be checked and written, so it cannot be deleted on close as the node spool is. Every
+    /// path through an attempt deletes it, but a process that is killed leaves it, and it is the whole capture. One that
+    /// is younger may belong to a capture still running in another Revit.
+    /// </remarks>
+    internal static void DeleteLeftovers(string folder, DateTime utcNow)
+    {
+        string[] leftovers;
+        try
+        {
+            leftovers = Directory.GetFiles(folder, CheckedPrefix + "*.json");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (string leftover in leftovers)
+        {
+            try
+            {
+                if (utcNow - File.GetLastWriteTimeUtc(leftover) > LeftoverAge)
+                    File.Delete(leftover);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // One in use is not a leftover; the next capture tries again.
+            }
+        }
+    }
+
+    private static void WriteChecked(string path, Action<Stream> write)
+    {
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16);
+        write(file);
+    }
+
+    private static void Delete(string? path)
+    {
+        if (path is null) return;
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+            // Best effort: the temporary folder is the system's to clear.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}
+
+/// <summary>What the report of a capture says of it, without holding it.</summary>
+internal sealed class CaptureSummary
+{
+    private CaptureSummary(string? kind, string? source, int nodes, int stubs, int warnings)
+    {
+        Kind = kind;
+        Source = source;
+        Nodes = nodes;
+        Stubs = stubs;
+        Warnings = warnings;
+    }
+
+    public string? Kind { get; }
+    public string? Source { get; }
+    public int Nodes { get; }
+    public int Stubs { get; }
+    public int Warnings { get; }
+
+    public static CaptureSummary Of(DocumentCapture capture)
+    {
+        int stubs = 0;
+        foreach (Node node in capture.Nodes.Values)
+        {
+            if (node.Stub == true) stubs++;
+        }
+
+        return new CaptureSummary(capture.Kind, capture.Source, capture.Nodes.Count, stubs, capture.Warnings.Count);
+    }
+
+    public static CaptureSummary Of(SpooledCapture capture) => new(capture.Envelope.Kind, capture.Envelope.Source,
+        capture.Nodes.Count, capture.Nodes.StubCount, capture.Envelope.Warnings.Count);
 }

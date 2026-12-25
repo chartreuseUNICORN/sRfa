@@ -1,0 +1,148 @@
+{
+  "capturedUtc": "2026-12-18T09:30:00Z",
+  "geometry": {
+    "b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98": {
+      "meshes": [],
+      "primitives": [],
+      "solids": [],
+      "summary": {
+        "boundingBoxMax": {
+          "x": 8.5,
+          "y": 0.25,
+          "z": 10
+        },
+        "boundingBoxMin": {
+          "x": -1.5,
+          "y": -0.25,
+          "z": 0
+        },
+        "centroid": {
+          "x": 3.5,
+          "y": 0.10000000000000001,
+          "z": 5
+        },
+        "edgeCount": 12,
+        "faceCount": 6,
+        "faceSurfaceTypes": {
+          "Plane": 6
+        },
+        "solidCount": 1,
+        "surfaceArea": 60.25,
+        "volume": 12.5
+      }
+    }
+  },
+  "kind": "project",
+  "nodes": {
+    "11111111-2222-4333-8444-555555555555-00000001": {
+      "category": "OST_Walls",
+      "class": "Autodesk.Revit.DB.Wall",
+      "geometry": {
+        "box": {
+          "max": {
+            "x": 10.25,
+            "y": -11.5,
+            "z": 10
+          },
+          "min": {
+            "x": 9.75,
+            "y": -21.5,
+            "z": 0
+          }
+        },
+        "shapes": [
+          {
+            "faceMaterials": [],
+            "placement": {
+              "basisX": {
+                "x": 0,
+                "y": 1,
+                "z": 0
+              },
+              "basisY": {
+                "x": -1,
+                "y": 0,
+                "z": 0
+              },
+              "basisZ": {
+                "x": 0,
+                "y": 0,
+                "z": 1
+              },
+              "origin": {
+                "x": 10,
+                "y": -20,
+                "z": 0.10000000000000001
+              },
+              "scale": 1
+            },
+            "placementHash": "0784c0a1beecf24043345e480f8b563e3949faab595f0b6b4001a4811e336d19",
+            "shape": "b11bf937c42e5edef44df3280d8ba80f3196d203db86b1dea4cbdebd52ef6e98"
+          }
+        ]
+      },
+      "members": {
+        "GetTypeId": {
+          "kind": "ref",
+          "ref": "11111111-2222-4333-8444-555555555555-00000002"
+        },
+        "LevelId": {
+          "kind": "ref",
+          "ref": "11111111-2222-4333-8444-555555555555-00000003"
+        }
+      },
+      "name": "Frozen wall",
+      "parameters": [
+        {
+          "key": "WALL_USER_HEIGHT_PARAM",
+          "kind": "builtIn",
+          "storageType": "Double",
+          "value": {
+            "asDouble": 9.5,
+            "kind": "double"
+          }
+        }
+      ]
+    },
+    "11111111-2222-4333-8444-555555555555-00000002": {
+      "category": "OST_Walls",
+      "class": "Autodesk.Revit.DB.WallType",
+      "members": {
+        "Kind": {
+          "asString": "Basic",
+          "kind": "enum",
+          "typeName": "Autodesk.Revit.DB.WallKind"
+        }
+      },
+      "name": "Frozen type",
+      "parameters": []
+    },
+    "11111111-2222-4333-8444-555555555555-00000003": {
+      "category": "OST_Levels",
+      "class": "Autodesk.Revit.DB.Level",
+      "members": {},
+      "name": "Level 1",
+      "parameters": [],
+      "stub": true
+    }
+  },
+  "revitVersion": "2024",
+  "schemaVersion": 1,
+  "scope": {
+    "allElements": true,
+    "geometry": "summary",
+    "selection": {
+      "categories": [
+        "OST_Walls"
+      ],
+      "classes": [
+        "Wall"
+      ]
+    }
+  },
+  "scopeManifestHash": "c0ffee",
+  "source": "frozen-v1-scope.rvt",
+  "warnings": [
+    "Frozen schema v1 sample with a scope and summaries of shapes; the numbers are made up."
+  ]
+}

@@ -49,7 +49,11 @@ public static class ForgeManifestReader
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
-        RequireSupportedVersion(json);
+        JsonDependencies.Guard(() =>
+        {
+            RequireSupportedVersion(json);
+            return true;
+        });
         return Promote(CanonicalJson.Deserialize<FamilyMetadata>(json));
     }
 

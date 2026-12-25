@@ -281,7 +281,8 @@ public static class FamilyDocumentReader
         switch (parameter.StorageType)
         {
             case StorageType.Double:
-                value.AsDouble = type.AsDouble(parameter);
+                // Null when there is none, which is not an unset number.
+                value.AsDouble = type.AsDouble(parameter) is { } number ? UnsetDouble.ToZero(number) : null;
                 break;
             case StorageType.Integer:
                 value.AsInteger = type.AsInteger(parameter);
@@ -1434,7 +1435,7 @@ public static class FamilyDocumentReader
         switch (parameter.StorageType)
         {
             case StorageType.Double:
-                value.AsDouble = parameter.AsDouble();
+                value.AsDouble = UnsetDouble.ToZero(parameter.AsDouble());
                 break;
             case StorageType.Integer:
                 value.AsInteger = parameter.AsInteger();
@@ -1469,8 +1470,9 @@ public static class FamilyDocumentReader
     {
         reference.Geometry = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
 
-        // One reader for all of them: it tests each distinct shape once.
-        var reader = new GeometryReader();
+        // One reader for all of them: it tests each distinct shape once. A family capture has no scope to say
+        // that the test did not run, so it always runs.
+        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = true });
         var table = new GeometryTable("element", reference.Geometry, reference.Warnings);
         foreach (ElementSnapshot snapshot in reference.Elements)
         {
@@ -1635,11 +1637,12 @@ public static class FamilyDocumentReader
         }
     }
 
+    /// <summary>A number as it is recorded: see <see cref="UnsetDouble"/>. Null when the read fails.</summary>
     private static double? SafeDouble(Func<double> read)
     {
         try
         {
-            return read();
+            return UnsetDouble.ToZero(read());
         }
         catch (Exception)
         {
@@ -1656,7 +1659,7 @@ public static class FamilyDocumentReader
     {
         try
         {
-            return read();
+            return read() is { } value ? UnsetDouble.ToZero(value) : null;
         }
         catch (Exception)
         {

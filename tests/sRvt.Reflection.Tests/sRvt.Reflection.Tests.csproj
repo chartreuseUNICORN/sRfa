@@ -27,7 +27,7 @@
         <Compile Include="..\sRvt.Model.Tests\Geometry\*.cs" Link="Linked\Geometry\%(Filename)%(Extension)" />
     </ItemGroup>
 
-    <!-- GeometryTableTests, HermiteConversionTests, RuledConversionTests, RebuildCheckTests, ReadDifferenceTests: the Revit-free part of
+    <!-- GeometryTableTests, TestedShapesTests, GeometryStagesTests, HermiteConversionTests, RuledConversionTests, RebuildCheckTests, ReadDifferenceTests: the Revit-free part of
          sRvt.Geometry, which no headless project can reference either. Boundary.cs,
          SolidDistance.cs and FaceMaterials.cs compile against RevitStubs.cs. -->
     <ItemGroup>
@@ -35,6 +35,8 @@
         <Compile Include="..\..\source\sRvt.Geometry\RuledConversion.cs" Link="Linked\RuledConversion.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\RebuildCheck.cs" Link="Linked\RebuildCheck.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\GeometryTable.cs" Link="Linked\GeometryTable.cs" />
+        <Compile Include="..\..\source\sRvt.Geometry\TestedShapes.cs" Link="Linked\TestedShapes.cs" />
+        <Compile Include="..\..\source\sRvt.Geometry\GeometryStages.cs" Link="Linked\GeometryStages.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\ReadProblems.cs" Link="Linked\ReadProblems.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\ReadDifference.cs" Link="Linked\ReadDifference.cs" />
         <Compile Include="..\..\source\sRvt.Geometry\Boundary.cs" Link="Linked\Boundary.cs" />
@@ -42,15 +44,47 @@
         <Compile Include="..\..\source\sRvt.Geometry\FaceMaterials.cs" Link="Linked\FaceMaterials.cs" />
     </ItemGroup>
 
-    <!-- SpecKeysTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests, CoverageCountTests: the Revit-free part of the project
+    <!-- ParameterSpecTests: compiles against RevitStubs.cs too. -->
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Capture.Project\ParameterSpec.cs" Link="Linked\ParameterSpec.cs" />
+    </ItemGroup>
+
+    <!-- SpecKeysTests, ReadyMadeTests, GeometryNodesTests, GeometryTallyTests, CaptureDifferenceTests, CoverageCountTests, CaptureProfileReportTests: the Revit-free part of the project
          capture, linked for the same reason as the manifest below. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Capture.Project\SpecKeys.cs" Link="Linked\SpecKeys.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ReadyMade.cs" Link="Linked\ReadyMade.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\Differences.cs" Link="Linked\Differences.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\TableCells.cs" Link="Linked\TableCells.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryNodes.cs" Link="Linked\GeometryNodes.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\GeometryTally.cs" Link="Linked\GeometryTally.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureDifference.cs" Link="Linked\CaptureDifference.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureFileChecks.cs" Link="Linked\CaptureFileChecks.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureFileDifference.cs" Link="Linked\CaptureFileDifference.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CaptureSize.cs" Link="Linked\CaptureSize.cs" />
         <Compile Include="..\..\source\sRvt.Capture.Project\CoverageCount.cs" Link="Linked\CoverageCount.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ElementSelection.cs" Link="Linked\ElementSelection.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ReferenceDrill.cs" Link="Linked\ReferenceDrill.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\LinkReference.cs" Link="Linked\LinkReference.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\ModelInventory.cs" Link="Linked\ModelInventory.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CollectorQuery.cs" Link="Linked\CollectorQuery.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureTimings.cs" Link="Linked\CaptureTimings.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\FinalizerWait.cs" Link="Linked\FinalizerWait.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureProfileReport.cs" Link="Linked\CaptureProfileReport.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureReport.cs" Link="Linked\CaptureReport.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\CaptureLimit.cs" Link="Linked\CaptureLimit.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\Dev\HarnessQueryAttribute.cs" Link="Linked\HarnessQueryAttribute.cs" />
+    </ItemGroup>
+
+    <!-- CaptureChoicesTests, ProjectCaptureFlowTests: the part of the add-in's Capture Document that needs
+         neither Revit nor WinForms. -->
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Addin\CaptureChoices.cs" Link="Linked\CaptureChoices.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureAttempt.cs" Link="Linked\ProjectCaptureAttempt.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureFlow.cs" Link="Linked\ProjectCaptureFlow.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ProjectFileName.cs" Link="Linked\ProjectFileName.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\EarlierIndex.cs" Link="Linked\EarlierIndex.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ExceptionText.cs" Link="Linked\ExceptionText.cs" />
     </ItemGroup>
 
     <!-- ScopeManifestTests: the manifest type is Revit-free but lives in the Revit adapter
@@ -60,6 +94,15 @@
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Capture.Project\ScopeManifest.cs" Link="Linked\ScopeManifest.cs" />
         <EmbeddedResource Include="..\..\source\sRvt.Capture.Project\ScopeManifest.json" LogicalName="sRvt.Capture.Project.ScopeManifest.json" Link="Linked\ScopeManifest.json" />
+        <EmbeddedResource Include="..\..\source\sRvt.Capture.Project\ScopeManifest.Wide.json" LogicalName="sRvt.Capture.Project.ScopeManifest.Wide.json" Link="Linked\ScopeManifest.Wide.json" />
+    </ItemGroup>
+
+    <!-- RecordedMembersTests: the documentation of the API, oldest and newest supported release. Downloaded and not
+         referenced, so no Revit assembly is compiled against or copied. Add a release here when the add-in gets one. -->
+    <ItemGroup>
+        <PackageDownload Include="Nice3point.Revit.Api.RevitAPI" Version="[2022.1.80];[2026.4.10]" />
+        <AssemblyMetadata Include="RevitApiDocs" Value="$(NuGetPackageRoot)nice3point.revit.api.revitapi/2022.1.80/ref/net48/RevitAPI.xml;$(NuGetPackageRoot)nice3point.revit.api.revitapi/2026.4.10/ref/net8.0-windows7.0/RevitAPI.xml" />
+        <AssemblyMetadata Include="RepositoryRoot" Value="$(MSBuildProjectDirectory)/../.." />
     </ItemGroup>
 
 </Project>

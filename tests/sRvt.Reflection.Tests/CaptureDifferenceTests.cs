@@ -55,6 +55,36 @@ public class CaptureDifferenceTests
         CaptureDifference.Shapes(before, after).Should().Equal("changed", "gone", "new");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_part_is_checked_without_the_rest_of_the_whole(bool disk)
+    {
+        var whole = new DocumentCapture
+        {
+            Nodes =
+            {
+                ["one"] = new Node { Class = "Wall", Name = "1" }, ["two"] = new Node { Class = "Wall", Name = "2" },
+                ["category"] = new Node { Class = "Autodesk.Revit.DB.Category", Name = "c" },
+                ["Document"] = new Node { Class = "Autodesk.Revit.DB.Document" }, ["Workset:1"] = new Node { Class = "Autodesk.Revit.DB.Workset" }
+            }
+        };
+        var part = new DocumentCapture { Nodes = { ["one"] = whole.Nodes["one"], ["category"] = whole.Nodes["category"], ["Document"] = whole.Nodes["Document"], ["Workset:1"] = whole.Nodes["Workset:1"], ["two"] = new Node { Stub = true } } };
+
+        DocumentCapture kept;
+        using (var spool = disk ? NodeSpool.OnDisk() : NodeSpool.InMemory())
+        {
+            foreach (var pair in whole.Nodes)
+                spool.Add(pair.Key, pair.Value);
+            kept = CaptureDifference.WhatPartNeeds(spool, ["one"]);
+        }
+
+        kept.Nodes.Keys.Should().BeEquivalentTo("one", "category", "Document", "Workset:1");
+        CaptureDifference.Part(kept, part, ["one"]).Should().BeEmpty();
+        part.Nodes["one"] = new Node { Class = "Wall", Name = "other" };
+        CaptureDifference.Part(kept, part, ["one"]).Should().ContainSingle();
+    }
+
     [Fact]
     public void A_move_changes_nothing_besides_the_placement()
     {
@@ -79,6 +109,16 @@ public class CaptureDifferenceTests
         };
 
         CaptureDifference.BesidesPlacement(Placed(0), after).Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void A_move_between_summaries_without_materials_is_not_known_to_be_only_a_move()
+    {
+        var (before, after) = (Placed(0), Placed(1));
+        before.Geometry!.Shapes[0].FaceMaterials = [];
+        after.Geometry!.Shapes[0].FaceMaterials = [];
+
+        CaptureDifference.BesidesPlacement(before, after).Should().Contain("could not be compared");
     }
 
     [Fact]
@@ -114,5 +154,62 @@ public class CaptureDifferenceTests
         };
 
         CaptureDifference.Nodes(Capture("1 ft"), Capture("305 mm")).Should().BeEmpty();
+    }
+
+    private static DocumentCapture Nodes(params (string Key, Node Node)[] nodes) =>
+        new() { Nodes = nodes.ToDictionary(n => n.Key, n => n.Node) };
+
+    [Fact]
+    public void A_part_is_the_same_as_in_the_whole_and_reads_nothing_else()
+    {
+        static Node Read(string name) => new() { Class = "Wall", Name = name };
+        static Node Stub(string name) => new() { Class = "Wall", Name = name, Stub = true };
+        static Node Category() => new() { Class = "Autodesk.Revit.DB.Category", Name = "c" };
+        var whole = Nodes(("a", Read("a")), ("b", Read("b")), ("c", Category()));
+
+        CaptureDifference.Part(whole, Nodes(("a", Read("a")), ("b", Stub("b")), ("c", Category())), ["a"]).Should().BeEmpty();
+        CaptureDifference.Part(whole, Nodes(("a", Read("x"))), ["a"]).Should().Equal("'a' is not the same in the capture of everything.");
+        CaptureDifference.Part(whole, Nodes(("a", Stub("a"))), ["a"]).Should().Equal("'a' was selected and is not read.");
+        CaptureDifference.Part(whole, Nodes(), ["a"]).Should().Equal("'a' was selected and is not read.");
+        CaptureDifference.Part(whole, Nodes(("a", Read("a")), ("b", Read("b"))), ["a"]).Should().Equal("'b' is read and was not selected.");
+    }
+
+    [Fact]
+    public void Differences_are_counted_by_class_and_member()
+    {
+        static Node Wall(int width, string mark) => new()
+        {
+            Class = "Wall",
+            Members = { ["Width"] = ValueNode.FromInteger(width), ["Same"] = ValueNode.Null() },
+            Parameters = { new ParameterEntry { Kind = "builtIn", Key = "MARK", Value = ValueNode.FromString(mark) } }
+        };
+        var before = Nodes(("a", Wall(1, "x")), ("b", Wall(1, "x")), ("c", new Node { Class = "Door", Name = "n" }), ("gone", new Node { Class = "Door" }));
+        var after = Nodes(("a", Wall(2, "x")), ("b", Wall(2, "y")), ("c", new Node { Class = "Door", Name = "m" }));
+
+        CaptureDifference.Places(before, after).Should().Equal(
+            "2 x Wall.Width, such as a", "1 x Door (class, category, name or stub), such as c",
+            "1 x Door (only in one), such as gone", "1 x Wall parameter builtIn MARK, such as b");
+        CaptureDifference.Places(before, before).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_spec_that_only_one_capture_recorded_is_not_a_difference_and_is_named_where_bytes_are_explained()
+    {
+        static DocumentCapture Capture(string? spec, double value) => Nodes(("a", new Node
+        {
+            Class = "Wall",
+            Parameters = { new ParameterEntry { Kind = "builtIn", Key = "WIDTH", StorageType = "Double", Spec = spec, Value = ValueNode.FromDouble(value) } }
+        }));
+
+        CaptureDifference.Nodes(Capture(null, 1), Capture("a:length-1.0.0", 1)).Should().BeEmpty();
+        CaptureDifference.Places(Capture(null, 1), Capture("a:length-1.0.0", 1)).Should().Equal("1 x Wall parameter builtIn WIDTH (only its spec), such as a");
+        CaptureDifference.Places(Capture(null, 1), Capture("a:length-1.0.0", 2)).Should().Equal("1 x Wall parameter builtIn WIDTH, such as a");
+    }
+
+    [Fact]
+    public void Keys_are_spread_evenly()
+    {
+        CaptureDifference.Spread(["d", "a", "c", "b", "f", "e"], 3).Should().Equal("a", "c", "e");
+        CaptureDifference.Spread(["b", "a"], 3).Should().Equal("a", "b");
     }
 }

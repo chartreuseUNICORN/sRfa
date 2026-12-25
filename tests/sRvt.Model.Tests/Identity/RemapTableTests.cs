@@ -232,6 +232,17 @@ public class RemapTableTests
         rewritten.Node.Members["A"].Items!.Select(i => i.Ref).Should().Equal("target", "s1");
     }
 
+    [Fact]
+    public void A_parameter_is_copied_with_everything_it_has()
+    {
+        var parameter = new ParameterEntry
+        {
+            Kind = ParameterKinds.Project, Key = "P", StorageType = "Double", Spec = "a.spec:length-1.0.0", Value = ValueNode.FromDouble(1), Display = "1 ft"
+        };
+
+        new RemapTable().Rewrite(new Node { Parameters = { parameter } }).Node.Parameters.Single().Should().BeEquivalentTo(parameter);
+    }
+
     [Theory]
     [InlineData(1234, 1)]
     [InlineData(0, 0)]

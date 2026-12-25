@@ -1,5 +1,6 @@
 // sRvt: not part of upstream LookupEngine. Argument binding of docs/RECONSTRUCTION-PLAN.md, part 2.
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using sRvt.Serialization;
@@ -45,7 +46,14 @@ public sealed class ObjectBinder
 {
     private readonly BinderOptions _options;
     private readonly Dictionary<Type, List<Candidate>> _candidates = new();
+    private readonly Dictionary<Type, string[]> _levels = new();
+
+    /// <summary>The method an adjustment calls, by the type that declares it, its name and its number of parameters.</summary>
+    private readonly Dictionary<(Type, string, int), MethodInfo?> _adjusters = new();
     private readonly SortedDictionary<string, BindingTally> _tallies = new(StringComparer.Ordinal);
+
+    /// <summary>The public bool properties of a type, by name, for <see cref="BinderOptions.QuickReject"/>.</summary>
+    private readonly Dictionary<Type, Dictionary<string, PropertyInfo>> _flags = new();
 
     public ObjectBinder(BinderOptions options)
     {
@@ -54,6 +62,9 @@ public sealed class ObjectBinder
 
     /// <summary>Results so far, by recorded type name. Objects nested in others are not counted.</summary>
     public IReadOnlyDictionary<string, BindingTally> Tallies => _tallies;
+
+    /// <summary>What the binder did to get its results, for a profile. Can be shared between binders.</summary>
+    public BinderCounts Counts { get; set; } = new();
 
     /// <summary>Recreate <paramref name="recorded"/>, a node of kind <c>object</c>. Does not throw.</summary>
     public BindingResult Create(ValueNode recorded) => Count(recorded, CreateAny(recorded));
@@ -73,6 +84,14 @@ public sealed class ObjectBinder
 
     private BindingResult Count(ValueNode recorded, BindingResult result)
     {
+        Counts.Creates++;
+        if (result.Value is null)
+            Counts.Failed++;
+        else if (result.Unproven is not null)
+            Counts.Unproven++;
+        else
+            Counts.Proven++;
+
         var name = recorded.TypeName ?? "(no type)";
         if (!_tallies.TryGetValue(name, out var tally))
             _tallies[name] = tally = new BindingTally();
@@ -144,8 +163,10 @@ public sealed class ObjectBinder
         var problems = new List<string>();
         var candidates = Candidates(type);
         _options.Catalog.Pinned.TryGetValue(recorded.TypeName, out var pinned);
+        // What one parameter type is built from depends on the record alone, and candidates share parameter types.
+        var composites = new Dictionary<Type, Source?>();
         var ordered = candidates
-            .Select(c => (Candidate: c, Plan: Plan(c, recorded, type)))
+            .Select(c => (Candidate: c, Plan: Plan(c, recorded, type, composites)))
             .OrderBy(c => c.Candidate.ShortText == pinned ? 0 : 1)
             .ThenByDescending(c => c.Plan.Used)
             .ThenBy(c => c.Plan.Defaults)
@@ -174,12 +195,14 @@ public sealed class ObjectBinder
     {
         if (plan.Missing is not null)
         {
+            Counts.NotTried++;
             problems.Add($"{candidate.Text}: {plan.Missing}");
             return null;
         }
 
         try
         {
+            Counts.Tried++;
             var value = Invoke(candidate, plan, doubts);
             if (value is null)
             {
@@ -187,15 +210,35 @@ public sealed class ObjectBinder
                 return null;
             }
 
-            var actual = _options.Read(value);
-            var mismatch = Mismatch(recorded, actual, "");
-            if (mismatch is not null && Adjust(value, recorded, type))
-                mismatch = Mismatch(recorded, actual = _options.Read(value), "");
+            ValueNode actual;
+            string? mismatch;
+            if (_options.QuickReject && HasAdjustment(type) && Contradicts(recorded, value))
+            {
+                // Reading it back first would give a mismatch (see Contradicts), and then adjust it. Unadjusted,
+                // the one read below is that same read, with the same mismatch text.
+                Counts.ReadsSkipped++;
+                if (Adjust(value, recorded, type))
+                    Counts.Adjusted++;
+                mismatch = Mismatch(recorded, actual = Read(value), new Trail());
+            }
+            else
+            {
+                mismatch = Mismatch(recorded, actual = Read(value), new Trail());
+                if (mismatch is not null && Adjust(value, recorded, type))
+                {
+                    Counts.Adjusted++;
+                    mismatch = Mismatch(recorded, actual = Read(value), new Trail());
+                }
+            }
+
             if (mismatch is not null && UseSetMethods(value, recorded, actual, doubts))
-                mismatch = Mismatch(recorded, actual = _options.Read(value), "");
+                mismatch = Mismatch(recorded, actual = Read(value), new Trail());
+
             if (mismatch is null)
             {
-                var unrecorded = partial ? [] : Unrecorded(recorded, actual, "").ToList();
+                var unrecorded = new List<string>();
+                if (!partial)
+                    Unrecorded(recorded, actual, new Trail(), unrecorded);
                 if (unrecorded.Count > 0)
                 {
                     doubts.Notes.Add($"{recorded.TypeName} has members the record lacks: {string.Join(", ", unrecorded)}");
@@ -205,14 +248,70 @@ public sealed class ObjectBinder
                 return value;
             }
 
+            Counts.Rejected++;
             problems.Add($"{candidate.Text}: {mismatch}");
         }
         catch (Exception exception)
         {
+            Counts.Threw++;
             problems.Add($"{candidate.Text}: {Describe(exception)}");
         }
 
         return null;
+    }
+
+    private ValueNode Read(object value)
+    {
+        Counts.ReadBacks++;
+        return _options.Read(value);
+    }
+
+    private bool HasAdjustment(Type type)
+    {
+        for (var level = type; level is not null; level = level.BaseType)
+        {
+            if (level.FullName is not null && _options.Catalog.Adjustments.ContainsKey(level.FullName))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a public bool property of the object has another value than the record gives it. Reading the
+    /// object back would then not match: see <see cref="BinderOptions.QuickReject"/>. A property that throws
+    /// tells nothing.
+    /// </summary>
+    private bool Contradicts(ValueNode recorded, object value)
+    {
+        var type = value.GetType();
+        if (!_flags.TryGetValue(type, out var flags))
+        {
+            _flags[type] = flags = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(p => p.PropertyType == typeof(bool) && p.GetIndexParameters().Length == 0 && p.GetGetMethod() is not null)
+                .GroupBy(p => p.Name, StringComparer.Ordinal)
+                .Where(g => g.Count() == 1)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        }
+
+        foreach (var member in recorded.Members!)
+        {
+            if (member.Value.Kind != ValueKinds.Bool || member.Value.AsBool is not { } expected ||
+                _options.Catalog.NotCompared.Contains(member.Key) || !flags.TryGetValue(member.Key, out var property))
+                continue;
+
+            try
+            {
+                if (Call(property.GetGetMethod()!, value, []) is bool actual && actual != expected)
+                    return true;
+            }
+            catch (Exception)
+            {
+                // Then the read-back decides.
+            }
+        }
+
+        return false;
     }
 
     private bool Adjust(object value, ValueNode recorded, Type type)
@@ -223,8 +322,13 @@ public sealed class ObjectBinder
                 continue;
 
             var nodes = adjustment.Arguments.Select(path => Find(recorded.Members!, path)).ToList();
-            var method = level.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                .FirstOrDefault(m => m.Name == adjustment.Method && m.GetParameters().Length == nodes.Count);
+            var key = (level, adjustment.Method, nodes.Count);
+            if (!_adjusters.TryGetValue(key, out var method))
+            {
+                _adjusters[key] = method = level.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                    .FirstOrDefault(m => m.Name == adjustment.Method && m.GetParameters().Length == nodes.Count);
+            }
+
             if (method is null || nodes.Contains(null) || !level.IsInstanceOfType(value))
                 return false;
 
@@ -244,7 +348,7 @@ public sealed class ObjectBinder
         foreach (var member in recorded.Members!.Where(m => IsValue(m.Value)).OrderBy(m => m.Key, StringComparer.Ordinal))
         {
             if (!member.Key.StartsWith("Get", StringComparison.Ordinal)
-                || actual.Members is not null && actual.Members.TryGetValue(member.Key, out var now) && Mismatch(member.Value, now, "") is null
+                || actual.Members is not null && actual.Members.TryGetValue(member.Key, out var now) && Mismatch(member.Value, now, new Trail()) is null
                 || SetMethods(value.GetType(), member.Key, parameters: 1) is not { Count: 1 } setters)
                 continue;
 
@@ -350,7 +454,9 @@ public sealed class ObjectBinder
         public string? Missing { get; set; }
     }
 
-    private ArgumentPlan Plan(Candidate candidate, ValueNode recorded, Type scope, bool nested = false)
+    /// <param name="composites">Each parameter type's <see cref="Composite"/> for this record and scope, as far as known. Null for
+    /// the plan of a composite, which is not built from composites in turn.</param>
+    private ArgumentPlan Plan(Candidate candidate, ValueNode recorded, Type scope, Dictionary<Type, Source?>? composites)
     {
         var members = recorded.Members!;
         if (candidate.Parameters.Length == 0)
@@ -390,7 +496,7 @@ public sealed class ObjectBinder
             if (plan.Sources[i] is not null)
                 continue;
 
-            if (!nested && Composite(parameters[i].ParameterType, recorded, scope) is { } composite)
+            if (composites is not null && Composite(parameters[i].ParameterType, recorded, scope, composites) is { } composite)
             {
                 plan.Sources[i] = composite;
                 plan.Used += composite.CompositePlan!.Used;
@@ -420,29 +526,60 @@ public sealed class ObjectBinder
 
     private ValueNode? Named(string name, Dictionary<string, ValueNode> members, Type scope)
     {
-        for (var level = scope; level is not null; level = level.BaseType)
+        foreach (var level in Levels(scope))
         {
-            if (level.FullName is not null && _options.Catalog.Aliases.TryGetValue(level.FullName, out var aliases) &&
+            if (_options.Catalog.Aliases.TryGetValue(level, out var aliases) &&
                 aliases.TryGetValue(name, out var path) && Find(members, path) is { } aliased)
                 return aliased;
         }
 
         // The ordinal-first of several, so that the choice does not depend on the dictionary's order.
         string? best = null;
+        var bare = BarePrefix(name);
         foreach (var member in members.Keys)
         {
-            if (string.Equals(BareName(member), BareName(name), StringComparison.OrdinalIgnoreCase) &&
-                (best is null || string.CompareOrdinal(member, best) < 0))
+            if (SameBareName(member, name, bare) && (best is null || string.CompareOrdinal(member, best) < 0))
                 best = member;
         }
 
         return best is null ? null : members[best];
     }
 
+    /// <summary>The full names of the type and its bases, most derived first.</summary>
+    private string[] Levels(Type scope)
+    {
+        if (_levels.TryGetValue(scope, out var known))
+            return known;
+
+        var names = new List<string>();
+        for (var level = scope; level is not null; level = level.BaseType)
+        {
+            if (level.FullName is { } name)
+                names.Add(name);
+        }
+
+        return _levels[scope] = names.ToArray();
+    }
+
     internal static string BareName(string name)
     {
+        var length = BarePrefix(name);
+        return length > 0 ? name.Substring(length) : name;
+    }
+
+    /// <summary>The length of the <c>Get</c> or <c>Is</c> that <see cref="BareName"/> drops; 0 when it drops none.</summary>
+    private static int BarePrefix(string name)
+    {
         var length = name.StartsWith("Get", StringComparison.Ordinal) ? 3 : name.StartsWith("Is", StringComparison.Ordinal) ? 2 : 0;
-        return length > 0 && name.Length > length && char.IsUpper(name[length]) ? name.Substring(length) : name;
+        return length > 0 && name.Length > length && char.IsUpper(name[length]) ? length : 0;
+    }
+
+    /// <summary><c>BareName(a)</c> equals <c>BareName(b)</c> ignoring case, without making either.</summary>
+    private static bool SameBareName(string a, string b, int bPrefix)
+    {
+        var aPrefix = BarePrefix(a);
+        var length = a.Length - aPrefix;
+        return length == b.Length - bPrefix && string.Compare(a, aPrefix, b, bPrefix, length, StringComparison.OrdinalIgnoreCase) == 0;
     }
 
     /// <summary>False for a list where no collection is wanted. Its name fits, but something built from its items may be meant.</summary>
@@ -462,6 +599,13 @@ public sealed class ObjectBinder
         return fitting.Count == 1 ? fitting[0] : null;
     }
 
+    private Source? Composite(Type parameter, ValueNode recorded, Type scope, Dictionary<Type, Source?> known)
+    {
+        if (!known.TryGetValue(parameter, out var composite))
+            known[parameter] = composite = Composite(parameter, recorded, scope);
+        return composite;
+    }
+
     private Source? Composite(Type parameter, ValueNode recorded, Type scope)
     {
         if (!parameter.IsClass || parameter.IsAbstract || parameter == typeof(string) || parameter == typeof(object) ||
@@ -470,7 +614,7 @@ public sealed class ObjectBinder
 
         var best = Candidates(parameter)
             .Where(c => c.Method.IsConstructor)
-            .Select(c => (Candidate: c, Plan: Plan(c, recorded, scope, nested: true)))
+            .Select(c => (Candidate: c, Plan: Plan(c, recorded, scope, composites: null)))
             .Where(c => c.Plan.Missing is null && c.Plan.Used > 0)
             .OrderByDescending(c => c.Plan.Used)
             .ThenByDescending(c => c.Candidate.Parameters.Length)
@@ -482,12 +626,11 @@ public sealed class ObjectBinder
     /// <summary>The value a path of <see cref="BindingCatalog.Aliases"/> leads to; null when it was not recorded or is null.</summary>
     private static ValueNode? Find(Dictionary<string, ValueNode> members, string paths)
     {
-        foreach (var path in paths.Split('|'))
+        foreach (var (literal, steps) in AliasPaths.Of(paths))
         {
-            if (path.StartsWith("=", StringComparison.Ordinal))
-                return ValueNode.FromDouble(double.Parse(path.Substring(1), NumberStyles.Float, CultureInfo.InvariantCulture));
+            if (literal is not null)
+                return ValueNode.FromDouble(double.Parse(literal, NumberStyles.Float, CultureInfo.InvariantCulture));
 
-            var steps = path.Split('/');
             members.TryGetValue(steps[0], out var node);
             for (var i = 1; i < steps.Length && node is not null; i++)
                 node = Step(node, steps[i]);
@@ -497,6 +640,16 @@ public sealed class ObjectBinder
         }
 
         return null;
+    }
+
+    /// <summary>An alias path split once: each alternative is the text of a number written <c>=n</c>, or steps.</summary>
+    private static class AliasPaths
+    {
+        private static readonly ConcurrentDictionary<string, (string? Literal, string[] Steps)[]> Known = new(StringComparer.Ordinal);
+
+        public static (string? Literal, string[] Steps)[] Of(string paths) => Known.GetOrAdd(paths, static text => text.Split('|')
+            .Select(path => path.StartsWith("=", StringComparison.Ordinal) ? (path.Substring(1), Array.Empty<string>()) : (null, path.Split('/')))
+            .ToArray());
     }
 
     private static ValueNode? Step(ValueNode node, string step)
@@ -581,6 +734,7 @@ public sealed class ObjectBinder
                 return ToCollection(node, target, doubts);
 
             case ValueKinds.Object:
+                Counts.Nested++;
                 var result = CreateAny(node);
                 if (result.Value is null)
                     throw new BindingException(result.Problem!);
@@ -646,7 +800,8 @@ public sealed class ObjectBinder
     // ---------------------------------------------------------------- proof
 
     /// <summary>The first recorded value the read-back one does not match, described; null when all do.</summary>
-    private string? Mismatch(ValueNode expected, ValueNode actual, string path)
+    /// <param name="path">Where <paramref name="expected"/> is, written out only for a mismatch.</param>
+    private string? Mismatch(ValueNode expected, ValueNode actual, Trail path)
     {
         if (expected.Kind != actual.Kind)
             return $"{At(path)} reads back as {actual.Kind} instead of {expected.Kind}";
@@ -667,16 +822,25 @@ public sealed class ObjectBinder
             case ValueKinds.Map:
                 var actualMembers = actual.Members ?? actual.Entries ?? [];
                 var pairs = expected.Entries is null ? null : TypeIds.Pair(expected.Entries.Keys, actualMembers.Keys);
-                foreach (var member in (expected.Members ?? expected.Entries ?? []).OrderBy(m => m.Key, StringComparer.Ordinal))
+                var expectedMembers = expected.Members ?? expected.Entries ?? [];
+                foreach (var key in Sorted(expectedMembers.Keys))
                 {
-                    if (_options.Catalog.NotCompared.Contains(member.Key))
+                    if (_options.Catalog.NotCompared.Contains(key))
                         continue;
 
-                    var here = path.Length == 0 ? member.Key : path + "/" + member.Key;
-                    if (!actualMembers.TryGetValue(pairs is not null && pairs.TryGetValue(member.Key, out var other) ? other : member.Key, out var value))
-                        return $"{here} is missing when read back";
-                    if (Mismatch(member.Value, value, here) is { } inner)
-                        return inner;
+                    // Written as "a/b": no separator before the first step.
+                    path.Push(path.IsEmpty ? key : "/" + key);
+                    try
+                    {
+                        if (!actualMembers.TryGetValue(pairs is not null && pairs.TryGetValue(key, out var other) ? other : key, out var value))
+                            return $"{path} is missing when read back";
+                        if (Mismatch(expectedMembers[key], value, path) is { } inner)
+                            return inner;
+                    }
+                    finally
+                    {
+                        path.Pop();
+                    }
                 }
 
                 return null;
@@ -688,8 +852,16 @@ public sealed class ObjectBinder
                     return $"{At(path)} reads back with {actualItems.Count} items instead of {expectedItems.Count}";
                 for (var i = 0; i < expectedItems.Count; i++)
                 {
-                    if (Mismatch(expectedItems[i], actualItems[i], path + "/" + i.ToString(CultureInfo.InvariantCulture)) is { } inner)
-                        return inner;
+                    path.Push("/", i);
+                    try
+                    {
+                        if (Mismatch(expectedItems[i], actualItems[i], path) is { } inner)
+                            return inner;
+                    }
+                    finally
+                    {
+                        path.Pop();
+                    }
                 }
 
                 return null;
@@ -708,8 +880,8 @@ public sealed class ObjectBinder
         !double.IsInfinity(a) && !double.IsInfinity(b) &&
         Math.Abs(a - b) <= Math.Max(_options.Tolerance, BinderOptions.RoundOff * Math.Abs(a));
 
-    /// <summary>Where the read-back object has a member that the record does not. They match otherwise.</summary>
-    private IEnumerable<string> Unrecorded(ValueNode expected, ValueNode actual, string path)
+    /// <summary>Adds where the read-back object has a member that the record does not, as "a/b/c". They match otherwise.</summary>
+    private void Unrecorded(ValueNode expected, ValueNode actual, Trail path, List<string> found)
     {
         if ((actual.Members ?? actual.Entries) is { } members)
         {
@@ -720,17 +892,88 @@ public sealed class ObjectBinder
                 recorded = pairs.ToDictionary(p => p.Key, p => recorded[p.Value], StringComparer.Ordinal);
             }
 
-            return members
-                .Where(m => !_options.Catalog.NotCompared.Contains(m.Key))
-                .OrderBy(m => m.Key, StringComparer.Ordinal)
-                .SelectMany(m => recorded.TryGetValue(m.Key, out var value) ? Unrecorded(value, m.Value, path + m.Key + "/") : [path + m.Key]);
+            foreach (var key in Sorted(members.Keys))
+            {
+                if (_options.Catalog.NotCompared.Contains(key))
+                    continue;
+
+                if (!recorded.TryGetValue(key, out var value))
+                {
+                    found.Add(path + key);
+                    continue;
+                }
+
+                path.Push(key, suffix: "/");
+                Unrecorded(value, members[key], path, found);
+                path.Pop();
+            }
+
+            return;
         }
 
-        return (actual.Items ?? []).SelectMany((item, i) =>
-            Unrecorded(expected.Items![i], item, path + i.ToString(CultureInfo.InvariantCulture) + "/"));
+        var items = actual.Items ?? [];
+        for (var i = 0; i < items.Count; i++)
+        {
+            path.Push("", i, suffix: "/");
+            Unrecorded(expected.Items![i], items[i], path, found);
+            path.Pop();
+        }
     }
 
-    private static string At(string path) => path.Length == 0 ? "the object" : path;
+    private static string[] Sorted(ICollection<string> keys)
+    {
+        var sorted = new string[keys.Count];
+        keys.CopyTo(sorted, 0);
+        Array.Sort(sorted, StringComparer.Ordinal);
+        return sorted;
+    }
+
+    /// <summary>
+    /// A path into a record, kept as its steps and written out only when a message needs it: the
+    /// proof walks every recorded value, and nearly always finds nothing to say.
+    /// </summary>
+    private sealed class Trail
+    {
+        private readonly List<(string Text, int Index, string Suffix)> _steps = [];
+        private int _written;
+
+        /// <summary>True when the path written out is "".</summary>
+        public bool IsEmpty => _written == 0;
+
+        /// <param name="text">Written first.</param>
+        /// <param name="index">Written after it when not negative.</param>
+        /// <param name="suffix">Written last.</param>
+        public void Push(string text, int index = -1, string suffix = "")
+        {
+            _steps.Add((text, index, suffix));
+            if (text.Length > 0 || index >= 0 || suffix.Length > 0)
+                _written++;
+        }
+
+        public void Pop()
+        {
+            var (text, index, suffix) = _steps[_steps.Count - 1];
+            _steps.RemoveAt(_steps.Count - 1);
+            if (text.Length > 0 || index >= 0 || suffix.Length > 0)
+                _written--;
+        }
+
+        public override string ToString()
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var step in _steps)
+            {
+                text.Append(step.Text);
+                if (step.Index >= 0)
+                    text.Append(step.Index.ToString(CultureInfo.InvariantCulture));
+                text.Append(step.Suffix);
+            }
+
+            return text.ToString();
+        }
+    }
+
+    private static string At(Trail path) => path.IsEmpty ? "the object" : path.ToString();
 
     private static BindingResult Failure(string problem) => new(null, null, problem);
 

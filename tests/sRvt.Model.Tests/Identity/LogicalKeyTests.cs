@@ -109,7 +109,7 @@ public class LogicalKeyTests
         Key(3).Should().Be($@"named:{db}LinePatternElement|\0|Dash Dot");
         Key(5).Should().Be($"named:{db}ViewPlan|OST_Views|Mechanical|template|FloorPlan");
         Key(6).Should().Be($"named:{db}Level|OST_Levels|Level 1");
-        Key(8).Should().Be($@"type:{db}TextNoteType|\0|Text|3/32"" Arial");
+        Key(8).Should().Be($@"named:{db}TextNoteType|\0|3/32"" Arial");
         Key(9).Should().Be($@"named:{db}FillPatternElement|\0|Diagonal|Drafting");
         index.Duplicates.Should().BeEmpty();
     }
@@ -178,6 +178,8 @@ public class LogicalKeyTests
     [InlineData("Phase")]
     [InlineData("ProjectLocation")]
     [InlineData("SelectionFilterElement")]
+    [InlineData("TextNoteType")]
+    [InlineData("Workset")]
     public void These_classes_are_identified_by_name(string className)
     {
         new CaptureKeyIndex(StyleCapture.With((A, StyleCapture.Named(className, "OST_X", "Existing")))).KeyOf(A)
@@ -185,15 +187,17 @@ public class LogicalKeyTests
     }
 
     [Fact]
-    public void The_two_base_points_are_told_apart_by_category_and_units_need_none()
+    public void The_two_base_points_are_told_apart_by_category_and_units_and_the_document_need_none()
     {
         var index = new CaptureKeyIndex(StyleCapture.With(
             (A, StyleCapture.Named("BasePoint", "OST_ProjectBasePoint", "")),
             (B, StyleCapture.Named("BasePoint", "OST_SharedBasePoint", "")),
+            ("Document", StyleCapture.Named("Document", null, "Tower")),
             ("Document:Units", StyleCapture.Named("Units", null, "Units"))));
 
         index.KeyOf(A).Should().Be(new NodeKeyResult(LogicalKey.Named(StyleCapture.Db + "BasePoint", "OST_ProjectBasePoint", null), null));
         index.KeyOf(B).Should().Be(new NodeKeyResult(LogicalKey.Named(StyleCapture.Db + "BasePoint", "OST_SharedBasePoint", null), null));
+        index.KeyOf("Document").Should().Be(new NodeKeyResult(LogicalKey.Named(StyleCapture.Db + "Document", null, null), null), "two states of a project can have two file names");
         index.KeyOf("Document:Units").Should().Be(new NodeKeyResult(LogicalKey.Named(StyleCapture.Db + "Units", null, null), null));
     }
 

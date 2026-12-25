@@ -7,13 +7,13 @@
     <!-- Package version. Bump on every pack you intend a consumer to pick up: NuGet caches
          an extracted package by id+version under %USERPROFILE%\.nuget\packages, so
          repacking the SAME version does not refresh a consumer's restore. -->
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
 
     <Authors>chartreuseUNICORN</Authors>
     <Company>chartreuseUNICORN</Company>
     <Product>sRvt</Product>
-    <PackageProjectUrl>https://github.com/chartreuseUNICORN/sRfa</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/chartreuseUNICORN/sRfa</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/chartreuseUNICORN/sRvt</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/chartreuseUNICORN/sRvt</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
 
     <!-- See LICENSE. Directory.Build.targets puts the text in every package and output. -->

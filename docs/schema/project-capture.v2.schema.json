@@ -1,0 +1,1316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sRvt project capture, version 2",
+  "$comment": "docs/FORMAT.md has the rules of the format and docs/READING.md shows how to read a file. Unknown properties are allowed everywhere, on purpose: version 2 can gain optional ones, and a reader ignores what it does not know. A schema cannot check that a ref has a target or that a hash is right, nor that a bare value fits the shape its place declares; `srvt validate` does. docs/schema/project-capture.v1.schema.json describes version 1, whose values are all tagged.",
+  "description": "One Revit project document as JSON. A property that does not apply is absent, never null.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "description": "Always project. A family file has no kind and another format.",
+      "const": "project"
+    },
+    "schemaVersion": {
+      "description": "Version of the format. It changes only when an older reader could misread a file; new optional properties do not change it. Stop when it is not 2. A version 1 file is read the same way: it has no declarations and every value in it is tagged.",
+      "const": 2
+    },
+    "declarations": {
+      "description": "The shape of each member of each type, and the parameter definitions, each written once, so that a value that fits its place can be written bare. Absent: both are empty, and every value is tagged.",
+      "$ref": "#/$defs/declarations"
+    },
+    "source": {
+      "description": "Title or path of the document, or redacted. Absent: not recorded.",
+      "type": "string"
+    },
+    "revitVersion": {
+      "description": "The Revit release that made the capture, such as 2024. Enum numbers and class names are of that release. Absent: not recorded.",
+      "type": "string"
+    },
+    "capturedUtc": {
+      "description": "When the capture was made, in UTC. The only thing that differs between two captures of one unchanged document. Absent: not recorded.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "scopeManifestHash": {
+      "description": "Identifies the settings of the capture. Equal hashes: the same settings. Absent: not recorded.",
+      "type": "string"
+    },
+    "tables": {
+      "description": "The objects of the document that have a class, one table per class: `tables[class][key]` is the object, without its `class`, which is the table's name. The key of an element is its Revit UniqueId; a built-in category has the key BuiltInCategory.<name>, the document itself has the key Document, and other objects one that begins with a word and a colon, such as Document:Units or Workset:<its UniqueId>. A key is in one table only, and not also in `nodes`. sRvt always writes it, also when empty.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/row"
+        },
+        "propertyNames": {
+          "minLength": 1
+        }
+      },
+      "propertyNames": {
+        "minLength": 1
+      }
+    },
+    "nodes": {
+      "description": "The objects of the document that have no class, by key, as in `tables`. Absent: there is none. A reader also accepts an object with a class here, the form of version 1, which sRvt does not write in version 2.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/node"
+      },
+      "propertyNames": {
+        "minLength": 1
+      }
+    },
+    "geometry": {
+      "description": "Every shape once, by the SHA-256 of its rounded content. Skip this property if you do not need exact shapes; it can be most of the file: 28% of one real capture of every element, and 84% of one with settings and types only. sRvt always writes it; empty when no shape was captured.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/shape"
+      },
+      "propertyNames": {
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "types": {
+      "description": "The classes and enums that the file names, by full name. A name that is missing was not recorded. Absent: the capture did not record any.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/type"
+      },
+      "propertyNames": {
+        "minLength": 1
+      }
+    },
+    "coverage": {
+      "description": "How much of the document is in the file. Absent: not recorded, which does not mean everything.",
+      "$ref": "#/$defs/coverage"
+    },
+    "scope": {
+      "description": "What the capture was asked to read. Absent: not recorded.",
+      "$ref": "#/$defs/scope"
+    },
+    "warnings": {
+      "description": "What went wrong or was left out, in words for people. sRvt always writes it.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion"
+  ],
+  "$defs": {
+    "row": {
+      "description": "An object of a table of `tables`: a node without `class`, which is the name of its table.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/node"
+        },
+        {
+          "not": {
+            "required": [
+              "class"
+            ]
+          }
+        }
+      ]
+    },
+    "node": {
+      "description": "One element, category or other object of the document.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "Full name of the Revit API class the object has at run time, such as Autodesk.Revit.DB.Wall. `types` gives its base classes. Absent: not known.",
+          "type": "string"
+        },
+        "category": {
+          "description": "Name of the element's BuiltInCategory, such as OST_Walls. It does not depend on the language of Revit. Absent: the object has no category, or one without a built-in name.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name Revit shows. It can depend on the language of Revit, so do not match by it. Absent: the object has none.",
+          "type": "string"
+        },
+        "stub": {
+          "description": "True: the object is here only because something refers to it. It has class, category and name, and its members and parameters were not read; that they are missing says nothing about the object. Absent: not a stub. Never false.",
+          "const": true
+        },
+        "elementId": {
+          "description": "The number Revit shows as the element's id, only on a stub, to look the element up in Revit by. It holds for this document at the time of the capture; the key of the node is what identifies the element. Absent: a category, an object that is not a stub, a stub that `srvt fetch` made, or a capture from before this field.",
+          "type": "integer"
+        },
+        "members": {
+          "description": "What was read from the API object, by name of the property or method. A missing member was not recorded, which does not mean that the object has none. sRvt always writes it; it is empty for a stub. An element that is here only for its geometry has one, `GetTypeId`, and no parameters.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/placedValue"
+          }
+        },
+        "parameters": {
+          "description": "The parameters of the element, as in Revit's Properties palette. No two have the same kind and key. sRvt always writes it, also when empty. Each is the compact form `[id, value, display?]`, which takes the rest from a definition, or the long object.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/compactParameter"
+              },
+              {
+                "$ref": "#/$defs/parameter"
+              }
+            ]
+          }
+        },
+        "geometry": {
+          "description": "The shapes of the object and where they are. Absent: none was recorded. Look at `scope.geometry` before taking that for `it has no shape`.",
+          "$ref": "#/$defs/nodeGeometry"
+        }
+      }
+    },
+    "parameter": {
+      "description": "One parameter of an element in the long form, used when it cannot be compact. `kind` and `key` together identify it.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Where the parameter comes from, and so what `key` is: builtIn, a name of BuiltInParameter; shared, the GUID of a shared parameter; project, the name of a project parameter.",
+          "enum": [
+            "builtIn",
+            "shared",
+            "project"
+          ]
+        },
+        "key": {
+          "description": "The identity of the parameter, see `kind`. When an element has the same one more than once, the later ones end in #2, #3 and so on.",
+          "type": "string",
+          "minLength": 1
+        },
+        "storageType": {
+          "description": "How Revit stores the value: Double, Integer, String, ElementId or None. Absent: not recorded.",
+          "type": "string"
+        },
+        "spec": {
+          "description": "Which quantity a double is: the Revit spec id, with its version, such as autodesk.spec.aec:length-2.0.0. The number is in Revit's internal unit for that quantity, see `asDouble`; compare ids without the version. Only where `storageType` is Double. Absent: not recorded. It does not mean that the number has no unit.",
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+:[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*(-[0-9][0-9A-Za-z.-]*)?$"
+        },
+        "value": {
+          "description": "The value. A double is in internal units, whatever `display` shows; `spec` says of which quantity. An ElementId is a ref. In the long form it has no declared shape, so it is tagged or null.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/value"
+            }
+          ]
+        },
+        "display": {
+          "description": "The text Revit showed, with the project's units and Revit's language. For people only: do not parse or compare it. Absent: Revit gave none.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "value"
+      ]
+    },
+    "value": {
+      "description": "A tagged value: one with a `kind`, which says which of the other properties it has. The rest are absent. Members, items and entries inside it can be bare.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What the value is. double, int, bool, string, enum, typeId, ref, object, list, map, geometry and null are values. error: Revit gave an exception instead of a value, mostly because the member does not apply to this object, so it does not mean that a value exists. denied: left out by a rule. truncated: cut short. A reader keeps or skips a kind that it does not know.",
+          "type": "string",
+          "examples": [
+            "double",
+            "int",
+            "bool",
+            "string",
+            "enum",
+            "typeId",
+            "ref",
+            "object",
+            "list",
+            "map",
+            "geometry",
+            "null",
+            "error",
+            "denied",
+            "truncated"
+          ]
+        },
+        "asDouble": {
+          "description": "For double: the number in Revit's internal units. They are built from the foot, kilogram, second, ampere, kelvin and radian, also in metric projects: length is in ft, pressure in kg/(ft·s²), power in kg·ft²/s³, temperature in K. docs/READING.md has a table with factors to SI. The quantity of a parameter is in its `spec`. For a double in `members` the file does not name the quantity or the unit, because the API does not tell it, and not all of those are in internal units: in an object with a member `GetUnitTypeId` that id names the unit, and a few have the unit the API documents, such as volts for VoltageType.ActualValue. Absent from a double that is not finite; see `asString`.",
+          "type": "number"
+        },
+        "asInteger": {
+          "description": "For int: a whole number of up to 64 bits. A yes/no parameter is 1 or 0.",
+          "type": "integer"
+        },
+        "asBool": {
+          "description": "For bool: the value.",
+          "type": "boolean"
+        },
+        "asString": {
+          "description": "For string: the text. For enum: the name of the member, or names joined with a comma and a space for combined flags. For typeId: the id of a unit, spec or the like, with its version, such as autodesk.unit.unit:feet-1.0.1. For a double that is not finite: NaN, Infinity or -Infinity.",
+          "type": "string"
+        },
+        "ref": {
+          "description": "For ref: a key of `nodes`. If there is no such key, it is a built-in thing: BuiltInCategory.<name>, BuiltInParameter.<name> or BuiltInLinePattern.<name>. For geometry: a key of the top-level `geometry`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "typeName": {
+          "description": "For object: the full name of its class. For enum: the full name of the enum, whose numbers are in `types`; absent in files made before enums had it. For error: the type of the exception.",
+          "type": "string"
+        },
+        "members": {
+          "description": "For object: its members by name. A missing one was not recorded.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/placedValue"
+          }
+        },
+        "items": {
+          "description": "For list: the items.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/placedValue"
+          }
+        },
+        "ordered": {
+          "description": "For list: true when the order of the items has a meaning in Revit. False when it has none and sRvt sorted them.",
+          "type": "boolean"
+        },
+        "entries": {
+          "description": "For map: the values by key.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/placedValue"
+          }
+        },
+        "reason": {
+          "description": "For denied and truncated: why the value is not here. Known ones: cycle, disabled, deferred, determinism, unsupported, max-depth, max-collection-size, geometry-left-out (the shapes were taken out after the capture), out-of-date (Revit had not filled that part of a schedule, and a capture does not refresh it) and redacted (removed on purpose; whether there was a value is not known).",
+          "type": "string"
+        },
+        "count": {
+          "description": "For truncated: how many items the collection really has. Absent: not counted, or not a collection.",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "double"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "oneOf": [
+              {
+                "required": [
+                  "asDouble"
+                ]
+              },
+              {
+                "required": [
+                  "asString"
+                ],
+                "properties": {
+                  "asString": {
+                    "enum": [
+                      "NaN",
+                      "Infinity",
+                      "-Infinity"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "int"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "asInteger"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "bool"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "asBool"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "asString"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "enum"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "asString"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "typeId"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "asString"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "ref"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "ref"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "geometry"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "ref"
+            ],
+            "properties": {
+              "ref": {
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "object"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "typeName",
+              "members"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "list"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "items"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "map"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "entries"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "error"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "typeName"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "denied"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "truncated"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason"
+            ]
+          }
+        }
+      ]
+    },
+    "number": {
+      "description": "A number. One that is not finite is text, because JSON has no number for it.",
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    "point": {
+      "description": "A point or a direction. The coordinates of a point are in feet. A direction has no unit.",
+      "type": "object",
+      "properties": {
+        "x": {
+          "description": "First coordinate.",
+          "$ref": "#/$defs/number"
+        },
+        "y": {
+          "description": "Second coordinate.",
+          "$ref": "#/$defs/number"
+        },
+        "z": {
+          "description": "Third coordinate; up, in model coordinates.",
+          "$ref": "#/$defs/number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "box": {
+      "description": "A box with its sides along the axes.",
+      "type": "object",
+      "properties": {
+        "min": {
+          "description": "The corner with the smallest coordinates, in feet.",
+          "$ref": "#/$defs/point"
+        },
+        "max": {
+          "description": "The corner with the largest coordinates, in feet.",
+          "$ref": "#/$defs/point"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ]
+    },
+    "transform": {
+      "description": "Where a shape is. A point p of the shape is at origin + p.x*basisX + p.y*basisY + p.z*basisZ in the model.",
+      "type": "object",
+      "properties": {
+        "origin": {
+          "description": "Where the origin of the shape is, in feet.",
+          "$ref": "#/$defs/point"
+        },
+        "basisX": {
+          "description": "Direction of the shape's x axis in the model, with its scale. No unit.",
+          "$ref": "#/$defs/point"
+        },
+        "basisY": {
+          "description": "Direction of the shape's y axis in the model, with its scale. No unit.",
+          "$ref": "#/$defs/point"
+        },
+        "basisZ": {
+          "description": "Direction of the shape's z axis in the model, with its scale. No unit.",
+          "$ref": "#/$defs/point"
+        },
+        "scale": {
+          "description": "The scale that Revit reports. The axes have it already, so do not apply it again. Absent: Revit defines none for this transform.",
+          "$ref": "#/$defs/number"
+        }
+      }
+    },
+    "nodeGeometry": {
+      "description": "The shapes of one object and where they are.",
+      "type": "object",
+      "properties": {
+        "shapes": {
+          "description": "One entry for each shape. The order has no meaning. An element has several when it holds instances of other geometry.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/placedShape"
+          }
+        },
+        "box": {
+          "description": "The box around all of it, in model coordinates, in feet. Absent: not recorded, or it has no extent.",
+          "$ref": "#/$defs/box"
+        }
+      }
+    },
+    "placedShape": {
+      "description": "One shape, its place and its materials. Elements with the same shape name the same entry of `geometry`.",
+      "type": "object",
+      "properties": {
+        "shape": {
+          "description": "Key of the top-level `geometry`.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "placement": {
+          "description": "From the coordinates of the shape to those of the model.",
+          "$ref": "#/$defs/transform"
+        },
+        "placementHash": {
+          "description": "Hash of `placement`, rounded. Two equal ones are the same place. To read the place, use `placement`.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "faceMaterials": {
+          "description": "The materials, each like a `ref` value, or null for a face without one. One entry: for all faces. More: one for each face of the solids, in order, and then one for each mesh. Empty: the faces differ, and the file has only a summary of the shape, so they are not listed. Absent: no face has a material.",
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "required": [
+        "shape",
+        "placement",
+        "placementHash"
+      ]
+    },
+    "shape": {
+      "description": "One shape in its own coordinates, stored once for all elements that have it. With `scope.geometry` summary there is only `summary`.",
+      "type": "object",
+      "properties": {
+        "summary": {
+          "description": "What the shape measures. Absent: not recorded.",
+          "$ref": "#/$defs/shapeSummary"
+        },
+        "solids": {
+          "description": "Exact boundary representations. Empty when there are none, or when only the summary is kept.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/brep"
+          }
+        },
+        "meshes": {
+          "description": "Geometry that Revit itself has only as triangles.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mesh"
+          }
+        },
+        "primitives": {
+          "description": "Free curves, points and polylines, which bound no solid.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/primitive"
+          }
+        },
+        "sat": {
+          "description": "The shape in the ACIS format. Absent: not recorded, as in all captures so far.",
+          "$ref": "#/$defs/sat"
+        }
+      }
+    },
+    "shapeSummary": {
+      "description": "Measures of one shape, in its own coordinates, rounded at capture.",
+      "type": "object",
+      "properties": {
+        "solidCount": {
+          "description": "Number of solids.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "volume": {
+          "description": "Volume in cubic feet. Negative for a void form.",
+          "$ref": "#/$defs/number"
+        },
+        "surfaceArea": {
+          "description": "Area of all faces in square feet.",
+          "$ref": "#/$defs/number"
+        },
+        "boundingBoxMin": {
+          "description": "Corner with the smallest coordinates, in feet. Absent: the shape has no extent.",
+          "$ref": "#/$defs/point"
+        },
+        "boundingBoxMax": {
+          "description": "Corner with the largest coordinates, in feet. Absent: the shape has no extent.",
+          "$ref": "#/$defs/point"
+        },
+        "centroid": {
+          "description": "Centre of the volume, in feet. Absent: the shape has no volume.",
+          "$ref": "#/$defs/point"
+        },
+        "faceCount": {
+          "description": "Number of faces.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "edgeCount": {
+          "description": "Number of edges.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "faceSurfaceTypes": {
+          "description": "Number of faces for each type of surface, such as Plane.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "brep": {
+      "description": "An exact boundary representation: faces on surfaces, bounded by loops of edges.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Solid, or OpenShell for faces that do not close.",
+          "enum": [
+            "Solid",
+            "OpenShell"
+          ]
+        },
+        "isVoid": {
+          "description": "True: a void form, turned inside out, so its volume is negative. Absent: not a void.",
+          "type": "boolean"
+        },
+        "edges": {
+          "description": "Every edge once.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edge"
+          }
+        },
+        "faces": {
+          "description": "Every face.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/face"
+          }
+        },
+        "buildOrder": {
+          "description": "The order in which Revit's BRepBuilder has to get the faces, as indices into `faces`. Of use only to rebuild the shape in Revit. Absent: any order will do.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "fallback": {
+          "description": "The shape as triangles. Use them in place of the faces: at capture the faces did not rebuild to the original, or, when `scope.rebuildTested` is false, the read showed them incomplete. Absent: the faces are good, or untested when `scope.rebuildTested` is false.",
+          "$ref": "#/$defs/mesh"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "edge": {
+      "description": "One edge of a boundary representation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The number by which loops name the edge, unique in its solid.",
+          "type": "integer"
+        },
+        "curve": {
+          "description": "The curve of the edge, which also gives its direction.",
+          "$ref": "#/$defs/primitive"
+        }
+      },
+      "required": [
+        "id",
+        "curve"
+      ]
+    },
+    "face": {
+      "description": "One face. It has either a surface or a mesh. Its material is in `faceMaterials` of each element that has the shape.",
+      "type": "object",
+      "properties": {
+        "surface": {
+          "description": "The surface the face is part of. Absent: it could not be read, and `mesh` is there.",
+          "$ref": "#/$defs/primitive"
+        },
+        "orientationMatchesSurface": {
+          "description": "False when the face looks against the normal of its surface.",
+          "type": "boolean"
+        },
+        "loops": {
+          "description": "The closed boundaries of the face, holes included.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/loop"
+          }
+        },
+        "mesh": {
+          "description": "The face as triangles. Absent: there is a surface.",
+          "$ref": "#/$defs/mesh"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "surface"
+          ]
+        },
+        {
+          "required": [
+            "mesh"
+          ]
+        }
+      ]
+    },
+    "loop": {
+      "description": "One closed boundary. Where it starts has no meaning.",
+      "type": "object",
+      "properties": {
+        "coEdges": {
+          "description": "The edges in the order of the boundary.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/coEdge"
+          }
+        }
+      }
+    },
+    "coEdge": {
+      "description": "One use of an edge by a loop.",
+      "type": "object",
+      "properties": {
+        "edgeId": {
+          "description": "The `id` of an edge of the same solid.",
+          "type": "integer"
+        },
+        "reversed": {
+          "description": "True when the loop runs against the curve of the edge.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "edgeId"
+      ]
+    },
+    "mesh": {
+      "description": "Triangles.",
+      "type": "object",
+      "properties": {
+        "vertices": {
+          "description": "The corners, in feet.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        },
+        "triangles": {
+          "description": "Indices into `vertices`, from 0, three for each triangle.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "primitive": {
+      "description": "A curve, surface, point or polyline of any type, as Revit's API describes it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "Full name of the API class, such as Autodesk.Revit.DB.Line.",
+          "type": "string",
+          "minLength": 1
+        },
+        "members": {
+          "description": "What was read from it, by name. Lengths in feet, angles in radians. A member that could not be read is absent.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/placedValue"
+          }
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "sat": {
+      "description": "The shape in the ACIS format.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "description": "The format; acis-sat.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Hash of the decoded data.",
+          "type": "string"
+        },
+        "data": {
+          "description": "The data in Base64.",
+          "type": "string"
+        }
+      }
+    },
+    "type": {
+      "description": "What one class or enum name of the file is. Empty for a class without a base.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "Full name of the base class, also a key of `types`. Absent: an enum, or a class with no base but System.Object.",
+          "type": "string"
+        },
+        "values": {
+          "description": "For an enum: the number of each name that this file uses, in the Revit that wrote it. Not all names of the enum. Absent: not an enum.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "coverage": {
+      "description": "How much of the document the file holds.",
+      "type": "object",
+      "properties": {
+        "classes": {
+          "description": "Counts of elements by full class name, types included. Categories and units are not elements, so they are not counted.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/classCoverage"
+          }
+        },
+        "notCaptured": {
+          "description": "What the capture does not hold: what its scope never reads, and the members it met and did not read. Not a complete list.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/notCapturedArea"
+          }
+        }
+      }
+    },
+    "classCoverage": {
+      "description": "The elements of one class. What `present` has more than the other three together was outside the scope and is not in the file.",
+      "type": "object",
+      "properties": {
+        "present": {
+          "description": "Elements in the document.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "captured": {
+          "description": "Elements read in full.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "geometryOnly": {
+          "description": "Elements that are here for their geometry only. They keep this count when the geometry was left out afterwards.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "stub": {
+          "description": "Elements that are here only because something refers to them.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "notCapturedArea": {
+      "description": "One thing the file does not hold.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "description": "What it is, in words.",
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "description": "Why, in words.",
+          "type": "string",
+          "minLength": 1
+        },
+        "members": {
+          "description": "The API members it is about, as Namespace.Type.Member. Absent: it is not about members.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "area",
+        "reason"
+      ]
+    },
+    "scope": {
+      "description": "What the capture was asked to read.",
+      "type": "object",
+      "properties": {
+        "allElements": {
+          "description": "True: every element was to be read. False: project settings and types, the areas of the scope manifest.",
+          "type": "boolean"
+        },
+        "geometry": {
+          "description": "How much of the shapes is in the file. none: no shapes, placements or boxes. summary: placements, boxes and the measures of each shape. full: all. With none, a missing `geometry` says nothing about the element.",
+          "enum": [
+            "none",
+            "summary",
+            "full"
+          ]
+        },
+        "rebuildTested": {
+          "description": "False: no shape was rebuilt from its record to test it, so a brep without `fallback` is untested and may not rebuild; `fallback` is there only where the read itself showed the faces incomplete. Absent: every brep was tested, as in every capture made before this field. Never true. Only with geometry full.",
+          "const": false
+        },
+        "revitWarnings": {
+          "description": "True: the warnings of Revit were asked for. They are the member GetWarnings of the node Document. Absent: they were not, which says nothing about whether the model has any. Never false.",
+          "const": true
+        },
+        "viewElements": {
+          "description": "True: the elements that each view shows were asked for, and are the member #elementsInView of a view. Absent: they were not asked for. Never false.",
+          "const": true
+        },
+        "elementOverrides": {
+          "description": "True: the overrides of single elements in views were asked for, and are the members GetElementOverrides and #hiddenElements of a view. Absent: they were not asked for, which does not say that there are none. Never false.",
+          "const": true
+        },
+        "scheduleCells": {
+          "description": "True: the cells of schedules were asked for, and are the member GetCellText of a schedule. Absent: they were not asked for. Never false.",
+          "const": true
+        },
+        "selection": {
+          "description": "Which elements were read. Absent: the capture was not narrowed.",
+          "$ref": "#/$defs/selection"
+        },
+        "drillDepth": {
+          "description": "How many levels of elements were added to the selected ones because they define them, such as types, levels, hosts and materials. Absent: none were added.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "members": {
+          "description": "False: the members of elements were not read, except GetTypeId, so a node without one says nothing about the element. Absent: they were read. Never true.",
+          "const": false
+        },
+        "parameters": {
+          "description": "False: the parameters of elements were not read. Absent: they were read. Never true.",
+          "const": false
+        },
+        "fetched": {
+          "description": "How the file was fetched from another capture by srvt fetch, which makes it a slice: selection.uniqueIds lists its full nodes, every other node is a stub, and what it counts is the slice, not the model. Absent: a capture of a model. A file says what it is; a hand-edited one can say anything.",
+          "$ref": "#/$defs/fetched"
+        }
+      },
+      "required": [
+        "geometry"
+      ]
+    },
+    "fetched": {
+      "description": "What srvt fetch took. The starts and the classes stopped at are in the slice's `fetched:` warning.",
+      "type": "object",
+      "properties": {
+        "direction": {
+          "description": "Which references were followed: uses (what a node refers to), usedby (what refers to it) or both.",
+          "enum": [
+            "uses",
+            "usedby",
+            "both"
+          ]
+        },
+        "depth": {
+          "description": "The most steps from a start. Absent: no limit.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "description": "The most full nodes. Absent: no limit.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "cutAtDepth": {
+          "description": "The step at which the limit cut the walk. Absent: it did not.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "sourceSha256": {
+          "description": "The SHA-256 of the file fetched from, lowercase hex. Absent: not recorded.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "fromSlice": {
+          "description": "True when what was fetched from was itself a fetched slice. Absent otherwise.",
+          "const": true
+        }
+      },
+      "required": [
+        "direction"
+      ]
+    },
+    "selection": {
+      "description": "An element was read if it matches one entry of every list that is here.",
+      "type": "object",
+      "properties": {
+        "classes": {
+          "description": "API classes, derived ones included, with or without their namespace. Absent: not narrowed by this.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "categories": {
+          "description": "BuiltInCategory names. Absent: not narrowed by this.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "views": {
+          "description": "UniqueIds of views: each view and what it shows. Absent: not narrowed by this.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "uniqueIds": {
+          "description": "UniqueIds of elements. Absent: not narrowed by this.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      },
+      "minProperties": 1
+    },
+    "placedValue": {
+      "description": "A value at a place. null is the null value. An object with a `kind` is tagged. Anything else is bare: the shape its place declares (the node's class, the primitive's type, the object's typeName, or the enclosing bare container) says how to read it, and docs/READING.md shows how.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/value"
+        },
+        {
+          "not": {
+            "type": "object",
+            "required": [
+              "kind"
+            ]
+          }
+        }
+      ]
+    },
+    "compactParameter": {
+      "description": "A parameter in the compact form: the id of a definition in `declarations.parameters`, the value read at the definition's shape, and the text Revit showed when there is one. The kind, key, storage type and spec are the definition's.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3,
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "$ref": "#/$defs/placedValue"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "declaredShape": {
+      "description": "How a bare value at a place is read: double, int, bool, string, typeId, ref, geometry, `enum T` or `object T` with the full name of T, or `list I`, `set I` or `map I` of an item shape I, which may be `any` (always tagged or null).",
+      "type": "string",
+      "pattern": "^((list|set|map) )*(double|int|bool|string|typeId|ref|geometry|(enum|object) .+)$|^((list|set|map) )+any$"
+    },
+    "parameterDefinition": {
+      "description": "What the parameters with one id share. The id is the key for builtIn and shared parameters, and kind:key for others.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "As a parameter's kind.",
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "description": "As a parameter's key.",
+          "type": "string",
+          "minLength": 1
+        },
+        "storageType": {
+          "description": "As a parameter's storageType. Absent: a compact parameter of this id has none.",
+          "type": "string"
+        },
+        "spec": {
+          "description": "As a parameter's spec. Absent: a compact parameter of this id has none.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The shape of the value of a compact parameter of this id. Absent: the value is tagged or null.",
+          "$ref": "#/$defs/declaredShape"
+        }
+      },
+      "required": [
+        "kind",
+        "key"
+      ]
+    },
+    "declarations": {
+      "description": "Declared once, used by every value and parameter of the file. sRvt derives them from the content, so equal content gives equal declarations.",
+      "type": "object",
+      "properties": {
+        "parameters": {
+          "description": "Parameter definitions by id.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/parameterDefinition"
+          }
+        },
+        "types": {
+          "description": "By full type name, the shape of each member that is declared. A member that is not here is always tagged.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/declaredShape"
+            }
+          }
+        }
+      }
+    }
+  }
+}

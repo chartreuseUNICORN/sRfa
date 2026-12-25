@@ -68,6 +68,9 @@ public class CanonicalJsonStreamTests
             case "FamRef":
                 AssertSameBytes(CanonicalJson.Deserialize<FamilyReference>(json));
                 break;
+            case "ProjectCapture" when json.Contains("\"declarations\":", StringComparison.Ordinal):
+                // Version 2's encoded form is the codec's to write, not the model's; DeclaredValuesTests covers it.
+                break;
             case "ProjectCapture":
                 AssertSameBytes(CanonicalJson.Deserialize<DocumentCapture>(json));
                 break;

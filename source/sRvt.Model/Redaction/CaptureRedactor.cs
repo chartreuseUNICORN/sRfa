@@ -1,9 +1,13 @@
 // Revit-FREE, like every file in this assembly (see FamilyModel.cs).
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using sRvt.Identity;
 using sRvt.Serialization;
 
 namespace sRvt;
@@ -33,9 +37,14 @@ namespace sRvt;
 /// extension, except in the node it names.
 /// </para>
 /// <para>
+/// <b>Link texts.</b> A capture writes a reference into a linked file as a text with the name and the class of
+/// the element, <c>(7)Tower.rvt &lt;RevitLinkType&gt;</c>. The name in it counts as a whole text, and as the name of a
+/// node of that class, because the element itself can be in the linked file only.
+/// </para>
+/// <para>
 /// <see cref="DocumentCapture.Source"/> and the warnings are prose nothing is rebuilt from, so there
 /// every occurrence is cut out, inside longer words and API names too. Enum members, type ids, refs
-/// and dictionary keys are structure and are never swept.
+/// and dictionary keys are structure and are never swept, except a key that is a link text.
 /// </para>
 /// </remarks>
 public static class CaptureRedactor
@@ -72,6 +81,48 @@ public static class CaptureRedactor
     private static readonly Regex Extension = new(
         @"\.(?=[0-9]*[A-Za-z])[A-Za-z0-9]{2,}$", RegexOptions.CultureInvariant);
 
+    /// <summary>In a workshared model each user has a default 3D view, <c>{3D - ada}</c>. Copies add to the name.</summary>
+    private static readonly Regex UserView = new(
+        @"(?<before>\{3D\s*-\s*)(?<user>[^\s}][^}\r\n]*)\}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Between the file name, the number and the location in the name of a link instance.</summary>
+    private const string PartSeparator = " : ";
+
+    /// <summary>
+    /// The text a capture writes for a link or an element in one, <c>(ElementId)Name &lt;Class&gt;</c>. A name can have
+    /// any character, also brackets, so it goes on to the last <c>&lt;Class&gt;</c>.
+    /// </summary>
+    private static readonly Regex LinkText = new(
+        @"\A\s*\(-?[0-9]+\)(?<name>.*) <(?<class>[^\s<>]+)>\s*\z", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+
+    /// <summary>A mark anywhere in the key of a category: a file name can go from the middle of a name.</summary>
+    private static readonly Regex AnyMarkInKey = new(
+        @"(?<![\p{L}\p{N}])" + Redacted + @"(?:#[0-9]+)*(?![\p{L}\p{N}])", RegexOptions.CultureInvariant);
+
+    /// <summary>One name in the key of a category, after it was removed.</summary>
+    private static readonly Regex MarkInKey = new(@"(?<=/)" + Redacted + @"(?:#[0-9]+)*(?=/|$)", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Whether the warnings say that <paramref name="capture"/> was redacted. Only then does
+    /// <see cref="Redacted"/> in it stand for an unknown text: an object can have that name.
+    /// </summary>
+    internal static bool IsMarked(DocumentCapture capture) =>
+        capture.Warnings?.Any(w => TryReadMarker(w, out _)) == true;
+
+    /// <summary>Whether a name in a redacted capture is the mark, or has it in place of a user.</summary>
+    internal static bool IsMarkedName(string? name) =>
+        name is not null && (name == Redacted || UserView.Matches(name).Cast<Match>().Any(m => m.Groups["user"].Value == Redacted));
+
+    /// <summary>
+    /// Whether a ref in a redacted capture is the key of a category that lost its name or a parent's.
+    /// The marks are numbered in the order of the names in that capture, so in another one the same key
+    /// can be another category.
+    /// </summary>
+    internal static bool IsMarkedKey(string? key) =>
+        key is not null && key.StartsWith(CategoryKey, StringComparison.Ordinal) && AnyMarkInKey.IsMatch(key);
+
+    private const string CategoryKey = "Category:";
+
     /// <summary>
     /// A redacted copy of <paramref name="capture"/>, which is not changed. Redacting the result
     /// again with the same arguments gives identical bytes; redacting it with other categories adds
@@ -89,7 +140,13 @@ public static class CaptureRedactor
     /// </exception>
     /// <exception cref="FormatException">The policy is invalid.</exception>
     public static DocumentCapture Redact(
-        DocumentCapture capture, RedactionPolicy? policy = null, IEnumerable<string>? categories = null)
+        DocumentCapture capture, RedactionPolicy? policy = null, IEnumerable<string>? categories = null) =>
+        Redact(capture, policy, categories, out _);
+
+    /// <summary>As the other overload.</summary>
+    /// <param name="counts">How much was removed, for a report. It holds no text of the capture.</param>
+    public static DocumentCapture Redact(
+        DocumentCapture capture, RedactionPolicy? policy, IEnumerable<string>? categories, out RedactionCounts counts)
     {
         if (capture is null) throw new ArgumentNullException(nameof(capture));
 
@@ -116,8 +173,11 @@ public static class CaptureRedactor
             }
         }
 
-        var copy = CanonicalJson.Deserialize<DocumentCapture>(CanonicalJson.Serialize(capture));
-        new Pass(policy, chosen).Run(copy);
+        var copy = Copy(capture);
+        var pass = new Pass(policy, chosen);
+        pass.Run(copy);
+        counts = new RedactionCounts(
+            chosen.ToDictionary(c => c, c => pass.Counts.TryGetValue(c, out var n) ? n : 0, StringComparer.Ordinal), pass.Repeats);
         NameCategories(copy, chosen, c => available.Contains(c) && ChangesNothing(copy, policy, c));
         return copy;
     }
@@ -146,10 +206,32 @@ public static class CaptureRedactor
     /// <summary>Whether <paramref name="category"/> finds nothing left to do, blank fields that are not marked included.</summary>
     private static bool ChangesNothing(DocumentCapture capture, RedactionPolicy policy, string category)
     {
-        var before = CanonicalJson.Serialize(capture);
-        var copy = CanonicalJson.Deserialize<DocumentCapture>(before);
+        var before = Digest(capture);
+        var copy = Copy(capture);
         new Pass(policy, new HashSet<string>(StringComparer.Ordinal) { category }).Run(copy);
-        return CanonicalJson.Serialize(copy) == before;
+        return Digest(copy).SequenceEqual(before);
+    }
+
+    /// <summary>
+    /// A deep copy, through canonical JSON without indentation: the bytes once, rather than the text and the
+    /// tree that sorts it, which for a large capture is several times the graph (issue 20).
+    /// </summary>
+    private static DocumentCapture Copy(DocumentCapture capture)
+    {
+        using var bytes = new MemoryStream();
+        CanonicalJson.Write(capture, bytes, indented: false);
+        bytes.Position = 0;
+        return JsonDependencies.Guard(() => JsonSerializer.Deserialize<DocumentCapture>(bytes, CanonicalJson.Options.DeserializeOptions))
+               ?? throw new JsonException("Deserialization returned null.");
+    }
+
+    /// <summary>The SHA-256 of the canonical JSON of a capture, which is equal exactly when the text is.</summary>
+    private static byte[] Digest(DocumentCapture capture)
+    {
+        using var sha = SHA256.Create();
+        using (var hashing = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
+            CanonicalJson.Write(capture, hashing, indented: false);
+        return sha.Hash!;
     }
 
     private static bool TryReadMarker(string? warning, out string[] categories)
@@ -167,6 +249,8 @@ public static class CaptureRedactor
         private readonly Dictionary<string, RedactionRule> _rules = new(StringComparer.Ordinal);
         private readonly HashSet<string> _ignored;
         private readonly bool _redactPaths;
+        private readonly RedactionRule? _drawingRule;
+        private readonly RedactionRule? _userRule;
 
         /// <summary>Swept values, normalized by <see cref="Normalize"/>: what a whole text is compared with.</summary>
         private readonly HashSet<string> _values = NewSet();
@@ -177,10 +261,26 @@ public static class CaptureRedactor
         /// <summary>Everything swept, file names without extension included: cut out of prose.</summary>
         private readonly HashSet<string> _prose = NewSet();
 
+        /// <summary>Swept file names, without extension and as they were: what the name in a link text is compared with.</summary>
+        private readonly HashSet<string> _linkNames = NewSet();
+
         /// <summary>The file names a node itself carries, without extension: looked for inside that node.</summary>
         private readonly Dictionary<Node, HashSet<string>> _own = new();
 
         private readonly Lazy<List<Regex>> _prosePatterns;
+
+        /// <summary>Old to new key of every category node whose key named something that was removed.</summary>
+        private readonly Dictionary<string, string> _renamedNodes = new(StringComparer.Ordinal);
+
+        /// <summary>The categories whose own name is a drawing's: that of the file, or a layer named after another file.</summary>
+        private readonly HashSet<Node> _drawings = new();
+
+        /// <summary>The built-in categories. Their names are Revit's own words, whatever else is called the same.</summary>
+        private readonly HashSet<Node> _builtIn = new();
+
+        /// <summary>The names of those.</summary>
+        private readonly HashSet<string> _vocabulary = NewSet();
+
         /// <summary>Whether the geometry of a node was dropped.</summary>
         private bool _unplaced;
 
@@ -189,6 +289,9 @@ public static class CaptureRedactor
 
         private Regex? _filePattern;
         private Regex? _ownPattern;
+
+        /// <summary>The name a rule removes from the node being redacted. Its parameters can repeat it under a key every element has.</summary>
+        private string? _ownName;
 
         public Pass(RedactionPolicy policy, HashSet<string> categories)
         {
@@ -199,11 +302,31 @@ public static class CaptureRedactor
 
             _prosePatterns = new Lazy<List<Regex>>(ProsePatterns);
             _redactPaths = Rule("text " + RedactionRule.AbsolutePath) is not null;
+            _drawingRule = Rule("text " + RedactionRule.DrawingCategory);
+            _userRule = Rule("text " + RedactionRule.UserView);
         }
+
+        /// <summary>Fields marked or dropped under a rule, and texts removed for a path in them, by category.</summary>
+        public Dictionary<string, int> Counts { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Texts removed because they repeat a removed value.</summary>
+        public int Repeats { get; private set; }
+
+        private void Count(RedactionRule rule) => Count(rule.Category!);
+
+        private void Count(string category) =>
+            Counts[category] = Counts.TryGetValue(category, out var n) ? n + 1 : 1;
 
         public void Run(DocumentCapture capture)
         {
             var nodes = (capture.Nodes ?? new Dictionary<string, Node>()).Values.Where(n => n is not null).ToList();
+
+            foreach (var pair in capture.Nodes ?? new Dictionary<string, Node>())
+            {
+                if (pair.Value is null || !pair.Key.StartsWith(BuiltInRefs.CategoryPrefix, StringComparison.Ordinal) || !BuiltInRefs.IsBuiltIn(pair.Key)) continue;
+                _builtIn.Add(pair.Value);
+                if (!string.IsNullOrWhiteSpace(pair.Value.Name)) _vocabulary.Add(Normalize(pair.Value.Name!));
+            }
 
             // Every swept value first: it can be repeated in a node that comes before its own.
             var shapes = capture.Geometry ?? new Dictionary<string, GeometryBlob>();
@@ -211,26 +334,37 @@ public static class CaptureRedactor
             {
                 _own[node] = NewSet();
                 Sweep(Rule("nodeName " + SimpleName(node.Class)), node.Name, node);
+                SweepText(node.Name);
                 CollectMembers(node.Class, node.Members, node);
                 foreach (var parameter in Parameters(node))
                 {
                     var rule = RuleFor(parameter);
                     Sweep(rule, parameter.Value, node);
                     Sweep(rule, parameter.Display, node);
+                    SweepText(parameter.Display);
                     Collect(parameter.Value, node);
                 }
             }
             foreach (var primitive in shapes.Values.SelectMany(TypeUses.Primitives))
                 CollectMembers(primitive.Type, primitive.Members, null);
             Sweep(Rule("envelope source"), capture.Source, null);
+            SweepText(capture.Source);
+            foreach (var warning in capture.Warnings ?? new List<string>()) SweepText(warning);
+            var drawings = Drawings(capture);
 
             _filePattern = FileNames();
+            RenameCategories(capture, drawings);
             foreach (var node in nodes)
             {
                 _ownPattern = WholeWords(_own[node]);
+                _ownName = string.IsNullOrWhiteSpace(node.Name) || node.Name == Redacted
+                    || (Rule("nodeName " + SimpleName(node.Class)) is null && !_drawings.Contains(node))
+                    ? null
+                    : Normalize(node.Name!);
                 RedactNode(node);
             }
             _ownPattern = null;
+            _ownName = null;
             var dropped = DropUnused(shapes, nodes);
             RedactShapes(shapes, nodes);
             // Unless another shape has become the same one, which puts the key back in the file.
@@ -238,6 +372,7 @@ public static class CaptureRedactor
                 _renamed[key] = Redacted;
 
             RedactSource(capture);
+            RedactScope(capture.Scope);
             RedactWarnings(capture);
             RedactTypes(capture);
             foreach (var area in capture.Coverage?.NotCaptured ?? new List<NotCapturedArea>())
@@ -255,6 +390,15 @@ public static class CaptureRedactor
 
         private RedactionRule? RuleFor(string? type, string member) => Rule("member " + SimpleName(type) + "." + member);
 
+        /// <summary>
+        /// The rule that removes the name of the element a link text names, by the class in the text. For some
+        /// classes, such as <c>ProjectInfo</c>, the policy has only the member that gives the name.
+        /// </summary>
+        private RedactionRule? LinkTextRule(string? text) =>
+            TryReadLinkText(text, out _, out var type)
+                ? Rule("nodeName " + SimpleName(type)) ?? RuleFor(type, nameof(Node.Name))
+                : null;
+
         private RedactionRule? RuleFor(ParameterEntry parameter)
         {
             var kind = "parameter " + parameter.Kind + " ";
@@ -263,6 +407,14 @@ public static class CaptureRedactor
         }
 
         private static string? SimpleName(string? type) => type?.Substring(type.LastIndexOf('.') + 1);
+
+        private static bool TryReadLinkText(string? text, out string name, out string type)
+        {
+            var match = text is null ? Match.Empty : LinkText.Match(text);
+            name = match.Groups["name"].Value;
+            type = match.Groups["class"].Value;
+            return match.Success;
+        }
 
         private static IEnumerable<ParameterEntry> Parameters(Node node) =>
             (node.Parameters ?? new List<ParameterEntry>()).Where(p => p is not null);
@@ -281,9 +433,14 @@ public static class CaptureRedactor
         private void Collect(ValueNode? value, Node? node)
         {
             if (value is null) return;
+            if (IsText(value)) SweepText(value.AsString);
             CollectMembers(value.TypeName, value.Members, node);
             foreach (var item in value.Items ?? new List<ValueNode>()) Collect(item, node);
-            foreach (var entry in value.Entries ?? new Dictionary<string, ValueNode>()) Collect(entry.Value, node);
+            foreach (var entry in value.Entries ?? new Dictionary<string, ValueNode>())
+            {
+                SweepText(entry.Key);
+                Collect(entry.Value, node);
+            }
         }
 
         private void Sweep(RedactionRule? rule, ValueNode? value, Node? node)
@@ -305,6 +462,11 @@ public static class CaptureRedactor
                 return;
             }
 
+            SweepValue(text);
+        }
+
+        private void SweepValue(string text)
+        {
             var value = Normalize(text);
             if (!Identifies(value)) return;
             _prose.Add(value);
@@ -313,15 +475,33 @@ public static class CaptureRedactor
         }
 
         /// <summary>
+        /// What any text can say that is removed elsewhere too. A name in a link text is not the node's own, so
+        /// without its extension it is not looked for inside the other texts of the node.
+        /// </summary>
+        private void SweepText(string? text)
+        {
+            SweepUsers(text);
+            if (TryReadLinkText(text, out var name, out var type))
+                Sweep(Rule("nodeName " + SimpleName(type)), name, null);
+        }
+
+        private void SweepUsers(string? text)
+        {
+            if (_userRule is null || text is null) return;
+            foreach (Match view in UserView.Matches(text)) SweepValue(view.Groups["user"].Value);
+        }
+
+        /// <summary>
         /// <paramref name="text"/> is a file name, a path, or a link instance's name, which puts
         /// <c> : 2 : location X</c> after the file name.
         /// </summary>
-        private void SweepFileName(string text, Node? node)
+        private void SweepFileName(string text, Node? node, bool inLinkTexts = true)
         {
-            var parts = text.Split(new[] { " : ", "|" }, StringSplitOptions.None)
+            var parts = text.Split(new[] { PartSeparator, "|" }, StringSplitOptions.None)
                 .Select(p => Normalize(p.Substring(p.LastIndexOfAny(new[] { '\\', '/' }) + 1)))
                 .ToList();
             var files = parts.Where(p => Extension.IsMatch(p)).ToList();
+            if (inLinkTexts) SweepLinkName(Normalize(text));
 
             foreach (var part in files.Count > 0 ? files : parts.Take(1))
             {
@@ -339,8 +519,14 @@ public static class CaptureRedactor
 
                 if (!Identifies(name)) continue;
                 _prose.Add(name);
+                if (inLinkTexts) SweepLinkName(name);
                 if (node is not null) _own[node].Add(name);
             }
+        }
+
+        private void SweepLinkName(string name)
+        {
+            if (Identifies(name) && name.Length >= MinimumSweepLength) _linkNames.Add(name);
         }
 
         private bool Identifies(string value) => value.Any(char.IsLetterOrDigit) && !_ignored.Contains(value);
@@ -381,10 +567,28 @@ public static class CaptureRedactor
 
         private bool IsPath(string? text) => _redactPaths && text is not null && AbsolutePath.IsMatch(text);
 
-        private bool IsSensitive(string? text) =>
+        private bool IsSensitive(string? text) => IsPath(text) || LinkTextRule(text) is not null || IsRepeat(text);
+
+        private bool IsRepeat(string? text) =>
             text is not null
-            && (IsPath(text) || _values.Contains(Normalize(text))
-                || _filePattern?.IsMatch(text) == true || _ownPattern?.IsMatch(text) == true);
+            && (IsWhole(text) || _filePattern?.IsMatch(text) == true || _ownPattern?.IsMatch(text) == true
+                || (TryReadLinkText(text, out var name, out _) && (IsWhole(name) || IsLinkName(name))));
+
+        /// <summary>Whether a removed file name is all of <paramref name="name"/>, or all that is before <c> : 2 : location X</c>.</summary>
+        private bool IsLinkName(string name) =>
+            _linkNames.Contains(Normalize(name))
+            || (name.IndexOf(PartSeparator, StringComparison.Ordinal) is var end and > 0 && _linkNames.Contains(Normalize(name.Substring(0, end))));
+
+        private bool IsWhole(string text) =>
+            Normalize(text) is var whole && (_values.Contains(whole) || (_ownName is not null && whole == _ownName));
+
+        /// <summary>For a text that <see cref="IsSensitive"/> is about to remove.</summary>
+        private void CountText(string? text)
+        {
+            if (IsPath(text)) Count(RedactionCategories.Path);
+            else if (LinkTextRule(text) is { } rule) Count(rule);
+            else Repeats++;
+        }
 
         /// <summary>
         /// Two values can overlap ("Acme Tower" and "Tower North" in "Acme Tower North"), so every
@@ -418,18 +622,203 @@ public static class CaptureRedactor
             .Select(p => new Regex(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
             .ToList();
 
+        /// <summary>The same text without the user in the name of a default 3D view.</summary>
+        private string? WithoutUsers(string? text, bool count = true) =>
+            _userRule is null || text is null
+                ? text
+                : UserView.Replace(text, view =>
+                {
+                    if (view.Groups["user"].Value == Redacted) return view.Value;
+                    if (count) Count(_userRule);
+                    return view.Groups["before"].Value + Redacted + "}";
+                });
+
+        // ---- categories without a built-in name ----
+
+        /// <summary>A layer of a drawing inside the drawing, as AutoCAD names it: <c>Survey|Walls</c>, or bound, <c>Survey$0$Walls</c>.</summary>
+        private static readonly Regex LayerOfAnotherFile = new(@"\||\$[0-9]+\$", RegexOptions.CultureInvariant);
+
+        private static bool IsMark(string name) => MarkInKey.Match("/" + name) is { Success: true } mark && mark.Length == name.Length;
+
+        /// <summary>
+        /// Where the name of a drawing stands in the key of its category or of a layer below it. A
+        /// category with neither a built-in name nor a parent is an imported or linked file's: Revit
+        /// and its API let a user add subcategories only. So no node has to say what was imported.
+        /// </summary>
+        private Dictionary<string, (int Start, int Length)> Drawings(DocumentCapture capture)
+        {
+            var drawings = new Dictionary<string, (int Start, int Length)>(StringComparer.Ordinal);
+            if (_drawingRule is null || capture.Nodes is null) return drawings;
+
+            foreach (var pair in capture.Nodes.OrderBy(n => n.Key, StringComparer.Ordinal))
+            {
+                var (key, node) = (pair.Key, pair.Value);
+                var start = 0;
+                while (string.CompareOrdinal(key, start, CategoryKey, 0, CategoryKey.Length) == 0) start += CategoryKey.Length;
+                if (start == 0 || start == key.Length || key[start] != '/') continue;
+
+                var file = key.Substring(++start);
+                if (start == CategoryKey.Length + 1)
+                {
+                    if (node is not null) _drawings.Add(node);
+                }
+                else
+                {
+                    // The name of the file ends where that of the layer begins, and either can have a slash.
+                    var layer = IsMark(file.Substring(file.LastIndexOf('/') + 1)) && node?.Name == Redacted
+                        ? file.Substring(file.LastIndexOf('/') + 1)
+                        : node?.Name;
+                    if (!string.IsNullOrEmpty(layer) && file.EndsWith("/" + layer, StringComparison.Ordinal))
+                    {
+                        file = file.Substring(0, file.Length - layer!.Length - 1);
+                        if (LayerOfAnotherFile.IsMatch(layer))
+                        {
+                            _drawings.Add(node!);
+                            SweepValue(layer);
+                        }
+                    }
+                }
+
+                drawings[key] = (start, file.Length);
+                if (IsMark(file)) continue;
+                var common = !Extension.IsMatch(Normalize(file)) && _vocabulary.Contains(Normalize(file));
+                SweepFileName(file, node is not null && _drawings.Contains(node) ? node : null, inLinkTexts: !common);
+                if (Extension.IsMatch(Normalize(file))) continue;
+
+                // Called like a built-in category, its name is not looked for everywhere: it says nothing
+                // by itself, and would take the category of every wall with it. Its styles repeat it.
+                if (common) OwnStyles(capture.Nodes, key, node, file);
+                else SweepValue(file);
+            }
+            return drawings;
+        }
+
+        private void OwnStyles(Dictionary<string, Node> nodes, string key, Node? category, string file)
+        {
+            if (category is null || !_drawings.Contains(category)) return;
+
+            var styles = (KeyRules.Find(category.Members, KeyRules.StyleOwnerMember)?.Entries?.Values ?? Enumerable.Empty<ValueNode>())
+                .Select(style => style?.Ref is { } id && nodes.TryGetValue(id, out var named) ? named : null)
+                .Concat(nodes.Values.Where(n => KeyRules.Find(n?.Members, "GraphicsStyleCategory")?.Ref == key));
+            foreach (var style in styles)
+            {
+                if (style is not null) _own[style].Add(Normalize(file));
+            }
+        }
+
+        /// <summary>
+        /// The key of such a category is made of its own name and its parents', and the category of an
+        /// imported drawing is called after the file. So the key says again what the name said. Every
+        /// removed name gets its own mark, because two categories cannot share a key.
+        /// </summary>
+        private void RenameCategories(DocumentCapture capture, Dictionary<string, (int Start, int Length)> drawings)
+        {
+            var nodes = capture.Nodes;
+            if (nodes is null) return;
+
+            var patterns = new List<string>();
+            if (_values.Count > 0) patterns.Add("(?<=/)(?:" + AnyOf(_values) + ")(?=/|$)");
+            if (_filePattern is not null) patterns.Add(_filePattern.ToString());
+            var pattern = patterns.Count == 0
+                ? null
+                : new Regex(string.Join("|", patterns), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+            var keys = nodes.Keys.Where(k => k.StartsWith(CategoryKey, StringComparison.Ordinal))
+                .OrderBy(k => k, StringComparer.Ordinal).ToList();
+
+            // A mark that an earlier run left stands for another name.
+            var used = new HashSet<string>(keys.SelectMany(k => AnyMarkInKey.Matches(k).Cast<Match>()).Select(m => m.Value), StringComparer.Ordinal);
+            var marks = new Dictionary<string, string>(StringComparer.Ordinal);
+            string MarkFor(string name)
+            {
+                if (marks.TryGetValue(name, out var mark)) return mark;
+                mark = Redacted;
+                for (var n = 2; !used.Add(mark); n++)
+                    mark = Redacted + "#" + n;
+                return marks[name] = mark;
+            }
+
+            string WithMarks(string text) => pattern?.Replace(text, m => MarkFor(m.Value)) ?? text;
+
+            string WithoutDrawing(string key, int start, int length)
+            {
+                var file = key.Substring(start, length);
+                var layer = key.Substring(start + length);
+                return key.Substring(0, start) + (IsMark(file) ? file : MarkFor(file))
+                    + (layer.Length > 1 && _drawings.Contains(nodes[key]) && !IsMark(layer.Substring(1))
+                        ? "/" + MarkFor(layer.Substring(1))
+                        : WithMarks(layer));
+            }
+
+            foreach (var key in keys)
+            {
+                // A path has slashes of its own, so nothing says where the name of a parent ends.
+                var renamed = IsPath(key) ? CategoryKey + "/" + MarkFor(key)
+                    : drawings.TryGetValue(key, out var drawing) ? WithoutDrawing(key, drawing.Start, drawing.Length)
+                    : WithMarks(key);
+                if (renamed == key) continue;
+
+                var free = renamed;
+                for (var n = 2; nodes.ContainsKey(free); n++)
+                    free = renamed + "#" + n;
+                nodes.Add(free, nodes[key]);
+                nodes.Remove(key);
+                _renamedNodes[key] = free;
+            }
+        }
+
+        private string NewNodeKey(string key) => _renamedNodes.TryGetValue(key, out var renamed) ? renamed : key;
+
         // ---- redacting ----
+
+        /// <summary>
+        /// The scope should hold only names from the API and UniqueIds, but nothing stops a caller
+        /// putting something else there. A class or a category is vocabulary, so like a reason it is
+        /// checked for paths only.
+        /// </summary>
+        private void RedactScope(CaptureScope? scope)
+        {
+            if (scope is null) return;
+
+            if (IsPath(scope.Geometry)) scope.Geometry = Redacted;
+            RedactList(scope.Selection?.Classes, IsPath);
+            RedactList(scope.Selection?.Categories, IsPath);
+            RedactList(scope.Selection?.Views, IsSensitive);
+            RedactList(scope.Selection?.UniqueIds, IsSensitive);
+
+            void RedactList(List<string>? list, Func<string?, bool> isSensitive)
+            {
+                for (var i = 0; i < (list?.Count ?? 0); i++)
+                {
+                    list![i] = WithoutUsers(list[i])!;
+                    if (!isSensitive(list[i])) continue;
+                    CountText(list[i]);
+                    list[i] = Redacted;
+                }
+            }
+        }
 
         private void RedactNode(Node node)
         {
             var nameRule = Rule("nodeName " + SimpleName(node.Class));
             if (nameRule is not null)
-                node.Name = nameRule.Action == RedactionActions.Drop ? null : Redacted;
-            else if (IsSensitive(node.Name))
-                node.Name = Redacted;
-
-            if (node.Geometry is not null && Rule("nodeGeometry " + SimpleName(node.Class)) is not null)
             {
+                if (node.Name != Redacted) Count(nameRule);
+                node.Name = nameRule.Action == RedactionActions.Drop ? null : Redacted;
+            }
+            else if (_builtIn.Contains(node) ? IsPath(node.Name) : IsSensitive(node.Name))
+            {
+                CountText(node.Name);
+                node.Name = Redacted;
+            }
+            else
+            {
+                node.Name = WithoutUsers(node.Name);
+            }
+
+            if (node.Geometry is not null && Rule("nodeGeometry " + SimpleName(node.Class)) is { } geometryRule)
+            {
+                Count(geometryRule);
                 node.Geometry = null;
                 _unplaced = true;
             }
@@ -441,19 +830,38 @@ public static class CaptureRedactor
                 var rule = RuleFor(parameter);
                 if (rule?.Action == RedactionActions.Drop)
                 {
+                    Count(rule);
                     node.Parameters.Remove(parameter);
                     continue;
                 }
 
                 var before = parameter.Value;
                 if (rule is not null)
-                    parameter.Value = Mark(before);
+                    parameter.Value = Mark(before, rule);
                 else if (before is not null)
                     parameter.Value = Redact(before);
 
+                // An id of the API says nothing private, and anything else has no place here.
+                if (parameter.Spec is not null && !TypeIds.IsWellFormed(parameter.Spec))
+                {
+                    if (IsSensitive(parameter.Spec)) CountText(parameter.Spec);
+                    parameter.Spec = null;
+                }
+
                 // Display says the value again, in words.
-                if (rule is not null || !ReferenceEquals(before, parameter.Value) || IsSensitive(parameter.Display))
+                if (rule is not null || !ReferenceEquals(before, parameter.Value))
+                {
                     parameter.Display = null;
+                }
+                else if (IsSensitive(parameter.Display))
+                {
+                    CountText(parameter.Display);
+                    parameter.Display = null;
+                }
+                else
+                {
+                    parameter.Display = WithoutUsers(parameter.Display);
+                }
             }
         }
 
@@ -465,9 +873,12 @@ public static class CaptureRedactor
             {
                 var rule = RuleFor(type, name);
                 if (rule?.Action == RedactionActions.Drop)
+                {
+                    Count(rule);
                     members.Remove(name);
+                }
                 else if (rule is not null)
-                    members[name] = Mark(members[name]);
+                    members[name] = Mark(members[name], rule);
                 else if (members[name] is { } value)
                     members[name] = Redact(value);
             }
@@ -477,7 +888,14 @@ public static class CaptureRedactor
         private ValueNode Redact(ValueNode value)
         {
             if (IsText(value) ? IsSensitive(value.AsString) : IsPath(value.AsString))
+            {
+                CountText(value.AsString);
                 return ValueNode.Denied(Redacted);
+            }
+            if (IsText(value))
+                value.AsString = WithoutUsers(value.AsString);
+            if (value.Kind == ValueKinds.Ref && value.Ref is not null)
+                value.Ref = NewNodeKey(value.Ref);
 
             RedactMembers(value.TypeName, value.Members);
 
@@ -487,10 +905,24 @@ public static class CaptureRedactor
                     value.Items[i] = Redact(item);
             }
 
-            foreach (var key in value.Entries?.Keys.ToList() ?? new List<string>())
+            foreach (var key in value.Entries?.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList() ?? new List<string>())
             {
                 if (value.Entries![key] is { } entry)
                     value.Entries[key] = Redact(entry);
+
+                // A map can have categories as its keys, or views. Two users' views then need two keys.
+                var renamed = WithoutUsers(NewNodeKey(key))!;
+                if (TryReadLinkText(key, out _, out _) && IsSensitive(key))
+                {
+                    CountText(key);
+                    renamed = Redacted;
+                }
+                if (renamed == key) continue;
+                var free = renamed;
+                for (var n = 2; value.Entries.ContainsKey(free); n++)
+                    free = renamed + "#" + n;
+                value.Entries.Add(free, value.Entries[key]);
+                value.Entries.Remove(key);
             }
 
             return WithoutPathLabels(value);
@@ -505,14 +937,16 @@ public static class CaptureRedactor
         }
 
         /// <summary>A value the capture itself denied holds nothing, so it keeps the true reason it is missing.</summary>
-        private ValueNode Mark(ValueNode? value)
+        private ValueNode Mark(ValueNode? value, RedactionRule rule)
         {
             var empty = value is
             {
                 Kind: ValueKinds.Denied, AsString: null, AsDouble: null, AsInteger: null, AsBool: null,
                 Ref: null, TypeName: null, Members: null, Items: null, Entries: null, Count: null
             };
-            return empty ? WithoutPathLabels(value!) : ValueNode.Denied(Redacted);
+            if (empty) return WithoutPathLabels(value!);
+            Count(rule);
+            return ValueNode.Denied(Redacted);
         }
 
         // ---- shapes ----
@@ -706,34 +1140,24 @@ public static class CaptureRedactor
         {
             if (capture.Types is null) return;
 
-            var uses = TypeUses.Of(capture);
-            var kept = new Dictionary<string, TypeDef>(StringComparer.Ordinal);
-            foreach (var used in uses.Types.Concat(uses.EnumNames.Keys))
+            var types = capture.Types.Where(t => !IsPath(t.Key)).ToDictionary(t => t.Key, t => t.Value, StringComparer.Ordinal);
+            foreach (var type in types.Values)
             {
-                for (var name = used;
-                     name is not null && !IsPath(name) && !kept.ContainsKey(name) && capture.Types.TryGetValue(name, out var type) && type is not null;
-                     name = type.Base)
-                {
-                    if (IsPath(type.Base)) type.Base = null;
-                    if (type.Values is not null)
-                    {
-                        type.Values = type.Values
-                            .Where(v => uses.EnumNames.TryGetValue(name, out var names) && names.Contains(v.Key))
-                            .ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal);
-                    }
-                    kept.Add(name, type);
-                }
+                if (type is not null && IsPath(type.Base)) type.Base = null;
             }
-            capture.Types = kept;
+            capture.Types = TypeUses.Of(capture).Needed(types);
         }
 
         private void RedactSource(DocumentCapture capture)
         {
             var rule = Rule("envelope source");
             if (rule is not null)
+            {
+                if (capture.Source is not null && capture.Source != Redacted) Count(rule);
                 capture.Source = rule.Action == RedactionActions.Drop ? null : Redacted;
+            }
             else if (capture.Source is not null)
-                capture.Source = IsPath(capture.Source) ? Redacted : CutFromProse(capture.Source);
+                capture.Source = IsPath(capture.Source) ? Redacted : CutFromProse(WithoutUsers(capture.Source, count: false)!);
         }
 
         /// <summary>Entries that name categories are left for <see cref="NameCategories"/>.</summary>
@@ -771,9 +1195,9 @@ public static class CaptureRedactor
         private string RedactWarning(string warning)
         {
             // A path has no reliable end in prose, so it takes the whole entry with it.
-            if (IsPath(warning)) return Redacted;
+            if (IsPath(warning) || LinkTextRule(warning) is not null) return Redacted;
 
-            warning = WithNewKeys(warning);
+            warning = WithoutUsers(WithNewKeys(warning), count: false)!;
 
             // "Contoso: person" must not come out as an entry that claims person was redacted, and a
             // cut must not leave something the next run would take for a path.
@@ -781,4 +1205,24 @@ public static class CaptureRedactor
             return TryReadMarker(kept, out _) || IsPath(kept) ? Redacted : kept;
         }
     }
+}
+
+/// <summary>How much <see cref="CaptureRedactor"/> removed. Numbers and category names only, so a report can show all of it.</summary>
+public sealed class RedactionCounts
+{
+    internal RedactionCounts(IReadOnlyDictionary<string, int> byCategory, int repeats)
+    {
+        ByCategory = byCategory;
+        Repeats = repeats;
+    }
+
+    /// <summary>
+    /// For every category redacted, the fields that were marked or dropped, blank ones included, and the link texts
+    /// that name an element whose name a rule of that category removes. Under
+    /// <c>path</c> also the other texts removed for an absolute path in them. Zero when there was nothing.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> ByCategory { get; }
+
+    /// <summary>Other texts in the elements that were removed because they repeat a removed value.</summary>
+    public int Repeats { get; }
 }

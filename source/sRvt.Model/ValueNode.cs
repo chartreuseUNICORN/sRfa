@@ -178,7 +178,7 @@ public static class ValueReasons
     /// <summary>The member is on the determinism deny-list: its value changes without a model edit.</summary>
     public const string Determinism = "determinism";
 
-    /// <summary>The value has no deterministic encoding (a delegate, a pointer).</summary>
+    /// <summary>The value has no deterministic encoding (a delegate, a pointer), or is not of the model (an object of .NET itself).</summary>
     public const string Unsupported = "unsupported";
 
     /// <summary>The walk reached the depth budget; the value was not expanded.</summary>
@@ -186,4 +186,10 @@ public static class ValueReasons
 
     /// <summary>The collection had more items than the size budget; see <see cref="ValueNode.Count"/>.</summary>
     public const string MaxCollectionSize = "max-collection-size";
+
+    /// <summary>The value named a shape, and <see cref="GeometryReduction"/> left the shapes out.</summary>
+    public const string GeometryLeftOut = "geometry-left-out";
+
+    /// <summary>Revit had not brought the value up to date, and a capture does not make it do so.</summary>
+    public const string OutOfDate = "out-of-date";
 }

@@ -98,7 +98,7 @@ public class ComposeCheckCommand : ExternalCommand
 
             // Nothing here is composed with its geometry, which is most of the time a capture takes.
             ScopeManifest manifest = ScopeManifest.LoadDefault();
-            manifest.Geometry = false;
+            manifest.Geometry = GeometryLevel.None;
             source = ProjectCapture.Capture(doc, manifest, DateTime.UtcNow, out _, out _);
         }
 

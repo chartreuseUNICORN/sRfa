@@ -52,8 +52,12 @@ public sealed class GeometryCaptureCheck
     private void Execute(string outputDirectory, string? instance)
     {
         var manifest = ScopeManifest.LoadDefault();
+        // This check exists to show that the shapes are right, so each is rebuilt: the default is off, and an
+        // untested capture would pass without exercising the rebuild.
+        manifest.TestRebuild = true;
         var run = ProjectCaptureRun.Execute(_document, outputDirectory, manifest);
         Expect(run.Identical, "two captures are byte-identical", run.FirstDifference);
+        Expect(run.FailedChecks.Count == 0, "every check of the run was made", string.Join("; ", run.FailedChecks));
         Expect(run.Problems.Count == 0, "the validator has no problems", string.Join("; ", run.Problems.Take(5)));
         Expect(run.RootFailures.Count == 0, "no root failed", string.Join("; ", run.RootFailures));
 
@@ -64,10 +68,10 @@ public sealed class GeometryCaptureCheck
         CheckUnits(first);
         ReportSize(run);
 
-        manifest.Geometry = false;
+        manifest.Geometry = GeometryLevel.None;
         var off = Capture(first, manifest);
         Expect(off.Geometry.Count == 0 && off.Nodes.Values.All(n => n.Geometry is null), "with geometry off there is none");
-        manifest.Geometry = true;
+        manifest.Geometry = GeometryLevel.Full;
 
         CheckMove(first, manifest, instance);
         Expect(Serialize(Capture(first, manifest)) == text, "after the rollback the capture is the first one again");

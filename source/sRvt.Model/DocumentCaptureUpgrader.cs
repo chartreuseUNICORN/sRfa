@@ -41,6 +41,12 @@ public sealed class DocumentCaptureUpgradeStep
 
     /// <summary>Edits the capture's root object in place.</summary>
     public Action<JsonObject> Apply { get; }
+
+    /// <summary>True for a step whose new version means what the old one meant, so that only the number changes.</summary>
+    internal bool IsStampOnly { get; private init; }
+
+    /// <summary>A step that changes nothing but the number, which a reader can take without editing a tree.</summary>
+    internal static DocumentCaptureUpgradeStep StampOnly(int from) => new(from, _ => { }) { IsStampOnly = true };
 }
 
 /// <summary>
@@ -63,8 +69,12 @@ public sealed class DocumentCaptureUpgrader
     /// The chain captures are read with. Raising <see cref="SchemaVersions.DocumentCaptureCurrent"/>
     /// means adding the step from the previous version here.
     /// </summary>
+    /// <remarks>
+    /// v1 → v2 only stamps the number: version 2 changes how values are written, not what they mean, and the
+    /// reader undoes the encoding before this chain runs (docs/SCHEMA-V2-DESIGN.md, "Upgrade and compatibility").
+    /// </remarks>
     public static DocumentCaptureUpgrader Default { get; } =
-        new DocumentCaptureUpgrader(SchemaVersions.DocumentCaptureCurrent);
+        new DocumentCaptureUpgrader(SchemaVersions.DocumentCaptureCurrent, DocumentCaptureUpgradeStep.StampOnly(1));
 
     /// <summary>The version this chain produces, and the newest it accepts.</summary>
     public int Target { get; }
@@ -82,7 +92,8 @@ public sealed class DocumentCaptureUpgrader
     /// not an integer, or less than 1.
     /// </exception>
     /// <exception cref="NotSupportedException">The version is too large for an <c>int</c>, so it is newer than any library's.</exception>
-    public static int ReadDeclaredVersion(string json) => DeclaredVersion(CanonicalJson.Deserialize<Header>(json));
+    public static int ReadDeclaredVersion(string json) =>
+        JsonDependencies.Guard(() => DeclaredVersion(CanonicalJson.Deserialize<Header>(json), json, exactCopy: false));
 
     /// <summary>
     /// False when the text declares a <c>kind</c> other than <see cref="DocumentKinds.Project"/>:
@@ -99,18 +110,41 @@ public sealed class DocumentCaptureUpgrader
             return false;
         }
 
-        declared = DeclaredVersion(header);
+        declared = DeclaredVersion(header, json, exactCopy: true);
         return true;
     }
 
-    private static int DeclaredVersion(Header header)
+    /// <param name="header">The fields as the deserializer binds them.</param>
+    /// <param name="json">The text they are from.</param>
+    /// <param name="exactCopy">
+    /// Whether a <c>schemaVersion</c> beside one in another case is read rather than refused: for a validator, which
+    /// reports the other name as a problem in the words of <see cref="DocumentCaptureFile.TopLevelNameProblem"/>.
+    /// </param>
+    private static int DeclaredVersion(Header header, string json, bool exactCopy)
     {
-        // Which copy the deserializer would bind, and which one an upgrade would restamp, are not
-        // something to guess at.
+        // The checks refuse a name given twice, so copies differ in case; which one the deserializer would bind, and
+        // which one an upgrade would restamp, are not something to guess at. The refusal is in the words of every reader.
         if (header.SchemaVersionCount > 1)
         {
-            throw new JsonException(
-                "This project capture's schemaVersion appears more than once (property names match regardless of case).");
+            JsonElement? exact = null;
+            string? other = null;
+            using (var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = CanonicalJson.Options.DeserializeOptions.MaxDepth }))
+            {
+                foreach (var member in document.RootElement.EnumerateObject())
+                {
+                    if (member.Name == "schemaVersion") exact = member.Value.Clone();
+                    else if (other is null && string.Equals(member.Name, "schemaVersion", StringComparison.OrdinalIgnoreCase)) other = member.Name;
+                }
+            }
+
+            if (!exactCopy || exact is null)
+            {
+                throw new JsonException(other is not null && DocumentCaptureFile.TopLevelNameProblem(other) is { } problem
+                    ? problem
+                    : "This project capture's schemaVersion appears more than once (property names match regardless of case).");
+            }
+
+            header = new Header { SchemaVersion = exact };
         }
 
         if (header.SchemaVersion is not { } version)
@@ -138,7 +172,22 @@ public sealed class DocumentCaptureUpgrader
     /// <exception cref="NotSupportedException">
     /// The capture is newer than <see cref="Target"/>, or the chain has no step from a version it needs.
     /// </exception>
-    public string Upgrade(string json) => Upgrade(json, ReadDeclaredVersion(json));
+    public string Upgrade(string json) =>
+        JsonDependencies.Guard(() => Upgrade(json, ReadDeclaredVersion(json)));
+
+    /// <summary>
+    /// True when every step from <paramref name="declared"/> to <see cref="Target"/> only stamps the number, so that
+    /// a reader can deserialize the text as it is and set the version, with no tree.
+    /// </summary>
+    internal bool OnlyStamps(int declared)
+    {
+        for (var version = declared; version < Target; version++)
+        {
+            if (!_steps.TryGetValue(version, out var step) || !step.IsStampOnly) return false;
+        }
+
+        return true;
+    }
 
     internal string Upgrade(string json, int declared)
     {

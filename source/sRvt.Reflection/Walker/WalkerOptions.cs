@@ -61,10 +61,73 @@ public sealed class WalkerOptions
     public ISet<string>? KeptMethods { get; set; }
 
     /// <summary>
+    /// For a member that throws for some objects, the check that the API offers: the name of a property or a
+    /// parameterless method of the same object that is true when the member applies. A <c>!</c> before the name
+    /// turns it round, and <c>|</c> between names means that one of them is enough: <c>IsBound|IsCyclic</c>,
+    /// <c>!UseDefault</c>. Where the check says no, the member is absent and is not reported, because the object has
+    /// nothing to give. One that throws, or that the object does not have, is an <c>error</c> in the place of the member.
+    /// The keys are in the form of <see cref="DeterminismDenyList"/>, for a property, a method or what a descriptor
+    /// resolves. Read once, by the constructor of <see cref="ObjectWalker"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? AppliesWhen { get; set; }
+
+    /// <summary>
     /// Receives each method that <see cref="KeptMethods"/> leaves out, as <c>Namespace.Type.Member</c>,
     /// once for every object it was left out of.
     /// </summary>
     public Action<string>? MethodLeftOut { get; set; }
+
+    /// <summary>
+    /// Receives each member that was not read because it needs an argument, as <c>Namespace.Type.Member</c> of
+    /// the most derived class that declares it: an indexed property, or a method with a read prefix. Not one
+    /// that the object has an entry for, from another overload, a base class or a descriptor, nor one that
+    /// <see cref="MethodLeftOut"/> or <see cref="MemberDenied"/> was told about for that object. A walker
+    /// tells each member once for a runtime type, at the first object that lacks it.
+    /// </summary>
+    public Action<string>? MemberSkipped { get; set; }
+
+    /// <summary>
+    /// Members that are never invoked, in the form of <see cref="DeterminismDenyList"/>. They leave no
+    /// marker on the object, so whoever sets this has to say elsewhere that they are missing: each is
+    /// reported to <see cref="MemberDenied"/>. Before every descriptor. Null denies nothing.
+    /// </summary>
+    public ISet<string>? DeniedMembers { get; set; }
+
+    /// <summary>
+    /// Receives the entry of <see cref="DeniedMembers"/> that matched and the member, as
+    /// <c>Namespace.Type.Member</c> of the level that the entry names, once for every object.
+    /// </summary>
+    public Action<string, string>? MemberDenied { get; set; }
+
+    /// <summary>
+    /// The namespace of the API that the model is read through. Set, an object of a type outside it is never
+    /// walked: it is recorded as <c>denied</c> / <c>unsupported</c> and reported to <see cref="NotOpened"/>.
+    /// That includes <c>Uri</c>, tuples, <c>DictionaryEntry</c> and a class outside the namespace that derives
+    /// from one inside it. Not affected: scalars, <c>Type</c>, anything enumerable (but each of its items is),
+    /// <c>KeyValuePair</c>, what a node key or a converter handles, and the root. Null walks everything.
+    /// </summary>
+    public string? ModelNamespace { get; set; }
+
+    /// <summary>
+    /// Receives the member, as <c>Namespace.Type.Member</c>, that gave an object outside
+    /// <see cref="ModelNamespace"/>, itself or in a collection, and the type of that object.
+    /// </summary>
+    public Action<string, string>? NotOpened { get; set; }
+
+    /// <summary>
+    /// Receives the member, as <c>Namespace.Type.Member</c>, for each number under it that was recorded as 0 by the
+    /// rule of <see cref="UnsetDouble"/>, or the type of the root when no member gave the number.
+    /// </summary>
+    public Action<string>? DoubleZeroed { get; set; }
+
+    /// <summary>
+    /// Receives each member that was read, the level that declares it, and how long the call itself took,
+    /// in <see cref="System.Diagnostics.Stopwatch"/> ticks. What the walk does with the value is not in it.
+    /// </summary>
+    public Action<Type, string, long>? MemberRead { get; set; }
+
+    /// <summary>Stops the walk before the next member, with an <see cref="System.OperationCanceledException"/>.</summary>
+    public System.Threading.CancellationToken Cancellation { get; set; }
 
     /// <summary>
     /// Marks a member's collection value as unordered: (declaring type of the member, member name).

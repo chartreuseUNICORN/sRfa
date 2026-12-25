@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Stands in for Revit on .NET Framework: a program without binding redirects. Run by
+         sRvt.NetFramework.Tests. Its output folder doubles as the add-in's folder, because it holds
+         sRvt.Model with everything it ships. Program.cs uses sRvt.Model by reflection only. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net48</TargetFramework>
+        <IsPackable>false</IsPackable>
+        <!-- Not sRvt.*, so that it does not count as sRvt in messages. -->
+        <AssemblyName>HostProgram</AssemblyName>
+        <!-- As the Revit SDK sets for sRvt.Addin, which compiles AssemblyPin.cs too. -->
+        <LangVersion>latest</LangVersion>
+        <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+        <!-- The missing redirects are the point. -->
+        <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3276</MSBuildWarningsAsMessages>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Include="..\..\source\sRvt.Model\Serialization\AssemblyPin.cs" Link="AssemblyPin.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\JsonCopy.cs" Link="JsonCopy.cs" />
+        <Compile Include="..\..\source\sRvt.Capture.Project\FinalizerWait.cs" Link="FinalizerWait.cs" />
+        <ProjectReference Include="..\..\source\sRvt.Model\sRvt.Model.csproj" />
+    </ItemGroup>
+
+</Project>

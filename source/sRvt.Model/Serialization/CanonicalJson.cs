@@ -3,7 +3,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -23,60 +22,71 @@ namespace sRvt.Serialization;
 /// </para>
 /// <para>
 /// <b>Do not consolidate the two options objects.</b> They look redundant and are not.
-/// <see cref="SerializeOptions"/> carries the invariant double converters, which write G17 text
-/// into the node tree. <see cref="OutputOptions"/> deliberately omits them, because by then the
+/// <see cref="Options.SerializeOptions"/> carries the invariant double converters, which write G17 text
+/// into the node tree. <see cref="Options.OutputOptions"/> deliberately omits them, because by then the
 /// numbers are already raw JSON text held by the nodes and re-emitting them through a converter
 /// is neither needed nor correct. Merging the two loses G17 formatting and, with it, byte
 /// identity. This is guarded by the determinism tests, not by the compiler.
 /// </para>
+/// <para>
+/// Reading and writing throw <see cref="JsonLoadException"/> when System.Text.Json does not load.
+/// </para>
 /// </remarks>
 public static class CanonicalJson
 {
-    internal static readonly JsonSerializerOptions SerializeOptions = new()
+    /// <summary>
+    /// Apart from the methods, so that System.Text.Json is first needed inside
+    /// <see cref="JsonDependencies.Guard{T}"/>. A static field of the outer class can be set up before that.
+    /// </summary>
+    internal static class Options
     {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters =
+        internal static readonly JsonSerializerOptions SerializeOptions = new JsonSerializerOptions
         {
-            new InvariantDoubleConverter(),
-            new InvariantNonNullableDoubleConverter()
-        }
-    };
+            WriteIndented = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Converters =
+            {
+                new InvariantDoubleConverter(),
+                new InvariantNonNullableDoubleConverter()
+            }
+        }.WithRelaxedEscaping();
 
-    private static readonly JsonSerializerOptions OutputOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
-
-    private static readonly JsonSerializerOptions DeserializeOptions = new()
-    {
-        // Load-bearing: legacy FamilyDiff .famref.json is PascalCase (Newtonsoft's default),
-        // canonical output is camelCase. Case-insensitive matching is what lets one reader
-        // accept both without a second set of POCOs.
-        PropertyNameCaseInsensitive = true,
-        Converters =
+        internal static readonly JsonSerializerOptions OutputOptions = new JsonSerializerOptions
         {
-            new InvariantDoubleConverter(),
-            new InvariantNonNullableDoubleConverter()
-        }
-    };
+            WriteIndented = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        }.WithRelaxedEscaping();
+
+        internal static readonly JsonSerializerOptions DeserializeOptions = new()
+        {
+            // Load-bearing: legacy FamilyDiff .famref.json is PascalCase (Newtonsoft's default),
+            // canonical output is camelCase. Case-insensitive matching is what lets one reader
+            // accept both without a second set of POCOs.
+            PropertyNameCaseInsensitive = true,
+            Converters =
+            {
+                new InvariantDoubleConverter(),
+                new InvariantNonNullableDoubleConverter()
+            }
+        };
+    }
 
     /// <summary>
     /// Serialize to canonical JSON: recursive ordinal key ordering, indented, camelCase, nulls
     /// omitted, relaxed escaping, invariant G17 doubles, LF line endings, single trailing LF.
     /// </summary>
-    public static string Serialize<T>(T value)
+    public static string Serialize<T>(T value) => JsonDependencies.Guard(() => SerializeCore(value));
+
+    private static string SerializeCore<T>(T value)
     {
-        var json = JsonSerializer.SerializeToNode(value, SerializeOptions);
+        // Refused in the words of the stream writers, which refuse the same values (docs/FORMAT.md, "Limits").
+        var json = CaptureLimits.Serializing(() => JsonSerializer.SerializeToNode(value, Options.SerializeOptions));
         if (json is null)
             throw new JsonException("Serialization produced no JSON node.");
 
         var sorted = SortProperties(json);
-        var output = sorted.ToJsonString(OutputOptions);
+        var output = sorted.ToJsonString(Options.OutputOptions);
 
         output = output.Replace("\r\n", "\n");
         if (!output.EndsWith("\n", StringComparison.Ordinal))
@@ -99,20 +109,30 @@ public static class CanonicalJson
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
-        return JsonSerializer.Deserialize<T>(json, DeserializeOptions)
-               ?? throw new JsonException("Deserialization returned null.");
+        return JsonDependencies.Guard(() => DeserializeCore<T>(json));
     }
+
+    private static T DeserializeCore<T>(string json) =>
+        JsonSerializer.Deserialize<T>(json, Options.DeserializeOptions)
+        ?? throw new JsonException("Deserialization returned null.");
 
     /// <summary>
     /// Write canonical JSON to <paramref name="destination"/> as UTF-8: the bytes of
     /// <see cref="Serialize{T}"/>, without holding the whole text in memory. The stream is left
     /// open. If serialization throws, part of the document may already have been written.
     /// </summary>
-    public static void Write<T>(T value, Stream destination)
+    public static void Write<T>(T value, Stream destination) => Write(value, destination, indented: true);
+
+    /// <summary>As the other overload. Without <paramref name="indented"/> there is no white space but the last LF.</summary>
+    public static void Write<T>(T value, Stream destination, bool indented)
     {
         if (destination is null) throw new ArgumentNullException(nameof(destination));
 
-        CanonicalJsonStreamWriter.Write(value, destination);
+        JsonDependencies.Guard(() =>
+        {
+            CanonicalJsonStreamWriter.Write(value, destination, indented);
+            return true;
+        });
     }
 
     /// <summary>
@@ -143,7 +163,32 @@ public static class CanonicalJson
     /// whole file.
     /// </para>
     /// </remarks>
-    public static void WriteFile<T>(T value, string path)
+    public static void WriteFile<T>(T value, string path) => WriteFile(value, path, indented: true);
+
+    /// <summary>
+    /// As the other overload. Without <paramref name="indented"/> the file has the same keys, order, numbers
+    /// and escapes, and no white space but the last LF.
+    /// </summary>
+    public static void WriteFile<T>(T value, string path, bool indented) =>
+        WriteFile(path, destination => Write(value, destination, indented));
+
+    /// <summary>The same way to a file, for any writer of a whole document.</summary>
+    internal static void WriteFile(string path, Action<Stream> write) =>
+        WriteFile(path!, write, path is not null && IsGzipPath(path) ? Container.Gzip : Container.None);
+
+    /// <summary>
+    /// The same way to a file, for a writer of a project capture in the line layout, which a path ending in <c>.zip</c>
+    /// makes a package (<see cref="CapturePackageWriter"/>).
+    /// </summary>
+    internal static void WriteCaptureFile(string path, Action<Stream> write)
+    {
+        if (path is not null && PackageNames.IsPackagePath(path)) WriteFile(path, write, Container.Package);
+        else WriteFile(path!, write); // which refuses null
+    }
+
+    private enum Container { None, Gzip, Package }
+
+    private static void WriteFile(string path, Action<Stream> write, Container container)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A destination path is required.", nameof(path));
@@ -152,21 +197,20 @@ public static class CanonicalJson
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        var compress = IsGzipPath(path);
         var temporary = Path.Combine(directory ?? string.Empty, "~" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
         if (TryCreate(temporary) is not { } file)
         {
-            // Serialize once to nowhere first: opening the target empties it.
-            WriteContent(value, Stream.Null, compress);
+            // Once to nowhere first: opening the target empties it.
+            WriteContent(new Nowhere(), container, write);
             using var target = OpenInPlace(path);
-            WriteContent(value, target, compress);
+            WriteContent(target, container, write);
             return;
         }
 
         try
         {
             using (file)
-                WriteContent(value, file, compress);
+                WriteContent(file, container, write);
 
             if (!TryMove(temporary, path))
             {
@@ -181,18 +225,47 @@ public static class CanonicalJson
         }
     }
 
-    private static bool IsGzipPath(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
-
-    private static void WriteContent<T>(T value, Stream destination, bool compress)
+    /// <summary>The same UTF-8 JSON without indentation or line breaks. Keeps the order and the numbers, and escapes as canonical JSON does.</summary>
+    public static byte[] Compact(byte[] json)
     {
-        if (!compress)
+        if (json is null) throw new ArgumentNullException(nameof(json));
+
+        return JsonDependencies.Guard(() => CompactCore(json));
+    }
+
+    private static byte[] CompactCore(byte[] json)
+    {
+        // From a stream: the overload for bytes takes a ReadOnlyMemory, and so a reference to System.Memory.
+        using var source = new MemoryStream(json);
+        using var compact = new MemoryStream();
+        using (var document = JsonDocument.Parse(source))
+        using (var writer = new Utf8JsonWriter(compact, default(JsonWriterOptions).WithRelaxedEscaping()))
+            document.WriteTo(writer);
+
+        return compact.ToArray();
+    }
+
+    internal static bool IsGzipPath(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+
+    private static void WriteContent(Stream destination, Container container, Action<Stream> write)
+    {
+        // Every text written is checked as every reader checks it, so none is written that a reader refuses.
+        if (container == Container.None)
         {
-            Write(value, destination);
+            write(CaptureLimits.CheckedForWriting(destination));
+            return;
+        }
+
+        if (container == Container.Package)
+        {
+            using var package = new CapturePackageWriter(destination);
+            write(CaptureLimits.CheckedForWriting(package));
+            package.Finish();
             return;
         }
 
         using var gzip = new GZipStream(destination, CompressionLevel.Optimal, leaveOpen: true);
-        Write(value, gzip);
+        write(CaptureLimits.CheckedForWriting(gzip));
     }
 
     private static FileStream OpenInPlace(string path) => new(path, FileMode.Create, FileAccess.Write, FileShare.Read);
@@ -240,8 +313,8 @@ public static class CanonicalJson
 
     /// <summary>
     /// Read a file's text, tolerating a byte-order mark the writer would never have produced.
-    /// Permissive on the way in, strict on the way out (docs/VISION.md). Gzip is recognized by its
-    /// leading bytes, whatever the file is called.
+    /// Permissive on the way in, strict on the way out (docs/VISION.md). Gzip, and the package of a
+    /// project capture (<see cref="CapturePackage"/>), are recognized by their leading bytes, whatever the file is called.
     /// </summary>
     /// <remarks>
     /// Those two bytes are the only sign, so without a <c>.gz</c> name a compressed file cut to
@@ -250,41 +323,85 @@ public static class CanonicalJson
     /// </remarks>
     /// <exception cref="IOException">
     /// The file is gzip but truncated, corrupt or made of several members, or is named <c>.gz</c>
-    /// and is not gzip.
+    /// and is not gzip. Also when the text is not valid UTF-8.
+    /// </exception>
+    /// <exception cref="JsonException">
+    /// The text breaks one of <see cref="CaptureLimits"/>, or holds half of a surrogate pair as an escape. It is
+    /// refused as it is read, before the piece that breaks the limit is held whole.
     /// </exception>
     public static string ReadText(string path)
+    {
+        try
+        {
+            // The checks refuse a UTF-16 or UTF-32 mark before the reader would take it, and every byte is checked
+            // before it is decoded, so the text is marked as checked for the readers it is handed to.
+            using var content = CaptureLimits.Checked(OpenRead(path));
+            using var reader = new StreamReader(content, StrictUtf8, detectEncodingFromByteOrderMarks: true);
+            return CaptureLimits.MarkChecked(reader.ReadToEnd());
+        }
+        catch (InvalidDataException ex)
+        {
+            throw Corrupt(path, ex);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new IOException($"The file is not valid UTF-8: {path}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Throws where <see cref="Encoding.UTF8"/> would put U+FFFD. It has to claim a byte-order mark: StreamReader
+    /// skips the mark of the encoding it was given, and for any other it changes to one that does not throw.
+    /// </summary>
+    internal static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+
+    /// <summary>
+    /// The bytes <see cref="ReadText"/> decodes, for a caller that cannot hold a whole file. A gzip file is
+    /// checked to be complete before this returns. Its checksum is compared only when the stream gets to the
+    /// end, and then a read throws <see cref="InvalidDataException"/> when it is wrong. The caller checks the UTF-8.
+    /// </summary>
+    /// <exception cref="IOException">As <see cref="ReadText"/>.</exception>
+    public static Stream OpenRead(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A source path is required.", nameof(path));
         if (!File.Exists(path))
             throw new FileNotFoundException("Family JSON not found.", path);
 
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (!GzipFile.IsGzip(file))
-        {
-            return IsGzipPath(path)
-                ? throw new IOException($"The file is named .gz but is not gzip: {path}")
-                : ReadToEnd(file);
-        }
-
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
+            if (CapturePackage.IsZip(file))
+                return CapturePackage.Open(file).OpenTextAndOwn();
+
+            if (PackageNames.IsPackagePath(path))
+                throw new IOException($"The file is named .zip but is not a ZIP: {path}");
+
+            if (!GzipFile.IsGzip(file))
+            {
+                return IsGzipPath(path)
+                    ? throw new IOException($"The file is named .gz but is not gzip: {path}")
+                    : file;
+            }
+
             GzipFile.RequireOneCompleteMember(file);
-            using var gzip = new GZipStream(file, CompressionMode.Decompress);
-            return ReadToEnd(gzip);
+            return new GZipStream(file, CompressionMode.Decompress);
         }
         catch (InvalidDataException ex)
         {
-            // An IOException because that is what callers already handle for an unreadable file.
-            throw new IOException($"The gzip file is truncated or corrupt: {path}", ex);
+            file.Dispose();
+            throw Corrupt(path, ex);
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
         }
     }
 
-    private static string ReadToEnd(Stream stream)
-    {
-        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        return reader.ReadToEnd();
-    }
+    /// <summary>An IOException because that is what callers already handle for an unreadable file.</summary>
+    private static IOException Corrupt(string path, InvalidDataException ex) =>
+        new($"The {(PackageNames.IsPackagePath(path) ? "package" : "gzip file")} is truncated or corrupt: {path}", ex);
 
     /// <summary>Read and deserialize a file in one step.</summary>
     public static T ReadFile<T>(string path) => Deserialize<T>(ReadText(path));

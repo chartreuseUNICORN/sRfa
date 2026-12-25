@@ -35,4 +35,19 @@ internal static class CaptureFile
         capture = DocumentCaptureFile.Parse(json);
         return true;
     }
+
+    /// <summary>
+    /// True and the text when the file declares a <c>kind</c>, without reading it as a capture: for a caller that
+    /// reports what is wrong with it rather than refusing it.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">As <see cref="TryRead"/>.</exception>
+    /// <exception cref="System.Text.Json.JsonException">As <see cref="TryRead"/>.</exception>
+    public static bool TryReadText(string path, out string json)
+    {
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"No such file: {path}", path);
+
+        json = CanonicalJson.ReadText(path);
+        return DocumentCaptureFile.DetectKind(json) is not null;
+    }
 }

@@ -442,6 +442,28 @@ public class ElementDiffTests
         GeometryRow(entry, "Placement").Kind.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(true, false, 0, GeometryChange.MaterialsNotCompared)]
+    [InlineData(false, true, 0, GeometryChange.MaterialsNotCompared)]
+    [InlineData(true, true, 0, GeometryChange.MaterialsNotCompared)]
+    [InlineData(false, true, 3, GeometryChange.Moved)]
+    public void MaterialsThatASummaryLeftOut_AreReportedAsNotCompared(bool before, bool after, double x, GeometryChange expected)
+    {
+        FamilyReference reference = WithTriangle(1, 0), current = WithTriangle(1, x);
+        reference.Elements[0].Geometry!.Shapes[0].FaceMaterials = before ? [] : ["m1", "m2"];
+        current.Elements[0].Geometry!.Shapes[0].FaceMaterials = after ? [] : ["m1", "m3"];
+
+        FamilyDiffResult result = FamilyDiffEngine.Compare(reference, current);
+
+        ElementDiffEntry entry = Entry(result, "Extrusion");
+        entry.Geometry.Should().Be(expected);
+        GeometryRow(entry, "Materials").Cells.Values.Single().Kind.Should().Be(CellChangeKind.NotCompared);
+        GeometryRow(entry, "Shape").Cells.Values.Single().Kind.Should().Be(CellChangeKind.Unchanged);
+        (entry.HasChanges, result.HasChanges).Should().Be((true, true));
+        result.ToDisplayText().Should().Contain("1 element(s) not fully compared")
+            .And.Contain($"{(x == 0 ? 0 : 1)} changed cell(s); not compared: Geometry Materials");
+    }
+
     /// <summary>Every capture from before geometry was read is such a side.</summary>
     [Theory]
     [InlineData(true)]

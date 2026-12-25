@@ -58,12 +58,14 @@ public sealed record SupportRow(string Kind, string? ClassName, SupportLevel Lev
         Category = node.Category,
         Name = node.Name,
         Stub = node.Stub,
+        ElementId = node.ElementId,
         Members = (node.Members ?? new()).ToDictionary(m => m.Key, m => Comparable(m.Key, m.Value)!, StringComparer.Ordinal),
         Parameters = (node.Parameters ?? new()).Select(p => p is null ? null! : new ParameterEntry
         {
             Kind = p.Kind,
             Key = p.Key,
             StorageType = p.StorageType,
+            Spec = p.Spec,
             Value = Comparable($"{p.Kind}:{p.Key}", p.Value),
             Display = p.Display
         }).ToList(),
@@ -157,6 +159,7 @@ public static class ComposeSupport
             NotComparable = new Dictionary<string, string>
             {
                 ["FindAssociatedPlanViewId"] = "It is a view that shows the level, found by searching the document; the level does not hold it.",
+                ["BoundingBox"] = "It is how far the level's plane extends, which Compose does not restore; see the limitation.",
                 [SupportRow.Geometry] = "It is how far the level's plane extends, which Compose does not restore; see the limitation."
             }
         },

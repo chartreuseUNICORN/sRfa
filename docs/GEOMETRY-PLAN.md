@@ -2,7 +2,7 @@
 
 _Implements steps 5–7 of [PROJECT-CAPTURE-PLAN.md](PROJECT-CAPTURE-PLAN.md) (instances, Layer 1,
 Layer 2) and chain C4 of [RECONSTRUCTION-PLAN.md](RECONSTRUCTION-PLAN.md), ahead of step 4, because
-[issue #13](https://github.com/chartreuseUNICORN/sRfa/issues/13) needs recorded geometry. Written
+[issue #13](https://github.com/chartreuseUNICORN/sRvt/issues/13) needs recorded geometry. Written
 2026-12-18. Where this file and those two differ, this file wins for geometry._
 
 ## What a consumer gets
@@ -91,7 +91,11 @@ It is not hashed, so two captures of one shape can store different build orders.
   element matters, because instance parameters can give two instances of one type different shapes.
   Equal shapes share a blob.
 - Open shells are read as `OpenShell`.
-- **Every B-rep is test-rebuilt at capture time.** A volume or area that differs by more than 1e-6
+- **A B-rep is test-rebuilt at capture time when the capture asks for it** (`ScopeManifest.TestRebuild`,
+  `GeometryReadOptions.TestRebuild`, the dialog's "Test that each shape can be rebuilt"). It is off by default
+  since December 2026, because it reads every solid twice; `scope.rebuildTested` is then `false`, and only a
+  B-rep that the read itself showed incomplete gets a `Fallback` (see `docs/FORMAT.md`, `scope`). A family
+  capture always tests. When the test runs: a volume or area that differs by more than 1e-6
   relative is always reported, as a warning that names the element and both differences. It does not
   decide which form is used, because Revit's own numbers are approximate for solids with curved edges.
   The distance decides: points inside the faces and along the edges of each solid, measured to the
@@ -99,7 +103,7 @@ It is not hashed, so two captures of one shape can store different build orders.
   has the other sign is never used.
 - A `Fallback` mesh is recorded only where it will be used: the B-rep does not build, or it builds
   with another size and is more than 1e-5 ft (3 micrometres) from its original. So a capture never
-  claims to be rebuildable when it is not.
+  claims to be rebuildable when it is not, unless its `scope.rebuildTested` says that nothing was tested.
 
 ## In the project capture (`sRvt.Capture.Project`)
 
@@ -111,8 +115,9 @@ It is not hashed, so two captures of one shape can store different build orders.
 - A type or face material that no root yields gets a stub, so every `ref` resolves.
 - What the reader reports becomes the warning `node <UniqueId>: geometry: <problem>`. An element that
   throws is named the same way and the next one is read.
-- `"geometry": false` in the scope manifest turns all of it off. The default is on, also for a
-  manifest that does not mention it.
+- `"geometry"` in the scope manifest is `"none"`, `"summary"` or `"full"`; `false` and `true` still mean
+  the first and the last. The default is full, also for a manifest that does not mention it. A summary
+  keeps boxes, placements, sizes and hashes and leaves out the shapes and the materials of single faces. Revit still has to compute them.
 - **Size.** Measured on a synthetic capture: the earlier Snowdon Towers capture (11.7 MB), 2737
   added nodes (4.9 MB) and 97.9 MB of recorded shapes, repeated from 16 real ones. Not yet measured on a real capture;
   the live check reports it.
@@ -142,7 +147,8 @@ It is not hashed, so two captures of one shape can store different build orders.
   has no geometry itself.
 - Face materials are UniqueIds that nothing in the file resolves, as materials are not captured.
 - The comparer adds the rows `Geometry Shape` and `Geometry Placement` to a matched element, by the same
-  rules as for a project. They do not cover a change of face material only.
+  rules as for a project. They do not cover a change of face material only. Where a summary left the materials
+  out, the row `Geometry Materials` says `NotCompared`, and the result counts as different.
 
 ## Rebuilding (`sRvt.Geometry`)
 

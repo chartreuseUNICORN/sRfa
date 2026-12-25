@@ -113,7 +113,7 @@ The first manifest is in *Scope* below.
 - Values reflect on the **runtime** type, not the declared one. `ElementParameterFilter.GetRules()`
   returns `IList<FilterRule>`; the useful members live on `FilterStringRule`/`FilterDoubleRule`.
 
-### Member policy, in five layers
+### Member policy, in six layers
 
 Evaluated in order; the first that decides wins.
 
@@ -124,17 +124,23 @@ Evaluated in order; the first that decides wins.
 2. **Descriptors.** Per-type `Disable`, `Resolve` (expand a parametric method into keyed variants)
    and `Extension` (add a computed member, e.g. `Family → GetFamilySymbolIds` as references).
 3. **Determinism overlay.** Members whose value changes without a model edit are excluded and
-   listed in the capture's warnings: `Document.PathName`, `IsModified`, `Element.VersionGuid`,
+   listed in the capture's warnings:
    `GetHashCode`, worksharing ownership/checkout state, timestamps. This list grows from evidence
    (step 2's double-capture test), not from guessing.
 4. **Stored state only.** Properties are read. A method `GetX` is read if the object has a public
    `SetX`, whatever its parameters. Any other method, and so every `Is`, `Has`, `Can`, `As`, `Count`,
    `Lookup` and `Find`, is left out unless a descriptor resolves it or `keptMethods` in
-   `ScopeManifest.json` lists it with a reason. What is left out is named in `coverage.notCaptured`.
+   `ScopeManifest.json` lists it with a reason. An entry can name a check of the API with `when`, for a method
+   that throws where it does not apply, and `appliesWhen` does the same for any member. What is left out is named in `coverage.notCaptured`.
+   So is a member that needs an argument and that no descriptor reads, unless `capturedElsewhere` lists it.
    **When you add a root, read that list**: the exceptions were reviewed for the current roots only.
    Views, for example, need `View.GetFilters`. Geometry has its own walker without this rule, and
    Compose reads a target without it, because older captures hold more.
-5. **Budget.** Max depth, max collection size (truncate and warn), a per-member timeout. A truncation
+5. **Only the model.** The walker goes into an object only if its type is in the API's namespace. Any other
+   object is `denied`/`unsupported`, alone or as an item of a collection, and `coverage.notCaptured` names the
+   member. [FORMAT.md](FORMAT.md) says which values are not affected. An API object that lists only the
+   `PropertyInfo` of its own properties is read as an object: `StructuralSection` does that.
+6. **Budget.** Max depth, max collection size (truncate and warn), a per-member timeout. A truncation
    is always recorded; silent loss is what this repo has already rejected for dimensions and curves.
 
 ### Value encoding — flat, following `ParameterValue`
@@ -201,9 +207,9 @@ resolves to a node or a built-in, every `geometry` hash resolves to a blob, and 
 duplicated.
 
 **Size.** Projects are large. `CanonicalJson.WriteFile` streams, and writes gzip to a path ending in
-`.gz`; reading still loads the whole document. Plan for an optional **split layout**
-(`<capture>/nodes/<class>/<UniqueId>.json`, `geometry/<sha256>.sat`) that diffs and versions
-far better in git than one multi-megabyte file. Single-file stays the default for small scopes.
+`.gz`. The **split layout** once planned here is the package, a ZIP with a part for each class
+([FORMAT.md](FORMAT.md#packages)). It is not split by object: a large project has tens of thousands, which are slow to
+write as files and compress badly on their own.
 
 ## Geometry
 
@@ -303,6 +309,87 @@ _Superseded by [GEOMETRY-PLAN.md](GEOMETRY-PLAN.md): every element that has geom
 | Instances | `FamilyInstance` | Symbol, host, location, transform, facing/hand orientation, mirrored, sub-components, geometry per the policy above |
 
 Non-template views, sheets, rooms, MEP systems and links are explicitly out of the first manifest.
+
+### Every element (added 2026-12-18)
+
+`ScopeManifest.Wide.json` holds only what is added to `ScopeManifest.json`, so the two cannot drift apart.
+`ScopeManifest.LoadWide()` merges them: lists are appended, and other values replace those of the default.
+It stays separate until a run in Revit has measured its time and size. It adds:
+
+- **The root `elements`**: every element that no root before it yielded, types included.
+- **`excluded`**: elements that are not read, by exact class, with a reason.
+- **`deniedMembers`**: members that are never called, with a reason for each group. They need a transaction,
+  recalculate, show a state of the session, the machine or the API object, or lead back to where the walk came from.
+- **More `keptMethods`** and unordered members, for the classes that are new.
+
+Both lists show in `coverage` ([FORMAT.md](FORMAT.md)). The API was reviewed for 2022 to 2026 by
+reflection over the reference assemblies and the documentation, not in Revit.
+
+`selection` narrows either manifest by `classes`, `categories`, `views` and `uniqueIds`. It is data, so the
+manifest's hash covers it. A name that the API or the document does not have fails the capture, and so does a
+type that is not a class of element, `INVALID` or an obsolete category.
+
+Known gaps are in [FORMAT.md](FORMAT.md), "Known losses". `notCaptured` in the manifest names them in each file.
+
+### Memory of a large capture (issue 20, step 5, added 2026-12-20)
+
+The add-in no longer holds the capture's nodes, its text or a second copy of it. Without a removal, each node
+is written to a temporary file as it is read (`NodeSpool`), and only its key, class and place in the file stay in
+memory. The shapes go to the same file, below. `SpooledCapture` writes the nodes in key order by sorting those keys and reading each node back; geometry
+found after its node was written is put in its place among the node's properties then. The checked text is a
+compact file in the temporary folder, which `DocumentCaptureValidator.ValidateFile` reads twice, an entry at a time:
+first the keys, then the checks. The file that is saved is that text with its white space changed. Anything a
+file as sRvt writes it would not have, such as a repeated key or a name in another case, sends the validator back
+to reading the whole text, so the problems are the same either way. With a removal the graph is needed whole, so
+the nodes and shapes stay in memory; only the text and the second graph are gone.
+
+**The shapes** (added 2026-12-23) go to the file of the nodes as each element is recorded. They were held in two
+places, and both let go:
+
+- `GeometryTable` puts them into the `NodeSpool` in two steps. First everything that can fail: they are converted and
+  written. Then the element is recorded, and only then does the spool have them, so an element is still recorded whole
+  or not at all. A shape that takes the place of one with its key is written after it; the old text stays, unused.
+- `GeometryReader` holds a shape until the capture says that it has it (`Recorded`). It keeps what the shape's test
+  found, so it still tests each distinct one once, and leaves the shape out of what it gives for later elements.
+
+The writer reads the shapes back by sorted key in both of its passes, and makes no second file for them. The type table
+reads each back once more at the end of the capture. A temporary file that cannot be written or read back throws a
+`SpoolFileException`, which fails the geometry as a whole and is not a warning of one element: with a full disk, the
+capture would otherwise look complete. `ProjectCaptureRun` captures to disk in the same way, and reports the memory
+before and after the first capture.
+
+Measured outside Revit on .NET Framework, 2026-12-23, managed memory held after everything was read, with the nodes on
+disk in both cases. The written files are byte for byte those of the source:
+
+| Capture | Shapes held | Shapes on disk |
+|---|---|---|
+| 27,372 nodes, 3,232 shapes (219 MB file) | 1,537 MB | 69 MB |
+| 10,495 nodes, 769 shapes (57 MB file) | 190 MB | 8 MB |
+
+Reading the shapes back for the type table took 11 s for the larger one. A shape too deeply nested to have JSON is now
+a warning of its element; it used to fail the whole write.
+
+What still grows: about 250 bytes for each node (its key and where it is), the key and place of each shape, and the
+problems and tests the reader keeps of it. `srvt validate` and `srvt convert` stream the same way;
+`convert --geometry` and `redact` read the whole capture; the index was already built a node at a time.
+
+Measured outside Revit on the full capture of 10,495 nodes (304 MB indented, 769 shapes), in one process with
+workstation garbage collection. Peak managed memory, with the process's peak working set in brackets:
+
+| Stage | Before, .NET Framework 4.8 | After | Before, .NET 8 | After |
+|---|---|---|---|---|
+| Add-in: graph, check, write `.gz` | 2,076 MB (2,098) | 203 MB (242) | 2,350 MB (2,389) | 297 MB (345) |
+| The same, nodes repeated four times | — | 210 MB (250) | — | 294 MB (338) |
+| Validate a file | 1,801 MB (1,751) | 113 MB | 2,518 MB (2,255) | 193 MB |
+| Convert | about as validate | 106 MB (149) | about as validate | 255 MB (313) |
+| Redact (graph read whole) | 5,396 MB (5,234) | 1,362 MB (1,492) | 6,509 MB (6,293) | 1,475 MB (1,945) |
+
+The add-in rows start from nodes that arrive one at a time, as from Revit, with the shapes still held then; the before rows
+held the graph from the start. Of the 203 MB after, about 180 MB are the shapes, which
+have gone to disk since: the table is from before that. The four-times capture is the
+same document with each node also written under three new keys. The written files are byte for byte those of the
+earlier writer on both runtimes, plain and zipped. Revit's own memory is not in these numbers; only a run in
+Revit shows what the capture costs there beside the model.
 
 ## Steps
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using sRvt.Serialization;
 
 namespace sRvt;
 
@@ -18,7 +19,7 @@ namespace sRvt;
 /// built-in (<see cref="BuiltInRefs"/>), every <c>geometry</c> value's hash resolves to a
 /// <see cref="DocumentCapture.Geometry"/> entry, and no key is duplicated. Recorded geometry must
 /// be well formed, and every stored hash must equal the one recomputed from what it names. The type
-/// table and the coverage are optional; see <see cref="TypesAndCoverageCheck"/>.
+/// table, the coverage and the scope are optional; see <see cref="TypesAndCoverageCheck"/>.
 /// </para>
 /// <para>
 /// <b>Duplicate keys need the source text.</b> Once deserialized into a dictionary a repeated
@@ -45,7 +46,142 @@ public static class DocumentCaptureValidator
         if (capture is null) throw new ArgumentNullException(nameof(capture));
 
         var problems = new List<string>();
+        CheckEnvelope(capture, problems);
 
+        if (sourceJson is not null)
+            problems.AddRange(JsonDependencies.Guard(() => SourceProblems(sourceJson)));
+
+        var nodes = capture.Nodes ?? new Dictionary<string, Node>();
+        var geometry = capture.Geometry ?? new Dictionary<string, GeometryBlob>();
+
+        CheckKeys(nodes.Keys, "node", problems);
+        CheckKeys(geometry.Keys, "geometry", problems);
+        TypesAndCoverageCheck.Run(capture, problems);
+
+        var context = Context.Of(nodes, geometry, problems);
+        foreach (var pair in nodes)
+            CheckNode(pair.Key, pair.Value, context);
+
+        CheckBlobs(geometry, context);
+        return problems;
+    }
+
+    /// <summary>
+    /// Validate the capture file at <paramref name="path"/>, plain or zipped: what
+    /// <see cref="Validate(DocumentCapture, string)"/> gives for its text and <see cref="DocumentCaptureFile.Parse(string)"/>
+    /// of it, holding a node at a time rather than the text and the graph.
+    /// </summary>
+    /// <remarks>
+    /// The file is read twice, first for its keys. A file that is not as this library writes one, in the order of its
+    /// sections, the spelling of their names, its kind or its version, is read whole instead, as are its problems.
+    /// </remarks>
+    /// <exception cref="IOException">As <see cref="CanonicalJson.ReadText"/>.</exception>
+    /// <exception cref="JsonException">As <see cref="DocumentCaptureFile.Parse(string)"/>.</exception>
+    /// <exception cref="NotSupportedException">As <see cref="DocumentCaptureFile.Parse(string)"/>.</exception>
+    public static List<string> ValidateFile(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("A source path is required.", nameof(path));
+
+        if (TryValidateFile(path, out var problems))
+            return problems;
+
+        return WithIndex(path, ValidateText(CanonicalJson.ReadText(path)));
+    }
+
+    /// <summary>
+    /// Validate the text of a capture: what <see cref="ValidateFile"/> gives for a file that holds it. A structural
+    /// fault that can be reported in place is a problem; a file that cannot be read as a capture at all throws.
+    /// </summary>
+    /// <exception cref="JsonException">As <see cref="DocumentCaptureFile.Parse(string)"/>.</exception>
+    /// <exception cref="NotSupportedException">As <see cref="DocumentCaptureFile.Parse(string)"/>.</exception>
+    public static List<string> ValidateText(string json) => ValidateText(json, out _);
+
+    /// <summary><see cref="ValidateText(string)"/>, and the capture as it was read for it, faults and all.</summary>
+    public static List<string> ValidateText(string json, out DocumentCapture capture)
+    {
+        if (json is null) throw new ArgumentNullException(nameof(json));
+        capture = DocumentCaptureFile.ParseForValidation(json);
+        return Validate(capture, json);
+    }
+
+    /// <summary>
+    /// <see cref="ValidateFile"/> for a project capture of the current version as this library writes one, which
+    /// is read an entry at a time. False for any other file, which this does not read whole: not a project capture,
+    /// another version, or one whose meaning depends on reading the whole of it (see <see cref="ValidateFile"/>).
+    /// </summary>
+    public static bool TryValidateFile(string path, out List<string> problems) => TryValidateFile(path, out problems, out _);
+
+    /// <summary>
+    /// <see cref="TryValidateFile(string, out List{string})"/>, and the capture without its nodes and shapes, as the
+    /// file states it: enough to tell, for one, whether it is a fetched slice (<see cref="CaptureFetch.IsFetchedSlice"/>).
+    /// </summary>
+    public static bool TryValidateFile(string path, out List<string> problems, out DocumentCapture? envelope)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("A source path is required.", nameof(path));
+
+        return TryValidateFile(path, out problems, out envelope, out _);
+    }
+
+    /// <summary>
+    /// <see cref="TryValidateFile(string, out List{string}, out DocumentCapture)"/>, and what
+    /// <see cref="Warnings(DocumentCapture)"/> gives for the file.
+    /// </summary>
+    public static bool TryValidateFile(string path, out List<string> problems, out DocumentCapture? envelope, out List<string> warnings)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("A source path is required.", nameof(path));
+
+        if (!CaptureFileValidation.TryValidateWithEnvelope(() => CanonicalJson.OpenRead(path), out problems, out envelope, out warnings))
+            return false;
+        WithIndex(path, problems);
+        return true;
+    }
+
+    /// <summary>
+    /// With what is wrong with the index of a package, when nothing is wrong with its text. A reader of single nodes
+    /// goes by the index, and one of the whole text never sees it.
+    /// </summary>
+    private static List<string> WithIndex(string path, List<string> problems)
+    {
+        if (problems.Count == 0 && CapturePackage.IsPackage(path))
+            problems.AddRange(JsonDependencies.Guard(() => CapturePackage.IndexProblems(path)));
+        return problems;
+    }
+
+    /// <summary>
+    /// What is not wrong in a capture but may mislead its reader, one sentence each: a file whose nodes are mostly stubs
+    /// outside its selection, as in a fetched slice, that does not say it is one (docs/FORMAT.md, "A fetched slice").
+    /// </summary>
+    public static List<string> Warnings(DocumentCapture capture)
+    {
+        if (capture is null) throw new ArgumentNullException(nameof(capture));
+
+        var selected = new HashSet<string>(capture.Scope?.Selection?.UniqueIds ?? new List<string>(), StringComparer.Ordinal);
+        var nodes = capture.Nodes ?? new Dictionary<string, Node>();
+        var stubs = nodes.Count(p => p.Value?.Stub == true && !selected.Contains(p.Key));
+        return Warnings(capture, nodes.Count, stubs);
+    }
+
+    /// <param name="capture">The envelope.</param>
+    /// <param name="nodes">How many nodes the file holds.</param>
+    /// <param name="stubsOutside">How many of them are stubs not in <c>scope.selection.uniqueIds</c>.</param>
+    internal static List<string> Warnings(DocumentCapture capture, int nodes, int stubsOutside)
+    {
+        var warnings = new List<string>();
+        if (!CaptureFetch.IsFetchedSlice(capture) && stubsOutside > 0 && 2L * stubsOutside > nodes)
+        {
+            warnings.Add($"{stubsOutside.ToString(System.Globalization.CultureInfo.InvariantCulture)} of the {nodes.ToString(System.Globalization.CultureInfo.InvariantCulture)} nodes are stubs outside scope.selection, "
+                         + "as in a fetched slice, and scope.fetched is not there: if this file is a slice, what it counts is the slice, not the model (docs/FORMAT.md, \"A fetched slice\").");
+        }
+
+        return warnings;
+    }
+
+    /// <summary>Kind, version and time: the checks of the envelope alone.</summary>
+    internal static void CheckEnvelope(DocumentCapture capture, List<string> problems)
+    {
         if (capture.Kind != DocumentKinds.Project)
         {
             problems.Add(capture.Kind is null
@@ -65,53 +201,41 @@ public static class DocumentCaptureValidator
                 $"capturedUtc has Kind={capture.CapturedUtc.Value.Kind}, expected Utc. A local-kind "
                 + "value serializes with an offset instead of 'Z'.");
         }
+    }
 
-        if (sourceJson is not null)
-            problems.AddRange(FindDuplicateKeys(sourceJson));
-
-        var nodes = capture.Nodes ?? new Dictionary<string, Node>();
-        var geometry = capture.Geometry ?? new Dictionary<string, GeometryBlob>();
-
-        CheckKeys(nodes.Keys, "node", problems);
-        CheckKeys(geometry.Keys, "geometry", problems);
-        TypesAndCoverageCheck.Run(capture, problems);
-
-        var context = new Context(nodes, geometry, problems);
-
-        foreach (var pair in nodes)
+    internal static void CheckNode(string key, Node? node, Context context)
+    {
+        var problems = context.Problems;
+        var where = $"nodes['{key}']";
+        if (node is null)
         {
-            var where = $"nodes['{pair.Key}']";
-            var node = pair.Value;
-            if (node is null)
-            {
-                problems.Add($"{where} is null.");
-                continue;
-            }
-
-            if (node.Stub == false)
-                problems.Add($"{where} has stub false; a walked node omits stub.");
-            else if (node.Stub == true && (node.Members?.Count > 0 || node.Parameters?.Count > 0))
-                problems.Add($"{where} is a stub but has members or parameters; a stub carries class, category and name only.");
-
-            if (node.Members is not null)
-            {
-                foreach (var member in node.Members)
-                    CheckValue(member.Value, $"{where}.members['{member.Key}']", context);
-            }
-
-            if (node.Parameters is not null)
-                CheckParameters(node.Parameters, where, context);
-
-            if (node.Geometry is not null)
-            {
-                if (node.Stub == true)
-                    problems.Add($"{where} is a stub but has geometry; a stub carries class, category and name only.");
-                CheckNodeGeometry(node.Geometry, $"{where}.geometry", context);
-            }
+            problems.Add($"{where} is null.");
+            return;
         }
 
-        CheckBlobs(context);
-        return problems;
+        if (node.Stub == false)
+            problems.Add($"{where} has stub false; a walked node omits stub.");
+        else if (node.Stub == true && (node.Members?.Count > 0 || node.Parameters?.Count > 0))
+            problems.Add($"{where} is a stub but has members or parameters; a stub carries class, category and name only.");
+
+        if (node.ElementId is not null && node.Stub != true)
+            problems.Add($"{where} has an elementId but is no stub.");
+
+        if (node.Members is not null)
+        {
+            foreach (var member in node.Members)
+                CheckValue(member.Value, $"{where}.members['{member.Key}']", context);
+        }
+
+        if (node.Parameters is not null)
+            CheckParameters(node.Parameters, where, context);
+
+        if (node.Geometry is not null)
+        {
+            if (node.Stub == true)
+                problems.Add($"{where} is a stub but has geometry; a stub carries class, category and name only.");
+            CheckNodeGeometry(node.Geometry, $"{where}.geometry", context);
+        }
     }
 
     /// <summary>
@@ -123,15 +247,16 @@ public static class DocumentCaptureValidator
         if (family is null) throw new ArgumentNullException(nameof(family));
 
         var problems = new List<string>();
-        var context = new Context(null, family.Geometry ?? new Dictionary<string, GeometryBlob>(), problems);
-        CheckKeys(context.Geometry.Keys, "geometry", problems);
+        var geometry = family.Geometry ?? new Dictionary<string, GeometryBlob>();
+        var context = Context.Of(null, geometry, problems);
+        CheckKeys(geometry.Keys, "geometry", problems);
         foreach (var element in family.Elements ?? new List<ElementSnapshot>())
         {
             if (element?.Geometry is not null)
                 CheckNodeGeometry(element.Geometry, $"elements['{element.UniqueId}'].geometry", context);
         }
 
-        CheckBlobs(context);
+        CheckBlobs(geometry, context);
         return problems;
     }
 
@@ -155,13 +280,57 @@ public static class DocumentCaptureValidator
     {
         if (json is null) throw new ArgumentNullException(nameof(json));
 
+        return JsonDependencies.Guard(() => FindDuplicateKeysCore(json));
+    }
+
+    /// <summary>
+    /// What only the text shows: for a version 2 file, the problems of its declarations and of the values that do not
+    /// decode, in the order of the file; then the duplicate keys, found in the decoded text so that a path names a
+    /// member as version 1 does.
+    /// </summary>
+    private static List<string> SourceProblems(string json)
+    {
+        // The text a caller hands over is checked as every reader checks it (docs/FORMAT.md, "Limits").
+        CaptureLimits.Check(json);
+        // A known name in another case is reported in the words of the readers that refuse it, also beside the name it
+        // varies; the walk for duplicate keys passes over it.
+        var problems = DocumentCaptureFile.TopLevelNameProblems(json);
+        using var document = JsonDocument.Parse(json);
+        if (HasDeclaredValues(json))
+        {
+            using var expanded = CaptureCodec.Expanded(document.RootElement, problems, keepDeclarations: true);
+            FindDuplicateKeys(expanded.RootElement, typeof(DocumentCapture), "$", problems);
+        }
+        else
+        {
+            FindDuplicateKeys(document.RootElement, typeof(DocumentCapture), "$", problems);
+        }
+
+        return problems;
+    }
+
+    /// <summary>A project capture of version 2 or later, as the reader decides it.</summary>
+    private static bool HasDeclaredValues(string json)
+    {
+        try
+        {
+            return DocumentCaptureUpgrader.TryReadProjectVersion(json, out var declared) && declared >= CaptureCodec.Version;
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    internal static List<string> FindDuplicateKeysCore(string json)
+    {
         var problems = new List<string>();
         using var document = JsonDocument.Parse(json);
         FindDuplicateKeys(document.RootElement, typeof(DocumentCapture), "$", problems);
         return problems;
     }
 
-    private static void FindDuplicateKeys(JsonElement element, Type type, string path, List<string> problems)
+    internal static void FindDuplicateKeys(JsonElement element, Type type, string path, List<string> problems)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
 
@@ -197,6 +366,8 @@ public static class DocumentCaptureValidator
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var property in element.EnumerateObject())
         {
+            // Reported as such by SourceProblems, and read by no reader.
+            if (path == "$" && DocumentCaptureFile.TopLevelNameProblem(property.Name) is not null) continue;
             if (!names.Add(property.Name))
                 problems.Add($"duplicate key '{property.Name}' in {path}.");
 
@@ -224,7 +395,7 @@ public static class DocumentCaptureValidator
     /// Keys are matched ordinally, but two that differ only by case are rejected: the planned
     /// split layout writes one file per key, and Windows and macOS filesystems fold case.
     /// </summary>
-    private static void CheckKeys(IEnumerable<string> keys, string what, List<string> problems)
+    internal static void CheckKeys(IEnumerable<string> keys, string what, List<string> problems)
     {
         var folded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var key in keys)
@@ -272,19 +443,30 @@ public static class DocumentCaptureValidator
                 context.Problems.Add($"{at} ({parameter.Kind} '{parameter.Key}') has no value.");
             else
                 CheckValue(parameter.Value, $"{at}.value", context);
+
+            // By storage type, because a redacted value is no longer a double and keeps its spec.
+            if (parameter.Spec is { } spec && (!TypeIds.IsWellFormed(spec) || parameter.StorageType != "Double"))
+            {
+                context.Problems.Add(
+                    $"{at} ({parameter.Kind} '{parameter.Key}') has spec '{spec}' and storage type '{parameter.StorageType}'; "
+                    + "only a Double has a spec, and it is an id such as autodesk.spec.aec:length-2.0.0.");
+            }
         }
     }
 
-    private static void CheckBlobs(Context context)
+    private static void CheckBlobs(Dictionary<string, GeometryBlob> geometry, Context context)
     {
-        foreach (var pair in context.Geometry)
-        {
-            var where = $"geometry['{pair.Key}']";
-            if (pair.Value is null)
-                context.Problems.Add($"{where} is null.");
-            else
-                CheckBlob(pair.Key, pair.Value, where, context);
-        }
+        foreach (var pair in geometry)
+            CheckShape(pair.Key, pair.Value, context);
+    }
+
+    internal static void CheckShape(string key, GeometryBlob? blob, Context context)
+    {
+        var where = $"geometry['{key}']";
+        if (blob is null)
+            context.Problems.Add($"{where} is null.");
+        else
+            CheckBlob(key, blob, where, context);
     }
 
     private static void CheckNodeGeometry(NodeGeometry geometry, string where, Context context)
@@ -300,7 +482,7 @@ public static class DocumentCaptureValidator
     {
         if (placed.Shape is null)
             context.Problems.Add($"{where} names no shape.");
-        else if (!context.Geometry.ContainsKey(placed.Shape))
+        else if (!context.HasShape(placed.Shape))
             context.Problems.Add($"{where} names shape '{placed.Shape}', which has no geometry entry.");
 
         if (placed.Placement is null)
@@ -332,13 +514,9 @@ public static class DocumentCaptureValidator
         if (materials.Count == 1) return;
 
         // A missing or malformed shape is reported on its own.
-        if (placed.Shape is null || !context.Geometry.TryGetValue(placed.Shape, out var blob)
-            || blob?.Solids is null || blob.Meshes is null)
-        {
+        if (placed.Shape is null || context.FaceCount(placed.Shape) is not { } expected)
             return;
-        }
 
-        var expected = blob.Solids.Sum(s => s?.Faces?.Count ?? 0) + blob.Meshes.Count;
         if (materials.Count != expected)
         {
             context.Problems.Add(
@@ -361,7 +539,66 @@ public static class DocumentCaptureValidator
         var expected = GeometryHasher.Shape(blob);
         if (!string.Equals(key, expected, StringComparison.Ordinal))
             context.Problems.Add($"{where} holds a shape that hashes to '{expected}'.");
+
+        CheckSummary(blob, where, context);
     }
+
+    /// <summary>
+    /// What of a summary the shape beside it decides, which the hash leaves out: how many solids and faces it has,
+    /// and that the faces by surface type add up to them (docs/FORMAT.md, "What validate checks").
+    /// </summary>
+    /// <remarks>
+    /// The edge count is Revit's, which counts edges otherwise than the edge list of a solid does, and volume, area,
+    /// box and centroid are Revit's measures: none can be checked without Revit. A shape kept as SAT has no solids
+    /// to count.
+    /// </remarks>
+    private static void CheckSummary(GeometryBlob blob, string where, Context context)
+    {
+        if (blob.Summary is not { } summary || blob.Sat is not null) return;
+
+        if (summary.SolidCount != blob.Solids.Count)
+            context.Problems.Add($"{where}.summary.solidCount is {Text(summary.SolidCount)}, but the shape holds {Text(blob.Solids.Count)} solid(s).");
+
+        long faces = blob.Solids.Sum(s => (long)(s?.Faces?.Count ?? 0));
+        if (summary.FaceCount != faces)
+            context.Problems.Add($"{where}.summary.faceCount is {Text(summary.FaceCount)}, but its solids hold {Text(faces)} face(s).");
+
+        if (summary.FaceSurfaceTypes is { } types)
+        {
+            if (types.Values.Any(count => count < 0))
+                context.Problems.Add($"{where}.summary.faceSurfaceTypes has a count below zero.");
+            else if (types.Values.Sum(count => (long)count) != summary.FaceCount)
+                context.Problems.Add($"{where}.summary.faceSurfaceTypes adds up to {Text(types.Values.Sum(count => (long)count))}, not to its faceCount of {Text(summary.FaceCount)}.");
+            else if (summary.FaceCount == faces)
+                CheckSurfaceTypes(blob, types, where, context);
+        }
+    }
+
+    /// <summary>
+    /// The faces by surface type against the surfaces the faces record. Revit names a type by its short name, and the
+    /// record by its full one. A face whose surface could not be read records none, and may be of any type, so a type
+    /// is a problem only where the faces record more surfaces of it than the summary counts.
+    /// </summary>
+    private static void CheckSurfaceTypes(GeometryBlob blob, Dictionary<string, int> types, string where, Context context)
+    {
+        var recorded = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var face in blob.Solids.SelectMany(s => s?.Faces ?? Enumerable.Empty<FaceDef>()))
+        {
+            if (face?.Surface?.Type is not { } type) continue;
+            var name = type.Substring(type.LastIndexOfAny(['.', '+']) + 1);
+            recorded.TryGetValue(name, out var count);
+            recorded[name] = count + 1;
+        }
+
+        foreach (var pair in recorded.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            var counted = types.TryGetValue(pair.Key, out var n) ? n : 0;
+            if (pair.Value > counted)
+                context.Problems.Add($"{where}.summary.faceSurfaceTypes counts {Text(counted)} face(s) of type '{pair.Key}', but its solids hold {Text(pair.Value)} face(s) whose surface is one.");
+        }
+    }
+
+    private static string Text(long number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static void CheckBRep(BRepDef brep, string where, Context context)
     {
@@ -485,21 +722,27 @@ public static class DocumentCaptureValidator
 
     private static void CheckValue(ValueNode? value, string where, Context context)
     {
-        if (value is null) return;
+        // Version 1 let a JSON null stand where a value belongs, and nothing reported it. Version 2 writes the null
+        // value as null, so in the model a missing object is always a fault (docs/SCHEMA-V2-DESIGN.md, question 5).
+        if (value is null)
+        {
+            context.Problems.Add($"{where} is null; every value is an object with a kind.");
+            return;
+        }
 
         switch (value.Kind)
         {
             case ValueKinds.Ref:
                 if (string.IsNullOrEmpty(value.Ref))
                     context.Problems.Add($"{where} is a ref with no target.");
-                else if (context.Nodes is not null && !BuiltInRefs.IsBuiltIn(value.Ref) && !context.Nodes.ContainsKey(value.Ref!))
+                else if (context.HasNode is not null && !BuiltInRefs.IsBuiltIn(value.Ref) && !context.HasNode(value.Ref!))
                     context.Problems.Add($"{where} refers to '{value.Ref}', which is neither a node nor a built-in.");
                 break;
 
             case ValueKinds.Geometry:
                 if (string.IsNullOrEmpty(value.Ref))
                     context.Problems.Add($"{where} is a geometry value with no hash.");
-                else if (!context.Geometry.ContainsKey(value.Ref!))
+                else if (!context.HasShape(value.Ref!))
                     context.Problems.Add($"{where} names geometry '{value.Ref}', which has no geometry entry.");
                 break;
         }
@@ -523,20 +766,32 @@ public static class DocumentCaptureValidator
         }
     }
 
-    private sealed class Context
+    /// <summary>What the checks of one node or shape need to know of the rest of the capture.</summary>
+    internal sealed class Context
     {
-        public Context(Dictionary<string, Node>? nodes, Dictionary<string, GeometryBlob> geometry, List<string> problems)
+        public Context(Func<string, bool>? hasNode, Func<string, bool> hasShape, Func<string, int?> faceCount, List<string> problems)
         {
-            Nodes = nodes;
-            Geometry = geometry;
+            HasNode = hasNode;
+            HasShape = hasShape;
+            FaceCount = faceCount;
             Problems = problems;
         }
 
-        /// <summary>Null when refs cannot be resolved, so that they are not looked up.</summary>
-        public Dictionary<string, Node>? Nodes { get; }
+        public static Context Of(Dictionary<string, Node>? nodes, Dictionary<string, GeometryBlob> geometry, List<string> problems) =>
+            new(nodes is null ? null : nodes.ContainsKey, geometry.ContainsKey,
+                key => geometry.TryGetValue(key, out var blob) ? FacesOf(blob) : null, problems);
 
-        public Dictionary<string, GeometryBlob> Geometry { get; }
+        /// <summary>Null when refs cannot be resolved, so that they are not looked up.</summary>
+        public Func<string, bool>? HasNode { get; }
+
+        public Func<string, bool> HasShape { get; }
+
+        /// <summary>The faces and meshes of a shape, which is what a list of face materials is as long as. Null for none, or a malformed one.</summary>
+        public Func<string, int?> FaceCount { get; }
 
         public List<string> Problems { get; }
+
+        public static int? FacesOf(GeometryBlob? blob) =>
+            blob?.Solids is null || blob.Meshes is null ? null : blob.Solids.Sum(s => s?.Faces?.Count ?? 0) + blob.Meshes.Count;
     }
 }

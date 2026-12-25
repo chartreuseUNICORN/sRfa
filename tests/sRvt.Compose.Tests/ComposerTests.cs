@@ -1136,6 +1136,21 @@ public class ComposerTests
         result.Remap.Entries.Keys.Should().BeEquivalentTo("l", "other");
     }
 
+    /// <summary>In the next redacted file the same key can be another drawing.</summary>
+    [Fact]
+    public void The_new_table_drops_an_earlier_entry_whose_key_lost_a_name()
+    {
+        Add(Level("t", "Elsewhere"));
+        var source = Capture(Level("l", "Level 1"));
+        source.Warnings.Add("redacted: path");
+        var request = Request(source, "l");
+        request.Earlier = new RemapTable();
+        request.Earlier.Add("Category:/redacted", "t");
+        request.Earlier.Add("other", "t");
+
+        Compose(request).Remap.Entries.Keys.Should().BeEquivalentTo("l", "other");
+    }
+
     // ---- support levels ----
 
     [Fact]
@@ -1375,5 +1390,20 @@ public class ComposerTests
         };
 
         ReadBackComparison.Compare(Node("1 ft"), Node("305 mm"), null).Should().BeEmpty();
+    }
+
+    /// <summary>An older capture has none, and the document read back does. Parameters are matched by kind, key and storage type.</summary>
+    [Fact]
+    public void A_spec_is_carried_and_does_not_count_when_an_object_is_read_back()
+    {
+        static Node Node(string? spec) => new()
+        {
+            Parameters = { new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "K", StorageType = "Double", Spec = spec, Value = ValueNode.FromDouble(1) } }
+        };
+
+        ReadBackComparison.Compare(Node(null), Node("a:length-1.0.0"), null).Should().BeEmpty();
+        sRvt.Compose.Revit.PendingValues.Parameters(Node(null), null, Node("a:length-1.0.0")).Should().BeEmpty();
+        NodeRefs.Portable(Node("a:length-1.0.0"), new Identity.RemapTable(), _ => true, (_, _) => { }).Parameters.Single().Spec.Should().Be("a:length-1.0.0");
+        new SupportRow("k", null, SupportLevel.Supported).Comparable(Node("a:length-1.0.0")).Parameters.Single().Spec.Should().Be("a:length-1.0.0");
     }
 }
