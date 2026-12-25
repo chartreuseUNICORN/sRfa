@@ -16,6 +16,8 @@ being true. Leave out anything private.
 - **Do:** restart Revit. The code is probably fine. This applies to `sRvt.Compare` too.
 - **Also:** a change in `sRvt.Capture.Project` can be ignored without any error: the run passes and has the old
   result (December 2026, Revit 2024). Look for the change in the output before you trust the run.
+  `sRvt.Compose` and `sRvt.Compose.Revit` do the same, and the harness still says `Canary OK`, because its canary covers only
+  `sRvt.Addin`. Another version number did not help; another assembly file name did, and so does a restart.
 
 ### A capture that succeeds but comes from someone else's code
 
