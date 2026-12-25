@@ -2,13 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using sRvt.Identity;
 
 namespace sRvt.Compose;
 
 /// <summary>An object of a capture that Compose can create.</summary>
 /// <param name="Key">For <see cref="ComposeRequest"/>.</param>
-/// <param name="ElementId">See <see cref="UniqueIds.ElementId"/>; null for a line style, which is a category and no element.</param>
+/// <param name="ElementId">The number Revit shows, taken from the end of the <c>UniqueId</c>. In a workshared model it can be an earlier one. Null for a line style, which is a category and no element.</param>
 public sealed record ComposeCandidate(string Key, string Class, string? Name, long? ElementId, SupportRow Support)
 {
     /// <summary>The name and the element id, for a list.</summary>

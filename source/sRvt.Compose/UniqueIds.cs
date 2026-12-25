@@ -1,11 +1,14 @@
-// Revit-FREE, like every file in this assembly (see FamilyModel.cs).
 using System;
 using System.Globalization;
 
-namespace sRvt.Identity;
+namespace sRvt.Compose;
 
 /// <summary>What the text of a Revit <c>UniqueId</c> tells.</summary>
-public static class UniqueIds
+/// <remarks>
+/// The explorer has the same rule for itself. It is not in sRvt.Model, because another add-in's older copy of that can be
+/// the one Revit has loaded, and the tree would then fail for a class that copy lacks.
+/// </remarks>
+internal static class UniqueIds
 {
     private const int GuidLength = 36;
 

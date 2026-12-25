@@ -1,6 +1,4 @@
-using sRvt.Identity;
-
-namespace sRvt.Model.Tests.Identity;
+namespace sRvt.Compose.Tests;
 
 public class UniqueIdsTests
 {
