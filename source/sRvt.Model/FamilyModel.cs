@@ -131,6 +131,18 @@ public class FamilyReference
     public Dictionary<string, GeometryBlob>? Geometry { get; set; }
 
     /// <summary>
+    /// What the capture was asked to read, when that was less than everything: see <see cref="CaptureScope"/>. Of its
+    /// members a family has <see cref="CaptureScope.AllElements"/>, <see cref="CaptureScope.Geometry"/>,
+    /// <see cref="CaptureScope.RebuildTested"/>, and the classes and UniqueIds of <see cref="CaptureScope.Selection"/>.
+    /// </summary>
+    /// <remarks>
+    /// Null, and absent from the JSON, when every element was read with full geometry and every shape was tested by
+    /// rebuilding it, and in every file made before this member existed. What is missing from a capture with a scope may be
+    /// in the family all the same.
+    /// </remarks>
+    public CaptureScope? Scope { get; set; }
+
+    /// <summary>
     /// Capture-time problems that were not severe enough to abandon the capture. FamilyForge
     /// collects these rather than throwing; recording them keeps a partial capture honest about
     /// being partial instead of silently under-reporting.

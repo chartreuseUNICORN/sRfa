@@ -39,7 +39,11 @@ internal static class SerializeRunner
     /// and this stays as the name the add-in's two entry points already call.
     /// </remarks>
     public static FamilyReference? TryCapture(Document doc, out string? error) =>
-        FamilyDocumentReader.TryRead(doc, out error);
+        TryCapture(doc, null, out error);
+
+    /// <summary>As the other overload, for what <paramref name="scope"/> asks for. Null for everything.</summary>
+    public static FamilyReference? TryCapture(Document doc, CaptureScope? scope, out string? error) =>
+        FamilyDocumentReader.TryRead(doc, scope, out error);
 
     /// <summary>
     /// Writes <paramref name="captured"/> to <paramref name="outputPath"/> as canonical JSON, then
@@ -63,13 +67,14 @@ internal static class SerializeRunner
 
         try
         {
-            return RunOutcome.Succeeded("Serialized", BuildReport(captured, outputPath));
+            string report = BuildReport(captured, outputPath, out bool verified);
+            return RunOutcome.Succeeded("Serialized", report, verified);
         }
         catch (Exception ex)
         {
             // An older sRvt.Model can lack a member the report uses. The file is there all the same.
             return RunOutcome.Succeeded("Serialized",
-                "Wrote " + outputPath + "\n\nThe report could not be made.\n\n" + ExceptionText.For(ex));
+                "Wrote " + outputPath + "\n\nThe report could not be made.\n\n" + ExceptionText.For(ex), verified: false);
         }
     }
 
@@ -77,8 +82,9 @@ internal static class SerializeRunner
     /// Re-read the file just written and diff it against the in-memory capture. Any difference is a
     /// real defect — the same model serialized and deserialized must compare equal.
     /// </summary>
-    private static string BuildReport(FamilyReference captured, string path)
+    private static string BuildReport(FamilyReference captured, string path, out bool verified)
     {
+        verified = false;
         var report = new StringBuilder();
         report.Append("Wrote ").AppendLine(path);
         report.AppendLine();
@@ -92,6 +98,7 @@ internal static class SerializeRunner
             FamilyReference reread = FamRefReader.ReadFile(path);
             FamilyDiffResult diff = FamilyDiffEngine.Compare(captured, reread);
 
+            verified = !diff.HasChanges;
             report.AppendLine(diff.HasChanges
                 ? "ROUND TRIP FAILED — the file does not read back as what was captured:"
                 : "Round trip verified: the file reads back identical to what was captured.");
@@ -394,20 +401,25 @@ internal static class SerializeRunner
 /// </summary>
 internal sealed class RunOutcome
 {
-    private RunOutcome(bool ok, string instruction, string report)
+    private RunOutcome(bool ok, string instruction, string report, bool verified)
     {
         Ok = ok;
+        Verified = verified;
         Instruction = instruction;
         Report = report;
     }
 
     public bool Ok { get; }
+
+    /// <summary>Whether the written file was read back and is what was captured.</summary>
+    public bool Verified { get; }
+
     public string Instruction { get; }
     public string Report { get; }
 
-    public static RunOutcome Succeeded(string instruction, string report) =>
-        new RunOutcome(true, instruction, report);
+    public static RunOutcome Succeeded(string instruction, string report, bool verified) =>
+        new RunOutcome(true, instruction, report, verified);
 
     public static RunOutcome Failed(string instruction, string report) =>
-        new RunOutcome(false, instruction, report);
+        new RunOutcome(false, instruction, report, false);
 }

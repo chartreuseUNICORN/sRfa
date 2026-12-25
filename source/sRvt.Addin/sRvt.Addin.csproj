@@ -18,6 +18,8 @@
              Windows Desktop runtime on net8.0-windows, so it adds NO package to the AppDomain -
              which matters more here than convenience. Same choice FamilyForge.Bridge made. -->
         <UseWindowsForms>true</UseWindowsForms>
+        <!-- The type of a ribbon icon. The same holds for WPF. -->
+        <UseWPF>true</UseWPF>
     </PropertyGroup>
 
     <PropertyGroup Condition="$(Configuration.StartsWith('Debug'))">
@@ -111,6 +113,11 @@
              Dev/ComposeCheckCommand. -->
         <ProjectReference Include="..\sRvt.Compose\sRvt.Compose.csproj" />
         <ProjectReference Include="..\sRvt.Compose.Revit\sRvt.Compose.Revit.csproj" />
+    </ItemGroup>
+
+    <!-- The ribbon icons, 32 and 16 pixels. Each .png is its .svg, drawn at that size. -->
+    <ItemGroup>
+        <EmbeddedResource Include="Icons\*.png" LogicalName="sRvt.Addin.Icons.%(Filename)%(Extension)" />
     </ItemGroup>
 
     <!-- Used by JsonPin.cs. .NET 8 loads each add-in's dependencies itself and needs no pin. -->

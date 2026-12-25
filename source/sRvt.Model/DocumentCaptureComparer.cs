@@ -105,7 +105,7 @@ public sealed class DocumentCaptureComparer : IEqualityComparer<DocumentCapture>
                && ListEquals(a.NotCaptured, b.NotCaptured, NotCapturedEquals);
     }
 
-    private static bool ScopeEquals(CaptureScope? a, CaptureScope? b)
+    internal static bool ScopeEquals(CaptureScope? a, CaptureScope? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;

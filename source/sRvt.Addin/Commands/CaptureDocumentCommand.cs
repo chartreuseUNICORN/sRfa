@@ -7,6 +7,7 @@ namespace sRvt.Addin.Commands;
 /// Capture the active document to canonical JSON, whatever kind of document it is: a family is
 /// written as <c>&lt;name&gt;.family.json</c> and read back and diffed against what was captured;
 /// a project is written as a <c>&lt;name&gt;.project.json</c> capture (<c>kind: "project"</c>).
+/// With no document open it asks for a folder and does the same for each file in it (<see cref="FolderCaptureRunner"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -31,5 +32,5 @@ namespace sRvt.Addin.Commands;
 [Transaction(TransactionMode.Manual)]
 public class CaptureDocumentCommand : ExternalCommand
 {
-    public override void Execute() => CaptureRunner.Run(Application.ActiveUIDocument?.Document);
+    public override void Execute() => CaptureRunner.Run(Application);
 }

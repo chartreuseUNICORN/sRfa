@@ -56,12 +56,18 @@ public static class FamilyDocumentReader
     /// captured family name before it can suggest a filename. Folding the two together would force
     /// that dialog to guess the name from the document path instead.
     /// </remarks>
-    public static FamilyReference? TryRead(Document doc, out string? error)
+    public static FamilyReference? TryRead(Document doc, out string? error) => TryRead(doc, null, out error);
+
+    /// <summary>As the other overload, for less than everything.</summary>
+    /// <param name="doc">The family document.</param>
+    /// <param name="scope">See <see cref="Read(Document, CaptureScope)"/>.</param>
+    /// <param name="error">Why the result is null.</param>
+    public static FamilyReference? TryRead(Document doc, CaptureScope? scope, out string? error)
     {
         try
         {
             error = null;
-            return Read(doc);
+            return Read(doc, scope);
         }
         catch (Exception ex)
         {
@@ -73,9 +79,27 @@ public static class FamilyDocumentReader
     /// <summary>Extract a snapshot from an open family document.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="doc"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="doc"/> is not a family document.</exception>
-    public static FamilyReference Read(Document doc)
+    public static FamilyReference Read(Document doc) => Read(doc, null);
+
+    /// <summary>Extract a snapshot from an open family document, of what <paramref name="scope"/> asks for.</summary>
+    /// <remarks>
+    /// Parameters, types, shared parameters, subcategories, family settings, size tables and the definitions of nested
+    /// families are always read, unless a selection leaves out <see cref="Family"/>. The scope narrows the rest: with
+    /// <see cref="CaptureScope.AllElements"/> false no other element is read, and with a selection those in it.
+    /// </remarks>
+    /// <param name="doc">The family document.</param>
+    /// <param name="scope">
+    /// Null for everything with full geometry, each shape tested by rebuilding it. The capture keeps it
+    /// (<see cref="FamilyReference.Scope"/>).
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="doc"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="doc"/> is not a family document, or <paramref name="scope"/> asks for what only a project capture has.
+    /// </exception>
+    public static FamilyReference Read(Document doc, CaptureScope? scope)
     {
         if (doc is null) throw new ArgumentNullException(nameof(doc));
+        var choice = new ElementChoice(scope);
         if (!doc.IsFamilyDocument)
             throw new ArgumentException("Document is not a family document.", nameof(doc));
 
@@ -91,6 +115,7 @@ public static class FamilyDocumentReader
             // which the model defines as distinct from "absent".
             Category = doc.OwnerFamily.Then(f => f.FamilyCategory).Then(c => c.Name),
             CapturedUtc = DateTime.UtcNow,
+            Scope = scope,
         };
 
         // After construction, not in the initializer: it reports its own failures into
@@ -102,18 +127,18 @@ public static class FamilyDocumentReader
         ReadTypes(manager, parameters, reference);
         ReadSharedParameters(parameters, reference);
 
-        ReadConnectors(doc, manager, reference);
-        ReadReferencePlanes(doc, manager, reference);
-        ReadNestedFamilies(doc, manager, reference);
-        ReadCurves(doc, manager, reference);
+        ReadConnectors(doc, manager, choice, reference);
+        ReadReferencePlanes(doc, manager, choice, reference);
+        ReadNestedFamilies(doc, manager, choice, reference);
+        ReadCurves(doc, manager, choice, reference);
         ReadSubcategories(doc, reference);
 
         ReadFamilySettings(doc, manager, reference);
-        ReadForms(doc, manager, reference);
-        ReadCombinations(doc, manager, reference);
-        ReadFilledRegions(doc, manager, reference);
-        ReadTextNotes(doc, manager, reference);
-        ReadDimensions(doc, reference);
+        ReadForms(doc, manager, choice, reference);
+        ReadCombinations(doc, manager, choice, reference);
+        ReadFilledRegions(doc, manager, choice, reference);
+        ReadTextNotes(doc, manager, choice, reference);
+        ReadDimensions(doc, choice, reference);
         ReadSizeTables(doc, reference);
 
         // Sorted here rather than relying on the order the readers happen to run in, so adding a
@@ -122,9 +147,11 @@ public static class FamilyDocumentReader
         // ReadConnectors uses it - names are not unique and may be empty.
         reference.Elements.Sort(CompareElements);
 
-        ReadGeometry(doc, reference);
-        RecordCoverage(reference);
-        RecordGeometryCoverage(manager, reference);
+        if (scope?.Geometry != GeometryLevels.None)
+            ReadGeometry(doc, scope, reference);
+        RecordCoverage(scope, reference);
+        if (scope?.Geometry != GeometryLevels.None)
+            RecordGeometryCoverage(manager, reference);
 
         // For every call made on them by the readers above. See Held.
         GC.KeepAlive(manager);
@@ -134,14 +161,73 @@ public static class FamilyDocumentReader
 
     private const string CombinationCategory = "Geometry Combination";
 
-    /// <summary>Every element of one class, ordered by UniqueId for the reason given on <see cref="ReadConnectors"/>.</summary>
-    private static List<T> Collect<T>(Document doc) where T : Element
+    /// <summary>The classes that <see cref="Collect{T}"/> is asked for, derived ones included.</summary>
+    private static readonly Type[] Classes =
+    {
+        typeof(ConnectorElement), typeof(ReferencePlane), typeof(Family), typeof(FamilyInstance), typeof(CurveElement),
+        typeof(GenericForm), typeof(GeomCombination), typeof(FilledRegion), typeof(TextNote), typeof(Dimension)
+    };
+
+    /// <summary>
+    /// Whether this reads elements of a class at all, so that nobody is offered one that a selection could not give.
+    /// </summary>
+    public static bool Reads(Type elementClass) => Classes.Any(c => c.IsAssignableFrom(elementClass));
+
+    /// <summary>Which elements a <see cref="CaptureScope"/> asks for.</summary>
+    private sealed class ElementChoice
+    {
+        private readonly bool _all;
+        private readonly HashSet<string>? _classes;
+        private readonly HashSet<string>? _uniqueIds;
+
+        public ElementChoice(CaptureScope? scope)
+        {
+            ScopeSelection? selection = scope?.Selection;
+            if (scope is not null && (scope.DrillDepth is not null || scope.Members is not null || scope.Parameters is not null
+                                      || scope.Fetched is not null || scope.AskedFor().Any()
+                                      || selection?.Categories is not null || selection?.Views is not null
+                                      || !(scope.Geometry is null || GeometryLevels.IsKnown(scope.Geometry))))
+            {
+                throw new ArgumentException("The scope asks for something that a family capture does not have.", nameof(scope));
+            }
+
+            _all = scope?.AllElements ?? true;
+            if (selection?.Classes is { } classes) _classes = new HashSet<string>(classes, StringComparer.Ordinal);
+            if (selection?.UniqueIds is { } ids) _uniqueIds = new HashSet<string>(ids, StringComparer.Ordinal);
+            ForDefinitions = _all || _classes is not null || _uniqueIds is not null ? this : new ElementChoice(null);
+        }
+
+        /// <summary>For the definitions of nested families, which are read with the settings.</summary>
+        public ElementChoice ForDefinitions { get; }
+
+        /// <summary>An element has to be in every list that is given, as <see cref="ScopeSelection"/> says.</summary>
+        public bool Has(Element element) =>
+            _all && (_uniqueIds is null || _uniqueIds.Contains(element.UniqueId)) && (_classes is null || HasClass(element.GetType()));
+
+        private bool HasClass(Type? type)
+        {
+            for (; type is not null; type = type.BaseType)
+            {
+                if (_classes!.Contains(type.FullName!) || (type.Namespace == "Autodesk.Revit.DB" && _classes.Contains(type.Name)))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Every chosen element of one class, ordered by UniqueId for the reason given on <see cref="ReadConnectors"/>. A new
+    /// class belongs in <see cref="Classes"/> too.
+    /// </summary>
+    private static List<T> Collect<T>(Document doc, ElementChoice choice) where T : Element
     {
         using var collector = new FilteredElementCollector(doc);
         return collector
             .OfClass(typeof(T))
             .ToElements()
             .Cast<T>()
+            .Where(choice.Has)
             .OrderBy(e => e.UniqueId, StringComparer.Ordinal)
             .ToList();
     }
@@ -313,7 +399,8 @@ public static class FamilyDocumentReader
     /// is the link between a connector's parameter and the family parameter driving it, and it is
     /// what RfaTest's connector requirement evaluates.
     /// </summary>
-    private static void ReadConnectors(Document doc, FamilyManager manager, FamilyReference reference)
+    private static void ReadConnectors(
+        Document doc, FamilyManager manager, ElementChoice choice, FamilyReference reference)
     {
         // Ordered by UniqueId for the determinism reason given on ReadTypes. A FilteredElementCollector
         // guarantees no order either, and UniqueId is the only key here that is both stable within
@@ -324,7 +411,7 @@ public static class FamilyDocumentReader
         // Bound as ConnectorElement rather than Element. The collector already guarantees the type;
         // binding it loosely was the whole reason Domain and the electrical System Classification
         // were unreachable, since every read then went through the parameter API.
-        List<ConnectorElement> connectors = Collect<ConnectorElement>(doc);
+        List<ConnectorElement> connectors = Collect<ConnectorElement>(doc, choice);
 
         int index = 0;
         foreach (ConnectorElement connector in connectors)
@@ -526,9 +613,10 @@ public static class FamilyDocumentReader
     /// whatever the read API happens to expose.
     /// </para>
     /// </remarks>
-    private static void ReadReferencePlanes(Document doc, FamilyManager manager, FamilyReference reference)
+    private static void ReadReferencePlanes(
+        Document doc, FamilyManager manager, ElementChoice choice, FamilyReference reference)
     {
-        List<ReferencePlane> planes = Collect<ReferencePlane>(doc);
+        List<ReferencePlane> planes = Collect<ReferencePlane>(doc, choice);
 
         int index = 0;
         foreach (Element element in planes)
@@ -578,12 +666,13 @@ public static class FamilyDocumentReader
     /// families while placed <i>instances</i> are in only 17.7%, so a family can load a definition
     /// and place none of it. Recording only instances would silently lose the definition.
     /// </remarks>
-    private static void ReadNestedFamilies(Document doc, FamilyManager manager, FamilyReference reference)
+    private static void ReadNestedFamilies(
+        Document doc, FamilyManager manager, ElementChoice choice, FamilyReference reference)
     {
         ElementId? ownerId = SafeRead(() => doc.OwnerFamily.Then(f => f.Id));
 
         var definitions = new List<NestedFamilyRef>();
-        foreach (Element element in Collect<Family>(doc))
+        foreach (Element element in Collect<Family>(doc, choice.ForDefinitions))
         {
             try
             {
@@ -613,7 +702,7 @@ public static class FamilyDocumentReader
         });
         reference.NestedFamilies.AddRange(definitions);
 
-        List<FamilyInstance> instances = Collect<FamilyInstance>(doc);
+        List<FamilyInstance> instances = Collect<FamilyInstance>(doc, choice);
 
         foreach (Element element in instances)
         {
@@ -674,9 +763,10 @@ public static class FamilyDocumentReader
     /// curve and still look complete.
     /// </para>
     /// </remarks>
-    private static void ReadCurves(Document doc, FamilyManager manager, FamilyReference reference)
+    private static void ReadCurves(
+        Document doc, FamilyManager manager, ElementChoice choice, FamilyReference reference)
     {
-        List<CurveElement> curves = Collect<CurveElement>(doc);
+        List<CurveElement> curves = Collect<CurveElement>(doc, choice);
 
         foreach (Element element in curves)
         {
@@ -905,9 +995,10 @@ public static class FamilyDocumentReader
     /// 14.5% of model families, and in every one the name was being destroyed.
     /// </para>
     /// </remarks>
-    private static void ReadForms(Document doc, FamilyManager manager, FamilyReference reference)
+    private static void ReadForms(
+        Document doc, FamilyManager manager, ElementChoice choice, FamilyReference reference)
     {
-        List<GenericForm> forms = Collect<GenericForm>(doc);
+        List<GenericForm> forms = Collect<GenericForm>(doc, choice);
 
         foreach (Element element in forms)
         {
@@ -968,9 +1059,10 @@ public static class FamilyDocumentReader
     /// Found live on Revit 2024: a member returns no geometry unless hidden objects are asked for, and then
     /// its shape from before it was joined or cut. Only the combination has the result.
     /// </remarks>
-    private static void ReadCombinations(Document doc, FamilyManager manager, FamilyReference reference)
+    private static void ReadCombinations(
+        Document doc, FamilyManager manager, ElementChoice choice, FamilyReference reference)
     {
-        foreach (GeomCombination combination in Collect<GeomCombination>(doc))
+        foreach (GeomCombination combination in Collect<GeomCombination>(doc, choice))
         {
             try
             {
@@ -1013,9 +1105,10 @@ public static class FamilyDocumentReader
     /// Filled regions, recorded by identity, type and boundary counts. <see cref="ReadGeometry"/> adds
     /// the filled face, whose edges are the boundary.
     /// </summary>
-    private static void ReadFilledRegions(Document doc, FamilyManager manager, FamilyReference reference)
+    private static void ReadFilledRegions(
+        Document doc, FamilyManager manager, ElementChoice choice, FamilyReference reference)
     {
-        List<FilledRegion> regions = Collect<FilledRegion>(doc);
+        List<FilledRegion> regions = Collect<FilledRegion>(doc, choice);
 
         foreach (Element element in regions)
         {
@@ -1052,9 +1145,10 @@ public static class FamilyDocumentReader
     /// Text notes: full text, placement, alignment and type. Name is a truncated display form;
     /// the untruncated text is recorded separately as the "Text" value.
     /// </summary>
-    private static void ReadTextNotes(Document doc, FamilyManager manager, FamilyReference reference)
+    private static void ReadTextNotes(
+        Document doc, FamilyManager manager, ElementChoice choice, FamilyReference reference)
     {
-        List<TextNote> notes = Collect<TextNote>(doc);
+        List<TextNote> notes = Collect<TextNote>(doc, choice);
 
         foreach (Element element in notes)
         {
@@ -1117,9 +1211,9 @@ public static class FamilyDocumentReader
     /// dropping is not.
     /// </para>
     /// </remarks>
-    private static void ReadDimensions(Document doc, FamilyReference reference)
+    private static void ReadDimensions(Document doc, ElementChoice choice, FamilyReference reference)
     {
-        List<Dimension> dimensions = Collect<Dimension>(doc);
+        List<Dimension> dimensions = Collect<Dimension>(doc, choice);
 
         foreach (Element element in dimensions)
         {
@@ -1466,13 +1560,13 @@ public static class FamilyDocumentReader
     /// <remarks>
     /// Runs after the sort, so that the order of its warnings is the order of the elements.
     /// </remarks>
-    private static void ReadGeometry(Document doc, FamilyReference reference)
+    private static void ReadGeometry(Document doc, CaptureScope? scope, FamilyReference reference)
     {
         reference.Geometry = new Dictionary<string, GeometryBlob>(StringComparer.Ordinal);
 
-        // One reader for all of them: it tests each distinct shape once. A family capture has no scope to say
-        // that the test did not run, so it always runs.
-        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = true });
+        // One reader for all of them: it tests each distinct shape once.
+        bool summary = scope?.Geometry == GeometryLevels.Summary;
+        var reader = new GeometryReader(new GeometryReadOptions { TestRebuild = !summary && scope?.RebuildTested != false });
         var table = new GeometryTable("element", reference.Geometry, reference.Warnings);
         foreach (ElementSnapshot snapshot in reference.Elements)
         {
@@ -1489,7 +1583,10 @@ public static class FamilyDocumentReader
 
                     ElementGeometry read = reader.Read(element);
                     GC.KeepAlive(element);
-                    return new GeometryReading(read.Node, read.Blobs, read.Problems);
+                    return summary
+                        ? new GeometryReading(read.Node is null ? null : GeometryReduction.Summary(read.Node),
+                            read.Blobs.ToDictionary(b => b.Key, b => GeometryReduction.Summary(b.Value), StringComparer.Ordinal), read.Problems)
+                        : new GeometryReading(read.Node, read.Blobs, read.Problems);
                 },
                 _ => geometry => snapshot.Geometry = geometry);
         }
@@ -1547,12 +1644,26 @@ public static class FamilyDocumentReader
     /// for machines and remains the right next step; this does not depend on it.
     /// </para>
     /// </remarks>
-    private static void RecordCoverage(FamilyReference reference)
+    private static void RecordCoverage(CaptureScope? scope, FamilyReference reference)
     {
         // The golden at tests/sRvt.Model.Tests/TestData/Capture/ME_SingleDuctTerminalUnit_R24.family.json
         // carries these texts. Nothing headless runs this reader, so a change here needs a new capture
         // from a live Revit session. Do not edit the golden to compensate.
-        reference.Warnings.Add(
+        if (scope?.Geometry == GeometryLevels.None)
+        {
+            reference.Warnings.Add("Partial capture (sRfa.Capture): geometry was not asked for, so no element has any here "
+                                   + "whatever the family contains.");
+        }
+
+        if (scope is not null && (!scope.AllElements || scope.Selection is not null))
+        {
+            reference.Warnings.Add(
+                "Partial capture (sRfa.Capture): only some elements were asked for; scope says which. Connectors, reference "
+                + "planes, nested families, curves, dimensions, forms, combinations, filled regions and text notes that "
+                + "are missing here may be in the family. Parameters, types, shared parameters, author-created "
+                + "subcategories, family settings and size lookup tables ARE read in full.");
+        }
+        else reference.Warnings.Add(
             "Capture coverage (sRfa.Capture): parameters, types, connectors, reference planes, "
             + "nested family definitions and instances, shared parameters, model/detail/symbolic "
             + "curves, author-created subcategories, dimensions and alignments, family settings, "

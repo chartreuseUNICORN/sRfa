@@ -191,6 +191,7 @@ internal static class SampleFamily
             ["FamilyReference.SharedParameters"] = r => r.SharedParameters.Add(new SharedParameterRef()),
             ["FamilyReference.SizeTables"] = r => r.SizeTables.Add(new SizeTableSnapshot()),
             ["FamilyReference.Geometry"] = r => r.Geometry![SampleCapture.GeometryHash].Solids[0].BuildOrder![0] = 99,
+            ["FamilyReference.Scope"] = r => r.Scope = new CaptureScope { AllElements = false, Geometry = GeometryLevels.None },
             ["FamilyReference.Warnings"] = r => r.Warnings.Add("another warning"),
 
             // ParameterDef

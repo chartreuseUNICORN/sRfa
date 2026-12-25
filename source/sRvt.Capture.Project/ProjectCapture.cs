@@ -502,7 +502,8 @@ public static class ProjectCapture
     /// The document's name, without a path or a <c>.rvt</c>/<c>.rte</c> extension: <c>Title</c>
     /// carries the extension or not depending on the Explorer "hide extensions" setting. A
     /// workshared document is named by its central model, so every user's local copy (whose file
-    /// name usually carries the user's name) gives the same source.
+    /// name usually carries the user's name) gives the same source. One opened detached has no central model, and its
+    /// title is that of the file with <c>_detached</c> added, which is taken off again.
     /// </summary>
     internal static string StableSource(Document document)
     {
@@ -514,13 +515,17 @@ public static class ProjectCapture
         }
         catch (Exception)
         {
-            // A detached or otherwise central-less document is named by its title.
+            // A document without a central model is named by its title.
         }
 
-        if (string.IsNullOrEmpty(name))
-            name = document.Title;
+        if (!string.IsNullOrEmpty(name))
+            return StripExtension(name!);
 
-        return StripExtension(name!);
+        name = StripExtension(document.Title);
+        const string detached = "_detached";
+        return document.IsDetached && name.Length > detached.Length && name.EndsWith(detached, StringComparison.OrdinalIgnoreCase)
+            ? name.Substring(0, name.Length - detached.Length)
+            : name;
     }
 
     internal static string StripExtension(string name)

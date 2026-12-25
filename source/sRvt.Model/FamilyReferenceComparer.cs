@@ -60,6 +60,7 @@ public sealed class FamilyReferenceComparer : IEqualityComparer<FamilyReference>
                && ListEquals(x.SharedParameters, y.SharedParameters, SharedEquals)
                && ListEquals(x.SizeTables, y.SizeTables, SizeTableEquals)
                && DictEquals(x.Geometry, y.Geometry, DocumentCaptureComparer.BlobEquals)
+               && DocumentCaptureComparer.ScopeEquals(x.Scope, y.Scope)
                && ListEquals(x.Warnings, y.Warnings, Str);
     }
 

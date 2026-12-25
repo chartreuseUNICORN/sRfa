@@ -23,7 +23,7 @@ internal enum CaptureSubject
 }
 
 /// <summary>
-/// What a person chose to put into a project capture. <see cref="CaptureOptionsDialog"/> only shows it.
+/// What a person chose to put into a capture, of an open project or family or of the files of a folder. <see cref="CaptureOptionsDialog"/> only shows it.
 /// Free of Revit and of WinForms, so the headless tests compile it in.
 /// </summary>
 internal sealed class CaptureChoices
@@ -46,6 +46,63 @@ internal sealed class CaptureChoices
         .ToList();
 
     public CaptureSubject Subject { get; set; }
+
+    /// <summary>Whether projects are captured. What only a project capture can do is offered and used only then.</summary>
+    public bool Projects { get; set; } = true;
+
+    /// <summary>Whether families are captured.</summary>
+    public bool Families { get; set; }
+
+    /// <summary>Whether these are for the files of a folder, which are not open yet. <see cref="For"/> gives those of one file.</summary>
+    public bool Folder { get; set; }
+
+    /// <summary>
+    /// Whether something can be removed. The family format has no redaction. For a folder it is not offered, because the names
+    /// of the files, which can hold what is to be removed, are the names of the captures.
+    /// </summary>
+    public bool OffersRemoval => Projects && !Folder;
+
+    /// <summary>The choices for one file of a folder. Shares the chosen classes with these.</summary>
+    /// <param name="family">Whether it is a family.</param>
+    /// <param name="elements">How many elements it has, or zero for a family, which has no limit.</param>
+    /// <param name="inventory">What it has. Needed when <see cref="Narrowed"/>.</param>
+    public CaptureChoices For(bool family, int elements, ModelInventory? inventory)
+    {
+        var choices = (CaptureChoices)MemberwiseClone();
+        choices.Folder = false;
+        choices.Projects = !family;
+        choices.Families = family;
+        choices.Elements = elements;
+        choices.Inventory = inventory;
+        return choices;
+    }
+
+    /// <summary>
+    /// What to ask of <c>FamilyDocumentReader</c>. Null for everything, as it takes it. Its shapes are then tested by
+    /// rebuilding them.
+    /// </summary>
+    public CaptureScope? ToFamilyScope()
+    {
+        var scope = new CaptureScope
+        {
+            AllElements = Subject != CaptureSubject.Settings,
+            Geometry = GeometryLevels.Name(Shapes),
+            RebuildTested = Shapes == GeometryLevel.Full && !TestRebuild ? false : null
+        };
+        if (Subject == CaptureSubject.Query)
+        {
+            scope.Selection = new ScopeSelection { UniqueIds = Selected().OrderBy(id => id, StringComparer.Ordinal).ToList() };
+        }
+        else if (Subject == CaptureSubject.Classes)
+        {
+            // A family always has its subcategories, which are its object styles, so those alone leave no element to read.
+            List<string> classes = Classes.Where(c => c != ObjectStyles).OrderBy(c => c, StringComparer.Ordinal).ToList();
+            scope.AllElements = classes.Count > 0;
+            scope.Selection = classes.Count > 0 ? new ScopeSelection { Classes = classes } : null;
+        }
+
+        return scope is { AllElements: true, Selection: null, RebuildTested: null } && Shapes == GeometryLevel.Full ? null : scope;
+    }
 
     /// <summary><see cref="CaptureSubject.Everything"/>, or <see cref="CaptureSubject.Settings"/> when set to false.</summary>
     public bool EveryElement
@@ -141,7 +198,7 @@ internal sealed class CaptureChoices
         {
             if (Remove && Categories.Count == 0)
                 return "Tick at least one thing to remove, or untick the removal.";
-            if (!Parameters && !Properties && Shapes == GeometryLevel.None)
+            if (Projects && !Parameters && !Properties && Shapes == GeometryLevel.None)
                 return "Choose at least one of parameters, properties and geometry.";
             // The texts to look for elsewhere are read from those of the project information.
             if (Remove && !Parameters && !Properties)
@@ -161,7 +218,9 @@ internal sealed class CaptureChoices
 
             try
             {
-                return Selected().Count == 0 ? "The query matches no element of this model." : null;
+                return Selected().Count > 0 || !Known.HasModel ? null
+                    : Families ? "The query matches no element that a family capture reads."
+                    : "The query matches no element of this model.";
             }
             catch (FormatException ex)
             {
@@ -170,12 +229,12 @@ internal sealed class CaptureChoices
         }
     }
 
-    /// <summary>How many elements are chosen, without what defines them. Null when not <see cref="Narrowed"/>, or when the query cannot be read.</summary>
+    /// <summary>How many elements are chosen, without what defines them. Null when not <see cref="Narrowed"/>, when the query cannot be read, or before a model is open.</summary>
     public int? Matches
     {
         get
         {
-            if (!Narrowed || SelectionProblem is not null)
+            if (!Narrowed || SelectionProblem is not null || !Known.HasModel)
                 return null;
             return Subject == CaptureSubject.Query ? Selected().Count : Known.Count(Classes);
         }
@@ -208,8 +267,8 @@ internal sealed class CaptureChoices
     /// </summary>
     public TimeSpan? EveryElementLimit { get; set; }
 
-    /// <summary>How long Revit may be read. Project settings and types alone have no limit.</summary>
-    public TimeSpan? Limit => Subject != CaptureSubject.Settings ? EveryElementLimit ?? CaptureLimit.ForElements(Elements) : null;
+    /// <summary>How long Revit may be read. Project settings and types alone, and families, have no limit.</summary>
+    public TimeSpan? Limit => Projects && Subject != CaptureSubject.Settings ? EveryElementLimit ?? CaptureLimit.ForElements(Elements) : null;
 
     /// <summary>The limit and where it comes from, for a person; null without one.</summary>
     public string? LimitText => Limit is not { } limit ? null
@@ -271,10 +330,12 @@ internal sealed class CaptureChoices
             string text = Subject switch
             {
                 CaptureSubject.Everything => "every element",
-                CaptureSubject.Settings => "project settings and types",
+                CaptureSubject.Settings => SettingsLabel,
                 CaptureSubject.Classes => "elements of chosen classes: " + string.Join(", ", Classes.Select(ClassLabel).OrderBy(c => c, StringComparer.Ordinal)),
                 _ => "the elements of a query: " + Query.Trim()
             };
+            if (!Projects)
+                return text;
             if (Narrowed)
                 text += DrillDepth > 0 ? string.Format(CultureInfo.InvariantCulture, "; and {0} level(s) of what defines them", DrillDepth) : "";
             if (ReadForRemoval() is { Count: > 0 } removal)
@@ -287,6 +348,10 @@ internal sealed class CaptureChoices
         }
     }
 
+    /// <summary><see cref="CaptureSubject.Settings"/> in words.</summary>
+    public string SettingsLabel => !Projects ? "parameters, types and family settings"
+        : Families ? "settings and types" : "project settings and types";
+
     /// <summary>A class or <see cref="ObjectStyles"/> as the dialog names it.</summary>
     public static string ClassLabel(string name) => name == ObjectStyles ? "Object styles" : name.Substring(name.LastIndexOf('.') + 1);
 
@@ -298,11 +363,15 @@ internal sealed class CaptureChoices
     };
 
     /// <summary>What to expect while Revit is read.</summary>
-    public string Notice => LimitText is { } limit
+    public string Notice => Folder ? FolderNotice : LimitText is { } limit
         ? $"Revit does not respond while it reads {(Narrowed ? "the chosen elements" : "every element")}, and a large model can take long. There is no "
           + $"progress to see and no way to cancel. Reading stops after {limit}, or a little later, and then nothing "
           + "is written. Checking and removing come after that and have no limit."
-        : "Revit does not respond while it reads the project.";
+        : $"Revit does not respond while it reads the {(Projects ? "project." : "family. A family capture never has materials or images.")}";
+
+    private string FolderNotice => "These apply to every file. Revit does not respond while it reads one, and you can stop between two."
+        + (Limit is null ? "" : $" Reading a project stops after {CaptureLimit.Rule}, or a little later, and then that project is not written.")
+        + " Nothing is removed from the captures of a folder.";
 
     /// <summary>What the removal does not do. Shown before it and in the report after it.</summary>
     public const string RemovalLimits =

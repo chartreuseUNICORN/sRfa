@@ -222,4 +222,25 @@ public class FamilyModelRoundTripTests
             name => name.Name != null && name.Name.StartsWith("Autodesk", StringComparison.OrdinalIgnoreCase),
             "sRvt.Model must stay Revit-free");
     }
+
+    [Fact]
+    public void What_a_narrower_capture_was_asked_for_round_trips_and_a_full_one_writes_nothing()
+    {
+        CanonicalJson.Serialize(new FamilyReference()).Should().NotContain("scope");
+
+        var family = new FamilyReference
+        {
+            Scope = new CaptureScope
+            {
+                AllElements = true, Geometry = GeometryLevels.Summary,
+                Selection = new ScopeSelection { Classes = new() { "Autodesk.Revit.DB.Dimension" } }
+            }
+        };
+        var read = CanonicalJson.Deserialize<FamilyReference>(CanonicalJson.Serialize(family));
+
+        read.Scope.Should().BeEquivalentTo(family.Scope);
+        FamilyReferenceComparer.Instance.Equals(family, read).Should().BeTrue();
+        read.Scope!.Geometry = GeometryLevels.None;
+        FamilyReferenceComparer.Instance.Equals(family, read).Should().BeFalse();
+    }
 }
