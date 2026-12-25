@@ -121,7 +121,7 @@ internal sealed class ClassPickerDialog : WinForms.Form
         if ((styles + " " + stylesNote).IndexOf(search, StringComparison.CurrentCultureIgnoreCase) >= 0)
             items.Add(Item(CaptureChoices.ObjectStyles, styles, "", stylesNote, stylesNote));
         foreach (InventoryClass found in _inventory.Classes.Where(c => c.Matches(search)))
-            items.Add(Item(found.FullName, found.Name, found.Count.ToString("N0", CultureInfo.CurrentCulture),
+            items.Add(Item(found.FullName, found.Name, _inventory.HasModel ? found.Count.ToString("N0", CultureInfo.CurrentCulture) : "",
                 string.Join(", ", found.Categories), found.FullName));
 
         _filling = true;
@@ -148,5 +148,6 @@ internal sealed class ClassPickerDialog : WinForms.Form
     }
 
     private void ShowCount() => _count.Text = _chosen.Count == 0 ? "Nothing chosen."
+        : !_inventory.HasModel ? string.Format(CultureInfo.CurrentCulture, "{0:N0} chosen.", _chosen.Count)
         : string.Format(CultureInfo.CurrentCulture, "{0:N0} chosen, with {1:N0} elements.", _chosen.Count, _inventory.Count(_chosen));
 }

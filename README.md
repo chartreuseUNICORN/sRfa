@@ -54,15 +54,21 @@ Close Revit, then build the add-in for your version. A Debug build also installs
 dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24
 ```
 
-Open a project or family and press **Capture Document**. A family is written to `<name>.family.json`. For a project, a dialog asks:
+Open a project or family and press **Capture Document**. A family is written to `<name>.family.json`. A dialog asks:
 
-- **What to read:** every element, project settings and types, chosen classes, or a `FilteredElementCollector` query. With the
-  last two, the drill depth sets how far to follow references to types, levels, hosts and materials.
-- **Details:** parameters, properties, and full, outline or no geometry.
-- **Extras, off by default:** Revit's warnings, the elements each view shows, graphic overrides, and schedule text.
-- **What to remove:** client, people, paths, location and similar fields.
+- **What to read:** every element, settings and types only, chosen classes, or a `FilteredElementCollector` query. With the
+  last two, for a project, the drill depth sets how far to follow references to types, levels, hosts and materials.
+- **Geometry:** full, outline or none.
+- **Details of each element, for a project:** parameters and properties.
+- **Extras, for a project, off by default:** Revit's warnings, the elements each view shows, graphic overrides, and schedule text.
+- **What to remove, for a project:** client, people, paths, location and similar fields.
 
-The result is a `.project.zip` with one JSON file per class, or a single `.project.json`.
+The result for a project is a `.project.zip` with one JSON file per class, or a single `.project.json`.
+
+With no document open, **Capture Document** asks for a source and a destination folder instead, and captures every `.rfa` and `.rvt`
+below the source into the same subfolders of the destination. The same dialog then asks once what to read, for all files, and nothing is
+removed. Files are closed without saving, workshared projects are opened detached, and Revit's backups (`name.0001.rfa`), files open in
+Revit and files from a later Revit are left out. The destination gets a report, `sRvt-folder-capture.txt`. This has not been run in Revit yet.
 
 Revit does not respond during a capture. Shapes are written to a temporary file as they are read, which keeps memory down: a full
 capture of a sample project in Revit 2024 took 7 minutes, peaked at about 0.9 GB of managed memory and gave 225 MB of JSON.

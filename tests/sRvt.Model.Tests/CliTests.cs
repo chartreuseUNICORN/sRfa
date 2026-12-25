@@ -75,6 +75,30 @@ public class CliTests
     }
 
     [Fact]
+    public void Show_and_diff_say_when_a_family_capture_did_not_read_everything()
+    {
+        string full = Path.GetTempFileName(), narrow = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(full, CanonicalJson.Serialize(new FamilyReference { FamilyName = "Door" }));
+            File.WriteAllText(narrow, CanonicalJson.Serialize(new FamilyReference
+            {
+                FamilyName = "Door", Scope = new CaptureScope { AllElements = false, Geometry = GeometryLevels.None }
+            }));
+
+            Run("show", full).Stdout.Should().NotContain("scope");
+            Run("show", narrow).Stdout.Should().Contain("scope           parameters, types and settings only; geometry none");
+            Run("diff", full, full).Stderr.Should().BeEmpty();
+            Run("diff", full, narrow).Stderr.Should().Contain("did not read everything").And.Contain("first   everything");
+        }
+        finally
+        {
+            File.Delete(full);
+            File.Delete(narrow);
+        }
+    }
+
+    [Fact]
     public void Show_names_what_was_asked_for()
     {
         var capture = SampleCapture.Populated();

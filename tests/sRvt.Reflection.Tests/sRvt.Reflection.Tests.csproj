@@ -76,12 +76,13 @@
         <Compile Include="..\..\source\sRvt.Addin\Dev\HarnessQueryAttribute.cs" Link="Linked\HarnessQueryAttribute.cs" />
     </ItemGroup>
 
-    <!-- CaptureChoicesTests, ProjectCaptureFlowTests: the part of the add-in's Capture Document that needs
+    <!-- CaptureChoicesTests, ProjectCaptureFlowTests, FolderCaptureTests: the part of the add-in's Capture Document that needs
          neither Revit nor WinForms. -->
     <ItemGroup>
         <Compile Include="..\..\source\sRvt.Addin\CaptureChoices.cs" Link="Linked\CaptureChoices.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureAttempt.cs" Link="Linked\ProjectCaptureAttempt.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ProjectCaptureFlow.cs" Link="Linked\ProjectCaptureFlow.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\FolderCapture.cs" Link="Linked\FolderCapture.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ProjectFileName.cs" Link="Linked\ProjectFileName.cs" />
         <Compile Include="..\..\source\sRvt.Addin\EarlierIndex.cs" Link="Linked\EarlierIndex.cs" />
         <Compile Include="..\..\source\sRvt.Addin\ExceptionText.cs" Link="Linked\ExceptionText.cs" />

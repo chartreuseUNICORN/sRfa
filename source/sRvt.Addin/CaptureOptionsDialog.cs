@@ -9,7 +9,7 @@ using WinForms = System.Windows.Forms;
 namespace sRvt.Addin;
 
 /// <summary>
-/// Asks what goes into a project capture. It only shows a <see cref="CaptureChoices"/> and gives one back;
+/// Asks what goes into a capture, in the same way for a project, a family and a folder of files. It only shows a <see cref="CaptureChoices"/> and gives one back;
 /// what the choices mean is decided there.
 /// </summary>
 internal sealed class CaptureOptionsDialog : WinForms.Form
@@ -20,7 +20,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
 
     private readonly Dictionary<CaptureSubject, WinForms.RadioButton> _subjects = new()
     {
-        [CaptureSubject.Settings] = Radio("Project settings and t&ypes"),
+        [CaptureSubject.Settings] = Radio(""),
         [CaptureSubject.Everything] = Radio("&Every element in the model"),
         [CaptureSubject.Classes] = Radio("Elements of c&hosen classes"),
         [CaptureSubject.Query] = Radio("Elements that a &query selects")
@@ -71,21 +71,21 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
     private readonly WinForms.Label _problem = Paragraph("");
     private readonly WinForms.Button _capture = new() { Text = "&Capture", AutoSize = true, DialogResult = WinForms.DialogResult.OK };
 
-    /// <summary>Elements of the document, for the time limit: see <see cref="CaptureChoices.Elements"/>.</summary>
-    private readonly int _elements;
+    /// <summary>What it was opened with. What it does not show stays as it is there.</summary>
+    private readonly CaptureChoices _start;
 
     /// <summary>The choices of the person, or null when they cancelled.</summary>
-    /// <param name="elements">How many elements the document has, types included.</param>
+    /// <param name="start">What to show at first, and what is captured.</param>
     /// <param name="inventory">Reads what the document has. Called at most once, and only when elements are to be chosen.</param>
-    public static CaptureChoices? Ask(int elements, Func<ModelInventory> inventory)
+    public static CaptureChoices? Ask(CaptureChoices start, Func<ModelInventory> inventory)
     {
-        using var dialog = new CaptureOptionsDialog(new CaptureChoices { Elements = elements }, inventory);
+        using var dialog = new CaptureOptionsDialog(start, inventory);
         return dialog.ShowDialog() == WinForms.DialogResult.OK ? dialog.Choices : null;
     }
 
     public CaptureOptionsDialog(CaptureChoices choices, Func<ModelInventory> inventory)
     {
-        _elements = choices.Elements;
+        _start = choices;
         _inventory = choices.Inventory;
         _readInventory = inventory;
         _classes = new HashSet<string>(choices.Classes, StringComparer.Ordinal);
@@ -93,7 +93,7 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = WinForms.AutoScaleMode.Dpi;
         Font = SystemFonts.MessageBoxFont ?? Font;
-        Text = "Capture Document: project";
+        Text = "Capture Document: " + (choices.Folder ? "folder" : choices.Projects ? "project" : "family");
         FormBorderStyle = WinForms.FormBorderStyle.FixedDialog;
         StartPosition = WinForms.FormStartPosition.CenterScreen;
         MinimizeBox = MaximizeBox = ShowInTaskbar = false;
@@ -101,6 +101,8 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         AutoSizeMode = WinForms.AutoSizeMode.GrowAndShrink;
         Padding = new WinForms.Padding(12);
 
+        string settings = choices.SettingsLabel;
+        _subjects[CaptureSubject.Settings].Text = char.ToUpperInvariant(settings[0]) + settings.Substring(1).Replace("types", "t&ypes");
         foreach (var subject in _subjects)
             subject.Value.Checked = subject.Key == choices.Subject;
         _chooseClasses.Margin = new WinForms.Padding(Indent, 3, 3, 3);
@@ -139,15 +141,22 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
 
         // Controls get their tab order from the order they are added in.
         // Side by side, so that the dialog fits a small screen with everything shown.
+        string only = choices.Families ? " (projects only)" : "";
+        if (choices.Families)
+            _drillHelp.Text = "For projects only. " + _drillHelp.Text;
+        WinForms.GroupBox details = Group("Details of each element" + only, _parameters, _properties);
+        WinForms.GroupBox extras = Group("Also read" + only, _warnings, _viewElements, _elementOverrides, _scheduleCells, _viewsHelp);
+        WinForms.GroupBox removal = Group("Remove before saving", new WinForms.Control[] { _remove }
+            .Concat(_categories.Values).Append(Paragraph(CaptureChoices.RemovalLimits)).ToArray());
+        details.Visible = extras.Visible = choices.Projects;
+        removal.Visible = choices.OffersRemoval;
         WinForms.TableLayoutPanel left = Column(
             Group("What to read", _subjects[CaptureSubject.Settings], _subjects[CaptureSubject.Everything],
                 _subjects[CaptureSubject.Classes], _chooseClasses, _subjects[CaptureSubject.Query], _query, _queryHelp, _matches, _drill, _drillHelp),
-            Group("Details of each element", _parameters, _properties),
-            Group("Also read", _warnings, _viewElements, _elementOverrides, _scheduleCells, _viewsHelp));
+            details, extras);
         WinForms.TableLayoutPanel right = Column(
             Group("Geometry", _shapes.Values.Take(1).Append<WinForms.Control>(_testRebuild).Concat(_shapes.Values.Skip(1)).ToArray()),
-            Group("Remove before saving", new WinForms.Control[] { _remove }
-                .Concat(_categories.Values).Append(Paragraph(CaptureChoices.RemovalLimits)).ToArray()));
+            removal);
         left.Dock = right.Dock = WinForms.DockStyle.None;
         var sides = new WinForms.TableLayoutPanel
         {
@@ -190,7 +199,10 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         {
             var choices = new CaptureChoices
             {
-                Elements = _elements,
+                Projects = _start.Projects,
+                Families = _start.Families,
+                Folder = _start.Folder,
+                Elements = _start.Elements,
                 // None is, for a moment, while one takes over from another.
                 Subject = _subjects.FirstOrDefault(s => s.Value.Checked).Key,
                 Inventory = _inventory,
@@ -264,8 +276,10 @@ internal sealed class CaptureOptionsDialog : WinForms.Form
         CaptureChoices choices = Choices;
         _chooseClasses.Visible = choices.Subject == CaptureSubject.Classes;
         _query.Visible = _queryHelp.Visible = choices.Subject == CaptureSubject.Query;
-        _matches.Visible = _drill.Visible = _drillHelp.Visible = choices.Narrowed;
-        _matches.Text = choices.Matches is not { } matches ? "Nothing selected yet."
+        _matches.Visible = choices.Narrowed;
+        _drill.Visible = _drillHelp.Visible = choices.Narrowed && choices.Projects;
+        _matches.Text = choices.Matches is not { } matches
+            ? choices.Inventory is { HasModel: false } && choices.Problem is null ? "Each file is searched for them." : "Nothing selected yet."
             : string.Format(CultureInfo.CurrentCulture, "{0:N0} elements selected{1}.", matches,
                 choices.Subject == CaptureSubject.Classes ? ": " + Shortened(choices.Classes.Select(CaptureChoices.ClassLabel)) : "");
         foreach (WinForms.CheckBox category in _categories.Values)

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
+using sRvt.Capture;
 using sRvt.Capture.Project;
 using WinForms = System.Windows.Forms;
 // System.Windows.Forms.TaskDialog exists on net8.0-windows (R25/R26) but not on net48
@@ -19,7 +21,7 @@ namespace sRvt.Addin;
 /// <remarks>
 /// <para>
 /// <b>Family</b> documents go through <see cref="SerializeRunner"/> exactly as Serialize Family
-/// did — same capture call, same write call, same arguments — so the bytes written are unchanged
+/// did, after the same choices as for a project. With those it starts with, the bytes written are unchanged
 /// and the unattended <see cref="Dev.SerializeHeadlessCommand"/> still measures the same work.
 /// </para>
 /// <para>
@@ -27,11 +29,14 @@ namespace sRvt.Addin;
 /// <see cref="DocumentCapture"/> (<c>kind: "project"</c>) to <c>&lt;name&gt;.project.json.gz</c>, or
 /// unzipped and indented to <c>&lt;name&gt;.project.json</c>.
 /// <see cref="ProjectCaptureFlow"/> has the order of the steps. The person chooses first what goes in
-/// (<see cref="CaptureOptionsDialog"/>); a family has no such choice, because its format has no redaction.
+/// (<see cref="CaptureOptionsDialog"/>), for a family too, but its format has no redaction.
 /// The capture (<see cref="ProjectCaptureAttempt"/>) is checked the way <see cref="ProjectCaptureRun"/>
 /// checks it — no root failures, no validator problems — <b>before</b> the user is asked where to
 /// save, and a capture that fails is reported instead of written: an incomplete file on disk looks
 /// exactly like a complete one.
+/// </para>
+/// <para>
+/// Without an open document <see cref="FolderCaptureRunner"/> captures a folder of files instead.
 /// </para>
 /// <para>
 /// One runner for both paths keeps the two commands' UI code from forking.
@@ -41,18 +46,15 @@ internal static class CaptureRunner
 {
     private const string FamilyExtension = ".family.json";
 
-    /// <summary>Capture <paramref name="doc"/>, ask where to save it, write it and report. Never throws.</summary>
-    public static void Run(Document? doc)
+    /// <summary>Capture the active document, or a folder when there is none, and report. Never throws.</summary>
+    public static void Run(UIApplication application)
     {
-        if (doc is null)
-        {
-            Show("No active document", "Open a family or project document before running Capture Document.");
-            return;
-        }
-
         try
         {
-            if (doc.IsFamilyDocument)
+            Document? doc = application.ActiveUIDocument?.Document;
+            if (doc is null)
+                FolderCaptureRunner.Run(application, Show);
+            else if (doc.IsFamilyDocument)
                 RunFamily(doc);
             else
                 RunProject(doc);
@@ -67,7 +69,11 @@ internal static class CaptureRunner
 
     private static void RunFamily(Document doc)
     {
-        FamilyReference? captured = SerializeRunner.TryCapture(doc, out string? error);
+        CaptureChoices? choices = CaptureOptionsDialog.Ask(ForFamilies(new CaptureChoices()),
+            () => InventoryReader.Read(doc, doc.ActiveView, FamilyDocumentReader.Reads));
+        if (choices is null) return; // cancelled
+
+        FamilyReference? captured = SerializeRunner.TryCapture(doc, choices.ToFamilyScope(), out string? error);
         if (captured is null)
         {
             Show("Capture failed", error ?? "The family document could not be read.");
@@ -81,18 +87,29 @@ internal static class CaptureRunner
         if (path is null) return; // cancelled
 
         RunOutcome outcome = SerializeRunner.WriteAndReport(captured, path);
-        Show(outcome.Instruction, outcome.Report);
+        Show(outcome.Instruction, $"Read: {choices.ScopeText}\nGeometry: {choices.ShapesText}\n\n{outcome.Report}");
+    }
+
+    /// <summary>
+    /// What the choices for families alone start with. They test each shape, as every family capture did before there was a choice.
+    /// </summary>
+    internal static CaptureChoices ForFamilies(CaptureChoices choices)
+    {
+        choices.Projects = false;
+        choices.Families = true;
+        choices.TestRebuild = true;
+        return choices;
     }
 
     private static void RunProject(Document doc) =>
         new ProjectCaptureFlow(
-            () => CaptureOptionsDialog.Ask(ProjectCapture.CountElements(doc), () => InventoryReader.Read(doc, doc.ActiveView)),
+            () => CaptureOptionsDialog.Ask(new CaptureChoices { Elements = ProjectCapture.CountElements(doc) }, () => InventoryReader.Read(doc, doc.ActiveView)),
             (ScopeManifest manifest, NodeSpool nodes, CancellationToken cancellation, out List<string> rootFailures) =>
                 ProjectCapture.Capture(doc, manifest, UtcNowInSeconds(), nodes, null, out _, out rootFailures, cancellation),
             suggested => AskWhereToSaveProject(suggested, doc),
             Show).Run();
 
-    private static DateTime UtcNowInSeconds()
+    internal static DateTime UtcNowInSeconds()
     {
         DateTime now = DateTime.UtcNow;
         return new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);

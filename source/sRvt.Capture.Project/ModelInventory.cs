@@ -85,6 +85,23 @@ public sealed class ModelInventory
         Classes = Build(elements);
     }
 
+    /// <summary>
+    /// For a choice that is made before any model is open: every class can be chosen, and what a query selects is not known.
+    /// </summary>
+    /// <param name="element">The class every element derives from.</param>
+    /// <param name="classes">Every class of element the API has.</param>
+    /// <param name="category">As for the other constructor.</param>
+    public ModelInventory(Type element, IReadOnlyCollection<Type> classes, Func<string, string?> category)
+        : this(Array.Empty<InventoryElement>(), element, classes, category, () => null)
+    {
+        HasModel = false;
+        Classes = classes.Where(t => t != element).Select(t => new InventoryClass(t, 0, Array.Empty<string>()))
+            .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.FullName, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>False when there is no model yet, so that a count of zero says nothing.</summary>
+    public bool HasModel { get; } = true;
+
     public IReadOnlyList<InventoryElement> Elements { get; }
 
     /// <summary>

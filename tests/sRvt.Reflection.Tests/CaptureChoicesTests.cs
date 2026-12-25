@@ -270,4 +270,88 @@ public class CaptureChoicesTests
     {
         CaptureLimit.ForElements(28_551).Should().BeGreaterThan(TimeSpan.FromMinutes(2 * 22));
     }
+
+    private static ModelInventory FamilyInventory() => new(
+        new[]
+        {
+            new InventoryElement("plane", typeof(FakePlane), false, "OST_CLines", "Reference Planes"),
+            new InventoryElement("text", typeof(FakeText), false, "OST_TextNotes", "Text Notes")
+        },
+        typeof(FakeBase), new[] { typeof(FakeBase), typeof(FakePlane), typeof(FakeText) }, name => name, () => null);
+
+    private class FakeBase;
+    private sealed class FakePlane : FakeBase;
+    private sealed class FakeText : FakeBase;
+
+    private static CaptureChoices Family() => new() { Projects = false, Families = true, TestRebuild = true };
+
+    [Fact]
+    public void A_family_starts_with_everything_which_needs_no_scope()
+    {
+        Family().ToFamilyScope().Should().BeNull();
+        Family().Limit.Should().BeNull();
+        Family().OffersRemoval.Should().BeFalse();
+        Family().Notice.Should().Contain("family");
+    }
+
+    [Theory]
+    [InlineData(GeometryLevel.Full, false, "full", false)]
+    [InlineData(GeometryLevel.Summary, true, "summary", null)]
+    [InlineData(GeometryLevel.None, true, "none", null)]
+    public void A_family_with_less_geometry_says_so_in_its_scope(GeometryLevel shapes, bool test, string level, bool? tested)
+    {
+        CaptureChoices choices = Family();
+        choices.Shapes = shapes;
+        choices.TestRebuild = test;
+
+        choices.Problem.Should().BeNull();
+        choices.ToFamilyScope().Should().BeEquivalentTo(new CaptureScope { AllElements = true, Geometry = level, RebuildTested = tested });
+    }
+
+    [Fact]
+    public void A_family_can_be_narrowed_like_a_project()
+    {
+        CaptureChoices choices = Family();
+        choices.Subject = CaptureSubject.Settings;
+        choices.ToFamilyScope()!.AllElements.Should().BeFalse();
+
+        choices.Inventory = FamilyInventory();
+        choices.Subject = CaptureSubject.Classes;
+        choices.Classes.Add(CaptureChoices.ObjectStyles);
+        choices.ToFamilyScope()!.AllElements.Should().BeFalse("no element was chosen");
+        choices.Classes.Add(typeof(FakePlane).FullName!);
+        choices.Matches.Should().Be(1);
+        choices.ToFamilyScope()!.Selection!.Classes.Should().Equal(typeof(FakePlane).FullName);
+
+        choices.Subject = CaptureSubject.Query;
+        choices.Query = "OfCategory(BuiltInCategory.OST_TextNotes)";
+        choices.ToFamilyScope()!.Selection!.UniqueIds.Should().Equal("text");
+        choices.Query = "OfCategory(BuiltInCategory.OST_Walls)";
+        choices.Problem.Should().Contain("family");
+    }
+
+    [Fact]
+    public void A_query_for_a_folder_is_checked_before_a_file_is_open_and_again_in_each()
+    {
+        var folder = new CaptureChoices
+        {
+            Folder = true, Families = true, Subject = CaptureSubject.Query, Query = "OfCategory(BuiltInCategory.OST_TextNotes)",
+            Inventory = new ModelInventory(typeof(FakeBase), new[] { typeof(FakeBase), typeof(FakeText) }, name => name)
+        };
+        folder.Problem.Should().BeNull();
+        folder.Matches.Should().BeNull();
+        folder.Inventory.Classes.Select(c => c.Name).Should().Equal(nameof(FakeText));
+        folder.OffersRemoval.Should().BeFalse();
+
+        CaptureChoices family = folder.For(true, 0, FamilyInventory());
+        family.Matches.Should().Be(1);
+        family.Limit.Should().BeNull();
+        CaptureChoices project = folder.For(false, 28_551, new ModelInventory(
+            Array.Empty<InventoryElement>(), typeof(FakeBase), new[] { typeof(FakeBase) }, name => name, () => null));
+        project.Problem.Should().Contain("no element of this model");
+        project.Limit.Should().Be(CaptureLimit.ForElements(28_551));
+
+        folder.Query = "OfCategory(";
+        folder.Problem.Should().NotBeNull();
+    }
 }

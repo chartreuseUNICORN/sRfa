@@ -68,7 +68,7 @@ public sealed class ProjectCaptureFlowTests : IDisposable
         }
     };
 
-    private void Run(Func<string, string?>? ask = null, Func<CaptureChoices?>? choose = null) =>
+    private bool Run(Func<string, string?>? ask = null, Func<CaptureChoices?>? choose = null) =>
         new ProjectCaptureFlow(
             choose ?? (() => _choices),
             (ScopeManifest _, NodeSpool nodes, CancellationToken _, out List<string> failures) =>
@@ -94,7 +94,7 @@ public sealed class ProjectCaptureFlowTests : IDisposable
     [Fact]
     public void What_is_to_be_removed_is_in_no_output()
     {
-        Run();
+        Run().Should().BeTrue();
 
         var written = File.ReadAllText(Target);
         NothingPlantedIn(written);
@@ -483,6 +483,16 @@ public sealed class ProjectCaptureFlowTests : IDisposable
         stopped.Should().BeTrue();
         _suggested.Should().BeEmpty();
         Shown.Should().Contain("Capture stopped").And.Contain("Reading took longer than");
+        NothingWritten();
+    }
+
+    [Fact]
+    public void Run_says_whether_the_file_was_written()
+    {
+        Run(ask: _ => null).Should().BeFalse("the person cancelled");
+        Run(choose: () => null).Should().BeFalse();
+        _rootFailures.Add("elements: failed");
+        Run().Should().BeFalse("the capture is incomplete");
         NothingWritten();
     }
 }

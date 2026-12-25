@@ -237,6 +237,8 @@ static int Show(string[] args)
     Console.WriteLine($"  revit version   {family.RevitVersion ?? "<not recorded>"}");
     Console.WriteLine($"  captured        {(family.CapturedUtc.HasValue ? family.CapturedUtc.Value.ToString("O", CultureInfo.InvariantCulture) : "<not recorded>")}");
     Console.WriteLine($"  source path     {family.SourcePath ?? "<not recorded>"}");
+    if (family.Scope is { } scope)
+        Console.WriteLine($"  scope           {FamilyScope(scope)}");
     Console.WriteLine();
     Console.WriteLine($"  parameters      {family.Parameters.Count}");
     Console.WriteLine($"  types           {family.Types.Count}");
@@ -254,6 +256,16 @@ static int Show(string[] args)
     }
 
     return ExitOk;
+}
+
+static string FamilyScope(CaptureScope scope)
+{
+    string elements = !scope.AllElements ? "parameters, types and settings only"
+        : scope.Selection is not { } selection ? "every element"
+        : "chosen elements: " + string.Join("; ", selection.Given().Select(l =>
+            l.Key == "uniqueIds" ? $"{l.Value.Count.ToString(CultureInfo.InvariantCulture)} by UniqueId" : string.Join(", ", l.Value)));
+    return $"{elements}; geometry {scope.Geometry ?? GeometryLevels.Full}"
+           + (scope.RebuildTested == false ? " (shapes not tested by rebuilding)" : "");
 }
 
 // Guards the family-only verbs: a capture's numeric schemaVersion would otherwise get it read as a
@@ -489,6 +501,13 @@ static int Diff(string[] args)
     var (reference, _) = FamilyFile.Read(referencePath);
     if (IsCapture(currentPath)) return Fail(CaptureDiff, ExitInput);
     var (current, _) = FamilyFile.Read(currentPath);
+
+    if (reference.Scope is not null || current.Scope is not null)
+    {
+        Console.Error.WriteLine("note: at least one of the two captures did not read everything, so what it lacks can show as added or removed.");
+        Console.Error.WriteLine($"  first   {(reference.Scope is { } first ? FamilyScope(first) : "everything")}");
+        Console.Error.WriteLine($"  second  {(current.Scope is { } second ? FamilyScope(second) : "everything")}");
+    }
 
     FamilyDiffResult result = FamilyDiffEngine.Compare(reference, current, mode ?? DiffMode.Literal);
     Console.Write(result.ToDisplayText());
