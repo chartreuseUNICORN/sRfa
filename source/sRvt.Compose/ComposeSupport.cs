@@ -109,9 +109,9 @@ public sealed class ComposeNotSupportedException : NotSupportedException
 /// <summary>The reviewed table of what can be composed. To support a kind of object, change its row.</summary>
 /// <remarks>
 /// <para>
-/// <b>Only levels have been tested in Revit:</b> they passed the check of <c>sRvt.Compose.Revit</c> on
-/// 2026-12-18 in Revit 2024. No other row has run in Revit. What they claim comes from issue 21 and the
-/// API documentation for 2022 to 2026.
+/// <b>Tested in Revit 2024</b> with the check of <c>sRvt.Compose.Revit</c>: levels on 2026-12-18, and levels, level
+/// types, text note types, line styles and line patterns on 2026-12-25. No other row has run in Revit. What they claim
+/// comes from issue 21 and the API documentation for 2022 to 2026.
 /// </para>
 /// <para>
 /// How filters, categories, graphics styles and project information are recorded was taken from the
@@ -125,6 +125,8 @@ public static class ComposeSupport
 {
     private const string Db = "Autodesk.Revit.DB.";
     private const string LinesCategory = BuiltInRefs.CategoryPrefix + "OST_Lines";
+
+    private const string PerView = "It is how the level looks in each view of the source, which Compose does not restore; see the limitation.";
 
     private static readonly string[] ViewLimitations =
     {
@@ -148,6 +150,7 @@ public static class ComposeSupport
         ["GetAnalyticalModelId"] = "Revit 2023 removed it.",
         [ParameterKinds.BuiltIn + ":IFC_GUID"] = "It identifies one object in IFC exports, so a second one must not have it.",
         [ParameterKinds.BuiltIn + ":IFC_TYPE_GUID"] = "It identifies one type in IFC exports, so a second one must not have it.",
+        [ParameterKinds.BuiltIn + ":DESIGN_OPTION_PARAM"] = "It is the name of the option for display, and missing in a document without options. The member DesignOption holds the option itself.",
         [ParameterKinds.BuiltIn + ":EDITED_BY"] = "It says who is editing the object, not what the object is."
     };
 
@@ -165,13 +168,16 @@ public static class ComposeSupport
             NotComparable = new Dictionary<string, string>
             {
                 ["FindAssociatedPlanViewId"] = "It is a view that shows the level, found by searching the document; the level does not hold it.",
+                ["IsBubbleVisibleInView"] = PerView,
+                ["GetCurvesInView"] = PerView,
+                ["GetDatumExtentTypeInView"] = PerView,
+                ["GetLeader"] = PerView,
                 ["BoundingBox"] = "It is how far the level's plane extends, which Compose does not restore; see the limitation.",
                 [SupportRow.Geometry] = "It is how far the level's plane extends, which Compose does not restore; see the limitation."
             }
         },
 
-        // Not yet run in Revit: the types, the line pattern and the line style. A type is made by
-        // duplicating one of the target, so what cannot be set stays as it was in that one. A class
+        // A type is made by duplicating one of the target, so what cannot be set stays as it was in that one. A class
         // belongs here only when its captured state can be set, which its parameters hold for these two.
         new SupportRow("level type", Db + "LevelType", SupportLevel.SupportedWithLimitations)
         {
@@ -182,6 +188,12 @@ public static class ComposeSupport
             Limitations = new[] { "Its leader arrowhead is a type that is not created: the target must have it." }
         },
         Unsupported("family type", Db + "FamilySymbol", "It comes with its family, so the family has to be loaded into the target."),
+        // Imported drawings leave these behind (Revit 2024, the Golden Nugget sample).
+        Unsupported("line pattern without segments", Db + "LinePatternElement", "It has no segments, and Revit refuses to create such a line pattern.") with
+        {
+            Applies = node => Member(node, "GetLinePattern")?.Members is { } pattern
+                && pattern.TryGetValue("GetSegments", out var segments) && segments is { Kind: ValueKinds.List, Items: null or { Count: 0 } }
+        },
         new SupportRow("line pattern", Db + "LinePatternElement", SupportLevel.Supported)
         {
             ConstructionMembers = new[] { "GetLinePattern" }

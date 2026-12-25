@@ -260,6 +260,13 @@ being true. Leave out anything private.
   `Document.Create`. `PARITY.md` wrongly listed `SweepProfile` as impossible for months.
 - **Do:** search for methods that *return* the type before calling it impossible.
 
+### Revit holds objects that it refuses to create
+
+- **You see:** `ArgumentException: The Line Pattern is not valid` for a pattern that was read from a model.
+- **Why:** imported drawings leave line patterns without segments, and `LinePatternElement.Create` takes none (Revit 2024, 6 of the
+  152 patterns of the Golden Nugget sample, December 2026).
+- **Do:** give such a case a row of its own in `ComposeSupport`, with the reason, so that it is not offered.
+
 ### A successful compile is limited evidence
 
 - **Why:** it proves a member exists in one version. It says nothing about what happens at run time.

@@ -35,8 +35,11 @@ public static class ReadBackComparison
 
         foreach (var parameter in expected.Parameters.Where(p => p is not null))
         {
-            found.Value($"parameters['{parameter.Kind}:{parameter.Key}']", parameter.Value,
-                actual.Parameters?.FirstOrDefault(p => p?.Kind == parameter.Kind && p?.Key == parameter.Key)?.Value);
+            var read = actual.Parameters?.FirstOrDefault(p => p?.Kind == parameter.Kind && p?.Key == parameter.Key);
+            // The target does not bind it, and it was not filled in, so nothing was lost.
+            if (read is null && parameter.Kind is ParameterKinds.Shared or ParameterKinds.Project && !HasValue(parameter)) continue;
+
+            found.Value($"parameters['{parameter.Kind}:{parameter.Key}']", parameter.Value, read?.Value);
         }
 
         if (expected.Geometry is not null)

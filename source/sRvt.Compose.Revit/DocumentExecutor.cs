@@ -14,8 +14,8 @@ namespace sRvt.Compose.Revit;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Run in Revit only for levels</b>, on 2026-12-18 in Revit 2024. Types, line patterns and line
-/// styles have not run yet. It compiles for 2022 to 2026, and the parts without Revit have tests. The
+/// <b>Run in Revit 2024</b> for levels, level types, text note types, line styles and line patterns, on
+/// 2026-12-25. Parameter filters have not run yet. It compiles for 2022 to 2026, and the parts without Revit have tests. The
 /// dev command <c>ComposeCheckCommand</c> is the proof to run.
 /// </para>
 /// <para>

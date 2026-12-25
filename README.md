@@ -10,7 +10,7 @@ It is a set of .NET libraries. The Revit add-in, the `srvt` command line and the
 | Capture a project | Works. Reads every element, or a chosen part of the model |
 | Capture a family | Works |
 | Rebuild geometry in Revit | Works from code, with `sRvt.Geometry` |
-| Create elements from a capture | In progress. Levels have been created in Revit 2024; types, line styles, line patterns and filters have not been tried in Revit ([issue 21](https://github.com/chartreuseUNICORN/sRvt/issues/21)) |
+| Create elements from a capture | In progress. Levels, level types, text note types, line styles and line patterns have been created in Revit 2024; parameter filters have not been tried ([issue 21](https://github.com/chartreuseUNICORN/sRvt/issues/21)) |
 
 The Revit projects build for 2022 to 2026. Most testing in Revit has been on 2024.
 

@@ -1297,6 +1297,44 @@ public class ComposerTests
     }
 
     [Fact]
+    public void How_a_level_looks_in_each_view_is_a_limitation_and_not_thousands_of_differences()
+    {
+        var (key, level) = Level("l", "Level 1");
+        level.Members["IsBubbleVisibleInView"] = ValueNode.FromMap(new Dictionary<string, ValueNode> { ["plan"] = ValueNode.FromBool(true) });
+        level.Parameters.Add(new ParameterEntry { Kind = ParameterKinds.BuiltIn, Key = "DESIGN_OPTION_PARAM", StorageType = "String", Value = ValueNode.FromString("Main Model") });
+
+        var entry = Entry(Compose(Request(Capture((key, level)), "l")), "l");
+
+        entry.Outcome.Should().Be(ComposeOutcome.Created);
+        entry.Limitations.Should().ContainSingle().Which.Should().Contain("in each view");
+    }
+
+    [Fact]
+    public void A_parameter_the_target_does_not_bind_is_a_difference_only_when_it_was_filled_in()
+    {
+        var (key, level) = Level("l", "Level 1");
+        level.Parameters.AddRange([Bound("no text", ValueNode.Null()), Bound("unset", ValueNode.FromDouble(0)), Bound("filled", ValueNode.FromString("x"))]);
+        _target.Tamper["l"] = n => n.Parameters.RemoveAll(p => p.Kind == ParameterKinds.Shared);
+
+        Entry(Compose(Request(Capture((key, level)), "l")), "l").Differences.Select(d => d.Path).Should().Equal("parameters['shared:filled']");
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public void A_line_pattern_without_segments_is_refused_before_Revit_does(int segments, bool supported)
+    {
+        var (key, pattern) = LinePattern("p", "IMPORT-BATTING");
+        pattern.Members["GetLinePattern"].Members!["GetSegments"] =
+            ValueNode.FromList(Enumerable.Range(0, segments).Select(i => ValueNode.FromInteger(i)).ToList(), ordered: true);
+
+        new ComposeCatalog(Capture((key, pattern))).Count.Should().Be(supported ? 1 : 0);
+        var entry = Entry(Compose(Request(Capture((key, pattern)), "p")), "p");
+        entry.Outcome.Should().Be(supported ? ComposeOutcome.Created : ComposeOutcome.NotCreated);
+        if (!supported) entry.Reason.Should().Contain("has no segments");
+    }
+
+    [Fact]
     public void Everything_not_comparable_has_a_reason()
     {
         ComposeSupport.Rows.SelectMany(r => r.NotComparable).Concat(ComposeSupport.NeverComparable)
