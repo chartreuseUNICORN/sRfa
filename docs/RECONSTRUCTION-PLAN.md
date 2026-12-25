@@ -7,6 +7,11 @@ the part that needs no Revit: the support table, the dependency order and the re
 Revit 2024 on 2026-12-18. Level types, text note types, line patterns and line styles are written but
 have not run in Revit; [DEVLOOP.md](DEVLOOP.md) says how to run the check.
 
+The **Create From Serialized** button uses it in a project since 2026-12-25: `ComposeCatalog` lists what can be created by class,
+with a search, and `ComposePickerDialog` shows it as a tree. The button has not been run in Revit. Kinds that Compose has a support
+row for but no way to make, which are views and view templates, have a `NoRoute` reason there and are not offered. They are the
+next step.
+
 ## The requirement
 
 "Create From Serialized" must rebuild document components from a serialized reference, for any

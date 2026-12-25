@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using sRvt.Explorer.Shapes;
+using sRvt.Identity;
 using sRvt.Index;
 using sRvt.Serialization;
 
@@ -10,21 +10,12 @@ namespace sRvt.Explorer;
 /// <summary>One object in a list.</summary>
 internal sealed record ObjectRow(string Key, string? Class, string? Category, string? Name, bool Stub, bool Geometry)
 {
-    /// <summary>
-    /// The number Revit shows as the element's id. It is not in the capture: it is the end of the <c>UniqueId</c>, which
-    /// holds the id the element was made with, so in a workshared model it can differ from the id it has now. Null for a
-    /// key of another form, such as that of a category.
-    /// </summary>
+    /// <summary>The number Revit shows as the element's id, as far as the key tells: see <see cref="UniqueIds.ElementId"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    public long? ElementId { get; } = IdIn(Key);
+    public long? ElementId { get; } = UniqueIds.ElementId(Key);
 
     public static ObjectRow Of(IndexedNode node) =>
         new(node.Key, node.Class, node.Category, node.Name, node.IsStub, node.HasGeometry);
-
-    /// <summary>A <c>UniqueId</c> is a GUID, a hyphen and 8 hexadecimal digits.</summary>
-    private static long? IdIn(string key) =>
-        key.Length == 45 && key[36] == '-' && Guid.TryParseExact(key.AsSpan(0, 36), "D", out _)
-        && uint.TryParse(key.AsSpan(37), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id) ? id : null;
 }
 
 /// <summary>How many objects a class or category has.</summary>

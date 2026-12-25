@@ -28,10 +28,9 @@ public class sRvtApplication : ExternalApplication
             capture.ToolTip = "Capture the active family or project document to canonical JSON.";
             panel.AddItem(capture);
 
-            // Family-only: greyed out while a project (or no document) is active.
-            PushButtonData create = CreatePushButton<CreateSerializedFamilyCommand>("Create From\nSerialized");
-            create.AvailabilityClassName = typeof(FamilyDocumentAvailability).FullName;
-            create.ToolTip = "Read a canonical family JSON file (.family.json). Family documents only.";
+            PushButtonData create = CreatePushButton<CreateFromSerializedCommand>("Create From\nSerialized");
+            create.ToolTip = "In a project, choose elements of a project capture and create them. "
+                + "In a family, read a family JSON file and say what is in it.";
             panel.AddItem(create);
         }
         catch (Exception ex)

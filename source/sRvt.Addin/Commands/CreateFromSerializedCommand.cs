@@ -15,11 +15,9 @@ using TaskDialog = Autodesk.Revit.UI.TaskDialog;
 namespace sRvt.Addin.Commands;
 
 /// <summary>
-/// The inverse of the family half of <see cref="CaptureDocumentCommand"/>: construct a family
-/// document from a canonical family JSON file. <b>Deliberately a stub.</b> Families only: the
-/// ribbon button is disabled unless a family document is active
-/// (<see cref="FamilyDocumentAvailability"/>), and a project capture is refused by its
-/// <c>kind</c>.
+/// The inverse of <see cref="CaptureDocumentCommand"/>. In a project, it creates chosen elements of a
+/// project capture (<see cref="ComposeRunner"/>). In a family, it only reads a canonical family JSON file
+/// and says what it would have to build: that half is <b>deliberately a stub</b>, and the remarks are about it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -42,9 +40,31 @@ namespace sRvt.Addin.Commands;
 /// </para>
 /// </remarks>
 [Transaction(TransactionMode.Manual)]
-public class CreateSerializedFamilyCommand : ExternalCommand
+public class CreateFromSerializedCommand : ExternalCommand
 {
     public override void Execute()
+    {
+        if (Application.ActiveUIDocument?.Document is not { } document)
+        {
+            Show("No active document", "Open a project or a family before running Create From Serialized.");
+            return;
+        }
+
+        try
+        {
+            if (document.IsFamilyDocument)
+                DescribeFamily();
+            else
+                ComposeRunner.Run(document);
+        }
+        catch (Exception ex)
+        {
+            // Both paths catch what they expect; this keeps the rest out of Revit's "command failed" dialog.
+            Show("Create From Serialized failed", ExceptionText.For(ex));
+        }
+    }
+
+    private static void DescribeFamily()
     {
         string? path = AskWhichFile();
         if (path is null) return; // cancelled
@@ -61,7 +81,8 @@ public class CreateSerializedFamilyCommand : ExternalCommand
             {
                 Show("Not a family file",
                     "The file is a \"" + kind + "\" capture, not canonical family JSON. "
-                    + "Create From Serialized reads family files (.family.json) only.");
+                    + "In a family, Create From Serialized reads family files (.family.json) only. "
+                    + "To create elements of a project capture, open a project first.");
                 return;
             }
 
@@ -77,7 +98,7 @@ public class CreateSerializedFamilyCommand : ExternalCommand
         var report = new StringBuilder();
         report.Append("Read ").AppendLine(path);
         report.AppendLine();
-        report.AppendLine("This command is not implemented. It would have to construct:");
+        report.AppendLine("Creating a family is not implemented. It would have to construct:");
         report.AppendLine();
         report.Append("  family      ").AppendLine(family.FamilyName ?? "<unnamed>");
         report.Append("  category    ").AppendLine(family.Category ?? "<not recorded>");

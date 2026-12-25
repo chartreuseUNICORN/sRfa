@@ -23,6 +23,9 @@
         <Compile Include="..\..\source\sRvt.Compose.Revit\TargetKeys.cs" Link="Linked\TargetKeys.cs" />
         <Compile Include="..\..\source\sRvt.Compose.Revit\CheckSummary.cs" Link="Linked\CheckSummary.cs" />
         <Compile Include="..\..\source\sRvt.Compose.Revit\RevitScopes.cs" Link="Linked\RevitScopes.cs" />
+        <!-- The order of Create From Serialized, whose dialogs and Revit the tests replace. -->
+        <Compile Include="..\..\source\sRvt.Addin\ComposeFlow.cs" Link="Linked\ComposeFlow.cs" />
+        <Compile Include="..\..\source\sRvt.Addin\ExceptionText.cs" Link="Linked\ExceptionText.cs" />
     </ItemGroup>
 
 </Project>

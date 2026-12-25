@@ -48,6 +48,12 @@ public sealed record SupportRow(string Kind, string? ClassName, SupportLevel Lev
     /// <summary>Every document has one, so it can be updated but never created.</summary>
     public bool OnlySetInPlace { get; init; }
 
+    /// <summary>
+    /// Why asking for one still fails, though <see cref="Level"/> says what a composed one would be like. Null when
+    /// Compose has a way to make it. It is still tried when asked for; <see cref="ComposeCatalog"/> does not offer it.
+    /// </summary>
+    public string? NoRoute { get; init; }
+
     /// <summary>Tells kinds of one class apart; null when the class is enough.</summary>
     internal Func<Node, bool>? Applies { get; init; }
 
@@ -250,6 +256,7 @@ public static class ComposeSupport
         new("view template", Db + className, SupportLevel.SupportedWithLimitations)
         {
             Limitations = TemplateLimitations,
+            NoRoute = "A view template is made from a view of the target, and Compose cannot do that yet.",
             Applies = node => IsTemplate(node) == true
         };
 
@@ -257,6 +264,7 @@ public static class ComposeSupport
         new(kind, Db + className, SupportLevel.SupportedWithLimitations)
         {
             Limitations = ViewLimitations,
+            NoRoute = "The method that creates it asks for something the capture has under another name, such as the view family type, and Compose cannot find that yet.",
             ConstructionMembers = constructionMembers,
             Applies = node => IsTemplate(node) == false
         };
