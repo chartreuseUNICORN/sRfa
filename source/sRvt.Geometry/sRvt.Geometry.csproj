@@ -1,4 +1,4 @@
-<Project Sdk="Nice3point.Revit.Sdk/6.0.0">
+<Project Sdk="Nice3point.Revit.Sdk/6.4.0">
 
     <!-- Recorded geometry and Revit, in both directions (docs/GEOMETRY-PLAN.md, "Reading" and
          "Rebuilding"). A library of its own, and packable, because the consumer that rebuilds a
@@ -6,8 +6,8 @@
          versioning as sRvt.Capture, whose csproj says why. -->
 
     <PropertyGroup>
-        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26</Configurations>
-        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26</Configurations>
+        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26;Debug.R27</Configurations>
+        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26;Release.R27</Configurations>
         <RootNamespace>sRvt.Geometry</RootNamespace>
         <AssemblyName>sRvt.Geometry</AssemblyName>
 

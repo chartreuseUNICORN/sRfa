@@ -6,9 +6,9 @@
          rather than referenced as a package (first-loaded-wins on the simple name LookupEngine,
          and its net48 System.Text.Json 10.x dependency).
 
-         Revit-free, so it unit-tests headlessly like sRvt.Model. The two TFMs are exactly the two
-         runtimes Revit hosts add-ins on: net48 (R22-R24) and net8.0 (R25-R26, consumed by the
-         add-in's net8.0-windows). These are also upstream's own TFMs minus net10.0, so upstream
+         Revit-free, so it unit-tests headlessly like sRvt.Model. The two TFMs cover the
+         runtimes Revit hosts add-ins on: net48 (R22-R24) and net8.0 (R25-R26, and R27 on .NET 10,
+         which runs the same build; the tests run on both). These are also upstream's own TFMs minus net10.0, so upstream
          fixes diff in without retargeting. Not netstandard2.0 (sRvt.Model's choice): upstream
          already carries NETFRAMEWORK-conditional code, and a net8.0 build keeps the newer
          reflection surface available to the walker on R25+. -->

@@ -692,7 +692,7 @@ public sealed class ObjectBinder
                 return node.AsString;
 
             case ValueKinds.Enum when node.AsString is not null && target.IsEnum:
-                return Enum.Parse(target, node.AsString);
+                return EnumNames.Parse(target, node.AsString);
 
             case ValueKinds.TypeId when node.AsString is not null && target.GetConstructor([typeof(string)]) is { } fromText:
                 return fromText.Invoke([node.AsString]);

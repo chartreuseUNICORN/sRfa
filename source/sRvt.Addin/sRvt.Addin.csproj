@@ -1,4 +1,4 @@
-<Project Sdk="Nice3point.Revit.Sdk/6.0.0">
+<Project Sdk="Nice3point.Revit.Sdk/6.4.0">
 
     <!-- The bridge between a live Revit session and the shared serializer. Its reason for
          existing is verification: every other test in this repo is headless, and no headless
@@ -8,14 +8,14 @@
          failure this ecosystem already hit was deployed-only and invisible to hot-reload. -->
 
     <PropertyGroup>
-        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26</Configurations>
-        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26</Configurations>
+        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26;Debug.R27</Configurations>
+        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26;Release.R27</Configurations>
         <RootNamespace>sRvt.Addin</RootNamespace>
         <AssemblyName>sRvt.Addin</AssemblyName>
         <IsPackable>false</IsPackable>
 
         <!-- The save dialog. WinForms ships with the framework on net48 and with the
-             Windows Desktop runtime on net8.0-windows, so it adds NO package to the AppDomain -
+             Windows Desktop runtime on R25 and later, so it adds NO package to the AppDomain -
              which matters more here than convenience. Same choice FamilyForge.Bridge made. -->
         <UseWindowsForms>true</UseWindowsForms>
     </PropertyGroup>
@@ -30,7 +30,7 @@
     </PropertyGroup>
 
     <!-- LOAD-BEARING, and the single most likely way this add-in fails.
-         net8.0-windows class libraries (R25/R26) do NOT copy PackageReference assemblies to the
+         .NET class libraries (R25 and later) do NOT copy PackageReference assemblies to the
          output by default, so the deploy would be missing System.Text.Json and its closure while
          the net48 deploy silently worked. RfaTest measured exactly this as a FileNotFoundException
          from a manifest-loaded add-in. Forcing it keeps both deploy shapes identical - and this
@@ -96,7 +96,7 @@
              LookupEngine.dll in the shared AppDomain). Referenced here before anything calls it so
              every deploy carries sRvt.Reflection.dll and it can be loaded beside RevitLookup -
              spike 0.2 of docs/PROJECT-CAPTURE-PLAN.md. net48 configs bind its net48 build,
-             net8.0-windows configs its net8.0 build. -->
+             the later ones its net8.0 build. -->
         <ProjectReference Include="..\sRvt.Reflection\sRvt.Reflection.csproj" />
 
         <!-- The project-capture adapter (step 3 of docs/PROJECT-CAPTURE-PLAN.md), driven by the

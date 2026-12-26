@@ -35,7 +35,7 @@ public static class ReadBackComparison
         foreach (var parameter in expected.Parameters.Where(p => p is not null))
         {
             found.Value($"parameters['{parameter.Kind}:{parameter.Key}']", parameter.Value,
-                actual.Parameters?.FirstOrDefault(p => p?.Kind == parameter.Kind && p?.Key == parameter.Key)?.Value);
+                actual.Parameters?.FirstOrDefault(p => SameParameter(p, parameter))?.Value);
         }
 
         if (expected.Geometry is not null)
@@ -46,6 +46,10 @@ public static class ReadBackComparison
 
         return found.Differences;
     }
+
+    /// <summary>The same parameter by kind and key. Another Revit release may name a built-in one differently.</summary>
+    public static bool SameParameter(ParameterEntry? a, ParameterEntry? b) =>
+        a?.Kind == b?.Kind && (a?.Kind == ParameterKinds.BuiltIn ? EnumNames.SameBuiltInParameter(a?.Key, b?.Key) : a?.Key == b?.Key);
 
     /// <summary>Whether one value reads back as recorded, for an executor that sets only what does not.</summary>
     public static bool Same(ValueNode expected, ValueNode? actual)

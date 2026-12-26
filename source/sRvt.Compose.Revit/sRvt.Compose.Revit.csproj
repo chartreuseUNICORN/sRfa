@@ -1,12 +1,12 @@
-<Project Sdk="Nice3point.Revit.Sdk/6.0.0">
+<Project Sdk="Nice3point.Revit.Sdk/6.4.0">
 
     <!-- The Revit side of Compose (docs/RECONSTRUCTION-PLAN.md): sRvt.Compose decides what happens, and
          this does it in an open document. Same ten-configuration shape and the same versioning as
          sRvt.Geometry. -->
 
     <PropertyGroup>
-        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26</Configurations>
-        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26</Configurations>
+        <Configurations>Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26;Debug.R27</Configurations>
+        <Configurations>$(Configurations);Release.R22;Release.R23;Release.R24;Release.R25;Release.R26;Release.R27</Configurations>
         <RootNamespace>sRvt.Compose.Revit</RootNamespace>
         <AssemblyName>sRvt.Compose.Revit</AssemblyName>
 

@@ -104,6 +104,10 @@ public class CanonicalJsonGzipTests : IDisposable
 
     private static byte[] Gzip(string text)
     {
+        // Written out, because .NET 9 and 10 write nothing at all for no data.
+        if (text.Length == 0)
+            return [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
         using var compressed = new MemoryStream();
         using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal))
             gzip.Write(Encoding.UTF8.GetBytes(text));

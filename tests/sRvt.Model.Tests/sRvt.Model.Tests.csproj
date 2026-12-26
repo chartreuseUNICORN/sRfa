@@ -3,7 +3,7 @@
     <!-- Mirrors RevitForge\platform\tests\FamilyForge.Core.Tests\FamilyForge.Core.Tests.csproj.
          FluentAssertions is pinned to 7.* deliberately — 8.x moved to a commercial licence. -->
     <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
+        <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
         <IsPackable>false</IsPackable>
         <RootNamespace>sRvt.Model.Tests</RootNamespace>
     </PropertyGroup>
