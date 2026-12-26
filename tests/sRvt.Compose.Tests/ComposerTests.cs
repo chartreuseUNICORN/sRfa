@@ -1184,6 +1184,21 @@ public class ComposerTests
         ReadBackComparison.Compare(Node("1 ft"), Node("305 mm"), null).Should().BeEmpty();
     }
 
+    /// <summary>Revit 2026 renamed UNIFORMAT_CODE, which every element type has.</summary>
+    [Fact]
+    public void A_parameter_that_another_Revit_release_renamed_is_found_when_an_object_is_read_back()
+    {
+        static Node Node(string kind, string key, string value) => new()
+        {
+            Parameters = { new ParameterEntry { Kind = kind, Key = key, StorageType = "String", Value = ValueNode.FromString(value) } }
+        };
+        var captured = Node(ParameterKinds.BuiltIn, "UNIFORMAT_CODE", "B2010");
+
+        ReadBackComparison.Compare(captured, Node(ParameterKinds.BuiltIn, "ASSEMBLY_CODE", "B2010"), null).Should().BeEmpty();
+        sRvt.Compose.Revit.PendingValues.Parameters(captured, null, Node(ParameterKinds.BuiltIn, "ASSEMBLY_CODE", "")).Should().ContainSingle();
+        sRvt.Compose.Revit.PendingValues.Parameters(captured, null, Node(ParameterKinds.Project, "ASSEMBLY_CODE", "")).Should().BeEmpty();
+    }
+
     /// <summary>An older capture has none, and the document read back does. Parameters are matched by kind, key and storage type.</summary>
     [Fact]
     public void A_spec_is_carried_and_does_not_count_when_an_object_is_read_back()

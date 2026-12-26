@@ -99,6 +99,20 @@ being true. Leave out anything private.
   Revit version, and even by .NET runtime for the same assembly (measured December 2026).
 - **Do:** use `EnumNames.Canonical`. Check for new duplicates when a Revit version is added.
 
+### A Revit release renames an enum value
+
+- **You see:** `Enum.Parse` fails for a name in a capture of another release, or a parameter seems to be missing.
+- **Why:** 31 `BuiltInParameter` values have another name in 2027 than in 2022, and the old one is gone. `UNIFORMAT_CODE` has been
+  `ASSEMBLY_CODE` since 2026 (found by comparing the reference assemblies, December 2026).
+- **Do:** read a captured name with `EnumNames.Parse`, and add new ones to `EnumNames.RenamedValues`.
+
+### .NET 10 writes no gzip file for no data
+
+- **You see:** a test that joins an empty gzip member to another finds only one member.
+- **Why:** on .NET 9 and 10, `GZipStream` writes nothing if it was given an empty array. .NET 8 wrote a header (measured on
+  8.0.34 and 10.0.16, December 2026).
+- **Do:** write the 20 bytes out. No capture is empty, so only tests meet this.
+
 ### Two sources share one dictionary
 
 - **You see:** a value you wrote has been replaced, with no error.
@@ -267,11 +281,11 @@ being true. Leave out anything private.
 
 ### `InternalsVisibleTo` can break only the .NET 8 builds
 
-- **You see:** `CS0433: The type 'IsExternalInit' exists in both` for R25 and R26, while R22 to R24 build.
+- **You see:** `CS0433: The type 'IsExternalInit' exists in both` for R25 and later, while R22 to R24 build.
 - **Why:** PolySharp and C# records put internal helper types in our netstandard2.0 libraries. A project
   that may see those internals sees them beside the real ones in .NET 8 (seen December 2026, when
   `sRvt.Compose` was opened to `sRvt.Compose.Revit`).
-- **Do:** make the one member public, and build R25 or R26 as well as R24.
+- **Do:** make the one member public, and build R25 or later as well as R24.
 
 ### A member with parameters is not read
 

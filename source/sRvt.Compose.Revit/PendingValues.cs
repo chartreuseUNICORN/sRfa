@@ -57,7 +57,7 @@ internal static class PendingValues
             if (parameter is null || !IsValue(parameter.Value)) continue;
             if (capturedName != wanted.Name && parameter.Value!.Kind == ValueKinds.String && parameter.Value.AsString == capturedName) continue;
 
-            var index = current.Parameters.FindIndex(p => p.Kind == parameter.Kind && p.Key == parameter.Key && p.StorageType == parameter.StorageType);
+            var index = current.Parameters.FindIndex(p => ReadBackComparison.SameParameter(p, parameter) && p.StorageType == parameter.StorageType);
             if (index >= 0 && !ReadBackComparison.Same(parameter.Value!, current.Parameters[index].Value))
                 yield return (parameter, index);
         }

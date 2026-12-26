@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <!-- Same shape as sRvt.Compare: netstandard2.0 so one binary loads into both the net48
-         (R21-R24) and net8.0-windows (R25-R26) add-in worlds. -->
+         (R21-R24) and .NET (R25-R27) add-in worlds. -->
     <PropertyGroup>
         <TargetFramework>netstandard2.0</TargetFramework>
         <RootNamespace>sRvt.Compose</RootNamespace>

@@ -60,6 +60,39 @@ namespace sRvt.Model.Tests
         }
 
         [Fact]
+        public void A_name_of_another_release_is_read_as_the_value_it_has_here()
+        {
+            var type = typeof(Autodesk.Revit.DB.BuiltInParameter);
+
+            EnumNames.Parse(type, "UNIFORMAT_CODE").Should().Be(Autodesk.Revit.DB.BuiltInParameter.ASSEMBLY_CODE, "an older capture has the old name");
+            EnumNames.Parse(type, "HOSTED").Should().Be(Autodesk.Revit.DB.BuiltInParameter.Hosted, "a newer capture has the new name");
+            EnumNames.Parse(type, "ASSEMBLY_CODE").Should().Be(Autodesk.Revit.DB.BuiltInParameter.ASSEMBLY_CODE);
+        }
+
+        [Theory]
+        [InlineData("NO_SUCH_NAME")]
+        [InlineData("OMNICLASS_CODE")] // Renamed, but this stand-in does not have the value.
+        public void A_name_without_a_value_here_is_refused(string name)
+        {
+            var act = () => EnumNames.Parse(typeof(Autodesk.Revit.DB.BuiltInParameter), name);
+
+            act.Should().Throw<ArgumentException>();
+        }
+
+        [Theory]
+        [InlineData("UNIFORMAT_CODE", "ASSEMBLY_CODE", true)]
+        [InlineData("ASSEMBLY_CODE", "ASSEMBLY_CODE", true)]
+        [InlineData("NOT_RENAMED", "NOT_RENAMED", true)]
+        [InlineData("UNIFORMAT_CODE", "ASSEMBLY_DESCRIPTION", false)]
+        [InlineData("NOT_RENAMED", "NOR_THIS", false)]
+        [InlineData(null, "ASSEMBLY_CODE", false)]
+        public void Two_names_of_one_built_in_parameter_are_the_same(string? a, string? b, bool same)
+        {
+            EnumNames.SameBuiltInParameter(a, b).Should().Be(same);
+            EnumNames.SameBuiltInParameter(b, a).Should().Be(same);
+        }
+
+        [Fact]
         public void Every_pin_is_an_identifier()
         {
             foreach (var type in EnumNames.PreferredNames)
@@ -81,6 +114,8 @@ namespace Autodesk.Revit.DB
         ALL_MODEL_TYPE_NAME = -1002001,
         SYMBOL_NAME_PARAM = -1002001,
         FURNITURE_HEIGHT = -1001300,
-        CASEWORK_HEIGHT = -1001300
+        CASEWORK_HEIGHT = -1001300,
+        Hosted = -1001121,
+        ASSEMBLY_CODE = -1002500
     }
 }

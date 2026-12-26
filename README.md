@@ -12,7 +12,8 @@ It is a set of .NET libraries. The Revit add-in, the `srvt` command line and the
 | Rebuild geometry in Revit | Works from code, with `sRvt.Geometry` |
 | Compose elements from a capture | In progress. Levels are first; the code has not been run in Revit yet ([issue 21](https://github.com/chartreuseUNICORN/sRvt/issues/21)) |
 
-The Revit projects build for 2022 to 2026. Most testing in Revit has been on 2024.
+The Revit projects build for 2022 to 2027. Most testing in Revit has been on 2024; 2027 has not been run yet.
+[REVIT-VERSIONS.md](docs/REVIT-VERSIONS.md) has what each release needs.
 
 The project was called sRfa until December 2026. If you depend on it under that name, see [Moving from sRfa](docs/MOVING-FROM-SRFA.md).
 
@@ -132,7 +133,7 @@ foreach (var (key, node) in capture.Nodes.Where(n => n.Value.Class == "Autodesk.
 
 ## Build and test
 
-You need Windows and the .NET 10 SDK. The Revit API comes from NuGet, so Revit is only needed to run the add-in.
+You need Windows, the .NET 10 SDK and the .NET 8 runtime. The Revit API comes from NuGet, so Revit is only needed to run the add-in.
 
 ```powershell
 dotnet test tests/sRvt.Model.Tests/sRvt.Model.Tests.csproj

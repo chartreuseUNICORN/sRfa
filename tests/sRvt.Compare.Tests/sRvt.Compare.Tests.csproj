@@ -8,7 +8,7 @@
          add-in. Nothing here is coupled to Revit, so this project follows the sRvt
          convention (xunit + FluentAssertions on net8.0) instead. -->
     <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
+        <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
         <IsPackable>false</IsPackable>
         <RootNamespace>sRvt.Compare.Tests</RootNamespace>
     </PropertyGroup>

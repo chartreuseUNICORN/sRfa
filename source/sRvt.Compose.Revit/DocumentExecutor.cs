@@ -14,7 +14,7 @@ namespace sRvt.Compose.Revit;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Not yet run in Revit.</b> It compiles for 2022 to 2026, and the parts without Revit have tests.
+/// <b>Not yet run in Revit.</b> It compiles for 2022 to 2027, and the parts without Revit have tests.
 /// The dev command <c>ComposeCheckCommand</c> is the proof to run.
 /// </para>
 /// <para>
@@ -158,9 +158,9 @@ public sealed class DocumentExecutor : IComposeExecutor
             return typeof(Element).IsAssignableFrom(target) && _document.GetElement(key) is { } found && target.IsInstanceOfType(found) ? found : null;
 
         if (key.StartsWith(BuiltInRefs.CategoryPrefix, StringComparison.Ordinal))
-            return new ElementId((BuiltInCategory)Enum.Parse(typeof(BuiltInCategory), key.Substring(BuiltInRefs.CategoryPrefix.Length)));
+            return new ElementId((BuiltInCategory)EnumNames.Parse(typeof(BuiltInCategory), key.Substring(BuiltInRefs.CategoryPrefix.Length)));
         if (key.StartsWith(BuiltInRefs.ParameterPrefix, StringComparison.Ordinal))
-            return new ElementId((BuiltInParameter)Enum.Parse(typeof(BuiltInParameter), key.Substring(BuiltInRefs.ParameterPrefix.Length)));
+            return new ElementId((BuiltInParameter)EnumNames.Parse(typeof(BuiltInParameter), key.Substring(BuiltInRefs.ParameterPrefix.Length)));
         return _document.GetElement(key)?.Id;
     }
 

@@ -16,6 +16,7 @@ dotnet test tests/sRvt.Index.Tests/sRvt.Index.Tests.csproj
 dotnet test tests/sRvt.Explorer.Tests/sRvt.Explorer.Tests.csproj
 dotnet test tests/sRvt.NetFramework.Tests/sRvt.NetFramework.Tests.csproj
 dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R24 -p:SkipAddinDeploy=true
+dotnet build source/sRvt.Addin/sRvt.Addin.csproj -c Debug.R27 -p:SkipAddinDeploy=true
 ```
 
 **Do not build `sRvt.sln` or `sRvt.Addin` in Debug without `-p:SkipAddinDeploy=true`**, unless you mean
@@ -66,6 +67,7 @@ When something surprises you, add it to [docs/LESSONS-LEARNED.md](docs/LESSONS-L
 
 ## More to read
 
+- [docs/REVIT-VERSIONS.md](docs/REVIT-VERSIONS.md): what each Revit release needs, and how to add one
 - [docs/DEVLOOP.md](docs/DEVLOOP.md): run changed code inside Revit, using
   [RvtDevHarness](https://github.com/chartreuseUNICORN/RvtDevHarness)
 - [docs/PARITY.md](docs/PARITY.md): which family data the creation APIs need

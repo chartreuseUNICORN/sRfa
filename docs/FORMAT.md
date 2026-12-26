@@ -504,7 +504,8 @@ Optional. It lets a reader use class and enum names without Revit. One entry for
 - **`BuiltInCategory` and `BuiltInParameter`:** the names used as a node's category, in a reference or as
   a parameter key. The key of a repeated parameter, `KEY#2`, is here as `KEY`.
 
-The numbers are those of the Revit version that made the capture. A number is stored here once, not on
+The numbers are those of the Revit version that made the capture. Compare categories and parameters of two versions by number: Revit
+renames some ([REVIT-VERSIONS.md](REVIT-VERSIONS.md#captures-of-another-release)). A number is stored here once, not on
 each value, and so the categories and parameter keys, which are plain text, have one too.
 
 **A name that is missing was not recorded.** The capture leaves out a name that it cannot look up and adds
